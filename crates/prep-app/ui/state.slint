@@ -986,6 +986,7 @@ export global AppState {
     in property <[PeerVM]> p2p-peers;
     callback p2p-connect();
     callback p2p-disconnect();
+    callback p2p-auto-toggle(bool);
     callback p2p-download(string, string);
     // Bluetooth tra telefoni vicini (Android)
     in property <bool> bt-available;

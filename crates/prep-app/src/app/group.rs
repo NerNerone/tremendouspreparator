@@ -2052,6 +2052,7 @@ impl Ctrl {
     pub(super) fn save_username(&mut self, name: &str) {
         let mut s = self.store.settings();
         s.username = name.trim().chars().take(32).collect();
+        s.legacy_uid.clear();
         match self.store.save_settings(&s) {
             Ok(()) => {
                 self.ui().global::<AppState>().set_s_username(ss(&s.username));
@@ -2061,31 +2062,51 @@ impl Ctrl {
         }
     }
 
+    /// Invito ricevuto da link web (`#g=`) o intent Android: precompila il codice nella scheda
+    /// Gruppo e chiede conferma esplicita prima di unirsi e condividere stato/profilo.
+    pub(super) fn prompt_invite(&mut self, text: &str) {
+        let Some((code, name, _)) = prep_core::group::parse_invite_full(text) else {
+            self.toast("Invito non valido");
+            return;
+        };
+        self.ui().global::<AppState>().set_group_join_text(ss(text.trim()));
+        self.go_tab(2);
+        let label = if name.trim().is_empty() {
+            format!("Codice: {code}")
+        } else {
+            format!("Gruppo «{}» ({code})", name.trim())
+        };
+        let msg = format!(
+            "{label}\n\nEntrando nel gruppo condividerai con i partecipanti il tuo nome, la foto profilo, il tempo di studio e la tua presenza online."
+        );
+        self.open_dialog(Dialog::JoinInvite(text.to_string()), "Entrare nel gruppo di studio?", &msg, "Entra");
+    }
+
+    pub(super) fn import_staged_file(&mut self, p: PathBuf) {
+        // «Apri con» su Android consegna tutto come pacchetto: un file JSON singolo (uno
+        // strumento condiviso, un file di quiz) va invece tra i file del pacchetto
+        let head = vfs::read(&p).unwrap_or_default();
+        let single = !head.starts_with(&[0x1f, 0x8b])
+            && head.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{')
+            && prep_core::contents::classify("file.json", &head)
+                .is_ok_and(|k| k != prep_core::contents::Kind::Pack);
+        if single {
+            let to = p.with_file_name(format!("file-{}--file.json", chrono::Utc::now().timestamp_millis()));
+            if vfs::rename(&p, &to).is_ok() {
+                self.contents_import(to);
+                return;
+            }
+        }
+        self.import_pack_file(p, true);
+    }
+
     pub(super) fn poll_import(&mut self) {
-        if self.importing {
+        if self.importing || self.dialog.is_some() {
             return;
         }
         let files = vfs::list_dir(&self.store.base.join("import"));
-        // foto scelte con il selettore (profilo o gruppo)
-        if let Some(ph) = files.iter().find(|p| p.extension().is_some_and(|x| x == "photo")).cloned() {
-            let bytes = vfs::read(&ph).unwrap_or_default();
-            let _ = vfs::remove_file(&ph);
-            let kind =
-                if ph.file_name().is_some_and(|n| n.to_string_lossy().starts_with("group")) { "group" } else { "user" };
-            if !bytes.is_empty() {
-                self.photo_imported(kind, &bytes);
-            }
-            return;
-        }
-        // inviti a un gruppo aperti con l'app (Android li lascia qui come file .invite)
-        if let Some(inv) = files.iter().find(|p| p.extension().is_some_and(|x| x == "invite")) {
-            let text = vfs::read_to_string(inv).unwrap_or_default();
-            let _ = vfs::remove_file(inv);
-            self.group_join(&text);
-            self.go_tab(2);
-            return;
-        }
-        // file singoli scelti in «Contenuti» (`file-<ora>--<nome>`)
+        // 1. file singoli scelti esplicitamente in «Contenuti» o Strumenti PDF (`file-<ora>--<nome>`):
+        //    vanno controllati PRIMA delle estensioni .photo/.invite per evitare dirottamenti
         if let Some(f) = files.iter().find(|p| {
             p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("file-"))
                 && p.extension().is_none_or(|x| x != "tmp")
@@ -2097,23 +2118,53 @@ impl Ctrl {
             }
             return;
         }
+        // 2. foto scelte con il selettore (profilo o gruppo)
+        if let Some(ph) = files.iter().find(|p| p.extension().is_some_and(|x| x == "photo")).cloned() {
+            let bytes = vfs::read(&ph).unwrap_or_default();
+            let _ = vfs::remove_file(&ph);
+            let kind =
+                if ph.file_name().is_some_and(|n| n.to_string_lossy().starts_with("group")) { "group" } else { "user" };
+            if !bytes.is_empty() {
+                self.photo_imported(kind, &bytes);
+            }
+            return;
+        }
+        // 3. inviti a un gruppo aperti con l'app (Android): chiedi conferma esplicita
+        if let Some(inv) = files.iter().find(|p| p.extension().is_some_and(|x| x == "invite")) {
+            let text = vfs::read_to_string(inv).unwrap_or_default();
+            let _ = vfs::remove_file(inv);
+            self.prompt_invite(&text);
+            return;
+        }
+        // 4. file/pacchetti consegnati da altre app (prefisso `intent-`): richiedono conferma esplicita
+        if let Some(ext) = files.iter().find(|p| {
+            !vfs::is_dir(p)
+                && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("intent-"))
+                && p.extension().is_none_or(|x| x != "tmp")
+        }) {
+            let p = ext.clone();
+            let desc = vfs::read(&p)
+                .ok()
+                .and_then(|b| prep_core::pack::exam_of(&b).ok())
+                .map(|(id, name)| {
+                    if self.exams.get(&id).is_some() {
+                        format!(
+                            "Pacchetto per l'esame già installato «{name}» ({id}). L'importazione sostituirà i contenuti e i libri di questo esame (i progressi restano)."
+                        )
+                    } else {
+                        format!("Nuovo pacchetto esame «{name}» ({id}). Vuoi importarlo?")
+                    }
+                })
+                .unwrap_or_else(|| {
+                    "Un'altra app ha inviato un file di contenuti a Tremendous Preparator. Vuoi importarlo nell'esame attivo?"
+                        .to_string()
+                });
+            self.open_dialog(Dialog::ImportIntent(p), "Importare il file ricevuto?", &desc, "Importa");
+            return;
+        }
         let next = files.into_iter().find(|p| !vfs::is_dir(p) && p.extension().is_none_or(|x| x != "tmp"));
         if let Some(p) = next {
-            // «Apri con» su Android consegna tutto come pacchetto: un file JSON singolo (uno
-            // strumento condiviso, un file di quiz) va invece tra i file del pacchetto
-            let head = vfs::read(&p).unwrap_or_default();
-            let single = !head.starts_with(&[0x1f, 0x8b])
-                && head.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{')
-                && prep_core::contents::classify("file.json", &head)
-                    .is_ok_and(|k| k != prep_core::contents::Kind::Pack);
-            if single {
-                let to = p.with_file_name(format!("file-{}--file.json", chrono::Utc::now().timestamp_millis()));
-                if vfs::rename(&p, &to).is_ok() {
-                    self.contents_import(to);
-                    return;
-                }
-            }
-            self.import_pack_file(p, true);
+            self.import_staged_file(p);
         }
     }
 
@@ -2124,20 +2175,26 @@ impl Ctrl {
         }
         #[cfg(target_arch = "wasm32")]
         crate::web::pick_pack_file(self.store.base.join("import"));
-        // sul computer: finestra di scelta file; se non c'è, l'ultimo pacchetto in Download
+        // sul computer: finestra di scelta file; l'annullamento esplicito NON ricade mai su Download
         #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
         {
             let import = self.store.base.join("import");
             spawn_background(move || {
-                let picked = crate::desktop_files::pick_file().or_else(newest_pack_download);
+                use crate::desktop_files::PickOutcome;
+                let (picked, need_confirm) = match crate::desktop_files::pick_file_outcome("Scegli il pacchetto contenuti") {
+                    PickOutcome::Picked(p) => (Some(p), false),
+                    PickOutcome::Cancelled => return,
+                    PickOutcome::Unavailable => (newest_pack_download(), true),
+                };
                 let msg = match picked.and_then(|p| std::fs::read(p).ok()) {
                     Some(bytes) => {
                         let _ = vfs::create_dir_all(&import);
-                        let dst = import.join(format!("pack-{}.json.gz", chrono::Utc::now().timestamp_millis()));
+                        let prefix = if need_confirm { "intent" } else { "pack" };
+                        let dst = import.join(format!("{prefix}-{}.json.gz", chrono::Utc::now().timestamp_millis()));
                         let _ = vfs::write(&dst, &bytes);
                         None
                     }
-                    None => Some("Nessun pacchetto scelto (o nella cartella Download)"),
+                    None => Some("Nessun pacchetto trovato nella cartella Download"),
                 };
                 if let Some(m) = msg {
                     let _ = slint::invoke_from_event_loop(move || with_ctrl(|c| c.toast(m)));

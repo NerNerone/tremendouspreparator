@@ -63,6 +63,7 @@ export function pickFile() {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = ".gz,.json,application/gzip,application/json";
+    input.oncancel = () => resolve(null);
     input.onchange = async () => {
       const f = input.files && input.files[0];
       resolve(f ? new Uint8Array(await f.arrayBuffer()) : null);
@@ -76,7 +77,8 @@ export function pickNamedFile() {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = ".json,.gz,.md,.markdown,.txt,.svg";
+    input.accept = ".json,.gz,.md,.markdown,.txt,.svg,.pdf";
+    input.oncancel = () => resolve(null);
     input.onchange = async () => {
       const f = input.files && input.files[0];
       resolve(f ? [f.name, new Uint8Array(await f.arrayBuffer())] : null);
@@ -103,6 +105,7 @@ export function pickImage() {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "image/*";
+    input.oncancel = () => resolve(null);
     input.onchange = async () => {
       const f = input.files && input.files[0];
       resolve(f ? new Uint8Array(await f.arrayBuffer()) : null);
@@ -153,7 +156,15 @@ export function shareText(text) {
 }
 
 // Parte dell'indirizzo dopo «#» (inviti), tolta subito dall'indirizzo.
+// Rifiuta inviti automatici se la pagina è incorporata in un iframe cross-origin.
 export function takeHash() {
+  try {
+    if (typeof window !== "undefined" && window.top !== window.self) {
+      return "";
+    }
+  } catch (e) {
+    return "";
+  }
   const h = location.hash || "";
   if (h) history.replaceState(null, "", location.pathname + location.search);
   return h;

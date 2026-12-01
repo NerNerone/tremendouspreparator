@@ -291,6 +291,10 @@ enum Dialog {
     RemoveContents(Vec<String>),
     /// avviare la concentrazione (blocca il telefono)
     FocusStart,
+    /// invito ricevuto da link/intent: chiede conferma esplicita prima di entrare nel gruppo
+    JoinInvite(String),
+    /// file/pacchetto consegnato da un'altra app (o fallback Download): chiede conferma prima di importare
+    ImportIntent(PathBuf),
 }
 
 pub struct Ctrl {
@@ -1044,7 +1048,9 @@ impl Ctrl {
     }
 
     fn close_dialog(&mut self) {
-        self.dialog = None;
+        if let Some(Dialog::ImportIntent(p)) = self.dialog.take() {
+            let _ = vfs::remove_file(&p);
+        }
         self.ui().global::<AppState>().set_dialog_visible(false);
     }
 
@@ -1069,6 +1075,11 @@ impl Ctrl {
             Some(Dialog::RemoveContent(p)) => self.contents_remove(&p),
             Some(Dialog::RemoveContents(v)) => self.contents_remove_many(&v),
             Some(Dialog::FocusStart) => self.focus_begin(),
+            Some(Dialog::JoinInvite(inv)) => {
+                self.group_join(&inv);
+                self.go_tab(2);
+            }
+            Some(Dialog::ImportIntent(p)) => self.import_staged_file(p),
             None => {}
         }
     }
@@ -1079,6 +1090,9 @@ impl Ctrl {
         match d {
             Some(Dialog::QuitQuiz) => self.pause_quiz(),
             Some(Dialog::Crash) => crate::crash::clear(&self.store.base),
+            Some(Dialog::ImportIntent(p)) => {
+                let _ = vfs::remove_file(&p);
+            }
             _ => {}
         }
     }
@@ -1340,8 +1354,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         c.refresh_group();
         #[cfg(target_arch = "wasm32")]
         if let Some(inv) = crate::web::take_invite() {
-            c.group_join(&inv);
-            c.go_tab(2);
+            c.prompt_invite(&inv);
         }
         // collegamento automatico tra dispositivi, se scelto
         if c.store.settings().p2p_auto
@@ -1859,6 +1872,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     });
     st.on_p2p_connect(|| with_ctrl(|c| c.p2p_connect()));
     st.on_p2p_disconnect(|| with_ctrl(|c| c.p2p_disconnect()));
+    st.on_p2p_auto_toggle(|on| with_ctrl(|c| c.p2p_auto_toggle(on)));
     st.on_p2p_download(|peer, exam| with_ctrl(|c| c.p2p_download(Sess::Sync, &peer, &exam)));
     st.on_share_start(|| with_ctrl(|c| c.share_start()));
     st.on_share_join(|| with_ctrl(|c| c.share_join()));

@@ -195,6 +195,28 @@ impl Ctrl {
 
     pub(super) fn p2p_disconnect(&mut self) {
         self.close_session(Sess::Sync);
+        let mut s = self.store.settings();
+        s.p2p_auto = false;
+        s.p2p_room_key.clear();
+        s.p2p_password.clear();
+        s.legacy_uid.clear();
+        let _ = self.store.save_settings(&s);
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_p2p_auto(false);
+        st.set_p2p_password(ss(""));
+    }
+
+    pub(super) fn p2p_auto_toggle(&mut self, on: bool) {
+        let mut s = self.store.settings();
+        s.p2p_auto = on;
+        if !on {
+            s.p2p_room_key.clear();
+            s.p2p_password.clear();
+            s.legacy_uid.clear();
+        }
+        let _ = self.store.save_settings(&s);
+        self.ui().global::<AppState>().set_p2p_auto(on);
     }
 
     pub(super) fn display_name(&self) -> String {
