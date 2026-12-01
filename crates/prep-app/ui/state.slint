@@ -582,6 +582,12 @@ export global AppState {
     in property <int> due-count;
     in property <string> ai-summary;
     in property <[string]> ai-priorities;
+    // revisione AI completa (foglio «Tutta la revisione»): piano giorno per giorno, note, data
+    in property <[string]> ai-top;
+    in property <[string]> ai-plan;
+    in property <[string]> ai-notes;
+    in property <string> ai-when;
+    in-out property <bool> ai-open;
     in property <string> sync-status;
     /// proprietario, repository e token GitHub impostati
     in property <bool> sync-configured;

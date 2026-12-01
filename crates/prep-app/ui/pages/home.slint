@@ -666,11 +666,24 @@ export component HomePage inherits Page {
                         wrap: word-wrap;
                         color: M3.on-surface;
                     }
-                    for p in AppState.ai-priorities: Text {
+                    // in Home solo le prime priorità: il resto (piano giorno per giorno, note) nel
+                    // foglio, che scorre (prima la scheda diventava lunghissima e si tagliava)
+                    for p in AppState.ai-top: Text {
                         text: "• " + p;
                         wrap: word-wrap;
                         color: M3.on-surface-variant;
                         font-size: Type.body;
+                    }
+                    if AppState.ai-priorities.length > 3 || AppState.ai-plan.length > 0 || AppState.ai-notes.length > 0: HorizontalLayout {
+                        alignment: start;
+                        M3Button {
+                            kind: 3;
+                            text: "Tutta la revisione" + (AppState.ai-plan.length > 0 ? " e il piano" : "") + " ›";
+                            clicked => {
+                                AppState.ai-open = true;
+                                AppState.sheet-open = true;
+                            }
+                        }
                     }
                 }
             }
@@ -1128,6 +1141,105 @@ export component HomePage inherits Page {
                         color: M3.on-surface-variant;
                         wrap: word-wrap;
                     }
+                }
+            }
+        }
+    }
+
+    // «Tutta la revisione»: priorità, piano giorno per giorno e note, in un foglio che scorre
+    property <float> ai-k: AppState.ai-open ? 1 : 0;
+    animate ai-k {
+        duration: 320ms;
+        easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+    }
+    if root.ai-k > 0.01: Rectangle {
+        background: M3.scrim.with-alpha(0.5 * root.ai-k);
+        TouchArea {
+            clicked => {
+                AppState.ai-open = false;
+                AppState.sheet-open = false;
+            }
+        }
+        Rectangle {
+            width: parent.width;
+            height: parent.height - 48px;
+            y: parent.height - self.height * root.ai-k;
+            border-top-left-radius: 28px;
+            border-top-right-radius: 28px;
+            background: M3.surface-container-low;
+            clip: true;
+            TouchArea { }
+            Scroller {
+                pad: 16px;
+                pad-top: 10px;
+                pad-bottom: 32px;
+                gap: 6px;
+                HorizontalLayout {
+                    alignment: center;
+                    padding-bottom: 8px;
+                    Rectangle {
+                        width: 32px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: M3.outline-variant;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Icon {
+                        source: Icons.ai;
+                        tint: M3.primary;
+                        width: 24px;
+                        height: 24px;
+                    }
+                    VerticalLayout {
+                        Text {
+                            text: "Revisione AI";
+                            font-size: 20px;
+                            font-weight: 800;
+                            color: M3.on-surface;
+                        }
+                        Text {
+                            text: AppState.ai-when;
+                            font-size: Type.label;
+                            color: M3.on-surface-variant;
+                        }
+                    }
+                }
+                Text {
+                    text: AppState.ai-summary;
+                    wrap: word-wrap;
+                    color: M3.on-surface;
+                }
+                if AppState.ai-priorities.length > 0: Text {
+                    text: "Priorità";
+                    font-weight: 700;
+                    color: M3.primary;
+                }
+                for p in AppState.ai-priorities: Text {
+                    text: "• " + p;
+                    wrap: word-wrap;
+                    color: M3.on-surface;
+                }
+                if AppState.ai-plan.length > 0: Text {
+                    text: "Piano";
+                    font-weight: 700;
+                    color: M3.primary;
+                }
+                for p in AppState.ai-plan: Text {
+                    text: "• " + p;
+                    wrap: word-wrap;
+                    color: M3.on-surface;
+                }
+                if AppState.ai-notes.length > 0: Text {
+                    text: "Note per materia";
+                    font-weight: 700;
+                    color: M3.primary;
+                }
+                for p in AppState.ai-notes: Text {
+                    text: "• " + p;
+                    wrap: word-wrap;
+                    color: M3.on-surface-variant;
                 }
             }
         }

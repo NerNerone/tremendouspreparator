@@ -932,7 +932,7 @@ impl Ctrl {
         match &self.assessment {
             Some(a) => {
                 st.set_ai_summary(ss(&a.summary));
-                let mut pr: Vec<SharedString> = a
+                let pr: Vec<SharedString> = a
                     .priorities
                     .iter()
                     .map(|p| {
@@ -940,12 +940,37 @@ impl Ctrl {
                         ss(if p.reason.is_empty() { name } else { format!("{name}: {}", p.reason) })
                     })
                     .collect();
-                pr.extend(a.plan.iter().map(ss));
+                st.set_ai_top(model(pr.iter().take(3).cloned().collect()));
                 st.set_ai_priorities(model(pr));
+                st.set_ai_plan(model(a.plan.iter().map(ss).collect()));
+                // note per materia e per unità, con il nome davanti
+                let mut notes: Vec<SharedString> = Vec::new();
+                for s in &self.content.syllabus().subjects {
+                    if let Some(n) = a.subjects.get(&s.id).filter(|n| !n.note.trim().is_empty()) {
+                        notes.push(ss(format!("{}: {}", s.name, n.note.trim())));
+                    }
+                    for u in &s.units {
+                        if let Some(n) = a.units.get(&u.id).filter(|n| !n.note.trim().is_empty()) {
+                            notes.push(ss(format!("{} · U{} {}: {}", s.name, u.n, u.name, n.note.trim())));
+                        }
+                    }
+                }
+                st.set_ai_notes(model(notes));
+                let local = a.generated_at.with_timezone(&chrono::Local);
+                let by = if a.generated_by.trim().is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {}", a.generated_by.trim())
+                };
+                st.set_ai_when(ss(format!("del {}{by}", local.format("%d/%m alle %H:%M"))));
             }
             None => {
                 st.set_ai_summary(ss(""));
+                st.set_ai_top(model(vec![]));
                 st.set_ai_priorities(model(vec![]));
+                st.set_ai_plan(model(vec![]));
+                st.set_ai_notes(model(vec![]));
+                st.set_ai_when(ss(""));
             }
         }
         st.set_sync_status(ss(sync::status_line(&self.store)));
