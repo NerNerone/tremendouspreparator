@@ -59,3 +59,8 @@ jobs:
         run: |
           javac --release 17 -d "$RUNNER_TEMP/focus" android/java/io/github/nernerone/tremendouspreparator/FocusPolicy.java android/test/FocusPolicyTest.java
           java -cp "$RUNNER_TEMP/focus" io.github.nernerone.tremendouspreparator.FocusPolicyTest
+
+      - name: Regola di versione degli aggiornamenti (Java, senza Android)
+        run: |
+          javac --release 17 -d "$RUNNER_TEMP/upd" android/java/io/github/nernerone/tremendouspreparator/UpdatePolicy.java android/test/UpdatePolicyTest.java
+          java -cp "$RUNNER_TEMP/upd" io.github.nernerone.tremendouspreparator.UpdatePolicyTest

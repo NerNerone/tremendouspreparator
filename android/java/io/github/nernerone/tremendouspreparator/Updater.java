@@ -104,21 +104,8 @@ final class Updater {
         if (instSigners.isEmpty() || !instSigners.equals(archSigners)) {
             return "certificato di firma dell'APK non corrispondente a questa app";
         }
-        long instCode = versionCode(installed);
-        long archCode = versionCode(archive);
-        if (archCode < instCode) {
-            return "aggiornamento rifiutato: versione inferiore a quella installata";
-        }
-        // Le build beta hanno tutte lo stesso versionCode e versionName (il numero di build sta
-        // solo nella versione interna dell'app): un versionCode uguale va accettato. Che la build
-        // sia davvero più nuova lo ha già verificato l'app sul manifest firmato (numero di build
-        // strettamente maggiore) prima di arrivare qui; Android rifiuta comunque i downgrade.
-        String instName = installed.versionName != null ? installed.versionName : "";
-        String archName = archive.versionName != null ? archive.versionName : "";
-        if (!instName.contains("+") && archName.contains("+")) {
-            return "aggiornamento rifiutato: impossibile sostituire una release stabile con una beta";
-        }
-        return null;
+        // regola di versione (provata nella CI): vedi UpdatePolicy
+        return UpdatePolicy.check(versionCode(installed), versionCode(archive), installed.versionName, archive.versionName);
     }
 
     @SuppressWarnings("deprecation")
