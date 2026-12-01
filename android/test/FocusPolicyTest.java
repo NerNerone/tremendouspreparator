@@ -21,6 +21,9 @@ public final class FocusPolicyTest {
         String insta = "com.instagram.android", launcher = "com.google.android.apps.nexuslauncher";
         // blocco a tempo attivo, al pit stop: bloccato
         check(FocusPolicy.shouldBlock(now, before, true, FocusPolicy.PIT, insta, false, false, self, allowed, always), "tempo + pit stop");
+        // con le app libere al pit stop: ai box si usa tutto, in pista no
+        check(!FocusPolicy.shouldBlock(now, before, true, FocusPolicy.PIT, insta, false, false, self, allowed, always, true), "pit stop libero");
+        check(FocusPolicy.shouldBlock(now, before, true, FocusPolicy.STUDYING, insta, false, false, self, allowed, always, true), "pista con pit stop libero");
         // blocco a tempo attivo anche dopo «Termina»
         check(FocusPolicy.shouldBlock(now, before, false, FocusPolicy.IDLE, launcher, false, false, self, allowed, always), "tempo + terminata: anche la home");
         // tempo scaduto, si studia ancora: bloccato

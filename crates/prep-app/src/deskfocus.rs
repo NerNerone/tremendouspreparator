@@ -34,6 +34,144 @@ struct State {
     warn: String,
     warn_left: i64,
     monitor: bool,
+    /// al pit stop le altre app sono libere
+    pit_free: bool,
+}
+
+const APP_ID: &str = "io.github.nernerone.TremendousPreparator";
+
+/// File con il blocco in corso (fine, app permesse, sessione): dopo una chiusura forzata o un
+/// riavvio l'app lo rilegge e il blocco riprende fino alla sua fine.
+fn state_file() -> &'static OnceLock<std::path::PathBuf> {
+    static F: OnceLock<std::path::PathBuf> = OnceLock::new();
+    &F
+}
+
+/// Prove e demo: niente processo di guardia né avvio automatico.
+fn testing() -> bool {
+    std::env::var_os("PREP_DEMO").is_some() || std::env::var_os("PREP_FOCUS_FAKE").is_some()
+}
+
+fn persist(s: &State) {
+    let Some(f) = state_file().get() else { return };
+    if !s.armed {
+        let _ = std::fs::remove_file(f);
+        return;
+    }
+    let allowed: Vec<&String> = s.allowed.iter().collect();
+    let j = serde_json::json!({
+        "until": s.until, "total": s.total, "session": s.session, "allowed": allowed, "pit_free": s.pit_free,
+    });
+    let _ = std::fs::write(f, j.to_string());
+}
+
+/// All'avvio dell'app (computer): se c'era un blocco non ancora scaduto riprende da solo.
+pub fn init(data_dir: &std::path::Path) {
+    let f = data_dir.join("focus_state.json");
+    let _ = state_file().set(f.clone());
+    let Ok(t) = std::fs::read_to_string(&f) else {
+        set_autostart(false);
+        return;
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&t) else { return };
+    let until = v["until"].as_i64().unwrap_or(0);
+    if until <= now_ms() {
+        let _ = std::fs::remove_file(&f);
+        set_autostart(false);
+        return;
+    }
+    let allowed: HashSet<String> = v["allowed"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
+    {
+        let mut s = state().lock().unwrap();
+        s.armed = true;
+        s.until = until;
+        s.total = v["total"].as_i64().unwrap_or(0);
+        s.session = v["session"].as_i64().unwrap_or(1) as i32;
+        s.allowed = allowed;
+        s.pit_free = v["pit_free"].as_bool().unwrap_or(true);
+        s.monitor = true;
+    }
+    std::thread::spawn(monitor);
+    guard(until);
+}
+
+/// Avvio automatico all'accesso solo mentre c'è un blocco: dopo un riavvio la concentrazione
+/// riprende; finito il blocco il file si toglie.
+fn set_autostart(on: bool) {
+    if testing() {
+        return;
+    }
+    let base = if in_flatpak() {
+        std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(std::path::PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
+    };
+    let Some(base) = base else { return };
+    let f = base.join("autostart").join(format!("{APP_ID}.concentrazione.desktop"));
+    if !on {
+        let _ = std::fs::remove_file(&f);
+        return;
+    }
+    let exec = if in_flatpak() {
+        format!("flatpak run {APP_ID}")
+    } else {
+        match std::env::current_exe() {
+            Ok(p) => format!("\"{}\"", p.display()),
+            Err(_) => return,
+        }
+    };
+    let _ = std::fs::create_dir_all(base.join("autostart"));
+    let body = format!(
+        "[Desktop Entry]\nType=Application\nName=Tremendous Preparator (concentrazione)\nComment=Riprende la concentrazione fino alla sua fine\nExec={exec}\nIcon={APP_ID}\nX-GNOME-Autostart-enabled=true\nNoDisplay=true\n"
+    );
+    let _ = std::fs::write(&f, body);
+}
+
+/// Processo di guardia sul sistema, staccato dall'app: fino alla fine del blocco, se l'app viene
+/// chiusa (anche forzatamente) la riapre dopo qualche secondo. Uno solo alla volta.
+fn guard(until_ms: i64) {
+    if testing() {
+        return;
+    }
+    let until = until_ms / 1000;
+    let _ = host(&["pkill", "-f", "tp-focus-guard"]);
+    let (check, run): (String, String) = if in_flatpak() {
+        (format!("flatpak ps --columns=application 2>/dev/null | grep -qx {APP_ID}"), format!("flatpak run {APP_ID}"))
+    } else {
+        let Ok(exe) = std::env::current_exe() else { return };
+        let name = exe.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
+            return;
+        }
+        (
+            format!("pgrep -x {} >/dev/null", &name[..name.len().min(15)]),
+            format!("'{}'", exe.display().to_string().replace('\'', "")),
+        )
+    };
+    let script = format!(
+        "while [ \"$(date +%s)\" -lt {until} ]; do sleep 5; if ! {check}; then {run} >/dev/null 2>&1 & sleep 25; fi; done"
+    );
+    let mut args: Vec<&str> = Vec::new();
+    if in_flatpak() {
+        args.extend(["flatpak-spawn", "--host"]);
+    }
+    args.extend(["setsid", "-f", "sh", "-c", &script, "tp-focus-guard"]);
+    if let Ok(mut c) = Command::new(args[0])
+        .args(&args[1..])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        std::thread::spawn(move || {
+            let _ = c.wait();
+        });
+    }
 }
 
 fn state() -> &'static Mutex<State> {
@@ -171,6 +309,7 @@ pub fn start(json: &str) {
         .as_array()
         .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
         .unwrap_or_default();
+    let pit_free = v["pit_free"].as_bool().unwrap_or(true);
     let spawn = {
         let mut s = state().lock().unwrap();
         if !s.armed {
@@ -182,6 +321,8 @@ pub fn start(json: &str) {
         s.armed = true;
         s.until = until;
         s.allowed = allowed;
+        s.pit_free = pit_free;
+        persist(&s);
         let spawn = !s.monitor;
         s.monitor = true;
         spawn
@@ -189,12 +330,16 @@ pub fn start(json: &str) {
     if spawn {
         std::thread::spawn(monitor);
     }
+    set_autostart(true);
+    guard(until);
 }
 
 /// Stato della sessione di studio: 0 ferma, 1 in pista, 2 pit stop (finito il tempo del
 /// blocco, la concentrazione dura finché la sessione è aperta, come su Android).
 pub fn session(v: i32) {
-    state().lock().unwrap().session = v;
+    let mut s = state().lock().unwrap();
+    s.session = v;
+    persist(&s);
 }
 
 fn active(s: &State) -> bool {
@@ -209,6 +354,8 @@ pub fn state_json() -> String {
         s.armed = false;
         s.seen.clear();
         s.warn.clear();
+        persist(&s);
+        set_autostart(false);
     }
     let allowed: Vec<&String> = s.allowed.iter().collect();
     serde_json::json!({
@@ -243,9 +390,9 @@ pub fn launch(id: &str) {
 fn monitor() {
     loop {
         std::thread::sleep(Duration::from_secs(2));
-        let (allowed, on) = {
+        let (allowed, on, pit_free) = {
             let s = state().lock().unwrap();
-            (s.allowed.clone(), active(&s))
+            (s.allowed.clone(), active(&s), s.pit_free && s.session == 2)
         };
         if !on {
             let mut s = state().lock().unwrap();
@@ -253,6 +400,14 @@ fn monitor() {
             s.seen.clear();
             s.warn.clear();
             return;
+        }
+        // ai box con le app libere: nessun avviso e nessuna chiusura (in pista torna il blocco)
+        if pit_free {
+            let mut s = state().lock().unwrap();
+            s.seen.clear();
+            s.warn.clear();
+            s.warn_left = 0;
+            continue;
         }
         let running = running_apps();
         let bad: Vec<(&App, Running)> =
@@ -490,6 +645,39 @@ pub fn kwin_place() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn block_survives_forced_close_and_pit_frees_apps() {
+        std::env::set_var("PREP_DEMO", "1");
+        let dir = std::env::temp_dir().join(format!("deskfocus-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = state_file().set(dir.join("focus_state.json"));
+        let until = now_ms() + 3_600_000;
+        start(&serde_json::json!({ "until": until, "allowed": ["org.kde.kate"], "pit_free": false }).to_string());
+        session(2);
+        assert!(dir.join("focus_state.json").exists());
+        // l'app viene chiusa a forza: lo stato in memoria sparisce
+        {
+            let mut s = state().lock().unwrap();
+            *s = State::default();
+        }
+        init(&dir);
+        let j: serde_json::Value = serde_json::from_str(&state_json()).unwrap();
+        assert_eq!(j["active"], true);
+        assert_eq!(j["until"], until);
+        assert_eq!(j["session"], 2);
+        assert!(!state().lock().unwrap().pit_free);
+        // scaduto: alla ripresa il file sparisce e il blocco non torna
+        {
+            let mut s = state().lock().unwrap();
+            s.until = now_ms() - 1000;
+            s.session = 0;
+            persist(&s);
+        }
+        let _ = state_json();
+        assert!(!dir.join("focus_state.json").exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn units() {

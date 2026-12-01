@@ -384,6 +384,7 @@ public class MainActivity extends NativeActivity {
                 .putBoolean("armed", true)
                 .putBoolean("used", true)
                 .putInt("session", FocusPolicy.STUDYING)
+                .putBoolean("pit_free", j.optBoolean("pit_free", true))
                 .putStringSet("allowed", allowed)
                 .apply();
             FocusService.ensure(this);

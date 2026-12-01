@@ -92,6 +92,7 @@ public class FocusService extends Service {
             .putExtra("until", p.getLong("until", 0))
             .putExtra("armed", p.getBoolean("armed", false))
             .putExtra("session", p.getInt("session", 0))
+            .putExtra("pit_free", p.getBoolean("pit_free", true))
             .putExtra("allowed", new java.util.ArrayList<>(p.getStringSet("allowed", new HashSet<>())));
         try {
             if (enforcing(p)) {
@@ -202,6 +203,7 @@ public class FocusService extends Service {
                 .putLong("until", intent.getLongExtra("until", 0))
                 .putBoolean("armed", intent.getBooleanExtra("armed", false))
                 .putInt("session", intent.getIntExtra("session", 0))
+                .putBoolean("pit_free", intent.getBooleanExtra("pit_free", true))
                 .putStringSet("allowed", new HashSet<>(allowed != null ? allowed : new java.util.ArrayList<>()))
                 .commit();
         }
@@ -309,7 +311,7 @@ public class FocusService extends Service {
         Set<String> allowed = p.getStringSet("allowed", new HashSet<>());
         boolean block = FocusPolicy.shouldBlock(System.currentTimeMillis(), p.getLong("until", 0),
             p.getBoolean("armed", false), p.getInt("session", 0), foreground, locked, inCall,
-            getPackageName(), allowed, always);
+            getPackageName(), allowed, always, p.getBoolean("pit_free", true));
         if (!block) return;
         long now = System.currentTimeMillis();
         if (now - lastBounce < 600) return;

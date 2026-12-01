@@ -111,6 +111,9 @@ pub struct Settings {
     pub focus_allowed: Vec<String>,
     #[serde(default)]
     pub focus_minutes: u32,
+    /// al pit stop le altre app sono libere (in pista torna il blocco)
+    #[serde(default = "d_true")]
+    pub focus_pit_free: bool,
     /// versione delle note legali accettata (0 = mai)
     #[serde(default)]
     pub legal_accepted: u32,
@@ -179,6 +182,7 @@ impl Default for Settings {
             legacy_uid: String::new(),
             focus_allowed: vec![],
             focus_minutes: 0,
+            focus_pit_free: true,
             legal_accepted: 0,
             news_seen: vec![],
             news_init: false,

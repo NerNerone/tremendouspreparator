@@ -10,11 +10,33 @@ impl Ctrl {
 
     /// Durate proposte (minuti); la più lunga è anche il massimo.
     const FOCUS_CHOICES: [u32; 5] = [25, 50, 90, 120, 180];
+    /// Durata massima di un blocco (anche allungandolo): 12 ore da adesso.
+    pub(super) const FOCUS_MAX_MIN: u32 = 720;
+
+    /// Il blocco per il servizio (Android) o il controllo sul computer: fine, app permesse e se
+    /// al pit stop le altre app sono libere.
+    pub(super) fn focus_json(&self, until_ms: i64, allowed: &[String]) -> String {
+        let pit_free = self.store.settings().focus_pit_free;
+        serde_json::json!({ "until": until_ms, "allowed": allowed, "pit_free": pit_free }).to_string()
+    }
+
+    /// Interruttore «Al pit stop le altre app sono libere»: si ricorda e vale subito.
+    pub(super) fn focus_set_pit_free(&mut self, v: bool) {
+        let mut s = self.store.settings();
+        s.focus_pit_free = v;
+        let _ = self.store.save_settings(&s);
+        self.ui().global::<AppState>().set_focus_pit_free(v);
+        let until = self.local_focus_until();
+        if until > 0 {
+            let allowed = self.store.settings().focus_allowed;
+            crate::focus::start(&self.focus_json(until * 1000, &allowed));
+        }
+    }
 
     pub(super) fn focus_minutes(&self) -> u32 {
         let m = self.store.settings().focus_minutes;
-        // durate rapide o una scelta con il cursore («Altro»): da 5 minuti a 4 ore
-        if Self::FOCUS_CHOICES.contains(&m) || (5..=240).contains(&m) {
+        // durate rapide o una scelta con il cursore («Altro»): da 5 minuti a 12 ore
+        if Self::FOCUS_CHOICES.contains(&m) || (5..=Self::FOCUS_MAX_MIN).contains(&m) {
             m
         } else {
             50
@@ -31,15 +53,15 @@ impl Ctrl {
         }
         let now = Utc::now().timestamp_millis();
         let until = j["until"].as_i64().unwrap_or(0).max(now) + minutes * 60_000;
-        if until - now > 4 * 3_600_000 {
-            self.toast("La concentrazione arriva al massimo a 4 ore da adesso");
+        if until - now > Self::FOCUS_MAX_MIN as i64 * 60_000 {
+            self.toast("La concentrazione arriva al massimo a 12 ore da adesso");
             return;
         }
         let allowed: Vec<String> = j["allowed"]
             .as_array()
             .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
             .unwrap_or_default();
-        crate::focus::start(&serde_json::json!({ "until": until, "allowed": allowed }).to_string());
+        crate::focus::start(&self.focus_json(until, &allowed));
         self.toast(format!("Concentrazione allungata di {minutes} minuti"));
         self.refresh_focus();
     }
@@ -157,6 +179,7 @@ impl Ctrl {
         let total = j["total"].as_i64().unwrap_or(0).max(minutes as i64 * 60);
         st.set_focus_left_frac(if total > 0 { (left as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 });
         st.set_focus_minutes(minutes as i32);
+        st.set_focus_pit_free(self.store.settings().focus_pit_free);
         st.set_focus_until_label(ss(if active && until > now_ms {
             format!("blocco fino alle {}", hm(until))
         } else if active {
@@ -366,7 +389,7 @@ impl Ctrl {
 
     pub(super) fn focus_set_minutes(&mut self, m: i32) {
         let mut s = self.store.settings();
-        s.focus_minutes = (m.clamp(5, 240) as u32 / 5) * 5;
+        s.focus_minutes = (m.clamp(5, Self::FOCUS_MAX_MIN as i32) as u32 / 5) * 5;
         let _ = self.store.save_settings(&s);
         self.focus_confirm = None;
         self.refresh_focus();
@@ -416,9 +439,9 @@ impl Ctrl {
         }
         let (Some(u), true) = (twin, self.focus_joined) else { return };
         let mine = self.local_focus_until();
-        if mine > 0 && u > mine + 30 && u - now <= 4 * 3600 {
+        if mine > 0 && u > mine + 30 && u - now <= Self::FOCUS_MAX_MIN as i64 * 60 {
             let allowed = self.store.settings().focus_allowed;
-            crate::focus::start(&serde_json::json!({ "until": u * 1000, "allowed": allowed }).to_string());
+            crate::focus::start(&self.focus_json(u * 1000, &allowed));
             self.toast("Concentrazione allungata come sull'altro tuo dispositivo");
             self.refresh_focus();
         }
@@ -474,7 +497,7 @@ impl Ctrl {
         let until = join.unwrap_or_else(|| Utc::now().timestamp_millis() + self.focus_minutes() as i64 * 60_000);
         let minutes = ((until - Utc::now().timestamp_millis()).max(60_000) / 60_000).max(1);
         let allowed = self.store.settings().focus_allowed;
-        crate::focus::start(&serde_json::json!({ "until": until, "allowed": allowed }).to_string());
+        crate::focus::start(&self.focus_json(until, &allowed));
         self.ui().global::<AppState>().set_focus_open(false);
         // sessione già aperta su un altro proprio dispositivo: la concentrazione si somma a quella
         if self.twin_active(Self::now_secs()) && self.study_state == prep_core::group::State::Idle {

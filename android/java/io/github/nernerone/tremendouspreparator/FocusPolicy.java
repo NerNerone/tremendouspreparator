@@ -36,7 +36,18 @@ final class FocusPolicy {
     static boolean shouldBlock(long now, long until, boolean armed, int session, String foreground,
                                boolean keyguardLocked, boolean inCall, String self,
                                Set<String> allowed, Set<String> always) {
+        return shouldBlock(now, until, armed, session, foreground, keyguardLocked, inCall, self, allowed, always, false);
+    }
+
+    /**
+     * Come sopra; con {@code pitFree} al pit stop le altre app sono libere (scelta dell'utente,
+     * attiva di default): in pista torna il blocco.
+     */
+    static boolean shouldBlock(long now, long until, boolean armed, int session, String foreground,
+                               boolean keyguardLocked, boolean inCall, String self,
+                               Set<String> allowed, Set<String> always, boolean pitFree) {
         if (!enforcing(now, until, armed, session)) return false;
+        if (pitFree && session == PIT) return false;
         if (keyguardLocked || inCall) return false;
         if (foreground == null || foreground.isEmpty()) return false;
         if (foreground.equals(self)) return false;

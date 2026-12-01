@@ -1,7 +1,7 @@
 import { ScrollView, LineEdit, Spinner, TextEdit, Switch } from "std-widgets.slint";
 import { M3, Icons, Type, Shape } from "../theme.slint";
 import { AppState, CarVM, CrewVM, FocusAppVM, RankVM, HeatVM, GHeatVM, GroupVM, GoalVM, SubjectVM, UnitVM, TopicVM, OptionVM, NavRowVM, ResultItemVM, FlagVM, QzOptVM, BlockVM, TocVM, FeedbackVM } from "../state.slint";
-import { Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, RingProgress, WavyProgress, MorphLoader, Card, Section, Hint, SectionTitle, TopBar, ListRow, OptionTile, Pill, RefBox, StarRating, Scroller, BigHeader, GroupLabel, OutlinedField } from "../components.slint";
+import { Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, RingProgress, WavyProgress, MorphLoader, Card, Section, Hint, SectionTitle, TopBar, ListRow, OptionTile, Pill, RefBox, StarRating, Scroller, BigHeader, GroupLabel, OutlinedField, M3Switch } from "../components.slint";
 
 // foto profilo (o iniziale) in un cerchio col bordo del colore della monoposto
 export component Avatar inherits Rectangle {
@@ -1116,7 +1116,7 @@ component FocusSheet inherits Rectangle {
             Text {
                 text: AppState.on-android
                     ? "Per il tempo scelto il telefono resta su Tremendous e sulle app spuntate qui sotto; dopo, finché non termini la sessione (anche al pit stop). Se apri altro, torni qui con un avviso. Chiamate, numeri d'emergenza e sveglia restano sempre possibili. Il blocco non si annulla prima della scadenza."
-                    : "Per il tempo scelto sul computer restano aperte Tremendous e le app spuntate qui sotto (file, impostazioni e terminale sempre). Se apri un'altra app ti avviso e dopo 10 secondi la chiudo. Il tempo e le app permesse restano in una pillola in basso a destra dello schermo. Il blocco non si annulla prima della scadenza.";
+                    : "Per il tempo scelto sul computer restano aperte Tremendous e le app spuntate qui sotto (file, impostazioni e terminale sempre). Se apri un'altra app ti avviso e dopo 10 secondi la chiudo. Il tempo e le app permesse restano in una pillola in basso a destra dello schermo. Il blocco non si annulla prima della scadenza, nemmeno chiudendo l'app (si riapre da sola) o riavviando il computer (riparte all'accesso).";
                 font-size: Type.label;
                 color: M3.on-surface-variant;
                 wrap: word-wrap;
@@ -1239,12 +1239,32 @@ component FocusSheet inherits Rectangle {
                     }
                 }
             }
-            Text {
-                text: AppState.focus-minutes >= 60 ? floor(AppState.focus-minutes / 60) + " h" + (Math.mod(AppState.focus-minutes, 60) > 0 ? " " + Math.mod(AppState.focus-minutes, 60) + " min" : "") : AppState.focus-minutes + " min";
-                font-size: 40px;
-                font-weight: 900;
-                color: M3.on-surface;
-                horizontal-alignment: center;
+            // tempo scelto, con − e + per regolarlo di precisione (5′ sotto l'ora, 15′ sopra)
+            HorizontalLayout {
+                alignment: center;
+                spacing: 14px;
+                IconButton {
+                    icon: Icons.remove;
+                    y: (parent.height - self.height) / 2;
+                    clicked => {
+                        AppState.focus-set-minutes(AppState.focus-minutes - (AppState.focus-minutes > 60 ? 15 : 5));
+                    }
+                }
+                Text {
+                    text: AppState.focus-minutes >= 60 ? floor(AppState.focus-minutes / 60) + " h" + (Math.mod(AppState.focus-minutes, 60) > 0 ? " " + Math.mod(AppState.focus-minutes, 60) + " min" : "") : AppState.focus-minutes + " min";
+                    font-size: 40px;
+                    font-weight: 900;
+                    color: M3.on-surface;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                IconButton {
+                    icon: Icons.add;
+                    y: (parent.height - self.height) / 2;
+                    clicked => {
+                        AppState.focus-set-minutes(AppState.focus-minutes + (AppState.focus-minutes >= 60 ? 15 : 5));
+                    }
+                }
             }
             Text {
                 text: AppState.focus-until-label + " · poi continui senza blocco finché non termini";
@@ -1256,8 +1276,8 @@ component FocusSheet inherits Rectangle {
             if root.custom || (AppState.focus-minutes != 25 && AppState.focus-minutes != 50 && AppState.focus-minutes != 90 && AppState.focus-minutes != 120): Rectangle {
                 height: 44px;
                 // cursore (Material 3): traccia attiva, maniglia, traccia inattiva; da 5 minuti a
-                // 4 ore, a passi di 5
-                property <float> frac: (AppState.focus-minutes - 5) / 235;
+                // 12 ore su una scala quadratica (fine sulle durate brevi), a passi di 5
+                property <float> frac: sqrt(max(0, AppState.focus-minutes - 5) / 715);
                 property <length> hx: 2px + (self.width - 4px) * self.frac;
                 Rectangle {
                     visible: parent.frac > 0;
@@ -1293,7 +1313,7 @@ component FocusSheet inherits Rectangle {
                 }
                 TouchArea {
                     function pick(px: length) {
-                        AppState.focus-set-minutes(5 + round(clamp(px / self.width, 0, 1) * 47) * 5);
+                        AppState.focus-set-minutes(5 + round(pow(clamp(px / self.width, 0, 1), 2) * 143) * 5);
                     }
                     pointer-event(ev) => {
                         if (ev.kind == PointerEventKind.down) {
@@ -1304,6 +1324,33 @@ component FocusSheet inherits Rectangle {
                         if (self.pressed) {
                             self.pick(self.mouse-x);
                         }
+                    }
+                }
+            }
+            // al pit stop le altre app: libere (di default) o bloccate come in pista; si ricorda
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: "Al pit stop le altre app sono libere";
+                        font-weight: 700;
+                        color: M3.on-surface;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: AppState.focus-pit-free ? "Durante la pausa puoi usare tutto; in pista torna il blocco" : "Anche ai box restano solo le app scelte";
+                        font-size: Type.label;
+                        color: M3.on-surface-variant;
+                        wrap: word-wrap;
+                    }
+                }
+                M3Switch {
+                    y: (parent.height - self.height) / 2;
+                    checked: AppState.focus-pit-free;
+                    toggled(v) => {
+                        AppState.focus-set-pit-free(v);
                     }
                 }
             }
