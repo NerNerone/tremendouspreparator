@@ -315,12 +315,12 @@ component Car inherits Rectangle {
             commands: "M0 6.8 C-3.15 6.2 -6.75 9 -9 10 C-6.75 11 -3.15 13.8 0 13.2 Z";
         }
     }
-    // bloccaggio: sbuffi grigi dalle ruote anteriori
+    // bloccaggio: sbuffi grigi da dietro il motore (dallo scarico)
     for i in (root.fx-smoke ? 6 : 0): Rectangle {
-        property <float> p: mod(root.ms / 1200 + i / 6, 1);
-        property <length> r: 2px * (0.4 + 1.4 * self.p);
-        x: 26px - 22px * self.p - self.r;
-        y: (mod(i, 2) == 1 ? 20px : 0px) + (mod(i, 2) == 1 ? 1px : -1px) * (2 + i) * self.p - self.r;
+        property <float> p: mod(root.ms / 1400 + i / 6, 1);
+        property <length> r: 2.2px * (0.5 + 1.7 * self.p);
+        x: -1px - 24px * self.p - self.r;
+        y: 10px + (mod(i, 3) - 1) * 1.6px + (mod(i, 2) == 1 ? 1px : -1px) * (1 + i * 0.8) * self.p - self.r;
         width: self.r * 2;
         height: self.r * 2;
         border-radius: self.r;
@@ -3138,7 +3138,7 @@ export component GroupPage inherits Page {
                         { c: #2FD27A, t: "Coriandoli · piano del giorno", d: "Fino a +0,5 al ritmo in proporzione agli obiettivi di oggi fatti (tutti: +0,5), con più coriandoli man mano." },
                         { c: #F5C542, t: "Alettoni d'oro · primo in classifica", d: "Chi è in testa oggi. Solo da vedere: il punteggio non cambia." },
                         { c: #FFD400, t: "Pannello giallo · bandiera gialla", d: "Uscito dalla concentrazione prima del tempo: bonus sospeso e DRS chiuso fino alla fine prevista o al rientro." },
-                        { c: #A3A8B1, t: "Fumo davanti · bloccaggio ×0,8", d: "Più di 2 pause in 30 minuti, per 15 minuti: la macchina trema." },
+                        { c: #A3A8B1, t: "Fumo dallo scarico · bloccaggio ×0,8", d: "Più di 2 pause in 30 minuti, per 15 minuti: la macchina trema." },
                         { c: #A259FF, t: "Raggiera e «PB» · record", d: "Hai superato il tuo miglior giorno. Poi la bandierina a ogni giro e «+1»/«−1» a ogni sorpasso." },
                     ]: Rectangle {
                         border-top-left-radius: i == 0 ? 24px : 6px;
