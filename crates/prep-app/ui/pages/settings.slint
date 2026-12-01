@@ -387,7 +387,7 @@ export component SettingsPage inherits Page {
                             M3Button {
                                 text: "Riprendi";
                                 kind: 1;
-                                enabled: AppState.legacy-password != "" || AppState.p2p-password != "";
+                                enabled: AppState.legacy-password != "";
                                 clicked => {
                                     AppState.adopt-legacy-id();
                                 }

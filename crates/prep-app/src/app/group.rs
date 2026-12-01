@@ -313,18 +313,28 @@ impl Ctrl {
     }
 
     pub(super) fn group_status_in(&mut self, sess: Sess, from: String, status: prep_core::group::Status) {
+        if !matches!(sess, Sess::Group | Sess::Sync) {
+            return;
+        }
         let now = Self::now_secs();
         let mut fresh = false;
-        if !status.photo.is_empty() {
+        if !status.photo.is_empty() && crate::photo::valid_hash(&status.photo) {
+            if self.photo_src.len() >= 256 && !self.photo_src.contains_key(&status.photo) {
+                self.photo_src.clear();
+            }
             self.photo_src.insert(status.photo.clone(), from.clone());
         }
-        // stato di un altro proprio dispositivo: una sola sessione di studio alla volta
-        if !status.uid.is_empty() && status.uid == self.user_id() && from != self.device_id() {
-            self.twin = Some((from.clone(), status.state, status.since, now));
-            self.own_devs.insert(from.clone(), (status.clone(), now));
-            self.twin_resolve(now);
-        }
+        // stato di un altro proprio dispositivo: SOLO dalla stanza autenticata Sess::Sync
+        // (mai fidarsi di un `uid` auto-dichiarato arrivato da altri membri su Sess::Group)
         if sess == Sess::Sync {
+            if !status.uid.is_empty() && status.uid == self.user_id() && from != self.device_id() {
+                self.twin = Some((from.clone(), status.state, status.since, now));
+                if self.own_devs.len() >= 32 && !self.own_devs.contains_key(&from) {
+                    self.own_devs.clear();
+                }
+                self.own_devs.insert(from.clone(), (status.clone(), now));
+                self.twin_resolve(now);
+            }
             return;
         }
         if let Some(g) = self.groups.active_mut() {
@@ -402,9 +412,9 @@ impl Ctrl {
     }
 
     pub(super) fn group_join(&mut self, text: &str) {
-        match prep_core::group::parse_invite(text) {
-            Some((code, name)) => {
-                self.groups.join(&code, &name, Self::now_secs());
+        match prep_core::group::parse_invite_full(text) {
+            Some((code, name, pk)) => {
+                self.groups.join_with_pk(&code, &name, &pk, Self::now_secs());
                 let _ = self.groups.save(&self.store.base);
                 self.group_connect();
                 self.ui().global::<AppState>().set_group_join_text(ss(""));
@@ -439,7 +449,7 @@ impl Ctrl {
     /// Link d'invito: lo si condivide (Android, web) e resta visibile per copiarlo.
     pub(super) fn group_invite(&mut self) {
         let Some(g) = self.groups.active() else { return };
-        let link = prep_core::group::invite_link(&g.code, &g.name);
+        let link = prep_core::group::invite_link_pinned(&g.code, &g.name, &g.admin_pk);
         self.ui().global::<AppState>().set_group_link(ss(&link));
         let text = format!(
             "Studiamo insieme su Tremendous Preparator! Entra nel gruppo «{}» con il codice {}\n(oppure apri {link})",
@@ -722,12 +732,15 @@ impl Ctrl {
                 let me = self.device_id();
                 let Some(g) = self.groups.active_mut() else { return };
                 let mut changed = false;
-                for c in cards.into_iter().filter(|c| c.dev != me) {
+                for c in cards.into_iter().take(prep_core::group::MAX_CARDS_IN).filter(|c| c.dev != me) {
                     let photo = c.status.photo.clone();
                     if g.card_in(c, now) {
                         changed = true;
                         // la foto si chiede a chi ha mandato la scheda (se manca)
                         if !photo.is_empty() && crate::photo::valid_hash(&photo) {
+                            if self.photo_src.len() >= 256 && !self.photo_src.contains_key(&photo) {
+                                self.photo_src.clear();
+                            }
                             self.photo_src.entry(photo).or_insert_with(|| from.clone());
                         }
                     }
@@ -743,22 +756,37 @@ impl Ctrl {
                 let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()) else { return };
                 self.group_photo_in(from, hash, bytes);
             }
-            GroupMsg::Ping { id: _, from, name, to, at, pit: _ } => {
-                if from == me || !(to.is_empty() || to == me) || now - at > p2p::STORED_TTL {
+            GroupMsg::Ping { id: _, from: ping_from, name, to, at, pit: _ } => {
+                // rifiuta timestamp futuri (> now + 300) per impedire la soppressione permanente di ping_seen
+                if ping_from == me
+                    || !(to.is_empty() || to == me)
+                    || at > now + 300
+                    || now.saturating_sub(at) > p2p::STORED_TTL
+                {
                     return;
                 }
                 let Some(g) = self.groups.active_mut() else { return };
-                if at <= g.ping_seen || g.removed.contains(&from) {
+                if at <= g.ping_seen || g.removed.contains(&ping_from) || g.removed.contains(&from) {
                     return;
                 }
+                // verifica che il dispositivo mittente appartenga a un membro attivo noto (niente spoofing del nome)
+                let Some(member) = g.members.get(&ping_from) else { return };
+                if !member.devices.is_empty() && !member.devices.contains_key(&from) {
+                    return;
+                }
+                let sender_name: String = if !member.status.name.is_empty() {
+                    member.status.name.clone()
+                } else {
+                    name.trim().chars().take(60).collect()
+                };
                 g.ping_seen = at;
                 let gname = g.name.clone();
                 let _ = self.groups.save(&self.store.base);
                 let late = now - at > 120;
                 let text = match self.study_state {
                     prep_core::group::State::Studying => return,
-                    prep_core::group::State::Pause => format!("{name} ti richiama dai box: torna in pista!"),
-                    prep_core::group::State::Idle => format!("{name} ti chiama in pista: è ora di studiare!"),
+                    prep_core::group::State::Pause => format!("{sender_name} ti richiama dai box: torna in pista!"),
+                    prep_core::group::State::Idle => format!("{sender_name} ti chiama in pista: è ora di studiare!"),
                 };
                 let when = if late {
                     chrono::DateTime::from_timestamp(at, 0)
@@ -873,51 +901,46 @@ impl Ctrl {
         }
     }
 
-    /// «Usa il mio id della versione precedente»: dalla password scritta in Dispositivi si
-    /// ricalcola l'id della versione privata/precedente e lo si adotta su questo dispositivo (gli
-    /// altri propri dispositivi lo seguono).
+    /// «Usa il mio id della versione precedente»: migra solo localmente i gruppi già salvati
+    /// dall'id legacy all'id rafforzato corrente (PBKDF2-600k), senza mai adottare né trasmettere
+    /// l'hash SHA-256 veloce della password ai gruppi presenti o futuri.
     pub(super) fn adopt_legacy_id(&mut self) {
         let s = self.store.settings();
         let ui = self.ui();
         let st = ui.global::<AppState>();
-        let typed = st.get_legacy_password().to_string();
-        let password = if typed.is_empty() { st.get_p2p_password().to_string() } else { typed };
+        let password = st.get_legacy_password().to_string();
         st.set_legacy_password(ss(""));
         if s.username.trim().is_empty() || password.chars().count() < 8 {
             self.toast("Scrivi nome utente e password della sincronizzazione usati nella versione precedente");
             return;
         }
         let legacy = prep_core::group::legacy_user_id(&s.username, &password);
-        if legacy == s.user_id {
-            self.toast("Stai già usando l'id della versione precedente");
+        let current = self.user_id();
+        if legacy == current {
+            self.toast("I tuoi gruppi usano già l'id corrente");
             return;
         }
-        self.switch_user_id(legacy.clone());
+        let found = self.groups.groups.iter().any(|g| g.admin == legacy || g.members.contains_key(&legacy));
+        if !found {
+            self.toast("Nessun gruppo locale trovato con l'id della versione precedente");
+            return;
+        }
+        self.groups.rename_user(&legacy, &current);
+        let now = Self::now_secs();
+        for g in &mut self.groups.groups {
+            if g.admin == current && !g.admin_sk.is_empty() {
+                g.info_at = now.max(g.info_at + 1);
+                g.sign_current_info();
+            }
+        }
+        let _ = self.groups.save(&self.store.base);
         let mut s = self.store.settings();
-        s.user_id_since = 0;
-        s.legacy_uid = legacy;
+        s.legacy_uid.clear();
         let _ = self.store.save_settings(&s);
-        self.toast("Id della versione precedente in uso: nei gruppi sei di nuovo tu");
+        self.group_send_info();
+        self.refresh_group();
+        self.toast("Gruppi locali migrati al tuo id sicuro");
         self.refresh_profile_photo();
-    }
-
-    /// L'id delle versioni precedenti (vedi `Settings::legacy_uid`) è già noto in un proprio
-    /// gruppo (come membro o come amministratore): lo si riprende, con gruppi, punti e ruoli.
-    pub(super) fn reclaim_legacy_id(&mut self) {
-        let s = self.store.settings();
-        let legacy = s.legacy_uid.clone();
-        if legacy.is_empty() || legacy == s.user_id {
-            return;
-        }
-        let known = self.groups.groups.iter().any(|g| g.admin == legacy || g.members.contains_key(&legacy));
-        if !known {
-            return;
-        }
-        self.switch_user_id(legacy);
-        let mut s = self.store.settings();
-        s.user_id_since = 0;
-        let _ = self.store.save_settings(&s);
-        self.toast("Ritrovato il tuo id dei gruppi della versione precedente: punti e ruoli sono di nuovo tuoi");
     }
 
     /// Passa a un altro id utente: il vecchio va in `prev_ids` (gli altri membri uniscono le
@@ -974,13 +997,27 @@ impl Ctrl {
         }
     }
 
-    /// Foto ricevuta: solo se è quella annunciata (hash) e una vera foto piccola.
+    /// Foto ricevuta: solo se richiesta o referenziata da profilo/gruppo/membro attivo, con hash valido e JPEG piccolo.
     pub(super) fn group_photo_in(&mut self, _from: String, hash: String, bytes: Vec<u8>) {
+        if !crate::photo::valid_hash(&hash) {
+            return;
+        }
+        let own_key = format!("own:{hash}");
+        let expected = self.photo_asked.contains_key(&hash)
+            || self.photo_asked.contains_key(&own_key)
+            || self.store.settings().photo == hash
+            || self.groups.groups.iter().any(|g| {
+                g.photo == hash || g.members.values().any(|m| m.status.photo == hash)
+            });
+        if !expected {
+            return;
+        }
         if prep_core::group::photo_hash(&bytes) != hash || !crate::photo::valid_received(&bytes) {
             return;
         }
         if crate::photo::save(&self.store.base, &bytes).is_ok() {
             self.photo_asked.remove(&hash);
+            self.photo_asked.remove(&own_key);
             self.refresh_profile_photo();
             self.refresh_group();
         }
@@ -988,7 +1025,7 @@ impl Ctrl {
 
     /// Immagine di una foto (se c'è); se manca la si chiede al gruppo, al massimo ogni minuto.
     pub(super) fn photo_image(&mut self, hash: &str) -> Option<slint::Image> {
-        if hash.is_empty() {
+        if hash.is_empty() || !crate::photo::valid_hash(hash) {
             return None;
         }
         if let Some(img) = self.photos.get(hash) {
@@ -996,12 +1033,18 @@ impl Ctrl {
         }
         match crate::photo::load(&self.store.base, hash).and_then(|b| crate::photo::to_image(&b)) {
             Some(img) => {
+                if self.photos.len() >= 64 {
+                    self.photos.clear();
+                }
                 self.photos.insert(hash.to_string(), img.clone());
                 Some(img)
             }
             None => {
                 let now = Self::now_secs();
                 if self.group.is_some() && self.photo_asked.get(hash).is_none_or(|t| now - t >= 15) {
+                    if self.photo_asked.len() >= 256 {
+                        self.photo_asked.retain(|_, t| now - *t < 60);
+                    }
                     // a chi l'ha annunciata (collegamento diretto se c'è), altrimenti a tutti;
                     // dalla seconda volta a tutti (chi l'aveva annunciata può essere offline)
                     let again = self.photo_asked.insert(hash.to_string(), now).is_some();
@@ -1121,10 +1164,19 @@ impl Ctrl {
         self.kick_armed = None;
         let now = Self::now_secs();
         if let Some(g) = self.groups.active_mut() {
-            if !g.removed.iter().any(|r| r == uid) {
-                g.removed.push(uid.to_string());
+            let mut to_remove = vec![uid.to_string()];
+            if let Some(m) = g.members.remove(uid) {
+                for dev in m.devices.into_keys() {
+                    if !dev.is_empty() {
+                        to_remove.push(dev);
+                    }
+                }
             }
-            g.members.remove(uid);
+            for id in to_remove {
+                if !g.removed.iter().any(|r| r == &id) && g.removed.len() < 200 {
+                    g.removed.push(id);
+                }
+            }
             g.info_at = now.max(g.info_at + 1);
             g.sign_current_info();
         }
@@ -1281,7 +1333,6 @@ impl Ctrl {
     }
 
     pub(super) fn refresh_group(&mut self) {
-        self.reclaim_legacy_id();
         use prep_core::group::{fmt_secs, live, standings, Period, State};
         use prep_core::score::LAP_PTS;
         let now = Self::now_secs();

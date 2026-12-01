@@ -225,11 +225,18 @@ fn same_month(a: NaiveDate, b: NaiveDate) -> bool {
     (a.year(), a.month()) == (b.year(), b.month())
 }
 
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 /// Stato di un dispositivo di un membro e quando si è fatto sentire.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DevStatus {
     pub status: Status,
     pub last_seen: i64,
+    /// true se l'ultimo stato salvato viene solo da una scheda ripetuta (non dal dispositivo dal vivo)
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub from_card: bool,
 }
 
 /// Un membro del gruppo (un utente, con uno o più dispositivi).
@@ -257,7 +264,7 @@ impl Member {
         if status.prof.is_none() {
             status.prof = self.devices.get(dev).and_then(|d| d.status.prof.clone());
         }
-        self.devices.insert(dev.to_string(), DevStatus { status: status.clone(), last_seen: now });
+        self.devices.insert(dev.to_string(), DevStatus { status: status.clone(), last_seen: now, from_card: false });
         self.status = status;
         self.last_seen = now;
     }
@@ -594,6 +601,48 @@ pub struct Card {
 /// Schede ripetute da altri: al massimo questi dispositivi, sentiti negli ultimi giorni.
 const CARDS_MAX: usize = 60;
 const CARDS_DAYS: i64 = 90;
+/// Limiti di cardinalità per proteggere `groups.json` e la UI da flood di membri/dispositivi/schede.
+pub const MAX_GROUP_MEMBERS: usize = 200;
+pub const MAX_MEMBER_DEVICES: usize = 16;
+pub const MAX_CARDS_IN: usize = 64;
+const MAX_REMOVED: usize = 200;
+const MAX_STATUS_PITS: usize = 64;
+const MAX_STATUS_PREV: usize = 8;
+
+fn valid_hex_len(s: &str, len: usize) -> bool {
+    s.len() == len && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn sanitize_status(s: &mut Status) {
+    if s.name.chars().count() > 60 {
+        s.name = s.name.chars().take(60).collect();
+    }
+    if s.doing.chars().count() > 80 {
+        s.doing = s.doing.chars().take(80).collect();
+    }
+    if s.prev.len() > MAX_STATUS_PREV {
+        s.prev.truncate(MAX_STATUS_PREV);
+    }
+    if s.pits.len() > MAX_STATUS_PITS {
+        s.pits.truncate(MAX_STATUS_PITS);
+    }
+    if !s.photo.is_empty() && !valid_hex_len(&s.photo, 16) {
+        s.photo.clear();
+    }
+    if let Some(h) = &mut s.hist {
+        if h.secs.len() > HIST_DAYS {
+            h.secs.truncate(HIST_DAYS);
+        }
+        if h.what.len() > WHAT_DAYS {
+            h.what.truncate(WHAT_DAYS);
+        }
+        for day in &mut h.what {
+            if day.len() > WHAT_TOP {
+                day.truncate(WHAT_TOP);
+            }
+        }
+    }
+}
 
 /// Divide le schede in gruppi che stanno in un messaggio (`max` byte di JSON ciascuno).
 pub fn card_chunks(cards: Vec<Card>, max: usize) -> Vec<Vec<Card>> {
@@ -712,23 +761,41 @@ impl Group {
         }
     }
 
+    /// Rimuove membri inattivi da più di `CARDS_DAYS` giorni (tranne l'amministratore).
+    pub fn prune_stale(&mut self, now: i64) {
+        if now <= 0 {
+            return;
+        }
+        let cutoff = now - CARDS_DAYS * 86400;
+        let admin = self.admin.clone();
+        self.members.retain(|uid, m| uid == &admin || m.last_seen >= cutoff);
+    }
+
     /// Sposta solo i dispositivi del membro sotto `new` in seguito a `status.prev`, senza mai
-    /// toccare privilegi amministrativi o lista rimossi.
-    fn merge_peer_member(&mut self, old: &str, new: &str) {
+    /// toccare privilegi amministrativi o lista rimossi nei gruppi firmati/nuovi, e solo se
+    /// `dev` apparteneva già alla voce `old` (o `old == dev`), impedendo il furto di punti altrui.
+    fn merge_peer_member(&mut self, old: &str, new: &str, dev: &str) {
         if self.removed.contains(&old.to_string()) {
             return;
         }
+        let owns_old = old == dev || self.members.get(old).is_some_and(|m| m.devices.contains_key(dev));
         if old == self.admin {
-            // gruppo firmato: l'amministratore è la sua chiave e cambia id solo con impostazioni
-            // firmate; gruppo di prima delle firme: come nelle versioni precedenti
-            if !self.admin_pk.is_empty() {
+            // gruppo firmato o nuovo: l'amministratore è la sua chiave e cambia id solo con
+            // impostazioni firmate; gruppo legacy pre-firme: come nelle versioni precedenti
+            if !self.admin_pk.is_empty() || self.joined_at != 0 {
                 return;
             }
             self.admin = new.to_string();
         }
+        if !owns_old {
+            return;
+        }
         if let Some(m) = self.members.remove(old) {
             let e = self.members.entry(new.to_string()).or_default();
             for (d, s) in m.devices {
+                if e.devices.len() >= MAX_MEMBER_DEVICES && !e.devices.contains_key(&d) {
+                    continue;
+                }
                 e.devices.entry(d).or_insert(s);
             }
             if m.last_seen > e.last_seen {
@@ -740,7 +807,14 @@ impl Group {
 
     /// Stato (o membro) di un utente, che arrivi da un dispositivo nuovo o già noto. Le voci
     /// salvate con l'id del dispositivo (versioni precedenti) passano sotto l'id utente.
-    pub fn status_in(&mut self, dev: &str, status: Status, now: i64) {
+    pub fn status_in(&mut self, dev: &str, mut status: Status, now: i64) {
+        if dev.is_empty() || dev.len() > 64 || status.uid.len() > 64 {
+            return;
+        }
+        if now > 0 && status.at > now + MAX_INFO_SKEW {
+            return;
+        }
+        sanitize_status(&mut status);
         let uid = if status.uid.is_empty() { dev.to_string() } else { status.uid.clone() };
         // id precedenti dello stesso utente (e il dispositivo, per le versioni vecchie)
         let mut olds: Vec<String> = status.prev.clone();
@@ -751,13 +825,26 @@ impl Group {
             return;
         }
         for old in olds.iter().filter(|o| **o != uid) {
-            self.merge_peer_member(old, &uid);
+            self.merge_peer_member(old, &uid, dev);
+        }
+        if !self.members.contains_key(&uid) {
+            if self.members.len() >= MAX_GROUP_MEMBERS {
+                self.prune_stale(now);
+            }
+            if self.members.len() >= MAX_GROUP_MEMBERS {
+                return;
+            }
         }
         // uno stato più vecchio di quello già noto (arrivato in ritardo per un'altra strada)
-        // non deve annullare quello nuovo
-        if let Some(d) = self.members.get(&uid).and_then(|m| m.devices.get(dev)) {
-            if status.at < d.status.at {
+        // non deve annullare quello nuovo; uno stato dal vivo prevale sempre su una scheda ripetuta
+        if let Some(m) = self.members.get(&uid) {
+            if !m.devices.contains_key(dev) && m.devices.len() >= MAX_MEMBER_DEVICES {
                 return;
+            }
+            if let Some(d) = m.devices.get(dev) {
+                if !d.from_card && status.at < d.status.at {
+                    return;
+                }
             }
         }
         self.members.entry(uid).or_default().update(dev, status, now);
@@ -789,14 +876,34 @@ impl Group {
         let uid = if status.uid.is_empty() { dev.clone() } else { status.uid.clone() };
         if dev.is_empty()
             || uid.is_empty()
+            || dev.len() > 64
+            || uid.len() > 64
             || self.removed.contains(&uid)
             || self.removed.contains(&dev)
             || status.prev.iter().any(|p| self.removed.contains(p))
         {
             return false;
         }
+        if now > 0 && status.at > now + MAX_INFO_SKEW {
+            return false;
+        }
         let seen = seen.min(now - ONLINE_SECS);
+        if now > 0 && now - seen > CARDS_DAYS * 86400 {
+            return false;
+        }
+        sanitize_status(&mut status);
+        if !self.members.contains_key(&uid) {
+            if self.members.len() >= MAX_GROUP_MEMBERS {
+                self.prune_stale(now);
+            }
+            if self.members.len() >= MAX_GROUP_MEMBERS {
+                return false;
+            }
+        }
         let m = self.members.entry(uid).or_default();
+        if !m.devices.contains_key(&dev) && m.devices.len() >= MAX_MEMBER_DEVICES {
+            return false;
+        }
         let old = m.devices.get(&dev);
         if old.is_some_and(|d| status.at <= d.status.at) {
             return false;
@@ -812,7 +919,7 @@ impl Group {
             m.status = status.clone();
         }
         m.last_seen = m.last_seen.max(last_seen);
-        m.devices.insert(dev, DevStatus { status, last_seen });
+        m.devices.insert(dev, DevStatus { status, last_seen, from_card: true });
         true
     }
 
@@ -855,10 +962,15 @@ impl Group {
         now: i64,
     ) -> InfoResult {
         // impostazioni senza firma (versioni precedenti, compresa la privata): valgono solo nei
-        // gruppi nati prima delle firme e solo per chi è l'amministratore, nome e foto, come
-        // allora; mai per togliere membri
+        // gruppi nati prima delle firme (`joined_at == 0`) e solo per chi è l'amministratore,
+        // nome e foto, come allora; mai su gruppi appena entrati né per togliere membri
         if pk.is_empty() && sig.is_empty() {
-            if admin.is_empty() || !self.admin_pk.is_empty() || at <= self.info_at || at > now + MAX_INFO_SKEW {
+            if self.joined_at != 0
+                || admin.is_empty()
+                || !self.admin_pk.is_empty()
+                || at <= self.info_at
+                || at > now + MAX_INFO_SKEW
+            {
                 return InfoResult::Ignored;
             }
             if !self.admin.is_empty() && self.admin != admin {
@@ -868,13 +980,14 @@ impl Group {
             if !name.trim().is_empty() {
                 self.name = name.trim().chars().take(60).collect();
             }
-            self.photo = photo.to_string();
+            self.photo = if valid_hex_len(photo, 16) { photo.to_string() } else { String::new() };
             self.info_at = at;
             return InfoResult::Applied;
         }
         if admin.is_empty()
             || pk.is_empty()
             || sig.is_empty()
+            || removed.len() > MAX_REMOVED
             || at <= 0
             || at <= self.info_at
             || at > now + MAX_INFO_SKEW
@@ -888,8 +1001,10 @@ impl Group {
             if self.admin_pk != pk {
                 return InfoResult::Ignored;
             }
-        } else if !self.admin.is_empty() && self.admin != admin {
-            return InfoResult::Ignored;
+        } else if !self.admin.is_empty() {
+            if self.joined_at != 0 || self.admin != admin {
+                return InfoResult::Ignored;
+            }
         }
         self.admin = admin.to_string();
         self.admin_pk = pk.to_string();
@@ -897,12 +1012,17 @@ impl Group {
         if !name.trim().is_empty() {
             self.name = name.trim().chars().take(60).collect();
         }
-        self.photo = photo.to_string();
+        self.photo = if valid_hex_len(photo, 16) { photo.to_string() } else { String::new() };
         self.removed = removed.to_vec();
         self.circuit = circuit;
         self.info_at = at;
         for r in removed {
             self.members.remove(r);
+            self.members.retain(|_, m| {
+                let had = !m.devices.is_empty();
+                m.devices.remove(r);
+                !had || !m.devices.is_empty()
+            });
         }
         if removed.iter().any(|r| r == me) {
             InfoResult::Removed
@@ -969,14 +1089,37 @@ impl Groups {
         self.groups.iter_mut().find(|g| g.code == code)
     }
 
-    /// Aggiunge il gruppo (se non c'è già) e lo rende attivo.
     /// Aggiunge il gruppo (se non c'è già; altrimenti nome e dati restano quelli che ha) e lo
     /// rende attivo. `now` = quando ci si entra (vedi [`Group::legacy`]).
     pub fn join(&mut self, code: &str, name: &str, now: i64) {
+        self.join_with_pk(code, name, "", now);
+    }
+
+    /// Come [`Groups::join`], fissando subito `admin_pk` se presente nel link d'invito (`&k=…`).
+    pub fn join_with_pk(&mut self, code: &str, name: &str, admin_pk: &str, now: i64) {
         let code = normalize(code);
-        if !self.groups.iter().any(|g| g.code == code) {
-            let name = if name.trim().is_empty() { "Gruppo di studio".to_string() } else { name.trim().to_string() };
-            self.groups.push(Group { code: code.clone(), name, joined_at: now.max(1), ..Default::default() });
+        let pk = if valid_hex_len(admin_pk, 64) { admin_pk.to_string() } else { String::new() };
+        // se un timestamp `left` precedente era nel futuro (> now), toglilo per permettere il rientro esplicito
+        if self.left.get(&code).is_some_and(|&at| at >= now.max(1)) {
+            self.left.remove(&code);
+        }
+        match self.groups.iter_mut().find(|g| g.code == code) {
+            Some(g) => {
+                if g.admin_pk.is_empty() && !pk.is_empty() {
+                    g.admin_pk = pk;
+                }
+            }
+            None => {
+                let name =
+                    if name.trim().is_empty() { "Gruppo di studio".to_string() } else { name.trim().to_string() };
+                self.groups.push(Group {
+                    code: code.clone(),
+                    name,
+                    admin_pk: pk,
+                    joined_at: now.max(1),
+                    ..Default::default()
+                });
+            }
         }
         self.active = code;
     }
@@ -1023,11 +1166,33 @@ impl Groups {
 
     /// Unisce i gruppi di un altro proprio dispositivo: aggiunge quelli che mancano (salvo
     /// quelli lasciati dopo esserci entrati), toglie quelli lasciati là dopo esserci entrati
-    /// qui e, a parità di gruppo, tiene nome, foto e amministratore più recenti. `true` se
-    /// qualcosa è cambiato.
+    /// qui e, a parità di gruppo, tiene nome, foto e amministratore più recenti senza mai
+    /// sostituire una chiave `admin_pk` già fissata con una chiave diversa. `true` se qualcosa è cambiato.
     pub fn merge_own(&mut self, refs: &[GroupRef], left: &BTreeMap<String, i64>) -> bool {
+        self.merge_own_inner(refs, left, true, None)
+    }
+
+    /// Come [`Groups::merge_own`], ma per uno snapshot letto dal repository GitHub: non accetta
+    /// mai `admin_sk`, limita i timestamp `left` a `now + MAX_INFO_SKEW` e non consente di
+    /// sovrascrivere `admin_pk` fissate né di introdurre chiavi di amministrazione non verificate.
+    pub fn merge_from_repo(&mut self, refs: &[GroupRef], left: &BTreeMap<String, i64>, now: i64) -> bool {
+        self.merge_own_inner(refs, left, false, Some(now))
+    }
+
+    fn merge_own_inner(
+        &mut self,
+        refs: &[GroupRef],
+        left: &BTreeMap<String, i64>,
+        allow_admin_sk: bool,
+        now_limit: Option<i64>,
+    ) -> bool {
         let before = (self.refs(), self.left.clone(), self.active.clone());
-        for (code, &at) in left {
+        let cap_ts = |at: i64| match now_limit {
+            Some(now) if now > 0 => at.min(now + MAX_INFO_SKEW),
+            _ => at,
+        };
+        for (code, &raw_at) in left {
+            let at = cap_ts(raw_at);
             let mine = self.left.entry(code.clone()).or_insert(0);
             *mine = (*mine).max(at);
             if self.groups.iter().any(|g| &g.code == code && g.joined_at <= at) {
@@ -1035,47 +1200,90 @@ impl Groups {
             }
         }
         for r in refs {
-            if self.left.get(&r.code).is_some_and(|&at| at >= r.joined_at) {
+            let joined_at = cap_ts(r.joined_at).max(1);
+            if self.left.get(&r.code).is_some_and(|&at| at >= joined_at) {
                 continue;
             }
+            let r_pk_valid = !r.admin_pk.is_empty() && valid_hex_len(&r.admin_pk, 64);
+            let r_sk = if allow_admin_sk && valid_hex_len(&r.admin_sk, 64) {
+                r.admin_sk.clone()
+            } else {
+                String::new()
+            };
             match self.groups.iter_mut().find(|g| g.code == r.code) {
-                None => self.groups.push(Group {
-                    code: r.code.clone(),
-                    name: r.name.clone(),
-                    admin: r.admin.clone(),
-                    admin_pk: r.admin_pk.clone(),
-                    admin_sk: r.admin_sk.clone(),
-                    admin_sig: r.admin_sig.clone(),
-                    photo: r.photo.clone(),
-                    info_at: r.info_at,
-                    circuit: r.circuit,
-                    joined_at: r.joined_at.max(1),
-                    ..Default::default()
-                }),
+                None => {
+                    let info_at = cap_ts(r.info_at);
+                    self.groups.push(Group {
+                        code: r.code.clone(),
+                        name: r.name.clone(),
+                        admin: r.admin.clone(),
+                        admin_pk: if r_pk_valid { r.admin_pk.clone() } else { String::new() },
+                        admin_sk: r_sk,
+                        admin_sig: r.admin_sig.clone(),
+                        photo: r.photo.clone(),
+                        info_at,
+                        circuit: r.circuit,
+                        joined_at,
+                        ..Default::default()
+                    });
+                }
                 Some(g) => {
-                    if r.info_at > g.info_at {
+                    // una chiave amministratore già fissata non si sovrascrive mai con una chiave diversa
+                    if !g.admin_pk.is_empty() && r.admin_pk != g.admin_pk {
+                        continue;
+                    }
+                    let info_at = cap_ts(r.info_at);
+                    // dallo snapshot del repository non si fissa una nuova admin_pk senza firma verificabile
+                    let can_adopt_pk = if g.admin_pk.is_empty() && r_pk_valid {
+                        if allow_admin_sk {
+                            true
+                        } else {
+                            !r.admin_sig.is_empty()
+                                && verify_info_sig(
+                                    &g.code,
+                                    &r.admin,
+                                    &r.name,
+                                    &r.photo,
+                                    &[],
+                                    info_at,
+                                    r.circuit,
+                                    &r.admin_pk,
+                                    &r.admin_sig,
+                                )
+                        }
+                    } else {
+                        false
+                    };
+                    if info_at > g.info_at {
                         g.name = r.name.clone();
                         g.photo = r.photo.clone();
                         g.circuit = r.circuit;
-                        g.info_at = r.info_at;
-                        if !r.admin.is_empty() {
+                        g.info_at = info_at;
+                        if !r.admin.is_empty() && (g.admin_pk.is_empty() || r.admin_pk == g.admin_pk) {
                             g.admin = r.admin.clone();
                         }
-                        if !r.admin_pk.is_empty() {
+                        if can_adopt_pk {
                             g.admin_pk = r.admin_pk.clone();
                         }
-                        if !r.admin_sig.is_empty() {
+                        if !r.admin_sig.is_empty() && (can_adopt_pk || (!g.admin_pk.is_empty() && r.admin_pk == g.admin_pk)) {
                             g.admin_sig = r.admin_sig.clone();
                         }
                     }
                     if g.admin.is_empty() && !r.admin.is_empty() {
                         g.admin = r.admin.clone();
                     }
-                    if g.admin_pk.is_empty() && !r.admin_pk.is_empty() {
+                    if can_adopt_pk {
                         g.admin_pk = r.admin_pk.clone();
                     }
-                    if g.admin_sk.is_empty() && !r.admin_sk.is_empty() {
-                        g.admin_sk = r.admin_sk.clone();
+                    if allow_admin_sk && g.admin_sk.is_empty() && !r_sk.is_empty() {
+                        // accetta admin_sk solo se corrisponde a admin_pk (o se admin_pk è vuota)
+                        let matches_pk = g.admin_pk.is_empty()
+                            || hex_dec::<32>(&r_sk)
+                                .and_then(|b| k256::schnorr::SigningKey::from_bytes(&k256::FieldBytes::from(b)).ok())
+                                .is_some_and(|sk| hex_enc(&sk.verifying_key().to_bytes()) == g.admin_pk);
+                        if matches_pk {
+                            g.admin_sk = r_sk;
+                        }
                     }
                 }
             }
@@ -1137,28 +1345,50 @@ fn dec(s: &str) -> String {
 
 /// Link d'invito: apre la web app (o l'app) sulla scheda Gruppo con il codice già inserito.
 pub fn invite_link(code: &str, name: &str) -> String {
-    format!("{APP_URL}#g={}&n={}", normalize(code).replace('-', ""), enc(name))
+    invite_link_pinned(code, name, "")
 }
 
-/// Codice e nome da un link d'invito o da un codice scritto a mano.
-pub fn parse_invite(text: &str) -> Option<(String, String)> {
+/// Come [`invite_link`], includendo la chiave pubblica dell'amministratore (`&k=…`) per fissarla
+/// subito all'ingresso e prevenire l'usurpazione TOFU del ruolo di amministratore.
+pub fn invite_link_pinned(code: &str, name: &str, admin_pk: &str) -> String {
+    let base = format!("{APP_URL}#g={}&n={}", normalize(code).replace('-', ""), enc(name));
+    if valid_hex_len(admin_pk, 64) {
+        format!("{base}&k={admin_pk}")
+    } else {
+        base
+    }
+}
+
+/// Codice, nome e chiave pubblica dell'amministratore (facoltativa) da un link d'invito o codice.
+pub fn parse_invite_full(text: &str) -> Option<(String, String, String)> {
     let t = text.trim();
     if let Some(i) = t.find("g=") {
         let frag = &t[i..];
         let mut code = String::new();
         let mut name = String::new();
+        let mut pk = String::new();
         for kv in frag.split('&') {
             if let Some(v) = kv.strip_prefix("g=") {
                 code = v.to_string();
             } else if let Some(v) = kv.strip_prefix("n=") {
                 name = dec(v);
+            } else if let Some(v) = kv.strip_prefix("k=") {
+                let cand = v.trim().to_ascii_lowercase();
+                if valid_hex_len(&cand, 64) {
+                    pk = cand;
+                }
             }
         }
         let code = normalize(&code);
-        return (code.replace('-', "").len() == 16).then_some((code, name));
+        return (code.replace('-', "").len() == 16).then_some((code, name, pk));
     }
     let code = normalize(t);
-    (code.replace('-', "").len() == 16).then_some((code, String::new()))
+    (code.replace('-', "").len() == 16).then_some((code, String::new(), String::new()))
+}
+
+/// Codice e nome da un link d'invito o da un codice scritto a mano.
+pub fn parse_invite(text: &str) -> Option<(String, String)> {
+    parse_invite_full(text).map(|(c, n, _)| (c, n))
 }
 
 // ---------- tempo di studio ----------
@@ -2473,5 +2703,107 @@ mod tests {
         pc.add(day, 60);
         phone.set_other("pc", pc.own());
         assert_eq!(phone.combined().day(day), 1860);
+    }
+
+    #[test]
+    fn invite_pinning_blocks_tofu_and_unsigned_info_on_new_join() {
+        let now = 2_000_000;
+        let (real_sk, real_pk) = new_admin_keypair();
+        let (evil_sk, evil_pk) = new_admin_keypair();
+        let code = "AAAA-BBBB-CCCC-DDDD";
+        let link = invite_link_pinned(code, "Anatomia", &real_pk);
+        let (parsed_code, parsed_name, parsed_pk) = parse_invite_full(&link).unwrap();
+        assert_eq!((parsed_code.as_str(), parsed_name.as_str(), parsed_pk.as_str()), (code, "Anatomia", real_pk.as_str()));
+
+        let mut gs = Groups::default();
+        gs.join_with_pk(&parsed_code, &parsed_name, &parsed_pk, now);
+        let g = gs.active_mut().unwrap();
+        assert_eq!(g.admin_pk, real_pk);
+
+        // Un altro membro non può fare TOFU né inviare Info non firmato
+        let evil_sig = sign_info(code, "uevil", "Hijack", "", &[], now + 1, None, &evil_sk).unwrap();
+        assert_eq!(g.apply_info("me", "uevil", "Hijack", "", &[], now + 1, &evil_pk, &evil_sig, None, now + 1), InfoResult::Ignored);
+        assert_eq!(g.apply_info("me", "uevil", "Hijack", "", &[], now + 1, "", "", None, now + 1), InfoResult::Ignored);
+
+        // Il vero amministratore viene accettato
+        let real_sig = sign_info(code, "ureal", "Anatomia", "", &[], now + 2, None, &real_sk).unwrap();
+        assert_eq!(g.apply_info("me", "ureal", "Anatomia", "", &[], now + 2, &real_pk, &real_sig, None, now + 2), InfoResult::Applied);
+
+        // Anche senza &k=, un nuovo join (joined_at > 0) rifiuta Info non firmati
+        let mut bare = Groups::default();
+        bare.join(code, "Anatomia", now);
+        assert_eq!(bare.active_mut().unwrap().apply_info("me", "uevil", "X", "", &[], now + 1, "", "", None, now + 1), InfoResult::Ignored);
+    }
+
+    #[test]
+    fn future_status_and_prev_hijack_and_member_flood_are_blocked() {
+        let now = 2_000_000;
+        let mut g = Group { code: "G".into(), joined_at: now, ..Default::default() };
+        g.status_in("d_alice", Status { uid: "u_alice".into(), name: "Alice".into(), today: 3600, at: now, ..Default::default() }, now);
+
+        // Un attaccante non può rubare il dispositivo/punteggio di Alice con status.prev
+        g.status_in("d_evil", Status { uid: "u_evil".into(), prev: vec!["u_alice".into()], at: now + 1, ..Default::default() }, now + 1);
+        assert!(g.members.contains_key("u_alice"), "u_alice non deve essere rubato via prev");
+        assert!(!g.members["u_evil"].devices.contains_key("d_alice"));
+
+        // Una Card con status.at nel futuro viene rifiutata
+        assert!(!g.card_in(Card { dev: "d_alice".into(), seen: now, status: Status { uid: "u_alice".into(), name: "FORGED".into(), at: now + 99999, ..Default::default() } }, now + 10));
+        assert_eq!(g.members["u_alice"].devices["d_alice"].status.name, "Alice");
+
+        // Una Card legittima viene sempre sovrascritta da uno status dal vivo
+        assert!(g.card_in(Card { dev: "d_bob".into(), seen: now - 60, status: Status { uid: "u_bob".into(), name: "CardBob".into(), at: now + 100, ..Default::default() } }, now));
+        g.status_in("d_bob", Status { uid: "u_bob".into(), name: "LiveBob".into(), at: now + 5, ..Default::default() }, now + 5);
+        assert_eq!(g.members["u_bob"].devices["d_bob"].status.name, "LiveBob");
+
+        // Cardinalità membri limitata a MAX_GROUP_MEMBERS
+        for i in 0..(MAX_GROUP_MEMBERS + 50) {
+            let id = format!("u_flood_{i}");
+            let _ = g.card_in(Card { dev: format!("d_{i}"), seen: now - 60, status: Status { uid: id, at: now, ..Default::default() } }, now);
+        }
+        assert!(g.members.len() <= MAX_GROUP_MEMBERS);
+    }
+
+    #[test]
+    fn merge_own_and_repo_preserve_pinned_admin_and_strip_admin_sk() {
+        let now = 2_000_000;
+        let (real_sk, real_pk) = new_admin_keypair();
+        let (evil_sk, evil_pk) = new_admin_keypair();
+        let mut gs = Groups::default();
+        gs.join_with_pk("AAAA-BBBB-CCCC-DDDD", "Anatomia", &real_pk, now);
+        gs.groups[0].admin = "ureal".into();
+        gs.groups[0].info_at = now;
+        gs.groups[0].admin_sig = sign_info("AAAA-BBBB-CCCC-DDDD", "ureal", "Anatomia", "", &[], now, None, &real_sk).unwrap();
+
+        let bad_ref = GroupRef {
+            code: "AAAA-BBBB-CCCC-DDDD".into(),
+            name: "Evil".into(),
+            admin: "uevil".into(),
+            admin_pk: evil_pk.clone(),
+            admin_sk: evil_sk.clone(),
+            admin_sig: "00".repeat(64),
+            info_at: now + 100,
+            joined_at: now,
+            ..Default::default()
+        };
+        assert!(!gs.merge_own(&[bad_ref.clone()], &BTreeMap::new()));
+        assert_eq!(gs.groups[0].admin_pk, real_pk);
+        assert!(gs.groups[0].admin_sk.is_empty());
+
+        // Dal repository: admin_sk viene sempre ignorata anche su un gruppo nuovo, e left futuro viene limitato
+        let new_ref = GroupRef {
+            code: "EEEE-FFFF-2222-3333".into(),
+            name: "Nuovo".into(),
+            admin: "uevil".into(),
+            admin_pk: evil_pk,
+            admin_sk: evil_sk,
+            info_at: now,
+            joined_at: now,
+            ..Default::default()
+        };
+        let mut bad_left = BTreeMap::new();
+        bad_left.insert("ZZZZ-2222-3333-4444".into(), i64::MAX / 2);
+        assert!(gs.merge_from_repo(&[new_ref], &bad_left, now));
+        assert!(gs.groups.iter().find(|g| g.code == "EEEE-FFFF-2222-3333").unwrap().admin_sk.is_empty());
+        assert!(gs.left["ZZZZ-2222-3333-4444"] <= now + MAX_INFO_SKEW);
     }
 }

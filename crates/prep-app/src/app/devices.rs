@@ -161,12 +161,10 @@ impl Ctrl {
         };
         s.p2p_auto = st.get_p2p_auto();
         s.direct_only = st.get_p2p_direct_only();
-        // id delle versioni precedenti: si riprende da solo se un proprio gruppo lo conosce
-        let typed = if !password.is_empty() { password.clone() } else { s.p2p_password.clone() };
-        if !typed.is_empty() {
-            s.legacy_uid = prep_core::group::legacy_user_id(&s.username, &typed);
-        }
+        // non persistere mai digest SHA-256 veloci della password di sync (evita oracoli remoti nei gruppi)
+        s.legacy_uid.clear();
         s.p2p_password.clear();
+        st.set_p2p_password(ss(""));
         s.p2p_room_key = if s.p2p_auto { p2p::Room::encode_seed(&seed) } else { String::new() };
         let _ = self.store.save_settings(&s);
         let device = self.device_id();
@@ -442,16 +440,24 @@ impl Ctrl {
         for ev in events {
             match ev {
                 p2p::Event::Peer(_) => {}
-                p2p::Event::Profile { from, profile } => self.profile_in(from, profile),
-                p2p::Event::Group { from, status } => self.group_status_in(k, from, status),
-                // tra i propri dispositivi passano solo le richieste di foto
-                p2p::Event::GroupMsg { from, msg } if k != Sess::Group => {
+                p2p::Event::Profile { from, profile } if k == Sess::Sync => self.profile_in(from, profile),
+                p2p::Event::Profile { .. } => {}
+                p2p::Event::Group { from, status } if matches!(k, Sess::Group | Sess::Sync) => {
+                    self.group_status_in(k, from, status);
+                }
+                p2p::Event::Group { .. } => {}
+                // tra i propri dispositivi passano solo le richieste di foto; mai su Sess::Share
+                p2p::Event::GroupMsg { from, msg } if k == Sess::Sync => {
                     if let prep_core::group::GroupMsg::PhotoGet { hash } = msg {
                         self.photo_send(k, from, hash);
                     }
                 }
-                p2p::Event::GroupMsg { from, msg } => self.group_msg_in(from, msg),
-                p2p::Event::GroupPhoto { from, hash, bytes } => self.group_photo_in(from, hash, bytes),
+                p2p::Event::GroupMsg { from, msg } if k == Sess::Group => self.group_msg_in(from, msg),
+                p2p::Event::GroupMsg { .. } => {}
+                p2p::Event::GroupPhoto { from, hash, bytes } if matches!(k, Sess::Group | Sess::Sync) => {
+                    self.group_photo_in(from, hash, bytes);
+                }
+                p2p::Event::GroupPhoto { .. } => {}
                 p2p::Event::Joined(peer) => {
                     if k == Sess::Group {
                         // chi arriva riceve subito il nostro stato (con la mappa di calore) e le
