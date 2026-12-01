@@ -162,6 +162,11 @@ export component HomePage inherits Page {
     property <length> top-h: 196px;
     property <length> head-h: max(84px, root.top-h + sv.content-y);
     property <float> t: clamp(-sv.content-y / (root.top-h - 84px), 0, 1);
+    // fin dove si può scorrere (per le prove: «scrollend» del demo)
+    property <length> max-scroll: sv.content-height - sv.visible-height;
+    changed max-scroll => {
+        AppState.home-max-scroll = self.max-scroll;
+    }
 
     sv := Scroller {
         width: 100%;
@@ -449,7 +454,14 @@ export component HomePage inherits Page {
                                 }
                                 TouchArea {
                                     clicked => {
-                                        AppState.goals-train(g.topic);
+                                        // con un libro sull'argomento si sceglie come studiarlo
+                                        AppState.goals-play(g.topic, false);
+                                        if (AppState.gp-books.length == 0) {
+                                            AppState.goals-train(g.topic);
+                                        } else {
+                                            AppState.gp-open = true;
+                                            AppState.sheet-open = true;
+                                        }
                                     }
                                 }
                             }
@@ -643,7 +655,10 @@ export component HomePage inherits Page {
             }
 
             if AppState.ai-summary != "": Card {
-                VerticalLayout {
+                // altezza dal contenuto alla larghezza vera: senza, la colonna la contava più bassa
+                // (testi a capo misurati a un'altra larghezza) e la Home non scorreva fino in fondo
+                height: ail.preferred-height;
+                ail := VerticalLayout {
                     padding: 16px;
                     spacing: 8px;
                     HorizontalLayout {
@@ -668,17 +683,17 @@ export component HomePage inherits Page {
                     }
                     // in Home solo le prime priorità: il resto (piano giorno per giorno, note) nel
                     // foglio, che scorre (prima la scheda diventava lunghissima e si tagliava)
-                    for p in AppState.ai-top: Text {
-                        text: "• " + p;
+                    if AppState.ai-top != "": Text {
+                        text: AppState.ai-top;
                         wrap: word-wrap;
                         color: M3.on-surface-variant;
                         font-size: Type.body;
                     }
-                    if AppState.ai-priorities.length > 3 || AppState.ai-plan.length > 0 || AppState.ai-notes.length > 0: HorizontalLayout {
+                    if AppState.ai-more: HorizontalLayout {
                         alignment: start;
                         M3Button {
                             kind: 3;
-                            text: "Tutta la revisione" + (AppState.ai-plan.length > 0 ? " e il piano" : "") + " ›";
+                            text: "Tutta la revisione" + (AppState.ai-plan-text != "" ? " e il piano" : "") + " ›";
                             clicked => {
                                 AppState.ai-open = true;
                                 AppState.sheet-open = true;
@@ -1211,33 +1226,33 @@ export component HomePage inherits Page {
                     wrap: word-wrap;
                     color: M3.on-surface;
                 }
-                if AppState.ai-priorities.length > 0: Text {
+                if AppState.ai-prio-text != "": Text {
                     text: "Priorità";
                     font-weight: 700;
                     color: M3.primary;
                 }
-                for p in AppState.ai-priorities: Text {
-                    text: "• " + p;
+                if AppState.ai-prio-text != "": Text {
+                    text: AppState.ai-prio-text;
                     wrap: word-wrap;
                     color: M3.on-surface;
                 }
-                if AppState.ai-plan.length > 0: Text {
+                if AppState.ai-plan-text != "": Text {
                     text: "Piano";
                     font-weight: 700;
                     color: M3.primary;
                 }
-                for p in AppState.ai-plan: Text {
-                    text: "• " + p;
+                if AppState.ai-plan-text != "": Text {
+                    text: AppState.ai-plan-text;
                     wrap: word-wrap;
                     color: M3.on-surface;
                 }
-                if AppState.ai-notes.length > 0: Text {
+                if AppState.ai-notes-text != "": Text {
                     text: "Note per materia";
                     font-weight: 700;
                     color: M3.primary;
                 }
-                for p in AppState.ai-notes: Text {
-                    text: "• " + p;
+                if AppState.ai-notes-text != "": Text {
+                    text: AppState.ai-notes-text;
                     wrap: word-wrap;
                     color: M3.on-surface-variant;
                 }

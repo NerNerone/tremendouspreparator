@@ -145,6 +145,7 @@ pub fn maybe_run(ui: &AppWindow) {
                     };
                     st.invoke_goals_play(t.into(), false);
                     st.set_gp_open(true);
+                    st.set_sheet_open(true);
                 }
                 "offerbranch" => {
                     st.set_offer_branch_name("semestre-aperto".into());
@@ -240,6 +241,8 @@ pub fn maybe_run(ui: &AppWindow) {
                 "focusapp" => st.invoke_focus_toggle(arg.into()),
                 "focusmin" => st.invoke_focus_set_minutes(arg.parse().unwrap_or(50)),
                 "focusstart" => st.invoke_focus_start(),
+                "scrollend" => st.set_home_scroll(-st.get_home_max_scroll()),
+                "scrollback" => st.set_home_scroll(st.get_home_scroll() + arg.parse::<f32>().unwrap_or(0.0)),
                 "aiopen" => {
                     st.set_ai_open(true);
                     st.set_sheet_open(true);

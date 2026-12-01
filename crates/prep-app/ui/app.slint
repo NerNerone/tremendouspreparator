@@ -12,6 +12,7 @@ import { NavItem, M3Button, Scroller, FabMenu, SessionBar, WavyProgress, Icon, O
 import { CropDialog } from "crop.slint";
 import { FocusPill } from "focuspill.slint";
 import { FocusDock, FocusDockSheet } from "focusdock.slint";
+import { StudyChoiceSheet } from "choice.slint";
 import { HomePage, StudyPage, UnitPage, QuizPage, ResultsPage, CardsPage, DecksPage, QuizHubPage, SettingsPage, ReaderPage, FeedbackPage, GoalsPage, ToolPage, GroupPage, ContentsPage, PdfToolsPage, CreatorPage, SimLogPage, TuPage, BesideMaterial } from "pages.slint";
 
 export { AppState, M3, FocusPill }
@@ -210,7 +211,8 @@ export component AppWindow inherits Window {
                     width: parent.width - 16px;
                     y: parent.height - self.height - 8px;
                 }
-                if root.show-dock: FocusDock {
+                // un foglio aperto sta sopra a tutto: la plancia si nasconde finché resta aperto
+                if root.show-dock && !AppState.sheet-open: FocusDock {
                     x: 8px;
                     width: parent.width - 16px;
                     y: parent.height - self.height - 8px - (root.show-bar ? 72px : 0px);
@@ -223,6 +225,11 @@ export component AppWindow inherits Window {
                     race: AppState.page == 13;
                 }
                 if root.show-dock: FocusDockSheet {
+                    width: parent.width;
+                    height: parent.height;
+                }
+                // «Come vuoi studiarlo?» dal ▶ di un obiettivo, da qualunque pagina
+                StudyChoiceSheet {
                     width: parent.width;
                     height: parent.height;
                 }

@@ -940,9 +940,11 @@ impl Ctrl {
                         ss(if p.reason.is_empty() { name } else { format!("{name}: {}", p.reason) })
                     })
                     .collect();
-                st.set_ai_top(model(pr.iter().take(3).cloned().collect()));
-                st.set_ai_priorities(model(pr));
-                st.set_ai_plan(model(a.plan.iter().map(ss).collect()));
+                let bullets = |v: &[String]| v.iter().map(|p| format!("• {p}")).collect::<Vec<_>>().join("\n\n");
+                let prs: Vec<String> = pr.iter().map(|p| p.to_string()).collect();
+                st.set_ai_top(ss(bullets(&prs[..prs.len().min(3)])));
+                st.set_ai_prio_text(ss(bullets(&prs)));
+                st.set_ai_plan_text(ss(bullets(&a.plan)));
                 // note per materia e per unità, con il nome davanti
                 let mut notes: Vec<SharedString> = Vec::new();
                 for s in &self.content.syllabus().subjects {
@@ -955,7 +957,10 @@ impl Ctrl {
                         }
                     }
                 }
-                st.set_ai_notes(model(notes));
+                let notes: Vec<String> = notes.iter().map(|n| n.to_string()).collect();
+                st.set_ai_notes_text(ss(bullets(&notes)));
+                st.set_ai_more(prs.len() > 3 || !a.plan.is_empty() || !notes.is_empty());
+                st.set_ai_priorities(model(pr));
                 let local = a.generated_at.with_timezone(&chrono::Local);
                 let by = if a.generated_by.trim().is_empty() {
                     String::new()
@@ -966,10 +971,12 @@ impl Ctrl {
             }
             None => {
                 st.set_ai_summary(ss(""));
-                st.set_ai_top(model(vec![]));
+                st.set_ai_top(ss(""));
+                st.set_ai_more(false);
                 st.set_ai_priorities(model(vec![]));
-                st.set_ai_plan(model(vec![]));
-                st.set_ai_notes(model(vec![]));
+                st.set_ai_prio_text(ss(""));
+                st.set_ai_plan_text(ss(""));
+                st.set_ai_notes_text(ss(""));
                 st.set_ai_when(ss(""));
             }
         }

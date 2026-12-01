@@ -5,7 +5,9 @@ l'aggiornamento che lo porta.
 
 ## 1 dicembre 2026
 
-- Home: la Revisione AI mostra il riassunto e le prime priorità; «Tutta la revisione e il piano» apre il resto (priorità, piano giorno per giorno, note per materia) in un foglio che scorre fino in fondo. Prima, con il testo grande del telefono, la scheda si tagliava.
+- Home: la Revisione AI mostra il riassunto e le prime priorità; «Tutta la revisione e il piano» apre il resto (priorità, piano giorno per giorno, note per materia) in un foglio. Con il testo grande del telefono la Home non arrivava in fondo: ora sì.
+- Piano di oggi in Home: ▶ chiede come studiare l'argomento (sezione del libro, quiz o flashcard), come in Obiettivi.
+- Concentrazione: con un foglio aperto la plancia si nasconde; il tempo con le ore sta dentro il cerchio.
 - Quiz e flashcard con le figure: una domanda può mostrare un grafico o uno schema sotto il testo, una flashcard sul fronte o sul retro (file SVG del pacchetto, anche le figure dei libri). «Controlla» segnala le figure mancanti.
 - Tu › Opzioni: i quattro riquadri hanno la stessa altezza.
 - Concentrazione: una sola plancia sopra la barra in basso, su tutte le schede, con il tempo che manca, «Pit» e il tasto rosso per terminare. In Squadra la pista resta intera (prima la scheda della concentrazione ne copriva metà) e i pulsanti non coprono più «Esci da questo gruppo». Toccando la plancia: app permesse, +15 minuti, termina.

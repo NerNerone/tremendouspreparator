@@ -572,6 +572,7 @@ export global AppState {
     callback goals-search(string);
     // scorrimento della Home (l'intestazione si comprime)
     in-out property <length> home-scroll;
+    in-out property <length> home-max-scroll;
     /// la barra ondulata della Home ha già fatto l'animazione d'ingresso in questa sessione
     in-out property <bool> home-intro-done;
     /// Obiettivi: riquadro espanso dal tocco ("g:<topic>" o "r:<topic>"), mostra Studia / Allenati / Ripassa
@@ -583,9 +584,13 @@ export global AppState {
     in property <string> ai-summary;
     in property <[string]> ai-priorities;
     // revisione AI completa (foglio «Tutta la revisione»): piano giorno per giorno, note, data
-    in property <[string]> ai-top;
-    in property <[string]> ai-plan;
-    in property <[string]> ai-notes;
+    // ogni sezione è un testo solo (righe «• …» separate da righe vuote): i testi a capo creati
+    // da un `for` venivano misurati troppo bassi e la Home si tagliava
+    in property <string> ai-top;
+    in property <bool> ai-more;
+    in property <string> ai-prio-text;
+    in property <string> ai-plan-text;
+    in property <string> ai-notes-text;
     in property <string> ai-when;
     in-out property <bool> ai-open;
     in property <string> sync-status;
