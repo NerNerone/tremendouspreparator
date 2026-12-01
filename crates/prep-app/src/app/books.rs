@@ -57,11 +57,15 @@ impl Ctrl {
     // ---------- libri ----------
 
     pub(super) fn read_book_bytes(&self, path: &str) -> Option<Vec<u8>> {
+        if !prep_core::pack::in_pack(path) {
+            return None;
+        }
         if let Some(b) = self.store.read_mirror(path) {
             return Some(b);
         }
-        if cfg!(all(not(target_os = "android"), not(target_arch = "wasm32"))) {
-            // sviluppo desktop: legge dal checkout del repository
+        #[cfg(all(debug_assertions, not(target_os = "android"), not(target_arch = "wasm32")))]
+        {
+            // solo sviluppo desktop: legge dal checkout del repository (comunque confinato da in_pack)
             if let Ok(b) = vfs::read(std::path::Path::new(path)) {
                 return Some(b);
             }
@@ -214,8 +218,11 @@ impl Ctrl {
                 continue;
             }
             if let Block::Figure { alt, src } = b {
-                // figura del libro: SVG a colori su fondo chiaro (si legge anche col tema scuro)
-                let img = self.read_book_bytes(src).and_then(|svg| slint::Image::load_from_svg_data(&svg).ok());
+                // figura del libro: SVG a colori su fondo chiaro (blocca <image href> esterni verso file locali)
+                let img = self
+                    .read_book_bytes(src)
+                    .filter(|svg| prep_core::contents::safe_svg(svg))
+                    .and_then(|svg| slint::Image::load_from_svg_data(&svg).ok());
                 blocks.push(BlockVM {
                     kind: if img.is_some() { 12 } else { 7 },
                     text: ss(alt),
@@ -230,6 +237,7 @@ impl Ctrl {
             if let Block::Math(tex) = b {
                 let img = self
                     .read_book_bytes(&latex::math_path(tex))
+                    .filter(|svg| prep_core::contents::safe_svg(svg))
                     .and_then(|svg| slint::Image::load_from_svg_data(&svg).ok());
                 blocks.push(BlockVM {
                     kind: if img.is_some() { 10 } else { 11 },

@@ -493,12 +493,37 @@ pub fn option_notes(text: &str, options: &[String]) -> (String, Vec<String>) {
         let by_text = options
             .iter()
             .enumerate()
-            .filter(|(_, o)| !norm(o).is_empty() && norm(rest).starts_with(&norm(o)))
-            .max_by_key(|(_, o)| o.len());
+            .filter_map(|(k, o)| {
+                let on = norm(o);
+                if on.is_empty() {
+                    return None;
+                }
+                let rt = rest.trim();
+                let mut matched = String::new();
+                let mut cut = 0usize;
+                for (idx, ch) in rt.char_indices() {
+                    if matched.len() >= on.len() {
+                        cut = idx;
+                        break;
+                    }
+                    for lc in ch.to_lowercase() {
+                        matched.push(lc);
+                    }
+                    cut = idx + ch.len_utf8();
+                }
+                if matched != on {
+                    return None;
+                }
+                let tail = rt.get(cut..)?;
+                // richiedi un separatore (o fine riga) dopo l'opzione, evitando falsi match su prefissi di parola
+                let boundary = tail.is_empty()
+                    || tail.starts_with(['.', ':', ';', ' ', '—', '–', '-']);
+                boundary.then_some((k, o.len(), tail))
+            })
+            .max_by_key(|(_, len, _)| *len);
         let (k, reason) = match by_text {
-            Some((k, o)) => {
-                let r =
-                    rest.trim()[o.trim().len().min(rest.trim().len())..].trim_start_matches([':', ' ', '—', '–', '-']);
+            Some((k, _, tail)) => {
+                let r = tail.trim_start_matches(['.', ':', ';', ' ', '—', '–', '-']);
                 (k, r.trim().to_string())
             }
             None => ((c[1].as_bytes()[0] - b'A') as usize, rest.trim().to_string()),
@@ -585,5 +610,14 @@ mod shuffle_tests {
         assert_eq!(source_group("libro:books/chimica/manuale/02-nomenclatura.md#2.2"), "Libro chimica/manuale");
         assert_eq!(source_group("seed"), "Domande di base");
         assert_eq!(source_group(""), "Senza fonte");
+    }
+
+    #[test]
+    fn option_notes_utf8_boundary_does_not_panic() {
+        let opts: Vec<String> = ["a.", "b", "c", "d", "e"].iter().map(|s| s.to_string()).collect();
+        let (_, notes) = option_notes("• A) aè: spiegazione", &opts);
+        assert_eq!(notes[0], "aè: spiegazione");
+        let (_, notes2) = option_notes("• A) a.: ok", &opts);
+        assert_eq!(notes2[0], "ok");
     }
 }

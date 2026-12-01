@@ -243,8 +243,11 @@ fn write_atomic(p: &Path, bytes: &[u8]) -> io::Result<()> {
     write_atomic_mode(p, bytes, false)
 }
 
-fn safe_rel(path: &str) -> bool {
-    !path.is_empty() && !path.starts_with('/') && !path.split('/').any(|s| s == ".." || s.is_empty())
+pub fn safe_rel(path: &str) -> bool {
+    !path.is_empty()
+        && !path.starts_with('/')
+        && !path.contains(['\\', ':', '\0'])
+        && !path.split('/').any(|s| s == ".." || s == "." || s.is_empty())
 }
 
 impl Store {

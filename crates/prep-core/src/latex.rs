@@ -230,10 +230,12 @@ fn symbol(name: &str) -> Option<&'static str> {
     })
 }
 
+const MAX_LATEX_DEPTH: usize = 32;
+
 struct P<'a> {
-    c: Vec<char>,
+    c: &'a [char],
     i: usize,
-    _s: &'a str,
+    depth: usize,
 }
 
 impl<'a> P<'a> {
@@ -264,9 +266,15 @@ impl<'a> P<'a> {
                     }
                     self.i += 1;
                 }
-                let inner: String = self.c[start..self.i].iter().collect();
-                self.i += 1;
-                convert(&inner)
+                let end = self.i;
+                if self.i < self.c.len() {
+                    self.i += 1;
+                }
+                if self.depth >= MAX_LATEX_DEPTH {
+                    self.c[start..end].iter().collect()
+                } else {
+                    convert_slice(&self.c[start..end], self.depth + 1)
+                }
             }
             Some('\\') => {
                 let start = self.i;
@@ -274,11 +282,14 @@ impl<'a> P<'a> {
                 while self.peek().is_some_and(|c| c.is_ascii_alphabetic()) {
                     self.i += 1;
                 }
-                if self.i == start + 1 {
+                if self.i == start + 1 && self.i < self.c.len() {
                     self.i += 1;
                 }
-                let s: String = self.c[start..self.i].iter().collect();
-                convert(&s)
+                if self.depth >= MAX_LATEX_DEPTH {
+                    self.c[start..self.i].iter().collect()
+                } else {
+                    convert_slice(&self.c[start..self.i], self.depth + 1)
+                }
             }
             Some(ch) => {
                 self.i += 1;
@@ -318,8 +329,11 @@ impl<'a> P<'a> {
             }
             self.i += 1;
         }
-        let inner: String = self.c[start..self.i].iter().collect();
-        self.i += 1;
+        let end = self.i;
+        if self.i < self.c.len() {
+            self.i += 1;
+        }
+        let inner: String = self.c[start..end].iter().collect();
         inner.replace("\\,", "\u{2009}").replace("\\%", "%").replace("\\ ", " ")
     }
 }
@@ -349,7 +363,15 @@ fn script(s: &str, up: bool) -> String {
 
 /// Converte un frammento LaTeX (senza i `$`).
 pub fn convert(tex: &str) -> String {
-    let mut p = P { c: tex.chars().collect(), i: 0, _s: tex };
+    let chars: Vec<char> = tex.chars().collect();
+    convert_slice(&chars, 0)
+}
+
+fn convert_slice(chars: &[char], depth: usize) -> String {
+    if depth >= MAX_LATEX_DEPTH {
+        return chars.iter().collect();
+    }
+    let mut p = P { c: chars, i: 0, depth };
     let mut out = String::new();
     while let Some(ch) = p.peek() {
         match ch {
@@ -562,5 +584,16 @@ mod tests {
     fn inline_text() {
         assert_eq!(render_inline(r"La massa $m = 2\text{ kg}$ costa \$5"), "La massa m = 2 kg costa $5");
         assert_eq!(render_inline("nessuna formula"), "nessuna formula");
+    }
+
+    #[test]
+    fn trailing_backslash_and_deep_nesting_do_not_panic() {
+        let _ = convert(r"^\");
+        let _ = convert(r"_\");
+        let _ = render_inline(r"${^\}$");
+        let deep = format!("{}{}{}", "{".repeat(500), "x", "}".repeat(500));
+        let _ = convert(&deep);
+        let deep_frac = format!("{}{}{}", r"\frac{1}{".repeat(200), "x", "}".repeat(200));
+        let _ = convert(&deep_frac);
     }
 }

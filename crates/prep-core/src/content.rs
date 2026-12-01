@@ -25,6 +25,11 @@ pub struct Content {
     pub warnings: Vec<String>,
 }
 
+/// Limiti massimi per contenuto caricato da un pacchetto (previene amplificazione di memoria in heap).
+pub const MAX_QUESTIONS: usize = 50_000;
+pub const MAX_CARDS: usize = 50_000;
+pub const MAX_TOOLS: usize = 256;
+
 impl Content {
     /// `files`: coppie (percorso relativo al repo, testo JSON). Riconosce
     /// `content/syllabus.json`, `content/questions/**.json`, `content/flashcards/**.json`,
@@ -36,6 +41,7 @@ impl Content {
         let mut c = Content::default();
         let mut files: Vec<(&str, &str)> = files.into_iter().collect();
         files.sort_by(|a, b| a.0.cmp(b.0));
+        let mut tool_index: HashMap<String, usize> = HashMap::new();
         for (path, text) in files {
             if !path.ends_with(".json") {
                 continue;
@@ -52,19 +58,37 @@ impl Content {
                 }
             } else if path.starts_with("content/questions/") {
                 match serde_json::from_str::<QuestionFile>(text) {
-                    Ok(f) => c.questions.extend(f.questions),
+                    Ok(f) => {
+                        let rem = MAX_QUESTIONS.saturating_sub(c.questions.len());
+                        if f.questions.len() > rem {
+                            c.warnings.push(format!("{path}: superato il limite di {MAX_QUESTIONS} domande"));
+                        }
+                        c.questions.extend(f.questions.into_iter().take(rem));
+                    }
                     Err(e) => c.warnings.push(format!("{path}: {e}")),
                 }
             } else if path.starts_with("content/flashcards/") {
                 match serde_json::from_str::<FlashcardFile>(text) {
-                    Ok(f) => c.cards.extend(f.cards),
+                    Ok(f) => {
+                        let rem = MAX_CARDS.saturating_sub(c.cards.len());
+                        if f.cards.len() > rem {
+                            c.warnings.push(format!("{path}: superato il limite di {MAX_CARDS} flashcard"));
+                        }
+                        c.cards.extend(f.cards.into_iter().take(rem));
+                    }
                     Err(e) => c.warnings.push(format!("{path}: {e}")),
                 }
             } else if path.starts_with("content/tools/") {
                 let t = crate::tools::from_files([(path, text)], &mut c.warnings);
                 for t in t {
-                    c.tools.retain(|x| x.id != t.id);
-                    c.tools.push(t);
+                    if let Some(&i) = tool_index.get(&t.id) {
+                        c.tools[i] = t;
+                    } else if c.tools.len() < MAX_TOOLS {
+                        tool_index.insert(t.id.clone(), c.tools.len());
+                        c.tools.push(t);
+                    } else {
+                        c.warnings.push(format!("{path}: superato il limite di {MAX_TOOLS} strumenti"));
+                    }
                 }
             }
         }

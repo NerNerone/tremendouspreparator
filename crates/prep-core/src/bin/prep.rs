@@ -131,7 +131,16 @@ fn main() {
             }
         }
         "check" => {
-            let r = prep_core::quality::check(&content, &|p| fs::read_to_string(root.join(p)).ok());
+            let r = prep_core::quality::check(&content, &|p| {
+                if !prep_core::pack::in_pack(p) {
+                    return None;
+                }
+                let full = root.join(p);
+                if fs::symlink_metadata(&full).is_ok_and(|m| m.file_type().is_symlink()) {
+                    return None;
+                }
+                fs::read_to_string(full).ok()
+            });
             for (title, list) in [("ERRORI", &r.errors), ("AVVISI", &r.warnings), ("CONSIGLI", &r.tips)] {
                 if !list.is_empty() {
                     println!("{title} ({})", list.len());
@@ -151,11 +160,24 @@ fn main() {
                 std::process::exit(1);
             }
             let mut warnings = content.warnings.clone();
+            let read_book_checked = |rel: &str| -> Option<String> {
+                if !prep_core::pack::in_pack(rel) {
+                    return None;
+                }
+                let mut cur = root.to_path_buf();
+                for seg in rel.split('/') {
+                    cur.push(seg);
+                    if fs::symlink_metadata(&cur).is_ok_and(|m| m.file_type().is_symlink()) {
+                        return None;
+                    }
+                }
+                fs::read_to_string(cur).ok()
+            };
             // rimandi ai libri: file esistente e sezione/pagina trovata
             for b in &content.books {
                 for ch in &b.chapters {
-                    let Ok(md) = fs::read_to_string(root.join(&ch.file)) else {
-                        warnings.push(format!("libro {}: file mancante {}", b.id, ch.file));
+                    let Some(md) = read_book_checked(&ch.file) else {
+                        warnings.push(format!("libro {}: file mancante o percorso non ammesso {}", b.id, ch.file));
                         continue;
                     };
                     let secs = prep_core::markdown::sections(&prep_core::markdown::parse(&md));
@@ -198,9 +220,9 @@ fn main() {
                 let Some(r) = content.resolve_ref(Some(r), "") else {
                     continue;
                 };
-                match fs::read_to_string(root.join(&r.file)) {
-                    Err(_) => warnings.push(format!("{id}: file del libro mancante {}", r.file)),
-                    Ok(md) => {
+                match read_book_checked(&r.file) {
+                    None => warnings.push(format!("{id}: file del libro mancante o percorso non ammesso {}", r.file)),
+                    Some(md) => {
                         let secs = prep_core::markdown::sections(&prep_core::markdown::parse(&md));
                         if (!r.section.is_empty() || r.page.is_some())
                             && prep_core::markdown::find_section(&secs, &r.section, r.page).is_none()
