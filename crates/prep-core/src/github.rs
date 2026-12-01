@@ -522,6 +522,94 @@ pub fn version_code(version: &str) -> Option<u32> {
     Some(1 << 24 | (a as u32) << 16 | (b as u32) << 8 | c as u32)
 }
 
+/// Manifest firmato di una release (`UPDATE_MANIFEST.json`): lega versione, canale
+/// (`stable` o `beta`) e digest SHA-256 di ogni pacchetto allegato alla chiave del progetto.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ReleaseManifest {
+    pub version: String,
+    pub channel: String,
+    pub assets: std::collections::BTreeMap<String, String>,
+}
+
+fn release_manifest_digest(manifest_bytes: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(b"tp-release-manifest-v1\0");
+    h.update(manifest_bytes);
+    h.finalize().into()
+}
+
+fn decode_hex_fixed<const N: usize>(s: &str) -> Option<[u8; N]> {
+    let s = s.trim();
+    if s.len() != N * 2 {
+        return None;
+    }
+    let mut out = [0u8; N];
+    for (i, chunk) in s.as_bytes().chunks_exact(2).enumerate() {
+        let hi = (chunk[0] as char).to_digit(16)? as u8;
+        let lo = (chunk[1] as char).to_digit(16)? as u8;
+        out[i] = (hi << 4) | lo;
+    }
+    Some(out)
+}
+
+fn encode_hex(bytes: &[u8]) -> String {
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        use std::fmt::Write;
+        let _ = write!(s, "{b:02x}");
+    }
+    s
+}
+
+/// Genera una nuova coppia di chiavi BIP-340 Schnorr `(sk_hex, pk_hex)` per la firma delle release.
+pub fn keygen_release() -> (String, String) {
+    crate::group::new_admin_keypair()
+}
+
+/// Firma i byte di `UPDATE_MANIFEST.json` con la chiave privata di rilascio (64 hex).
+pub fn sign_release_manifest(manifest_bytes: &[u8], sk_hex: &str) -> Option<String> {
+    let sk_bytes = decode_hex_fixed::<32>(sk_hex)?;
+    let sk = k256::schnorr::SigningKey::from_bytes(&k256::FieldBytes::from(sk_bytes)).ok()?;
+    let mut aux = [0u8; 32];
+    getrandom::getrandom(&mut aux).ok()?;
+    let digest = release_manifest_digest(manifest_bytes);
+    let sig = sk.sign_raw(&digest, &aux).ok()?;
+    Some(encode_hex(&sig.to_bytes()))
+}
+
+/// Verifica la firma BIP-340 Schnorr di `UPDATE_MANIFEST.json` rispetto alla chiave pubblica
+/// pinnata (`pk_hex`, 64 hex) e restituisce il manifest validato.
+pub fn verify_release_manifest(
+    manifest_bytes: &[u8],
+    sig_hex: &str,
+    pk_hex: &str,
+) -> Result<ReleaseManifest, String> {
+    use k256::schnorr::signature::hazmat::PrehashVerifier;
+    let pk_bytes = decode_hex_fixed::<32>(pk_hex)
+        .ok_or_else(|| "chiave pubblica di rilascio non valida".to_string())?;
+    let sig_bytes = decode_hex_fixed::<64>(sig_hex)
+        .ok_or_else(|| "firma del manifest non valida".to_string())?;
+    let vk = k256::schnorr::VerifyingKey::from_bytes(&k256::FieldBytes::from(pk_bytes))
+        .map_err(|_| "chiave pubblica di rilascio non valida".to_string())?;
+    let sig = k256::schnorr::Signature::try_from(sig_bytes.as_slice())
+        .map_err(|_| "firma del manifest non valida".to_string())?;
+    let digest = release_manifest_digest(manifest_bytes);
+    vk.verify_prehash(&digest, &sig)
+        .map_err(|_| "firma crittografica del manifest non valida".to_string())?;
+    let m: ReleaseManifest =
+        serde_json::from_slice(manifest_bytes).map_err(|e| format!("manifest di rilascio non leggibile: {e}"))?;
+    if m.version.trim().is_empty() || (m.channel != "stable" && m.channel != "beta") {
+        return Err("manifest di rilascio incompleto o canale non valido".into());
+    }
+    if m.assets.is_empty()
+        || m.assets.values().any(|h| h.len() != 64 || !h.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return Err("manifest di rilascio con digest non validi".into());
+    }
+    Ok(m)
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn short(s: &str) -> String {
     let msg = serde_json::from_str::<serde_json::Value>(s)
@@ -555,5 +643,24 @@ mod tests {
     #[test]
     fn path_encoding() {
         assert_eq!(super::enc_path("progress/a b.json"), "progress/a%20b.json");
+    }
+
+    #[test]
+    fn release_manifest_sign_and_verify() {
+        use super::*;
+        let (sk, pk) = keygen_release();
+        let (_, other_pk) = keygen_release();
+        let mut assets = std::collections::BTreeMap::new();
+        assets.insert("TremendousPreparator-x86_64.flatpak".into(), "a".repeat(64));
+        let m = ReleaseManifest { version: "0.3.0".into(), channel: "stable".into(), assets };
+        let bytes = serde_json::to_vec_pretty(&m).unwrap();
+        let sig = sign_release_manifest(&bytes, &sk).unwrap();
+        assert_eq!(verify_release_manifest(&bytes, &sig, &pk).unwrap(), m);
+        // chiave pubblica sbagliata rifiutata
+        assert!(verify_release_manifest(&bytes, &sig, &other_pk).is_err());
+        // manomissione rifiutata
+        let mut tampered = bytes.clone();
+        tampered[0] ^= 0x01;
+        assert!(verify_release_manifest(&tampered, &sig, &pk).is_err());
     }
 }

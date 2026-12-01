@@ -65,7 +65,7 @@ jobs:
           if [ -n "$EXTRA" ]; then
             read -r -a extra_tags <<< "$EXTRA"
             for t in "${extra_tags[@]}"; do
-              [[ "$t" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "tag non valido: $t"; exit 1; }
+              [[ "$t" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$t" != *".."* ]] || { echo "tag non valido: $t"; exit 1; }
               del "$t"
             done
           fi

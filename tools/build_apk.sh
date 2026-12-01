@@ -35,12 +35,12 @@ mkdir -p "$W/classes" "$W/dex" "$W/apk"
 
 # cargo-apk firma sempre il suo APK intermedio: gli basta una chiave usa e getta
 TMP_PASS="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
-keytool -genkeypair -keystore "$W/tmp.jks" -storepass "$TMP_PASS" -keypass "$TMP_PASS" -alias tmp \
-  -keyalg RSA -keysize 2048 -validity 1 -dname "CN=tmp" >/dev/null 2>&1
+(umask 077; keytool -genkeypair -keystore "$W/tmp.jks" -storepass "$TMP_PASS" -keypass "$TMP_PASS" -alias tmp \
+  -keyalg RSA -keysize 2048 -validity 1 -dname "CN=tmp" >/dev/null 2>&1)
 (
   cd "$ROOT/crates/prep-app"
   CARGO_APK_RELEASE_KEYSTORE="$W/tmp.jks" CARGO_APK_RELEASE_KEYSTORE_PASSWORD="$TMP_PASS" \
-    cargo apk build --release --lib
+    cargo apk build --locked --release --lib
 )
 B="${CARGO_TARGET_DIR:-$ROOT/target}/release/apk"
 

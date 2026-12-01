@@ -107,8 +107,53 @@ fn main() {
         }
         return;
     }
-    let content = load_content(&root);
     let opt = |k: &str| args.iter().find_map(|a| a.strip_prefix(&format!("--{k}=")).map(|s| s.to_string()));
+    if cmd == "keygen-release" {
+        let (sk, pk) = prep_core::github::keygen_release();
+        println!("UPDATE_SIGNING_KEY={sk}");
+        println!("TP_UPDATE_PUBKEY={pk}");
+        return;
+    }
+    if cmd == "sign-release" {
+        let version = opt("version").unwrap_or_default();
+        let channel = opt("channel").unwrap_or_default();
+        let sums_path = opt("sums").unwrap_or_else(|| "SHA256SUMS".into());
+        let out_path = opt("out").unwrap_or_else(|| "UPDATE_MANIFEST.json".into());
+        let sig_path = opt("sig").unwrap_or_else(|| "UPDATE_MANIFEST.sig".into());
+        let sk = std::env::var("UPDATE_SIGNING_KEY").unwrap_or_default();
+        if version.trim().is_empty() || (channel != "stable" && channel != "beta") || sk.trim().is_empty() {
+            eprintln!("ERRORE: servono --version=V --channel=stable|beta e la variabile d'ambiente UPDATE_SIGNING_KEY");
+            std::process::exit(1);
+        }
+        let sums = fs::read_to_string(&sums_path).unwrap_or_else(|e| {
+            eprintln!("ERRORE lettura {sums_path}: {e}");
+            std::process::exit(1);
+        });
+        let mut assets = std::collections::BTreeMap::new();
+        for line in sums.lines() {
+            let mut parts = line.split_whitespace();
+            let (Some(sum), Some(file)) = (parts.next(), parts.next()) else { continue };
+            let file = file.trim_start_matches('*');
+            if sum.len() == 64 && sum.bytes().all(|b| b.is_ascii_hexdigit()) && !file.is_empty() {
+                assets.insert(file.to_string(), sum.to_ascii_lowercase());
+            }
+        }
+        if assets.is_empty() {
+            eprintln!("ERRORE: nessun asset valido trovato in {sums_path}");
+            std::process::exit(1);
+        }
+        let manifest = prep_core::github::ReleaseManifest { version, channel, assets };
+        let bytes = serde_json::to_vec_pretty(&manifest).expect("serializzazione manifest");
+        let sig = prep_core::github::sign_release_manifest(&bytes, &sk).unwrap_or_else(|| {
+            eprintln!("ERRORE: chiave UPDATE_SIGNING_KEY non valida (attesi 64 caratteri hex)");
+            std::process::exit(1);
+        });
+        fs::write(&out_path, &bytes).expect("scrittura UPDATE_MANIFEST.json");
+        fs::write(&sig_path, format!("{sig}\n")).expect("scrittura UPDATE_MANIFEST.sig");
+        println!("firmato {out_path} ({} asset) -> {sig_path}", manifest.assets.len());
+        return;
+    }
+    let content = load_content(&root);
     match cmd {
         "pack" => {
             let out = opt("out").unwrap_or_else(|| prep_core::pack::FILE_NAME.to_string());

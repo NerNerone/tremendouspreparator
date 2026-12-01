@@ -16,6 +16,8 @@ jobs:
       # niente avviso di git sul nome del ramo predefinito durante il checkout
       - run: git config --global init.defaultBranch main
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Rust stable
         run: |
@@ -45,10 +47,10 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Test
-        run: cargo test -p prep-core
+        run: cargo test --locked -p prep-core
 
       - name: Contenuti di esempio
-        run: cargo run -q -p prep-core --bin prep -- validate examples/esempio
+        run: cargo run --locked -q -p prep-core --bin prep -- validate examples/esempio
 
       - name: Versione e versionCode coerenti
         run: python3 tools/version_code.py --check

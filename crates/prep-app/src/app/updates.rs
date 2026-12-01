@@ -9,7 +9,12 @@ use super::*;
 
 /// Canale di distribuzione scritto dalla CI («github»; vuoto altrove).
 const BUILD: &str = env!("TP_UPDATES");
+/// Chiave pubblica BIP-340 Schnorr (64 hex) pinnata in build per `UPDATE_MANIFEST.json`/`.sig`.
+const UPDATE_PUBKEY: &str = env!("TP_UPDATE_PUBKEY");
 const API: &str = "https://api.github.com/repos/NerNerone/tremendouspreparator";
+const MAX_UPDATE_BYTES: u64 = 200_000_000;
+const MAX_PREALLOC: usize = 4 * 1024 * 1024;
+const MAX_RELEASE_JSON: u64 = 2 * 1024 * 1024;
 
 static CHECKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -47,6 +52,8 @@ pub(super) struct UpdateInfo {
     pub asset_name: String,
     pub sha256: Option<String>,
     pub sums_url: String,
+    pub manifest_url: String,
+    pub manifest_sig_url: String,
 }
 
 pub(super) fn allowed_download_url(url: &str) -> bool {
@@ -58,6 +65,69 @@ pub(super) fn allowed_download_url(url: &str) -> bool {
 
 fn valid_sha256_hex(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+pub(super) fn safe_update_filename(asset_name: &str, is_flatpak: bool) -> String {
+    if !is_flatpak {
+        return "aggiornamento.apk".into();
+    }
+    let ok = !asset_name.is_empty()
+        && asset_name.ends_with(".flatpak")
+        && !asset_name.contains(['/', '\\', '\0', ':'])
+        && !asset_name.contains("..")
+        && asset_name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'));
+    if ok {
+        asset_name.to_string()
+    } else {
+        "TremendousPreparator.flatpak".into()
+    }
+}
+
+pub(super) fn check_content_length(total: u64) -> Result<usize, String> {
+    if total > MAX_UPDATE_BYTES {
+        return Err("pacchetto di aggiornamento troppo grande".into());
+    }
+    Ok((total as usize).min(MAX_PREALLOC))
+}
+
+/// Verifica la firma BIP-340 Schnorr di `UPDATE_MANIFEST.json`, il canale, la monotonicità della
+/// versione rispetto a `mine` e restituisce lo SHA-256 firmato dell'asset richiesto.
+pub(super) fn verify_signed_manifest(
+    manifest_bytes: &[u8],
+    sig_txt: &str,
+    pk_hex: &str,
+    mine: &str,
+    expected_version: &str,
+    asset_name: &str,
+) -> Result<String, String> {
+    let m = prep_core::github::verify_release_manifest(manifest_bytes, sig_txt, pk_hex)?;
+    let want_channel = if build_number(mine).is_some() { "beta" } else { "stable" };
+    if m.channel != want_channel {
+        return Err(format!("canale manifest non corrispondente (atteso {want_channel})"));
+    }
+    if !expected_version.is_empty() && m.version != expected_version {
+        return Err("versione del manifest diversa da quella annunciata".into());
+    }
+    let base = |v: &str| v.split('+').next().unwrap_or(v);
+    let newer_ok = match build_number(mine) {
+        Some(my_build) => match (build_number(&m.version), version_code(base(&m.version)), version_code(base(mine))) {
+            (Some(rb), Some(rv), Some(mv)) => rb > my_build && rv >= mv,
+            _ => false,
+        },
+        None => match (version_code(&m.version), version_code(mine)) {
+            (Some(rv), Some(mv)) => rv > mv,
+            _ => false,
+        },
+    };
+    if !newer_ok {
+        return Err("aggiornamento rifiutato: versione firmata non più recente di quella installata".into());
+    }
+    let sum = m
+        .assets
+        .get(asset_name)
+        .filter(|h| valid_sha256_hex(h))
+        .ok_or_else(|| "asset assente dal manifest firmato".to_string())?;
+    Ok(sum.to_ascii_lowercase())
 }
 
 fn parse_asset_digest(a: &serde_json::Value) -> Option<String> {
@@ -106,14 +176,19 @@ pub(super) fn newer(r: &serde_json::Value, mine: &str, arch: &str, flatpak: bool
         (if abi.is_empty() { None } else { asset_of(".apk", abi) })
             .or_else(|| asset_of(".apk", "TremendousPreparator.apk"))?
     };
-    let sums_url = assets
-        .iter()
-        .find_map(|a| {
-            let n = a["name"].as_str()?;
-            let url = a["browser_download_url"].as_str()?;
-            (n == "SHA256SUMS" && allowed_download_url(url)).then(|| url.to_string())
-        })
-        .unwrap_or_default();
+    let find_named = |target: &str| {
+        assets
+            .iter()
+            .find_map(|a| {
+                let n = a["name"].as_str()?;
+                let url = a["browser_download_url"].as_str()?;
+                (n == target && allowed_download_url(url)).then(|| url.to_string())
+            })
+            .unwrap_or_default()
+    };
+    let sums_url = find_named("SHA256SUMS");
+    let manifest_url = find_named("UPDATE_MANIFEST.json");
+    let manifest_sig_url = find_named("UPDATE_MANIFEST.sig");
     let base = |v: &str| v.split('+').next().unwrap_or(v).to_string();
     let version = match build_number(mine) {
         // beta: titolo «Beta 0.2.0+123-abc1234»
@@ -127,13 +202,23 @@ pub(super) fn newer(r: &serde_json::Value, mine: &str, arch: &str, flatpak: bool
             (version_code(&tag)? > version_code(mine)?).then_some(tag)?
         }
     };
-    Some(UpdateInfo { version, url, asset_name, sha256, sums_url })
+    Some(UpdateInfo { version, url, asset_name, sha256, sums_url, manifest_url, manifest_sig_url })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn update_agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .https_only(true)
+        .timeout_global(Some(std::time::Duration::from_secs(120)))
+        .user_agent("TremendousPreparator")
+        .build()
+        .into()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn get(url: &str) -> Result<ureq::http::Response<ureq::Body>, String> {
-    ureq::get(url)
-        .header("User-Agent", "TremendousPreparator")
+    update_agent()
+        .get(url)
         .header("Accept", "application/vnd.github+json")
         .call()
         .map_err(|e| e.to_string())
@@ -148,15 +233,20 @@ fn latest() -> Result<Option<UpdateInfo>, String> {
         format!("{API}/releases/latest")
     };
     // nessuna release (stabile o beta) pubblicata: niente da aggiornare
-    let mut resp = match ureq::get(&url)
-        .header("User-Agent", "TremendousPreparator")
+    let mut resp = match update_agent()
+        .get(&url)
         .header("Accept", "application/vnd.github+json")
         .call()
     {
         Err(ureq::Error::StatusCode(404)) => return Ok(None),
         r => r.map_err(|e| e.to_string())?,
     };
-    let body = resp.body_mut().read_to_string().map_err(|e| e.to_string())?;
+    let body = resp
+        .body_mut()
+        .with_config()
+        .limit(MAX_RELEASE_JSON)
+        .read_to_string()
+        .map_err(|e| e.to_string())?;
     let v: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
     Ok(newer(&v, mine, std::env::consts::ARCH, flatpak()))
 }
@@ -172,10 +262,13 @@ impl Ctrl {
             if let Ok(Some(info)) = latest() {
                 let _ = slint::invoke_from_event_loop(move || {
                     with_ctrl(|c| {
+                        c.update_version = info.version.clone();
                         c.update_url = info.url;
                         c.update_asset = info.asset_name;
                         c.update_sha256 = info.sha256;
                         c.update_sums_url = info.sums_url;
+                        c.update_manifest_url = info.manifest_url;
+                        c.update_manifest_sig_url = info.manifest_sig_url;
                         c.ui().global::<AppState>().set_update_version(ss(&info.version));
                         // l'aggiornamento è obbligatorio: tutti sulla stessa versione (regole dei
                         // gruppi e formati restano compatibili)
@@ -202,10 +295,13 @@ impl Ctrl {
                     c.ui().global::<AppState>().set_update_checking(false);
                     match r {
                         Ok(Some(info)) => {
+                            c.update_version = info.version.clone();
                             c.update_url = info.url;
                             c.update_asset = info.asset_name;
                             c.update_sha256 = info.sha256;
                             c.update_sums_url = info.sums_url;
+                            c.update_manifest_url = info.manifest_url;
+                            c.update_manifest_sig_url = info.manifest_sig_url;
                             c.ui().global::<AppState>().set_update_version(ss(&info.version));
                             c.ui().global::<AppState>().set_update_required(true);
                         }
@@ -249,20 +345,37 @@ impl Ctrl {
         if url.is_empty() || !allowed_download_url(&url) {
             return;
         }
+        let version = self.update_version.clone();
         let asset_name = self.update_asset.clone();
         let expected_sha = self.update_sha256.clone();
         let sums_url = self.update_sums_url.clone();
+        let manifest_url = self.update_manifest_url.clone();
+        let manifest_sig_url = self.update_manifest_sig_url.clone();
+        let is_flatpak = flatpak();
         self.ui().global::<AppState>().set_update_busy(true);
-        let dest = self.store.base.join("updates").join(if flatpak() {
-            "TremendousPreparator-x86_64.flatpak"
-        } else {
-            "aggiornamento.apk"
-        });
+        let dest = self.store.base.join("updates").join(safe_update_filename(&asset_name, is_flatpak));
         #[cfg(not(target_arch = "wasm32"))]
         spawn_background(move || {
             let r = (|| -> Result<std::path::PathBuf, String> {
                 if !allowed_download_url(&url) {
                     return Err("indirizzo di aggiornamento non consentito".into());
+                }
+                let pk = UPDATE_PUBKEY.trim();
+                let require_signed = is_flatpak || !pk.is_empty();
+                if require_signed {
+                    if !valid_sha256_hex(pk) {
+                        return Err(
+                            "aggiornamento rifiutato: chiave pubblica di rilascio non configurata (TP_UPDATE_PUBKEY)"
+                                .into(),
+                        );
+                    }
+                    if manifest_url.is_empty()
+                        || manifest_sig_url.is_empty()
+                        || !allowed_download_url(&manifest_url)
+                        || !allowed_download_url(&manifest_sig_url)
+                    {
+                        return Err("aggiornamento rifiutato: manifest firmato assente dalla release".into());
+                    }
                 }
                 let mut resp = get(&url)?;
                 // a pezzi, con l'avanzamento per la barra ondulata
@@ -272,16 +385,20 @@ impl Ctrl {
                     .and_then(|v| v.to_str().ok())
                     .and_then(|v| v.parse().ok())
                     .unwrap_or(0);
-                let mut bytes: Vec<u8> = Vec::with_capacity(total as usize);
+                let prealloc = check_content_length(total)?;
+                let mut bytes: Vec<u8> = Vec::with_capacity(prealloc);
                 {
                     use std::io::Read;
-                    let mut rd = resp.body_mut().with_config().limit(200_000_000).reader();
+                    let mut rd = resp.body_mut().with_config().limit(MAX_UPDATE_BYTES + 1).reader();
                     let mut buf = vec![0u8; 64 * 1024];
                     let mut last = std::time::Instant::now();
                     loop {
                         let n = rd.read(&mut buf).map_err(|e| e.to_string())?;
                         if n == 0 {
                             break;
+                        }
+                        if (bytes.len() as u64).saturating_add(n as u64) > MAX_UPDATE_BYTES {
+                            return Err("pacchetto di aggiornamento troppo grande".into());
                         }
                         bytes.extend_from_slice(&buf[..n]);
                         if last.elapsed() > std::time::Duration::from_millis(120) {
@@ -303,25 +420,32 @@ impl Ctrl {
                 });
                 use sha2::{Digest, Sha256};
                 let actual: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
-                let expected = if let Some(h) = expected_sha {
-                    Some(h)
-                } else if !sums_url.is_empty() && allowed_download_url(&sums_url) {
-                    let mut sresp = get(&sums_url)?;
-                    let body =
-                        sresp.body_mut().with_config().limit(262_144).read_to_vec().map_err(|e| e.to_string())?;
-                    let txt = String::from_utf8_lossy(&body);
-                    parse_sha256sums(&txt, &asset_name)
+                let exp = if require_signed {
+                    let mut mresp = get(&manifest_url)?;
+                    let mbytes =
+                        mresp.body_mut().with_config().limit(262_144).read_to_vec().map_err(|e| e.to_string())?;
+                    let mut sresp = get(&manifest_sig_url)?;
+                    let sbytes = sresp.body_mut().with_config().limit(1024).read_to_vec().map_err(|e| e.to_string())?;
+                    let stxt = String::from_utf8_lossy(&sbytes);
+                    verify_signed_manifest(&mbytes, &stxt, pk, crate::app::APP_VERSION, &version, &asset_name)?
                 } else {
-                    None
-                };
-                let Some(exp) = expected else {
-                    return Err("verifica SHA-256 non riuscita: digest di rilascio assente".into());
+                    let expected = if let Some(h) = expected_sha {
+                        Some(h)
+                    } else if !sums_url.is_empty() && allowed_download_url(&sums_url) {
+                        let mut sresp = get(&sums_url)?;
+                        let body =
+                            sresp.body_mut().with_config().limit(262_144).read_to_vec().map_err(|e| e.to_string())?;
+                        let txt = String::from_utf8_lossy(&body);
+                        parse_sha256sums(&txt, &asset_name)
+                    } else {
+                        None
+                    };
+                    expected.ok_or_else(|| "verifica SHA-256 non riuscita: digest di rilascio assente".to_string())?
                 };
                 if !exp.eq_ignore_ascii_case(&actual) {
                     return Err("verifica SHA-256 non riuscita: pacchetto alterato".into());
                 }
-                let _ = vfs::create_dir_all(dest.parent().unwrap_or(&dest));
-                vfs::write(&dest, &bytes).map_err(|e| e.to_string())?;
+                prep_core::store::write_atomic_private(&dest, &bytes).map_err(|e| e.to_string())?;
                 Ok(dest)
             })();
             // Android: l'APK passa all'installatore di sistema dal thread dell'interfaccia
@@ -369,7 +493,7 @@ impl Ctrl {
             }
         });
         #[cfg(target_arch = "wasm32")]
-        let _ = (url, asset_name, expected_sha, sums_url, dest);
+        let _ = (url, version, asset_name, expected_sha, sums_url, manifest_url, manifest_sig_url, is_flatpak, dest);
     }
 }
 
@@ -436,5 +560,47 @@ mod tests {
             parse_sha256sums(sums, "TremendousPreparator-x86_64.flatpak").as_deref(),
             Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
         );
+    }
+
+    #[test]
+    fn signed_manifest_checks_signature_channel_and_downgrade() {
+        let (sk, pk) = prep_core::github::keygen_release();
+        let (_, wrong_pk) = prep_core::github::keygen_release();
+        let mut assets = std::collections::BTreeMap::new();
+        let digest = "b".repeat(64);
+        assets.insert("TremendousPreparator-x86_64.flatpak".into(), digest.clone());
+        let m = prep_core::github::ReleaseManifest { version: "0.3.0".into(), channel: "stable".into(), assets };
+        let bytes = serde_json::to_vec(&m).unwrap();
+        let sig = prep_core::github::sign_release_manifest(&bytes, &sk).unwrap();
+        // aggiornamento stabile valido
+        assert_eq!(
+            verify_signed_manifest(&bytes, &sig, &pk, "0.2.0", "0.3.0", "TremendousPreparator-x86_64.flatpak")
+                .unwrap(),
+            digest
+        );
+        // chiave pubblica sbagliata
+        assert!(verify_signed_manifest(&bytes, &sig, &wrong_pk, "0.2.0", "0.3.0", "TremendousPreparator-x86_64.flatpak").is_err());
+        // downgrade / stessa versione
+        assert!(verify_signed_manifest(&bytes, &sig, &pk, "0.3.0", "0.3.0", "TremendousPreparator-x86_64.flatpak").is_err());
+        assert!(verify_signed_manifest(&bytes, &sig, &pk, "0.4.0", "0.3.0", "TremendousPreparator-x86_64.flatpak").is_err());
+        // canale incrociato (manifest stabile su build beta)
+        assert!(verify_signed_manifest(&bytes, &sig, &pk, "0.2.0+10-abc", "0.3.0", "TremendousPreparator-x86_64.flatpak").is_err());
+        // asset mancante
+        assert!(verify_signed_manifest(&bytes, &sig, &pk, "0.2.0", "0.3.0", "altro.flatpak").is_err());
+    }
+
+    #[test]
+    fn content_length_and_filename_are_bounded() {
+        assert_eq!(check_content_length(1024).unwrap(), 1024);
+        assert_eq!(check_content_length(150_000_000).unwrap(), MAX_PREALLOC);
+        assert!(check_content_length(MAX_UPDATE_BYTES + 1).is_err());
+        assert!(check_content_length(u64::MAX).is_err());
+        assert_eq!(
+            safe_update_filename("TremendousPreparator-aarch64.flatpak", true),
+            "TremendousPreparator-aarch64.flatpak"
+        );
+        assert_eq!(safe_update_filename("../evil.flatpak", true), "TremendousPreparator.flatpak");
+        assert_eq!(safe_update_filename("a/b.flatpak", true), "TremendousPreparator.flatpak");
+        assert_eq!(safe_update_filename("anything.apk", false), "aggiornamento.apk");
     }
 }
