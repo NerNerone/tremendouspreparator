@@ -108,7 +108,9 @@ pub(super) fn verify_signed_manifest(
     if !expected_version.is_empty() && m.version != expected_version {
         return Err("versione del manifest diversa da quella annunciata".into());
     }
-    let base = |v: &str| v.split('+').next().unwrap_or(v);
+    fn base(v: &str) -> &str {
+        v.split('+').next().unwrap_or(v)
+    }
     let newer_ok = match build_number(mine) {
         Some(my_build) => match (build_number(&m.version), version_code(base(&m.version)), version_code(base(mine))) {
             (Some(rb), Some(rv), Some(mv)) => rb > my_build && rv >= mv,
@@ -217,11 +219,7 @@ fn update_agent() -> ureq::Agent {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn get(url: &str) -> Result<ureq::http::Response<ureq::Body>, String> {
-    update_agent()
-        .get(url)
-        .header("Accept", "application/vnd.github+json")
-        .call()
-        .map_err(|e| e.to_string())
+    update_agent().get(url).header("Accept", "application/vnd.github+json").call().map_err(|e| e.to_string())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -233,20 +231,11 @@ fn latest() -> Result<Option<UpdateInfo>, String> {
         format!("{API}/releases/latest")
     };
     // nessuna release (stabile o beta) pubblicata: niente da aggiornare
-    let mut resp = match update_agent()
-        .get(&url)
-        .header("Accept", "application/vnd.github+json")
-        .call()
-    {
+    let mut resp = match update_agent().get(&url).header("Accept", "application/vnd.github+json").call() {
         Err(ureq::Error::StatusCode(404)) => return Ok(None),
         r => r.map_err(|e| e.to_string())?,
     };
-    let body = resp
-        .body_mut()
-        .with_config()
-        .limit(MAX_RELEASE_JSON)
-        .read_to_string()
-        .map_err(|e| e.to_string())?;
+    let body = resp.body_mut().with_config().limit(MAX_RELEASE_JSON).read_to_string().map_err(|e| e.to_string())?;
     let v: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
     Ok(newer(&v, mine, std::env::consts::ARCH, flatpak()))
 }
@@ -574,17 +563,36 @@ mod tests {
         let sig = prep_core::github::sign_release_manifest(&bytes, &sk).unwrap();
         // aggiornamento stabile valido
         assert_eq!(
-            verify_signed_manifest(&bytes, &sig, &pk, "0.2.0", "0.3.0", "TremendousPreparator-x86_64.flatpak")
-                .unwrap(),
+            verify_signed_manifest(&bytes, &sig, &pk, "0.2.0", "0.3.0", "TremendousPreparator-x86_64.flatpak").unwrap(),
             digest
         );
         // chiave pubblica sbagliata
-        assert!(verify_signed_manifest(&bytes, &sig, &wrong_pk, "0.2.0", "0.3.0", "TremendousPreparator-x86_64.flatpak").is_err());
+        assert!(verify_signed_manifest(
+            &bytes,
+            &sig,
+            &wrong_pk,
+            "0.2.0",
+            "0.3.0",
+            "TremendousPreparator-x86_64.flatpak"
+        )
+        .is_err());
         // downgrade / stessa versione
-        assert!(verify_signed_manifest(&bytes, &sig, &pk, "0.3.0", "0.3.0", "TremendousPreparator-x86_64.flatpak").is_err());
-        assert!(verify_signed_manifest(&bytes, &sig, &pk, "0.4.0", "0.3.0", "TremendousPreparator-x86_64.flatpak").is_err());
+        assert!(
+            verify_signed_manifest(&bytes, &sig, &pk, "0.3.0", "0.3.0", "TremendousPreparator-x86_64.flatpak").is_err()
+        );
+        assert!(
+            verify_signed_manifest(&bytes, &sig, &pk, "0.4.0", "0.3.0", "TremendousPreparator-x86_64.flatpak").is_err()
+        );
         // canale incrociato (manifest stabile su build beta)
-        assert!(verify_signed_manifest(&bytes, &sig, &pk, "0.2.0+10-abc", "0.3.0", "TremendousPreparator-x86_64.flatpak").is_err());
+        assert!(verify_signed_manifest(
+            &bytes,
+            &sig,
+            &pk,
+            "0.2.0+10-abc",
+            "0.3.0",
+            "TremendousPreparator-x86_64.flatpak"
+        )
+        .is_err());
         // asset mancante
         assert!(verify_signed_manifest(&bytes, &sig, &pk, "0.2.0", "0.3.0", "altro.flatpak").is_err());
     }

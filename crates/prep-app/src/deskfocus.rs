@@ -221,7 +221,10 @@ pub fn state_json() -> String {
 
 /// Apre un'app del menu.
 pub fn launch(id: &str) {
-    if id.is_empty() || id.starts_with('-') || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) {
+    if id.is_empty()
+        || id.starts_with('-')
+        || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    {
         return;
     }
     let id = id.to_string();
@@ -304,11 +307,12 @@ fn unit_is(unit: &str, id: &str) -> bool {
     // toglie l'eventuale suffisso d'istanza (`-12345` o `-<hex>`) e confronta esattamente `<id>` o `<lanciatore>-<id>`
     let trimmed = rest
         .rsplit_once('-')
-        .and_then(|(head, tail)| {
-            (!tail.is_empty() && tail.chars().all(|c| c.is_ascii_hexdigit())).then_some(head)
-        })
+        .and_then(|(head, tail)| (!tail.is_empty() && tail.chars().all(|c| c.is_ascii_hexdigit())).then_some(head))
         .unwrap_or(rest);
-    trimmed == e || trimmed.strip_suffix(&format!("-{e}")).is_some_and(|launcher| !launcher.is_empty() && !launcher.contains('-'))
+    trimmed == e
+        || trimmed
+            .strip_suffix(&format!("-{e}"))
+            .is_some_and(|launcher| !launcher.is_empty() && !launcher.contains('-'))
 }
 
 /// nome di programma senza estensioni da avvio (`soffice.bin`, `code-bin`, `run.sh`)
@@ -503,7 +507,10 @@ mod tests {
         let sample = "\0/home/u/.local/share/flatpak/exports/share/applications/org.example.Probe.desktop\nType=Application\nNoDisplay=false @@ /x/gnome\nName=0 Probe\nExec=probe\n\0/home/u/.local/share/flatpak/exports/share/applications/org.example.FF.desktop\nType=Application\nName=FF\nExec=/usr/bin/flatpak run --file-forwarding org.example.FF @@ %F @@\nX-Flatpak=org.example.FF\n";
         let parsed = parse_apps_output(sample);
         assert!(!parsed.iter().any(|a| a.id == "gnome"), "nessun id forgiato tramite @@ ");
-        assert_eq!(parsed.iter().find(|a| a.id == "org.example.FF").and_then(|a| a.flatpak.as_deref()), Some("org.example.FF"));
+        assert_eq!(
+            parsed.iter().find(|a| a.id == "org.example.FF").and_then(|a| a.flatpak.as_deref()),
+            Some("org.example.FF")
+        );
         assert_eq!(bare("/usr/lib/libreoffice/program/soffice.bin"), "soffice");
         assert_eq!(bare("Discord"), "discord");
         let app = |id: &str, exe: &str| App { id: id.into(), name: id.into(), exe: exe.into(), flatpak: None };

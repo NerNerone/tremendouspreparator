@@ -778,7 +778,9 @@ mod tests {
         assert!(d.md.contains("- x"));
 
         // ODF annidato 1000 livelli non deve fare stack overflow
-        let mut odf_xml = String::from(r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text>"#);
+        let mut odf_xml = String::from(
+            r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text>"#,
+        );
         for _ in 0..1000 {
             odf_xml.push_str("<draw:g>");
         }
@@ -787,12 +789,20 @@ mod tests {
             odf_xml.push_str("</draw:g>");
         }
         odf_xml.push_str("</office:text></office:body></office:document-content>");
-        let _ = to_markdown(&zip(&[("mimetype", "application/vnd.oasis.opendocument.text"), ("content.xml", &odf_xml)]), &[]).unwrap();
+        let _ = to_markdown(
+            &zip(&[("mimetype", "application/vnd.oasis.opendocument.text"), ("content.xml", &odf_xml)]),
+            &[],
+        )
+        .unwrap();
 
         // EPUB con itemref duplicati viene deduplicato
         let opf = r#"<package><manifest><item id="c1" href="c1.xhtml"/></manifest><spine><itemref idref="c1"/><itemref idref="c1"/><itemref idref="c1"/></spine></package>"#;
         let container = r#"<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>"#;
-        let ep = to_markdown(&zip(&[("META-INF/container.xml", container), ("content.opf", opf), ("c1.xhtml", "<p>Ciao</p>")]), &[]).unwrap();
+        let ep = to_markdown(
+            &zip(&[("META-INF/container.xml", container), ("content.opf", opf), ("c1.xhtml", "<p>Ciao</p>")]),
+            &[],
+        )
+        .unwrap();
         assert_eq!(ep.md.matches("Ciao").count(), 1);
     }
 }

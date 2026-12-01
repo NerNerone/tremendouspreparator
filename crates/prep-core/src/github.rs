@@ -545,9 +545,9 @@ fn decode_hex_fixed<const N: usize>(s: &str) -> Option<[u8; N]> {
         return None;
     }
     let mut out = [0u8; N];
-    for (i, chunk) in s.as_bytes().chunks_exact(2).enumerate() {
-        let hi = (chunk[0] as char).to_digit(16)? as u8;
-        let lo = (chunk[1] as char).to_digit(16)? as u8;
+    for (i, &[hi_b, lo_b]) in s.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+        let hi = (hi_b as char).to_digit(16)? as u8;
+        let lo = (lo_b as char).to_digit(16)? as u8;
         out[i] = (hi << 4) | lo;
     }
     Some(out)
@@ -580,31 +580,23 @@ pub fn sign_release_manifest(manifest_bytes: &[u8], sk_hex: &str) -> Option<Stri
 
 /// Verifica la firma BIP-340 Schnorr di `UPDATE_MANIFEST.json` rispetto alla chiave pubblica
 /// pinnata (`pk_hex`, 64 hex) e restituisce il manifest validato.
-pub fn verify_release_manifest(
-    manifest_bytes: &[u8],
-    sig_hex: &str,
-    pk_hex: &str,
-) -> Result<ReleaseManifest, String> {
+pub fn verify_release_manifest(manifest_bytes: &[u8], sig_hex: &str, pk_hex: &str) -> Result<ReleaseManifest, String> {
     use k256::schnorr::signature::hazmat::PrehashVerifier;
-    let pk_bytes = decode_hex_fixed::<32>(pk_hex)
-        .ok_or_else(|| "chiave pubblica di rilascio non valida".to_string())?;
-    let sig_bytes = decode_hex_fixed::<64>(sig_hex)
-        .ok_or_else(|| "firma del manifest non valida".to_string())?;
+    let pk_bytes =
+        decode_hex_fixed::<32>(pk_hex).ok_or_else(|| "chiave pubblica di rilascio non valida".to_string())?;
+    let sig_bytes = decode_hex_fixed::<64>(sig_hex).ok_or_else(|| "firma del manifest non valida".to_string())?;
     let vk = k256::schnorr::VerifyingKey::from_bytes(&k256::FieldBytes::from(pk_bytes))
         .map_err(|_| "chiave pubblica di rilascio non valida".to_string())?;
     let sig = k256::schnorr::Signature::try_from(sig_bytes.as_slice())
         .map_err(|_| "firma del manifest non valida".to_string())?;
     let digest = release_manifest_digest(manifest_bytes);
-    vk.verify_prehash(&digest, &sig)
-        .map_err(|_| "firma crittografica del manifest non valida".to_string())?;
+    vk.verify_prehash(&digest, &sig).map_err(|_| "firma crittografica del manifest non valida".to_string())?;
     let m: ReleaseManifest =
         serde_json::from_slice(manifest_bytes).map_err(|e| format!("manifest di rilascio non leggibile: {e}"))?;
     if m.version.trim().is_empty() || (m.channel != "stable" && m.channel != "beta") {
         return Err("manifest di rilascio incompleto o canale non valido".into());
     }
-    if m.assets.is_empty()
-        || m.assets.values().any(|h| h.len() != 64 || !h.bytes().all(|b| b.is_ascii_hexdigit()))
-    {
+    if m.assets.is_empty() || m.assets.values().any(|h| h.len() != 64 || !h.bytes().all(|b| b.is_ascii_hexdigit())) {
         return Err("manifest di rilascio con digest non validi".into());
     }
     Ok(m)

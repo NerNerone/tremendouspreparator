@@ -503,11 +503,7 @@ mod tests {
         let mode = std::fs::metadata(dir.join("settings.json")).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
         store.write_mirror("progress/groups/g1.json", b"{}").unwrap();
-        let gmode = std::fs::metadata(dir.join("mirror/progress/groups/g1.json"))
-            .unwrap()
-            .permissions()
-            .mode()
-            & 0o777;
+        let gmode = std::fs::metadata(dir.join("mirror/progress/groups/g1.json")).unwrap().permissions().mode() & 0o777;
         assert_eq!(gmode, 0o600);
         // No temp files left behind
         let leftovers: Vec<_> = std::fs::read_dir(&dir)

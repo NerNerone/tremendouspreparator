@@ -97,6 +97,11 @@ pub fn sha256_hex(b: &[u8]) -> String {
     hex(&Sha256::digest(b))
 }
 
+/// Riempie `buf` con byte casuali crittograficamente sicuri del sistema operativo.
+pub fn random_bytes(buf: &mut [u8]) -> bool {
+    getrandom::getrandom(buf).is_ok()
+}
+
 // ---------- stanza: chiave, tag pubblico, cifratura ----------
 
 #[derive(Clone)]
@@ -800,12 +805,7 @@ impl Engine {
         }
         // se ancora pieno, evict LRU (il meno visto di recente) invece di bloccare per sempre nuovi peer
         if self.peer_seq.len() >= MAX_TRACKED_PEERS {
-            if let Some(oldest) = self
-                .peer_seq
-                .iter()
-                .min_by_key(|(_, p)| p.last_seen)
-                .map(|(k, _)| k.clone())
-            {
+            if let Some(oldest) = self.peer_seq.iter().min_by_key(|(_, p)| p.last_seen).map(|(k, _)| k.clone()) {
                 self.peer_seq.remove(&oldest);
             }
         }
@@ -906,11 +906,7 @@ impl Engine {
                 if !known && self.peers.len() >= MAX_TRACKED_PEERS {
                     self.peers.retain(|_, p| now - p.last_seen < PEER_TTL);
                     if self.peers.len() >= MAX_TRACKED_PEERS {
-                        if let Some(oldest) = self
-                            .peers
-                            .iter()
-                            .min_by_key(|(_, p)| p.last_seen)
-                            .map(|(k, _)| k.clone())
+                        if let Some(oldest) = self.peers.iter().min_by_key(|(_, p)| p.last_seen).map(|(k, _)| k.clone())
                         {
                             self.peers.remove(&oldest);
                         }

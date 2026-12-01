@@ -109,7 +109,9 @@ mod imp {
     fn stun_mapped(sock: &UdpSocket, server: &str) -> Option<SocketAddr> {
         let addr = server.to_socket_addrs().ok()?.find(|a| a.is_ipv4())?;
         let mut tid = [0u8; 12];
-        getrandom::getrandom(&mut tid).ok()?;
+        if !prep_core::p2p::random_bytes(&mut tid) {
+            return None;
+        }
         let mut req = vec![0x00, 0x01, 0x00, 0x00, 0x21, 0x12, 0xA4, 0x42];
         req.extend_from_slice(&tid);
         let deadline = Instant::now() + Duration::from_millis(1500);

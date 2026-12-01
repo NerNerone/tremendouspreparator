@@ -1001,10 +1001,8 @@ impl Group {
             if self.admin_pk != pk {
                 return InfoResult::Ignored;
             }
-        } else if !self.admin.is_empty() {
-            if self.joined_at != 0 || self.admin != admin {
-                return InfoResult::Ignored;
-            }
+        } else if !self.admin.is_empty() && (self.joined_at != 0 || self.admin != admin) {
+            return InfoResult::Ignored;
         }
         self.admin = admin.to_string();
         self.admin_pk = pk.to_string();
@@ -1205,11 +1203,8 @@ impl Groups {
                 continue;
             }
             let r_pk_valid = !r.admin_pk.is_empty() && valid_hex_len(&r.admin_pk, 64);
-            let r_sk = if allow_admin_sk && valid_hex_len(&r.admin_sk, 64) {
-                r.admin_sk.clone()
-            } else {
-                String::new()
-            };
+            let r_sk =
+                if allow_admin_sk && valid_hex_len(&r.admin_sk, 64) { r.admin_sk.clone() } else { String::new() };
             match self.groups.iter_mut().find(|g| g.code == r.code) {
                 None => {
                     let info_at = cap_ts(r.info_at);
@@ -1265,7 +1260,9 @@ impl Groups {
                         if can_adopt_pk {
                             g.admin_pk = r.admin_pk.clone();
                         }
-                        if !r.admin_sig.is_empty() && (can_adopt_pk || (!g.admin_pk.is_empty() && r.admin_pk == g.admin_pk)) {
+                        if !r.admin_sig.is_empty()
+                            && (can_adopt_pk || (!g.admin_pk.is_empty() && r.admin_pk == g.admin_pk))
+                        {
                             g.admin_sig = r.admin_sig.clone();
                         }
                     }
@@ -2713,7 +2710,10 @@ mod tests {
         let code = "AAAA-BBBB-CCCC-DDDD";
         let link = invite_link_pinned(code, "Anatomia", &real_pk);
         let (parsed_code, parsed_name, parsed_pk) = parse_invite_full(&link).unwrap();
-        assert_eq!((parsed_code.as_str(), parsed_name.as_str(), parsed_pk.as_str()), (code, "Anatomia", real_pk.as_str()));
+        assert_eq!(
+            (parsed_code.as_str(), parsed_name.as_str(), parsed_pk.as_str()),
+            (code, "Anatomia", real_pk.as_str())
+        );
 
         let mut gs = Groups::default();
         gs.join_with_pk(&parsed_code, &parsed_name, &parsed_pk, now);
@@ -2722,43 +2722,85 @@ mod tests {
 
         // Un altro membro non può fare TOFU né inviare Info non firmato
         let evil_sig = sign_info(code, "uevil", "Hijack", "", &[], now + 1, None, &evil_sk).unwrap();
-        assert_eq!(g.apply_info("me", "uevil", "Hijack", "", &[], now + 1, &evil_pk, &evil_sig, None, now + 1), InfoResult::Ignored);
+        assert_eq!(
+            g.apply_info("me", "uevil", "Hijack", "", &[], now + 1, &evil_pk, &evil_sig, None, now + 1),
+            InfoResult::Ignored
+        );
         assert_eq!(g.apply_info("me", "uevil", "Hijack", "", &[], now + 1, "", "", None, now + 1), InfoResult::Ignored);
 
         // Il vero amministratore viene accettato
         let real_sig = sign_info(code, "ureal", "Anatomia", "", &[], now + 2, None, &real_sk).unwrap();
-        assert_eq!(g.apply_info("me", "ureal", "Anatomia", "", &[], now + 2, &real_pk, &real_sig, None, now + 2), InfoResult::Applied);
+        assert_eq!(
+            g.apply_info("me", "ureal", "Anatomia", "", &[], now + 2, &real_pk, &real_sig, None, now + 2),
+            InfoResult::Applied
+        );
 
         // Anche senza &k=, un nuovo join (joined_at > 0) rifiuta Info non firmati
         let mut bare = Groups::default();
         bare.join(code, "Anatomia", now);
-        assert_eq!(bare.active_mut().unwrap().apply_info("me", "uevil", "X", "", &[], now + 1, "", "", None, now + 1), InfoResult::Ignored);
+        assert_eq!(
+            bare.active_mut().unwrap().apply_info("me", "uevil", "X", "", &[], now + 1, "", "", None, now + 1),
+            InfoResult::Ignored
+        );
     }
 
     #[test]
     fn future_status_and_prev_hijack_and_member_flood_are_blocked() {
         let now = 2_000_000;
         let mut g = Group { code: "G".into(), joined_at: now, ..Default::default() };
-        g.status_in("d_alice", Status { uid: "u_alice".into(), name: "Alice".into(), today: 3600, at: now, ..Default::default() }, now);
+        g.status_in(
+            "d_alice",
+            Status { uid: "u_alice".into(), name: "Alice".into(), today: 3600, at: now, ..Default::default() },
+            now,
+        );
 
         // Un attaccante non può rubare il dispositivo/punteggio di Alice con status.prev
-        g.status_in("d_evil", Status { uid: "u_evil".into(), prev: vec!["u_alice".into()], at: now + 1, ..Default::default() }, now + 1);
+        g.status_in(
+            "d_evil",
+            Status { uid: "u_evil".into(), prev: vec!["u_alice".into()], at: now + 1, ..Default::default() },
+            now + 1,
+        );
         assert!(g.members.contains_key("u_alice"), "u_alice non deve essere rubato via prev");
         assert!(!g.members["u_evil"].devices.contains_key("d_alice"));
 
         // Una Card con status.at nel futuro viene rifiutata
-        assert!(!g.card_in(Card { dev: "d_alice".into(), seen: now, status: Status { uid: "u_alice".into(), name: "FORGED".into(), at: now + 99999, ..Default::default() } }, now + 10));
+        assert!(!g.card_in(
+            Card {
+                dev: "d_alice".into(),
+                seen: now,
+                status: Status { uid: "u_alice".into(), name: "FORGED".into(), at: now + 99999, ..Default::default() }
+            },
+            now + 10
+        ));
         assert_eq!(g.members["u_alice"].devices["d_alice"].status.name, "Alice");
 
         // Una Card legittima viene sempre sovrascritta da uno status dal vivo
-        assert!(g.card_in(Card { dev: "d_bob".into(), seen: now - 60, status: Status { uid: "u_bob".into(), name: "CardBob".into(), at: now + 100, ..Default::default() } }, now));
-        g.status_in("d_bob", Status { uid: "u_bob".into(), name: "LiveBob".into(), at: now + 5, ..Default::default() }, now + 5);
+        assert!(g.card_in(
+            Card {
+                dev: "d_bob".into(),
+                seen: now - 60,
+                status: Status { uid: "u_bob".into(), name: "CardBob".into(), at: now + 100, ..Default::default() }
+            },
+            now
+        ));
+        g.status_in(
+            "d_bob",
+            Status { uid: "u_bob".into(), name: "LiveBob".into(), at: now + 5, ..Default::default() },
+            now + 5,
+        );
         assert_eq!(g.members["u_bob"].devices["d_bob"].status.name, "LiveBob");
 
         // Cardinalità membri limitata a MAX_GROUP_MEMBERS
         for i in 0..(MAX_GROUP_MEMBERS + 50) {
             let id = format!("u_flood_{i}");
-            let _ = g.card_in(Card { dev: format!("d_{i}"), seen: now - 60, status: Status { uid: id, at: now, ..Default::default() } }, now);
+            let _ = g.card_in(
+                Card {
+                    dev: format!("d_{i}"),
+                    seen: now - 60,
+                    status: Status { uid: id, at: now, ..Default::default() },
+                },
+                now,
+            );
         }
         assert!(g.members.len() <= MAX_GROUP_MEMBERS);
     }
@@ -2772,7 +2814,8 @@ mod tests {
         gs.join_with_pk("AAAA-BBBB-CCCC-DDDD", "Anatomia", &real_pk, now);
         gs.groups[0].admin = "ureal".into();
         gs.groups[0].info_at = now;
-        gs.groups[0].admin_sig = sign_info("AAAA-BBBB-CCCC-DDDD", "ureal", "Anatomia", "", &[], now, None, &real_sk).unwrap();
+        gs.groups[0].admin_sig =
+            sign_info("AAAA-BBBB-CCCC-DDDD", "ureal", "Anatomia", "", &[], now, None, &real_sk).unwrap();
 
         let bad_ref = GroupRef {
             code: "AAAA-BBBB-CCCC-DDDD".into(),
@@ -2785,7 +2828,7 @@ mod tests {
             joined_at: now,
             ..Default::default()
         };
-        assert!(!gs.merge_own(&[bad_ref.clone()], &BTreeMap::new()));
+        assert!(!gs.merge_own(std::slice::from_ref(&bad_ref), &BTreeMap::new()));
         assert_eq!(gs.groups[0].admin_pk, real_pk);
         assert!(gs.groups[0].admin_sk.is_empty());
 

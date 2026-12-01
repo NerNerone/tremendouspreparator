@@ -540,10 +540,8 @@ impl Ctrl {
                         continue;
                     }
                     if kind == "offer" {
-                        let known_peer = self
-                            .sess(k)
-                            .and_then(|p| p.engine.as_ref())
-                            .is_some_and(|e| e.peers.contains_key(&from));
+                        let known_peer =
+                            self.sess(k).and_then(|p| p.engine.as_ref()).is_some_and(|e| e.peers.contains_key(&from));
                         let already_open = self.sess(k).is_some_and(|p| p.direct.get(&from).is_some_and(|d| d.open));
                         if !known_peer || already_open {
                             continue;

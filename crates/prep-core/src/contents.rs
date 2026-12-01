@@ -621,8 +621,6 @@ mod tests {
         assert!(!safe_svg(
             b"<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink'><image xlink:href='/etc/passwd'/></svg>"
         ));
-        assert!(!safe_svg(
-            b"<svg xmlns='http://www.w3.org/2000/svg'><feImage href='file:///etc/hostname'/></svg>"
-        ));
+        assert!(!safe_svg(b"<svg xmlns='http://www.w3.org/2000/svg'><feImage href='file:///etc/hostname'/></svg>"));
     }
 }

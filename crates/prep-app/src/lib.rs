@@ -74,7 +74,9 @@ pub fn install_fonts(data_dir: &std::path::Path) {
 static ANDROID_APP: std::sync::OnceLock<slint::android::AndroidApp> = std::sync::OnceLock::new();
 
 #[cfg(target_os = "android")]
-fn with_android_jni<T>(f: impl FnOnce(&mut jni::JNIEnv<'_>, &jni::objects::JObject<'_>) -> Result<T, jni::errors::Error>) -> Result<T, String> {
+fn with_android_jni<T>(
+    f: impl FnOnce(&mut jni::JNIEnv<'_>, &jni::objects::JObject<'_>) -> Result<T, jni::errors::Error>,
+) -> Result<T, String> {
     let app = ANDROID_APP.get().ok_or("attività non pronta")?;
     // SAFETY: puntatori validi per tutta la vita del processo, forniti da android-activity
     let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr() as *mut jni::sys::JavaVM) }.map_err(|e| e.to_string())?;
@@ -429,7 +431,8 @@ pub(crate) fn install_apk(path: &std::path::Path) -> Result<(), String> {
         // le classi dell'app si caricano con il class loader dell'attività
         let loader = env.call_method(activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
         let name = env.new_string("io.github.nernerone.tremendouspreparator.Updater")?;
-        let class = env.call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[(&name).into()])?.l()?;
+        let class =
+            env.call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[(&name).into()])?.l()?;
         let class = jni::objects::JClass::from(class);
         let p = env.new_string(path.to_string_lossy())?;
         let out = env

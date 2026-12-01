@@ -20,7 +20,8 @@ pub fn pick_file() -> Option<PathBuf> {
 /// Come [`pick_file`], ma distingue `Cancelled` da `Unavailable`.
 pub fn pick_file_outcome(title: &str) -> PickOutcome {
     match portal_choose_outcome(title, false) {
-        PickOutcome::Unavailable => match command_outcome("zenity", &["--file-selection", &format!("--title={title}")]) {
+        PickOutcome::Unavailable => match command_outcome("zenity", &["--file-selection", &format!("--title={title}")])
+        {
             PickOutcome::Unavailable => command_outcome("kdialog", &["--getopenfilename", "."]),
             other => other,
         },

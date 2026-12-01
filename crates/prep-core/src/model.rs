@@ -516,8 +516,7 @@ pub fn option_notes(text: &str, options: &[String]) -> (String, Vec<String>) {
                 }
                 let tail = rt.get(cut..)?;
                 // richiedi un separatore (o fine riga) dopo l'opzione, evitando falsi match su prefissi di parola
-                let boundary = tail.is_empty()
-                    || tail.starts_with(['.', ':', ';', ' ', '—', '–', '-']);
+                let boundary = tail.is_empty() || tail.starts_with(['.', ':', ';', ' ', '—', '–', '-']);
                 boundary.then_some((k, o.len(), tail))
             })
             .max_by_key(|(_, len, _)| *len);

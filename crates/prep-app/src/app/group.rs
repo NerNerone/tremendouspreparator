@@ -1006,9 +1006,7 @@ impl Ctrl {
         let expected = self.photo_asked.contains_key(&hash)
             || self.photo_asked.contains_key(&own_key)
             || self.store.settings().photo == hash
-            || self.groups.groups.iter().any(|g| {
-                g.photo == hash || g.members.values().any(|m| m.status.photo == hash)
-            });
+            || self.groups.groups.iter().any(|g| g.photo == hash || g.members.values().any(|m| m.status.photo == hash));
         if !expected {
             return;
         }
@@ -2088,8 +2086,7 @@ impl Ctrl {
         let head = vfs::read(&p).unwrap_or_default();
         let single = !head.starts_with(&[0x1f, 0x8b])
             && head.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{')
-            && prep_core::contents::classify("file.json", &head)
-                .is_ok_and(|k| k != prep_core::contents::Kind::Pack);
+            && prep_core::contents::classify("file.json", &head).is_ok_and(|k| k != prep_core::contents::Kind::Pack);
         if single {
             let to = p.with_file_name(format!("file-{}--file.json", chrono::Utc::now().timestamp_millis()));
             if vfs::rename(&p, &to).is_ok() {
@@ -2181,11 +2178,12 @@ impl Ctrl {
             let import = self.store.base.join("import");
             spawn_background(move || {
                 use crate::desktop_files::PickOutcome;
-                let (picked, need_confirm) = match crate::desktop_files::pick_file_outcome("Scegli il pacchetto contenuti") {
-                    PickOutcome::Picked(p) => (Some(p), false),
-                    PickOutcome::Cancelled => return,
-                    PickOutcome::Unavailable => (newest_pack_download(), true),
-                };
+                let (picked, need_confirm) =
+                    match crate::desktop_files::pick_file_outcome("Scegli il pacchetto contenuti") {
+                        PickOutcome::Picked(p) => (Some(p), false),
+                        PickOutcome::Cancelled => return,
+                        PickOutcome::Unavailable => (newest_pack_download(), true),
+                    };
                 let msg = match picked.and_then(|p| std::fs::read(p).ok()) {
                     Some(bytes) => {
                         let _ = vfs::create_dir_all(&import);

@@ -53,7 +53,11 @@ fn read_exact_at<R: Read + Seek>(r: &mut R, pos: u64, len: usize) -> Result<Vec<
 /// Verifica l'intestazione GVariant del bundle `.flatpak` (superblocco static-delta OSTree)
 /// senza caricarne in RAM il payload: controlla magic, `ref`, `metadata` (app-id e permessi)
 /// e `runtime-repo`.
-pub(crate) fn verify_bundle_reader<R: Read + Seek>(r: &mut R, file_len: u64, expected_arch: &str) -> Result<(), String> {
+pub(crate) fn verify_bundle_reader<R: Read + Seek>(
+    r: &mut R,
+    file_len: u64,
+    expected_arch: &str,
+) -> Result<(), String> {
     if file_len < 16 {
         return Err("bundle Flatpak non valido (troppo corto)".into());
     }
@@ -231,10 +235,8 @@ pub(crate) fn verify_metadata_ini(meta: &str) -> Result<(), String> {
                 _ => {}
             },
             "Session Bus Policy" => {
-                let ok = matches!(
-                    (k, v),
-                    ("org.freedesktop.Notifications", "talk") | ("org.freedesktop.Flatpak", "talk")
-                );
+                let ok =
+                    matches!((k, v), ("org.freedesktop.Notifications", "talk") | ("org.freedesktop.Flatpak", "talk"));
                 if !ok {
                     return Err(format!("permesso Session Bus non autorizzato nel bundle: {k}={v}"));
                 }
@@ -371,11 +373,7 @@ mod tests {
         let mut meta_z = meta.as_bytes().to_vec();
         meta_z.push(0);
         let magic = BUNDLE_MAGIC.to_le_bytes();
-        let hdr = build_gvariant_dict(&[
-            ("flatpak", &magic, "u"),
-            ("ref", &rref_z, "s"),
-            ("metadata", &meta_z, "s"),
-        ]);
+        let hdr = build_gvariant_dict(&[("flatpak", &magic, "u"), ("ref", &rref_z, "s"), ("metadata", &meta_z, "s")]);
         let mut file = hdr.clone();
         file.extend_from_slice(&[0u8; 32]); // payload fittizio
         let w = off_size((file.len() + 4) as u64);
@@ -410,10 +408,8 @@ org.freedesktop.Flatpak=talk
         assert!(verify_bundle_reader(&mut Cursor::new(&good), good.len() as u64, "aarch64").is_err());
 
         // app-id estraneo rifiutato
-        let foreign = build_test_bundle(
-            "app/com.evil.Spyware/x86_64/master",
-            &GOOD_META.replace(APP_ID, "com.evil.Spyware"),
-        );
+        let foreign =
+            build_test_bundle("app/com.evil.Spyware/x86_64/master", &GOOD_META.replace(APP_ID, "com.evil.Spyware"));
         assert!(verify_bundle_reader(&mut Cursor::new(&foreign), foreign.len() as u64, "x86_64").is_err());
 
         // escalation filesystem=host rifiutata
