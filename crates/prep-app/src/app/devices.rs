@@ -1,6 +1,22 @@
 //! Sincronizzazione tra i propri dispositivi (relay, WebRTC, Bluetooth) e condivisione di un esame.
 
 use super::*;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_SESS_GEN: AtomicU64 = AtomicU64::new(1);
+const MAX_RELAY_QUEUE: usize = 512;
+const MAX_DIRECT_OTHER: usize = 8;
+
+fn is_debug_loopback_ws(url: &str) -> bool {
+    for prefix in ["ws://localhost", "ws://127.0.0.1", "ws://[::1]"] {
+        if let Some(rest) = url.strip_prefix(prefix) {
+            if rest.is_empty() || rest.starts_with(':') || rest.starts_with('/') {
+                return true;
+            }
+        }
+    }
+    false
+}
 
 impl Ctrl {
     // ---------- sincronizzazione tra dispositivi ----------
@@ -44,13 +60,7 @@ impl Ctrl {
             .get_p2p_relays()
             .split([',', '\n', ' '])
             .map(|x| x.trim().to_string())
-            .filter(|x| {
-                x.starts_with("wss://")
-                    || (cfg!(debug_assertions)
-                        && (x.starts_with("ws://localhost")
-                            || x.starts_with("ws://127.0.0.1")
-                            || x.starts_with("ws://[::1]")))
-            })
+            .filter(|x| x.starts_with("wss://") || (cfg!(debug_assertions) && is_debug_loopback_ws(x)))
             .collect();
         let _ = self.store.save_settings(&s);
         if s.relays.is_empty() {
@@ -85,7 +95,9 @@ impl Ctrl {
             relays.iter().take(LINKS_PER_SESS).enumerate().map(|(i, u)| crate::net::Link::open(base + i, u)).collect();
         let timer = Timer::default();
         timer.start(TimerMode::Repeated, Duration::from_millis(160), move || with_ctrl(|c| c.p2p_pump(k)));
+        let gen = NEXT_SESS_GEN.fetch_add(1, Ordering::Relaxed);
         let sess = P2p {
+            gen,
             room,
             signer: p2p::Signer::new(),
             engine: Some(engine),
@@ -161,12 +173,10 @@ impl Ctrl {
         };
         s.p2p_auto = st.get_p2p_auto();
         s.direct_only = st.get_p2p_direct_only();
-        // id delle versioni precedenti: si riprende da solo se un proprio gruppo lo conosce
-        let typed = if !password.is_empty() { password.clone() } else { s.p2p_password.clone() };
-        if !typed.is_empty() {
-            s.legacy_uid = prep_core::group::legacy_user_id(&s.username, &typed);
-        }
+        // non persistere mai digest SHA-256 veloci della password di sync (evita oracoli remoti nei gruppi)
+        s.legacy_uid.clear();
         s.p2p_password.clear();
+        st.set_p2p_password(ss(""));
         s.p2p_room_key = if s.p2p_auto { p2p::Room::encode_seed(&seed) } else { String::new() };
         let _ = self.store.save_settings(&s);
         let device = self.device_id();
@@ -185,6 +195,28 @@ impl Ctrl {
 
     pub(super) fn p2p_disconnect(&mut self) {
         self.close_session(Sess::Sync);
+        let mut s = self.store.settings();
+        s.p2p_auto = false;
+        s.p2p_room_key.clear();
+        s.p2p_password.clear();
+        s.legacy_uid.clear();
+        let _ = self.store.save_settings(&s);
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_p2p_auto(false);
+        st.set_p2p_password(ss(""));
+    }
+
+    pub(super) fn p2p_auto_toggle(&mut self, on: bool) {
+        let mut s = self.store.settings();
+        s.p2p_auto = on;
+        if !on {
+            s.p2p_room_key.clear();
+            s.p2p_password.clear();
+            s.legacy_uid.clear();
+        }
+        let _ = self.store.save_settings(&s);
+        self.ui().global::<AppState>().set_p2p_auto(on);
     }
 
     pub(super) fn display_name(&self) -> String {
@@ -277,29 +309,42 @@ impl Ctrl {
                 continue;
             }
             let content = p.room.seal(&wire);
+            if p.queue.len() >= MAX_RELAY_QUEUE {
+                p.queue.pop_front();
+            }
             p.queue.push_back(p.signer.event(&p.room.tag, &content, now));
         }
     }
 
-    /// Apre (o riapre) il collegamento diretto con un dispositivo.
+    /// Apre (o riapre) il collegamento diretto con un dispositivo (entro il tetto della sessione).
     pub(super) fn direct_open(&mut self, k: Sess, peer: &str, initiator: bool) {
         // solo nelle build di sviluppo: simula reti dove il collegamento diretto non riesce
         if cfg!(debug_assertions) && std::env::var("PREP_NO_DIRECT").is_ok() {
             return;
         }
+        let max_direct = if k == Sess::Group { GROUP_DIRECT } else { MAX_DIRECT_OTHER };
         let Some(p) = self.sess_mut(k) else { return };
+        if !p.direct.contains_key(peer) && p.direct.len() >= max_direct {
+            return;
+        }
         if let Some(old) = p.direct.remove(peer) {
             old.conn.close();
         }
         p.failed.remove(peer);
-        let conn = crate::direct::Conn::open(k as usize, peer, initiator);
+        let conn = crate::direct::Conn::open(k as usize, p.gen, peer, initiator);
         p.direct.insert(peer.to_string(), Direct { conn, open: false, pending: Default::default() });
     }
 
-    pub(super) fn direct_event(&mut self, k: Sess, peer: String, ev: crate::direct::DirectEvent) {
+    pub(super) fn direct_event(&mut self, k: Sess, gen: u64, peer: String, ev: crate::direct::DirectEvent) {
         use crate::direct::DirectEvent;
+        if !self.sess(k).is_some_and(|p| p.gen == gen) {
+            return;
+        }
         match ev {
             DirectEvent::Signal(kind, sdp) => {
+                if !self.sess(k).is_some_and(|p| p.direct.contains_key(&peer)) {
+                    return;
+                }
                 self.with_engine(k, |e, _| vec![e.signal(&peer, &kind, &sdp)]);
             }
             DirectEvent::Open => {
@@ -312,9 +357,15 @@ impl Ctrl {
                 self.refresh_sessions();
             }
             DirectEvent::Data(bytes) => {
+                if bytes.len() > 256 * 1024 {
+                    return;
+                }
                 let Some(p) = self.sess_mut(k) else { return };
+                if !p.direct.contains_key(&peer) {
+                    return;
+                }
                 p.rtc_seq += 1;
-                let id = format!("rtc:{}", p.rtc_seq);
+                let id = format!("rtc:{}:{peer}:{}", p.gen, p.rtc_seq);
                 let now = Self::now_secs();
                 self.with_engine(k, |e, c| e.receive(c, &id, &bytes, now));
             }
@@ -330,6 +381,9 @@ impl Ctrl {
                     let now = Self::now_secs();
                     for wire in d.pending {
                         let content = p.room.seal(&wire);
+                        if p.queue.len() >= MAX_RELAY_QUEUE {
+                            p.queue.pop_front();
+                        }
                         p.queue.push_back(p.signer.event(&p.room.tag, &content, now));
                     }
                 }
@@ -444,19 +498,27 @@ impl Ctrl {
         for ev in events {
             match ev {
                 p2p::Event::Peer(_) => {}
-                p2p::Event::Profile { from, profile } => self.profile_in(from, profile),
+                p2p::Event::Profile { from, profile } if k == Sess::Sync => self.profile_in(from, profile),
+                p2p::Event::Profile { .. } => {}
                 // gruppo su approvazione: gli stati in chiaro non contano (arrivano sigillati)
                 p2p::Event::Group { .. } if k == Sess::Group && self.group_closed() => {}
-                p2p::Event::Group { from, status } => self.group_status_in(k, from, status),
-                // tra i propri dispositivi passano solo le richieste di foto
-                p2p::Event::GroupMsg { from, msg } if k != Sess::Group => {
+                p2p::Event::Group { from, status } if matches!(k, Sess::Group | Sess::Sync) => {
+                    self.group_status_in(k, from, status);
+                }
+                p2p::Event::Group { .. } => {}
+                // tra i propri dispositivi passano solo le richieste di foto; mai su Sess::Share
+                p2p::Event::GroupMsg { from, msg } if k == Sess::Sync => {
                     if let prep_core::group::GroupMsg::PhotoGet { hash } = msg {
                         self.photo_send(k, from, hash);
                     }
                 }
-                p2p::Event::GroupMsg { from, msg } => self.group_msg_in(from, msg),
+                p2p::Event::GroupMsg { from, msg } if k == Sess::Group => self.group_msg_in(from, msg),
+                p2p::Event::GroupMsg { .. } => {}
                 p2p::Event::GroupPhoto { .. } if k == Sess::Group && self.group_closed() => {}
-                p2p::Event::GroupPhoto { from, hash, bytes } => self.group_photo_in(from, hash, bytes),
+                p2p::Event::GroupPhoto { from, hash, bytes } if matches!(k, Sess::Group | Sess::Sync) => {
+                    self.group_photo_in(from, hash, bytes);
+                }
+                p2p::Event::GroupPhoto { .. } => {}
                 // gruppo su approvazione: niente collegamenti diretti (tutto passa sigillato dai relay)
                 p2p::Event::Joined(_) if k == Sess::Group && self.group_closed() => self.group_joined_closed(),
                 p2p::Event::Signal { .. } if k == Sess::Group && self.group_closed() => {}
@@ -486,6 +548,12 @@ impl Ctrl {
                         continue;
                     }
                     if kind == "offer" {
+                        let known_peer =
+                            self.sess(k).and_then(|p| p.engine.as_ref()).is_some_and(|e| e.peers.contains_key(&from));
+                        let already_open = self.sess(k).is_some_and(|p| p.direct.get(&from).is_some_and(|d| d.open));
+                        if !known_peer || already_open {
+                            continue;
+                        }
                         self.direct_open(k, &from, false);
                     }
                     if let Some(d) = self.sess(k).and_then(|p| p.direct.get(&from)) {

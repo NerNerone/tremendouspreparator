@@ -549,6 +549,7 @@ fn func(name: &str, a: &[f64]) -> Result<f64, String> {
 /// Strumenti del pacchetto dai file `content/tools/*.json` (quelli malformati vanno in `warnings`).
 pub fn from_files<'a>(files: impl IntoIterator<Item = (&'a str, &'a str)>, warnings: &mut Vec<String>) -> Vec<Tool> {
     let mut out: Vec<Tool> = Vec::new();
+    let mut seen: HashMap<String, usize> = HashMap::new();
     for (path, text) in files {
         if !(path.starts_with("content/tools/") && path.ends_with(".json")) {
             continue;
@@ -559,8 +560,12 @@ pub fn from_files<'a>(files: impl IntoIterator<Item = (&'a str, &'a str)>, warni
             Ok(t) => match t.problems().into_iter().next() {
                 Some(p) => warnings.push(format!("{path}: {p} (strumento ignorato)")),
                 None => {
-                    out.retain(|x| x.id != t.id);
-                    out.push(t);
+                    if let Some(&i) = seen.get(&t.id) {
+                        out[i] = t;
+                    } else {
+                        seen.insert(t.id.clone(), out.len());
+                        out.push(t);
+                    }
                 }
             },
             Err(e) => warnings.push(format!("{path}: {e}")),

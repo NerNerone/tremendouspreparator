@@ -91,13 +91,18 @@ pub struct Engine(OcrEngine);
 
 impl Engine {
     pub fn load(dir: &Path) -> Result<Engine, String> {
-        let model = |name: &str| {
+        let model = |idx: usize| {
+            let (name, expected_sha) = MODELS[idx];
             let bytes = vfs::read(&dir.join(name)).map_err(|e| format!("modello {name}: {e}"))?;
+            let got = hex(&Sha256::digest(&bytes));
+            if got != expected_sha {
+                return Err(format!("modello {name}: impronta SHA-256 non valida"));
+            }
             Model::load(bytes).map_err(|e| format!("modello {name}: {e}"))
         };
         let engine = OcrEngine::new(OcrEngineParams {
-            detection_model: Some(model(MODELS[0].0)?),
-            recognition_model: Some(model(MODELS[1].0)?),
+            detection_model: Some(model(0)?),
+            recognition_model: Some(model(1)?),
             ..Default::default()
         })
         .map_err(|e| e.to_string())?;
@@ -123,12 +128,30 @@ impl Engine {
     /// salvano spesso le foto in verticale ruotate, con l'orientamento solo nei metadati.
     pub fn read_image(&self, bytes: &[u8]) -> Result<String, String> {
         use image::ImageDecoder;
+        const MAX_OCR_DIM: u32 = 16_000;
+        const MAX_OCR_ALLOC: u64 = 256 * 1024 * 1024;
         let bad = |e: image::ImageError| format!("immagine non leggibile: {e}");
-        let mut decoder = image::ImageReader::new(std::io::Cursor::new(bytes))
+        let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
             .with_guessed_format()
-            .map_err(|e| format!("immagine non leggibile: {e}"))?
-            .into_decoder()
-            .map_err(bad)?;
+            .map_err(|e| format!("immagine non leggibile: {e}"))?;
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(MAX_OCR_DIM);
+        limits.max_image_height = Some(MAX_OCR_DIM);
+        limits.max_alloc = Some(MAX_OCR_ALLOC);
+        reader.limits(limits);
+        let (w, h) = reader.into_dimensions().map_err(bad)?;
+        if w == 0 || h == 0 || w > MAX_OCR_DIM || h > MAX_OCR_DIM {
+            return Err(format!("immagine troppo grande ({w} × {h})"));
+        }
+        let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .map_err(|e| format!("immagine non leggibile: {e}"))?;
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(MAX_OCR_DIM);
+        limits.max_image_height = Some(MAX_OCR_DIM);
+        limits.max_alloc = Some(MAX_OCR_ALLOC);
+        reader.limits(limits);
+        let mut decoder = reader.into_decoder().map_err(bad)?;
         let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
         let mut img = image::DynamicImage::from_decoder(decoder).map_err(bad)?;
         img.apply_orientation(orientation);

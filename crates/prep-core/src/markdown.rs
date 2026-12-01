@@ -66,6 +66,10 @@ pub fn inline(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let chars: Vec<char> = s.chars().collect();
     let mut i = 0;
+    let mut next_close: Option<usize> = None;
+    let mut no_more_close = false;
+    let mut next_paren: Option<usize> = None;
+    let mut no_more_paren = false;
     while i < chars.len() {
         let c = chars[i];
         // ![alt](url) e [testo](url)
@@ -73,10 +77,32 @@ pub fn inline(s: &str) -> String {
             i += 1;
             continue;
         }
-        if c == '[' {
-            if let Some(close) = chars[i..].iter().position(|&x| x == ']').map(|p| p + i) {
-                if chars.get(close + 1) == Some(&'(') {
-                    if let Some(end) = chars[close..].iter().position(|&x| x == ')').map(|p| p + close) {
+        if c == '[' && !no_more_close {
+            let close = match next_close {
+                Some(p) if p >= i => Some(p),
+                _ => {
+                    let found = chars[i..].iter().position(|&x| x == ']').map(|p| p + i);
+                    if found.is_none() {
+                        no_more_close = true;
+                    }
+                    next_close = found;
+                    found
+                }
+            };
+            if let Some(close) = close {
+                if chars.get(close + 1) == Some(&'(') && !no_more_paren {
+                    let end = match next_paren {
+                        Some(p) if p >= close => Some(p),
+                        _ => {
+                            let found = chars[close..].iter().position(|&x| x == ')').map(|p| p + close);
+                            if found.is_none() {
+                                no_more_paren = true;
+                            }
+                            next_paren = found;
+                            found
+                        }
+                    };
+                    if let Some(end) = end {
                         out.extend(&chars[i + 1..close]);
                         i = end + 1;
                         continue;
@@ -115,14 +141,18 @@ fn page_marker(line: &str) -> Option<u32> {
 /// incolonnati anche con celle vuote o testi lunghi. Una colonna vale quanto il suo testo più
 /// lungo (con un tetto, perché va a capo) ma mai meno della parola più lunga.
 pub fn table_columns(rows: &[Vec<String>]) -> (Vec<Vec<String>>, Vec<f32>) {
-    let n = rows.iter().map(Vec::len).max().unwrap_or(0);
+    const MAX_TABLE_COLS: usize = 64;
+    const MAX_TABLE_CELLS: usize = 20_000;
+    let n = rows.iter().map(Vec::len).max().unwrap_or(0).min(MAX_TABLE_COLS);
     if n == 0 {
         return (Vec::new(), Vec::new());
     }
+    let max_rows = (MAX_TABLE_CELLS / n).max(1);
     let padded: Vec<Vec<String>> = rows
         .iter()
+        .take(max_rows)
         .map(|r| {
-            let mut r = r.clone();
+            let mut r: Vec<String> = r.iter().take(n).cloned().collect();
             r.resize(n, String::new());
             r
         })

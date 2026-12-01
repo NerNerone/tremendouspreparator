@@ -15,8 +15,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -30,6 +28,8 @@ jobs:
       # niente avviso di git sul nome del ramo predefinito durante il checkout
       - run: git config --global init.defaultBranch main
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Rust stable + target WebAssembly
         run: |
@@ -51,7 +51,7 @@ jobs:
           export APP_BUILD="web-${GITHUB_SHA::7}"
           # strip=true toglierebbe anche la sezione target_features che serve a wasm-bindgen
           export CARGO_PROFILE_RELEASE_STRIP=debuginfo
-          cargo build --release -p tremendouspreparator --lib --target wasm32-unknown-unknown
+          cargo build --locked --release -p tremendouspreparator --lib --target wasm32-unknown-unknown
 
       - name: Prepara il sito
         run: |
@@ -78,6 +78,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

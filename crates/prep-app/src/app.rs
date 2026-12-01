@@ -291,6 +291,10 @@ enum Dialog {
     RemoveContents(Vec<String>),
     /// avviare la concentrazione (blocca il telefono)
     FocusStart,
+    /// invito ricevuto da link/intent: chiede conferma esplicita prima di entrare nel gruppo
+    JoinInvite(String),
+    /// file/pacchetto consegnato da un'altra app (o fallback Download): chiede conferma prima di importare
+    ImportIntent(PathBuf),
 }
 
 pub struct Ctrl {
@@ -480,9 +484,12 @@ pub struct Ctrl {
     /// quante righe dell'elenco dei file si mostrano («Mostra altri» le aumenta)
     ct_limit: usize,
     ct_sel: std::collections::BTreeSet<String>,
+    update_version: String,
     update_asset: String,
     update_sha256: Option<String>,
     update_sums_url: String,
+    update_manifest_url: String,
+    update_manifest_sig_url: String,
     group_leave_armed: Option<(String, Instant)>,
     /// giri completati finora oggi (per festeggiare il giro nuovo)
     my_laps: u64,
@@ -526,6 +533,7 @@ const LINKS_PER_SESS: usize = 16;
 
 /// Stanza di sincronizzazione aperta: motore, collegamenti ai relay e coda d'invio.
 struct P2p {
+    gen: u64,
     room: p2p::Room,
     signer: p2p::Signer,
     /// tolto temporaneamente mentre lavora (ha bisogno del controller come `Host`)
@@ -682,6 +690,14 @@ impl p2p::Host for Ctrl {
         let _ = self.exams.save(&self.store.base);
         Ok(name)
     }
+
+    fn import_pack_for(&mut self, expected_exam: &str, bytes: &[u8]) -> Result<String, String> {
+        let (id, _) = prep_core::pack::exam_of(bytes)?;
+        if id != expected_exam {
+            return Err(format!("il pacchetto ricevuto riguarda «{id}» invece di «{expected_exam}»"));
+        }
+        self.import_pack(bytes)
+    }
     fn profile(&self) -> Option<p2p::Profile> {
         let s = self.store.settings();
         // una foto messa prima che si sincronizzasse vale come la più vecchia possibile
@@ -700,8 +716,8 @@ impl p2p::Host for Ctrl {
 }
 
 /// Evento di un collegamento diretto consegnato sul thread dell'interfaccia (vedi `direct`).
-pub(crate) fn on_direct_event(sess: usize, peer: String, ev: crate::direct::DirectEvent) {
-    with_ctrl(|c| c.direct_event(Sess::from_index(sess), peer, ev));
+pub(crate) fn on_direct_event(sess: usize, gen: u64, peer: String, ev: crate::direct::DirectEvent) {
+    with_ctrl(|c| c.direct_event(Sess::from_index(sess), gen, peer, ev));
 }
 
 /// Modalità dimostrativa: un PDF «scelto» per uno strumento («split», «text» o «ocr»).
@@ -1039,7 +1055,9 @@ impl Ctrl {
     }
 
     fn close_dialog(&mut self) {
-        self.dialog = None;
+        if let Some(Dialog::ImportIntent(p)) = self.dialog.take() {
+            let _ = vfs::remove_file(&p);
+        }
         self.ui().global::<AppState>().set_dialog_visible(false);
     }
 
@@ -1064,6 +1082,11 @@ impl Ctrl {
             Some(Dialog::RemoveContent(p)) => self.contents_remove(&p),
             Some(Dialog::RemoveContents(v)) => self.contents_remove_many(&v),
             Some(Dialog::FocusStart) => self.focus_begin(),
+            Some(Dialog::JoinInvite(inv)) => {
+                self.group_join(&inv);
+                self.go_tab(2);
+            }
+            Some(Dialog::ImportIntent(p)) => self.import_staged_file(p),
             None => {}
         }
     }
@@ -1074,6 +1097,9 @@ impl Ctrl {
         match d {
             Some(Dialog::QuitQuiz) => self.pause_quiz(),
             Some(Dialog::Crash) => crate::crash::clear(&self.store.base),
+            Some(Dialog::ImportIntent(p)) => {
+                let _ = vfs::remove_file(&p);
+            }
             _ => {}
         }
     }
@@ -1295,9 +1321,12 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         goal_query: String::new(),
         ct_limit: contents::CT_PAGE,
         ct_sel: Default::default(),
+        update_version: String::new(),
         update_asset: String::new(),
         update_sha256: None,
         update_sums_url: String::new(),
+        update_manifest_url: String::new(),
+        update_manifest_sig_url: String::new(),
         group_leave_armed: None,
         my_laps: 0,
         bt: BtState::default(),
@@ -1337,8 +1366,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         c.refresh_group();
         #[cfg(target_arch = "wasm32")]
         if let Some(inv) = crate::web::take_invite() {
-            c.group_join(&inv);
-            c.go_tab(2);
+            c.prompt_invite(&inv);
         }
         // collegamento automatico tra dispositivi, se scelto
         if c.store.settings().p2p_auto
@@ -1860,6 +1888,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     });
     st.on_p2p_connect(|| with_ctrl(|c| c.p2p_connect()));
     st.on_p2p_disconnect(|| with_ctrl(|c| c.p2p_disconnect()));
+    st.on_p2p_auto_toggle(|on| with_ctrl(|c| c.p2p_auto_toggle(on)));
     st.on_p2p_download(|peer, exam| with_ctrl(|c| c.p2p_download(Sess::Sync, &peer, &exam)));
     st.on_share_start(|| with_ctrl(|c| c.share_start()));
     st.on_share_join(|| with_ctrl(|c| c.share_join()));

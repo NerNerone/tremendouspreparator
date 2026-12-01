@@ -137,6 +137,7 @@ pub fn split(bytes: &[u8], sel: &[u32], max_bytes: usize) -> Result<Vec<Part>, S
 /// pagina nel PDF + `offset`). Restituisce anche le pagine senza testo (scansioni: servono
 /// l'OCR o l'AI sul PDF).
 pub fn to_markdown(bytes: &[u8], sel: &[u32], offset: i32) -> Result<(String, Vec<u32>), String> {
+    const MAX_MD_OUT: usize = 32 << 20;
     let doc = load(bytes)?;
     let mut md = String::new();
     let mut empty = Vec::new();
@@ -151,6 +152,9 @@ pub fn to_markdown(bytes: &[u8], sel: &[u32], offset: i32) -> Result<(String, Ve
         } else {
             md.push_str(&clean);
             md.push_str("\n\n");
+        }
+        if md.len() > MAX_MD_OUT {
+            return Err("PDF: testo estratto troppo grande".into());
         }
     }
     Ok((md, empty))
@@ -195,7 +199,7 @@ impl ScanDoc {
             return PageContent::Text(text);
         }
         let mut imgs = self.doc.get_page_images(id).unwrap_or_default();
-        imgs.sort_by_key(|i| std::cmp::Reverse(i.width * i.height));
+        imgs.sort_by_key(|i| std::cmp::Reverse(i.width.saturating_mul(i.height)));
         for img in imgs.iter().filter(|i| i.width >= 200 && i.height >= 200) {
             if let Some(s) = self.decode(img) {
                 return PageContent::Scan(s);
@@ -247,7 +251,7 @@ impl ScanDoc {
                 if last == Some("DCTDecode") {
                     s.dict.set("Filter", lopdf::Object::Name(b"FlateDecode".to_vec()));
                 }
-                let out = s.decompressed_content().ok()?;
+                let out = s.decompressed_content_with_limit(MAX_SCAN_STREAM as usize).ok()?;
                 if out.len() as u64 > MAX_SCAN_STREAM {
                     return None;
                 }

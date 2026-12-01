@@ -331,6 +331,7 @@ export component SettingsPage inherits Page {
                     if !AppState.p2p-on: SwitchLine {
                         text: "Collegati da solo all'avvio";
                         checked <=> AppState.p2p-auto;
+                        toggled(on) => { AppState.p2p-auto-toggle(on); }
                     }
                     if !AppState.p2p-on: SwitchLine {
                         text: "Solo collegamento diretto (i dati non passano dai relay)";
@@ -387,7 +388,7 @@ export component SettingsPage inherits Page {
                             M3Button {
                                 text: "Riprendi";
                                 kind: 1;
-                                enabled: AppState.legacy-password != "" || AppState.p2p-password != "";
+                                enabled: AppState.legacy-password != "";
                                 clicked => {
                                     AppState.adopt-legacy-id();
                                 }

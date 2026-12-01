@@ -56,16 +56,32 @@ struct Pack {
 
 /// Percorsi che fanno parte di un pacchetto: contenuti JSON e libri (testo e formule).
 pub fn in_pack(path: &str) -> bool {
-    let ok = !path.starts_with('/') && !path.split('/').any(|s| s == ".." || s.is_empty());
-    ok && ((path.starts_with("content/") && path.ends_with(".json"))
-        || (path.starts_with("books/") && (path.ends_with(".md") || path.ends_with(".svg"))))
+    crate::store::safe_rel(path)
+        && ((path.starts_with("content/") && path.ends_with(".json"))
+            || (path.starts_with("books/") && (path.ends_with(".md") || path.ends_with(".svg"))))
+}
+
+fn has_symlink_component(root: &Path, rel: &str) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let mut cur = root.to_path_buf();
+        for seg in rel.split('/') {
+            cur.push(seg);
+            if std::fs::symlink_metadata(&cur).is_ok_and(|m| m.file_type().is_symlink()) {
+                return true;
+            }
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = (root, rel);
+    false
 }
 
 fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
     for p in vfs::walk_files(dir) {
         if let Ok(rel) = p.strip_prefix(base) {
             let rel = rel.to_string_lossy().replace('\\', "/");
-            if in_pack(&rel) {
+            if in_pack(&rel) && !has_symlink_component(base, &rel) {
                 out.push(rel);
             }
         }
@@ -98,6 +114,7 @@ pub fn build(root: &Path, label: &str) -> Result<(Vec<u8>, PackInfo), String> {
 }
 
 const MAX_PACK_JSON: usize = 128 << 20;
+pub const MAX_PACK_FILES: usize = 4_096;
 
 fn parse(bytes: &[u8]) -> Result<Pack, String> {
     let mut json = Vec::new();
@@ -128,6 +145,9 @@ fn parse(bytes: &[u8]) -> Result<Pack, String> {
 
 /// Controlla che il pacchetto sia utilizzabile e ne riassume il contenuto.
 fn check(pack: &Pack) -> Result<PackInfo, String> {
+    if pack.files.len() > MAX_PACK_FILES {
+        return Err(format!("pacchetto con troppi file (massimo {MAX_PACK_FILES})"));
+    }
     if let Some(bad) = pack.files.keys().find(|p| !in_pack(p)) {
         return Err(format!("percorso non ammesso nel pacchetto: {bad}"));
     }

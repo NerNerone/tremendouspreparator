@@ -173,6 +173,36 @@ pub fn chapter_figures(store: &Store, chapter: &str) -> Vec<Figure> {
         .collect()
 }
 
+/// Verifica che un SVG non contenga riferimenti esterni (`<image>`/`<feImage>` con `href` o
+/// `xlink:href` diverso da `data:` o `#…`) che farebbero leggere file locali al renderer `usvg`.
+pub fn safe_svg(bytes: &[u8]) -> bool {
+    const MAX_SVG_BYTES: usize = 8 << 20;
+    if bytes.is_empty() || bytes.len() > MAX_SVG_BYTES {
+        return false;
+    }
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    let Ok(doc) = roxmltree::Document::parse(text) else {
+        return false;
+    };
+    for node in doc.descendants().filter(|n| n.is_element()) {
+        let tag = node.tag_name().name();
+        if tag.eq_ignore_ascii_case("image") || tag.eq_ignore_ascii_case("feImage") {
+            for attr in node.attributes() {
+                if attr.name().eq_ignore_ascii_case("href") {
+                    let v = attr.value().trim();
+                    let lower = v.to_ascii_lowercase();
+                    if !v.is_empty() && !lower.starts_with("data:") && !v.starts_with('#') {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    true
+}
+
 /// Salva la figura SVG `bytes` al percorso `path` citato da un capitolo.
 pub fn add_figure(store: &Store, path: &str, bytes: &[u8]) -> Result<(), String> {
     if !(crate::pack::in_pack(path) && path.ends_with(".svg")) {
@@ -181,6 +211,9 @@ pub fn add_figure(store: &Store, path: &str, bytes: &[u8]) -> Result<(), String>
     let text = std::str::from_utf8(bytes).map_err(|_| "la figura non è testo SVG".to_string())?;
     if !text.contains("<svg") {
         return Err("non è un'immagine SVG (manca <svg …>)".into());
+    }
+    if !safe_svg(bytes) {
+        return Err("SVG non ammesso (riferimenti esterni o XML non valido)".into());
     }
     write(store, path, bytes)
 }
@@ -247,7 +280,7 @@ pub fn add_file(store: &Store, name: &str, bytes: &[u8], subject: &str) -> Resul
                 serde_json::from_slice(bytes).map_err(|e| format!("strumento non valido: {e}"))?;
             format!("content/tools/{}", file_name(&t.id, "json"))
         }
-        // una figura con lo stesso nome di una citata da un capitolo va proprio lì
+        // una figura con lo stesso nome di una citata da un capitolo va proprio lì (solo in books/*.svg)
         Kind::Figure => {
             let want = file_name(name, "svg");
             files_of(store)
@@ -255,7 +288,11 @@ pub fn add_file(store: &Store, name: &str, bytes: &[u8], subject: &str) -> Resul
                 .filter(|(p, _)| p.ends_with(".md"))
                 .flat_map(|(_, t)| figure_refs(t))
                 .map(|(_, p)| p)
-                .find(|p| p.rsplit('/').next().is_some_and(|f| f == want || f == name))
+                .find(|p| {
+                    crate::pack::in_pack(p)
+                        && p.ends_with(".svg")
+                        && p.rsplit('/').next().is_some_and(|f| f == want || f == name)
+                })
                 .unwrap_or_else(|| format!("books/{IMPORTED_BOOK}/fig/{want}"))
         }
     };
@@ -574,5 +611,16 @@ mod tests {
         assert_eq!(fig.info, "figura di «2 Cinematica»");
         assert_eq!(fig.name, "Figura 2.1: grafico s-t");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn safe_svg_rejects_external_image_hrefs_and_allows_inline() {
+        assert!(safe_svg(b"<svg xmlns='http://www.w3.org/2000/svg'><circle r='5'/></svg>"));
+        assert!(safe_svg(b"<svg xmlns='http://www.w3.org/2000/svg'><image href='data:image/png;base64,AA=='/></svg>"));
+        assert!(!safe_svg(b"<svg xmlns='http://www.w3.org/2000/svg'><image href='/dev/zero'/></svg>"));
+        assert!(!safe_svg(
+            b"<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink'><image xlink:href='/etc/passwd'/></svg>"
+        ));
+        assert!(!safe_svg(b"<svg xmlns='http://www.w3.org/2000/svg'><feImage href='file:///etc/hostname'/></svg>"));
     }
 }

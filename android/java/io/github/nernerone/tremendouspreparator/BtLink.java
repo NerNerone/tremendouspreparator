@@ -115,8 +115,10 @@ public final class BtLink {
 
     private void report(BluetoothDevice d) {
         try {
-            String name = d.getName();
-            event(0, (name == null ? "Dispositivo" : name) + "\n" + d.getAddress(), null);
+            String raw = d.getName();
+            String name = raw == null ? "Dispositivo" : raw.replace('\r', ' ').replace('\n', ' ').trim();
+            if (name.isEmpty()) name = "Dispositivo";
+            event(0, name + "\n" + d.getAddress(), null);
         } catch (SecurityException e) {
             // permesso revocato
         }
@@ -153,9 +155,17 @@ public final class BtLink {
         if (!ready()) return;
         try {
             BluetoothAdapter a = adapter();
-            for (BluetoothDevice d : a.getBondedDevices()) report(d);
+            java.util.Set<BluetoothDevice> bonded = a.getBondedDevices();
+            if (bonded != null) {
+                for (BluetoothDevice d : bonded) report(d);
+            }
             if (!receiverOn) {
-                act.registerReceiver(found, new IntentFilter(BluetoothDevice.ACTION_FOUND), Context.RECEIVER_EXPORTED);
+                IntentFilter f = new IntentFilter(BluetoothDevice.ACTION_FOUND);
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    act.registerReceiver(found, f, Context.RECEIVER_NOT_EXPORTED);
+                } else {
+                    act.registerReceiver(found, f);
+                }
                 receiverOn = true;
             }
             a.cancelDiscovery();
