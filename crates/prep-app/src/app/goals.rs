@@ -1044,7 +1044,13 @@ impl Ctrl {
                 extra.extend(s.links.iter().enumerate().map(|(i, l)| t(5, &i.to_string(), &l.label)));
             }
             extra.push(t(6, "", "Crea con l'AI"));
-            tools.push(t(7, "", "Strumenti"));
+            // riga «Strumenti» sotto i riquadri: cosa c'è dentro, in breve
+            let names: Vec<String> = extra.iter().take(2).map(|x| x.label.to_lowercase()).collect();
+            let mut hint = names.join(", ");
+            if extra.len() > 2 {
+                hint.push_str(" e altri");
+            }
+            st.set_study_tools_hint(ss(hint));
             st.set_study_tools(model(tools));
             st.set_study_extra(model(extra));
         }

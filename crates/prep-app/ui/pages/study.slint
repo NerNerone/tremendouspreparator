@@ -9,7 +9,6 @@ component ToolTile inherits Rectangle {
     in property <image> icon;
     in property <string> label;
     callback clicked;
-    width: 88px;
     height: 76px;
     border-radius: 20px;
     background: tta.pressed ? M3.surface-container-high : M3.surface-container;
@@ -28,11 +27,11 @@ component ToolTile inherits Rectangle {
         }
         Text {
             text: root.label;
-            font-size: 12px;
-            font-weight: 600;
+            font-size: 13px;
+            font-weight: 700;
             color: M3.on-surface;
             horizontal-alignment: center;
-            wrap: word-wrap;
+            overflow: elide;
         }
     }
     tta := TouchArea {
@@ -158,35 +157,79 @@ export component StudyPage inherits Page {
                         color: M3.on-surface-variant;
                     }
 
-                    // Quiz, Flashcard, Simulazione e «Strumenti»: riquadri in una griglia che va a capo
-                    if AppState.subjects.length > 0: Rectangle {
-                        property <int> cols: max(3, floor((self.width + 8px) / 96px));
-                        property <length> tw: (self.width - 8px * (self.cols - 1)) / self.cols;
-                        height: ceil(AppState.study-tools.length / self.cols) * (76px + 8px) - 8px;
-                        for t[i] in AppState.study-tools: ToolTile {
-                            x: Math.mod(i, parent.cols) * (parent.tw + 8px);
-                            y: floor(i / parent.cols) * (76px + 8px);
-                            width: parent.tw;
-                            icon: t.kind == 0 ? Icons.quiz : t.kind == 1 ? Icons.cards : t.kind == 2 ? Icons.timer : t.kind == 7 ? Icons.build : Icons.ai;
-                            label: t.label;
-                            clicked => {
-                                if (t.kind == 7) {
+                    // Quiz, Flashcard e Simulazione in una fila di riquadri; sotto, attaccata come un
+                    // unico blocco, la riga «Strumenti» (tavola, testi del pacchetto, Crea con l'AI)
+                    if AppState.subjects.length > 0: VerticalLayout {
+                        spacing: 3px;
+                        HorizontalLayout {
+                            spacing: 3px;
+                            for t[i] in AppState.study-tools: ToolTile {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                height: 80px;
+                                border-top-left-radius: i == 0 ? 22px : 6px;
+                                border-top-right-radius: i == AppState.study-tools.length - 1 ? 22px : 6px;
+                                border-bottom-left-radius: 6px;
+                                border-bottom-right-radius: 6px;
+                                icon: t.kind == 0 ? Icons.quiz : t.kind == 1 ? Icons.cards : t.kind == 2 ? Icons.timer : Icons.ai;
+                                label: t.label;
+                                clicked => {
+                                    if (t.kind == 0) {
+                                        AppState.open-sub(6);
+                                    } else if (t.kind == 1) {
+                                        AppState.open-sub(8);
+                                    } else if (t.kind == 2) {
+                                        AppState.open-simlog();
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 52px;
+                            border-top-left-radius: 6px;
+                            border-top-right-radius: 6px;
+                            border-bottom-left-radius: 22px;
+                            border-bottom-right-radius: 22px;
+                            background: sta.pressed ? M3.surface-container-high : M3.surface-container;
+                            sta := TouchArea {
+                                clicked => {
                                     root.tools-open = true;
                                     AppState.sheet-open = true;
-                                } else if (t.kind == 0) {
-                                    AppState.open-sub(6);
-                                } else if (t.kind == 1) {
-                                    AppState.open-sub(8);
-                                } else if (t.kind == 2) {
-                                    AppState.open-simlog();
-                                } else if (t.kind == 3) {
-                                    AppState.start-official(AppState.current-subject, t.id);
-                                } else if (t.kind == 4) {
-                                    AppState.open-tool(t.id);
-                                } else if (t.kind == 5) {
-                                    AppState.open-subject-link(t.id.to-float());
-                                } else {
-                                    AppState.open-creator(false);
+                                }
+                            }
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 12px;
+                                spacing: 12px;
+                                Icon {
+                                    width: 22px;
+                                    height: 22px;
+                                    y: (parent.height - self.height) / 2;
+                                    source: Icons.build;
+                                    tint: M3.primary;
+                                }
+                                Text {
+                                    text: "Strumenti";
+                                    font-size: 14px;
+                                    font-weight: 700;
+                                    color: M3.on-surface;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: AppState.study-tools-hint;
+                                    font-size: 12px;
+                                    color: M3.on-surface-variant;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: right;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                }
+                                Icon {
+                                    width: 18px;
+                                    height: 18px;
+                                    y: (parent.height - self.height) / 2;
+                                    source: Icons.chevron;
+                                    tint: M3.on-surface-variant;
                                 }
                             }
                         }

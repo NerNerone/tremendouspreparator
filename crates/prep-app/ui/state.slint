@@ -612,7 +612,9 @@ export global AppState {
     // prove ufficiali della materia scelta (tag, etichetta)
     in property <[QzOptVM]> official-tests;
     // strumenti della materia in Studia, in una griglia che va a capo
+    // Studia: riquadri Quiz, Flashcard (e Simulazione); sotto, la riga «Strumenti» con cosa contiene
     in property <[ToolVM]> study-tools;
+    in property <string> study-tools-hint;
     // gli strumenti della materia (tavola, testi, crea con l'AI), nel foglio «Strumenti»
     in property <[ToolVM]> study-extra;
     in-out property <string> toast;
