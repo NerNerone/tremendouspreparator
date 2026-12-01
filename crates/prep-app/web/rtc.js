@@ -19,7 +19,9 @@ function setup(c, dc) {
   dc.bufferedAmountLowThreshold = 256 * 1024;
   dc.onopen = () => { c.cb(1, "", EMPTY); flush(c); };
   dc.onmessage = (ev) => {
-    if (ev.data instanceof ArrayBuffer) c.cb(2, "", new Uint8Array(ev.data));
+    if (ev.data instanceof ArrayBuffer && ev.data.byteLength <= 256 * 1024) {
+      c.cb(2, "", new Uint8Array(ev.data));
+    }
   };
   dc.onbufferedamountlow = () => flush(c);
   dc.onclose = () => close(c, "canale chiuso");
@@ -42,6 +44,7 @@ function close(c, why) {
 
 async function sendLocal(c, kind) {
   await gathered(c.pc, 3000);
+  if (c.closed || !c.pc.localDescription) return;
   c.cb(0, kind + "\n" + c.pc.localDescription.sdp, EMPTY);
 }
 
@@ -83,7 +86,8 @@ export function rtcSignal(id, kind, sdp) {
 
 export function rtcSend(id, bytes) {
   const c = conns.get(id);
-  if (!c) return;
+  if (!c || c.closed) return;
+  if (c.queue.length >= 512) c.queue.shift();
   c.queue.push(bytes.slice());
   flush(c);
 }

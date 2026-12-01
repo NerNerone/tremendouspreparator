@@ -29,15 +29,17 @@ impl Ctrl {
         self.ui().global::<AppState>().set_pack_busy(true);
         let base = self.store.base.clone();
         spawn_background(move || {
+            // rimuovi subito il file staged da import/ prima del parsing: un eventuale OOM non deve andare in loop
+            let bytes = vfs::read(&path).map_err(|e| format!("file non leggibile: {e}"));
+            if remove {
+                let _ = vfs::remove_file(&path);
+            }
             // il pacchetto va nell'archivio del suo esame (nuovo o già installato)
-            let res = vfs::read(&path).map_err(|e| format!("file non leggibile: {e}")).and_then(|b| {
+            let res = bytes.and_then(|b| {
                 let (id, name) = prep_core::pack::exam_of(&b)?;
                 let store = Store::open_in(&base, prep_core::exams::dir(&base, &id)).map_err(|e| e.to_string())?;
                 prep_core::pack::import(&store, &b).map(|info| (info, id, name))
             });
-            if remove {
-                let _ = vfs::remove_file(&path);
-            }
             let _ = slint::invoke_from_event_loop(move || with_ctrl(|c| c.on_pack_imported(res)));
         });
     }

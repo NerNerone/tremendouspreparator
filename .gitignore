@@ -4,6 +4,11 @@
 *.idsig
 *.jks
 *.keystore
+*.p12
+*.pem
+*.key
+.env
+.env.*
 /tools/node_modules
 /flatpak/tremendous-preparator
 /flatpak/build

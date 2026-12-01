@@ -17,18 +17,20 @@ impl Ctrl {
             self.toast("Imposta il repository GitHub nelle Opzioni per segnalare l'errore");
             return;
         }
+        let clean = crate::crash::redact_paths(&report);
         let page = format!("https://github.com/{owner}/{repo}");
-        if token.is_empty() {
-            self.crash_send_browser(&page, &report);
+        if !s.github_on || token.is_empty() {
+            self.crash_send_browser(&page, &clean);
             return;
         }
         let gh = GitHub::new(RepoConfig { api_base: s.api_base.clone(), owner, repo, token });
-        let title = format!("Errore: {}", crate::crash::summary(&report));
-        let details: String = report.chars().take(60000).collect();
+        let title = format!("Errore: {}", crate::crash::summary(&clean));
+        let details: String = clean.chars().take(3500).collect();
         let body = format!("Segnalazione inviata dall'app.\n\n```\n{details}\n```\n");
         self.toast("Invio la segnalazione…");
         spawn_background(move || {
-            let r = gh.create_issue(&title, &body, &[]);
+            // verifica che il repository sia privato prima di inviare stack trace via API
+            let r = gh.ensure_private().and_then(|()| gh.create_issue(&title, &body, &[]));
             let _ = slint::invoke_from_event_loop(move || {
                 with_ctrl(|c| match r {
                     Ok(n) => {
@@ -37,8 +39,8 @@ impl Ctrl {
                     }
                     Err(e) => {
                         eprintln!("segnalazione: {e}");
-                        c.toast("Invio diretto non riuscito: apro la pagina della segnalazione");
-                        c.crash_send_browser(&page, &report);
+                        c.toast("Invio diretto non riuscito (repository non privato o errore): apro nel browser");
+                        c.crash_send_browser(&page, &clean);
                     }
                 })
             });

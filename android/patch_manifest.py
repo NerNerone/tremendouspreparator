@@ -7,7 +7,7 @@ import re
 import sys
 
 RECEIVER = (
-    '<receiver android:name="io.github.nernerone.tremendouspreparator.ReminderReceiver" android:exported="true">'
+    '<receiver android:name="io.github.nernerone.tremendouspreparator.ReminderReceiver" android:exported="false">'
     '<intent-filter>'
     '<action android:name="android.intent.action.BOOT_COMPLETED"/>'
     '<action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>'
@@ -31,7 +31,7 @@ INVITE_FILTER = (
 PACK_FILTERS = (
     '<intent-filter><action android:name="android.intent.action.VIEW"/>'
     '<category android:name="android.intent.category.DEFAULT"/>'
-    '<data android:scheme="content"/><data android:scheme="file"/>' + MIMES + "</intent-filter>"
+    '<data android:scheme="content"/>' + MIMES + "</intent-filter>"
     '<intent-filter><action android:name="android.intent.action.SEND"/>'
     '<category android:name="android.intent.category.DEFAULT"/>' + MIMES + "</intent-filter>"
 )

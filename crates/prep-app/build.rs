@@ -64,5 +64,8 @@ fn main() {
     // aggiornamenti dall'app solo negli APK pubblicati su GitHub (non nelle build di F-Droid)
     println!("cargo:rerun-if-env-changed=TP_UPDATES");
     println!("cargo:rustc-env=TP_UPDATES={}", std::env::var("TP_UPDATES").unwrap_or_default());
+    // chiave pubblica BIP-340 Schnorr (64 hex) per verificare UPDATE_MANIFEST.json/.sig
+    println!("cargo:rerun-if-env-changed=TP_UPDATE_PUBKEY");
+    println!("cargo:rustc-env=TP_UPDATE_PUBKEY={}", std::env::var("TP_UPDATE_PUBKEY").unwrap_or_default());
     println!("cargo:rustc-env=APP_VERSION={version}");
 }

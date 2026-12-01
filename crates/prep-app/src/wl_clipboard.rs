@@ -13,10 +13,18 @@ use i_slint_core::window::WindowAdapter;
 use raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 
 pub struct WaylandClipboardPlatform {
-    inner: Backend,
+    /// dichiarato prima di `inner` e svuotato in `Drop`: così `smithay_clipboard::Clipboard`
+    /// si chiude sempre prima che `Backend` distrugga la connessione `wl_display` (anche su panic)
+    clip: RefCell<Option<smithay_clipboard::Clipboard>>,
     /// finestre create, per arrivare alla connessione Wayland
     windows: RefCell<Vec<Weak<dyn WindowAdapter>>>,
-    clip: RefCell<Option<smithay_clipboard::Clipboard>>,
+    inner: Backend,
+}
+
+impl Drop for WaylandClipboardPlatform {
+    fn drop(&mut self) {
+        self.clip.borrow_mut().take();
+    }
 }
 
 /// Id dell'app (Flatpak, file .desktop, icona).

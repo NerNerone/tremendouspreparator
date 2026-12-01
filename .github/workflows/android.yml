@@ -22,11 +22,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: apk-${{ github.ref }}
-  cancel-in-progress: true
+  group: apk-${{ github.ref_type == 'tag' && github.ref || 'beta' }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   apk:
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -38,6 +39,9 @@ jobs:
       # niente avviso di git sul nome del ramo predefinito durante il checkout
       - run: git config --global init.defaultBranch main
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
@@ -54,8 +58,8 @@ jobs:
 
       - name: Test e validazione dell'esempio
         run: |
-          cargo test -p prep-core
-          cargo run -q -p prep-core --bin prep -- validate examples/esempio
+          cargo test --locked -p prep-core
+          cargo run --locked -q -p prep-core --bin prep -- validate examples/esempio
 
       - name: Versione
         id: ver
@@ -64,6 +68,8 @@ jobs:
         run: |
           V="$(python3 tools/version_code.py --name)"
           if [ "$GITHUB_REF_TYPE" = tag ]; then
+            git show-ref --verify --quiet refs/remotes/origin/main || git fetch --no-tags origin main:refs/remotes/origin/main
+            git merge-base --is-ancestor HEAD refs/remotes/origin/main || { echo "::error::il tag $GITHUB_REF_NAME non appartiene alla storia di main"; exit 1; }
             [ "$GITHUB_REF_NAME" = "v$V" ] || { echo "::error::il tag $GITHUB_REF_NAME non corrisponde alla versione $V di Cargo.toml"; exit 1; }
             CL="fastlane/metadata/android/it-IT/changelogs/$(python3 tools/version_code.py).txt"
             [ -f "$CL" ] || { echo "::error::manca $CL (note di versione)"; exit 1; }
@@ -78,28 +84,38 @@ jobs:
       - name: Installa cargo-apk
         run: cargo install cargo-apk --version 0.10.0 --locked
 
-      - name: Build APK (arm64-v8a + armeabi-v7a)
+      - name: Compila APK (non firmato, senza segreti in ambiente)
+        env:
+          # APK distribuiti qui: l'app si aggiorna da sola dalle release (beta o stabili)
+          TP_UPDATES: github
+          TP_UPDATE_PUBKEY: ${{ vars.TP_UPDATE_PUBKEY }}
+        run: |
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_LATEST_HOME"
+          SPLIT=1 tools/build_apk.sh TremendousPreparator.apk
+
+      - name: Firma APK (arm64-v8a + armeabi-v7a)
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          # APK distribuiti qui: l'app si aggiorna da sola dalle release (beta o stabili)
-          TP_UPDATES: github
         run: |
-          export ANDROID_NDK_ROOT="$ANDROID_NDK_LATEST_HOME"
-          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            export KEYSTORE="$RUNNER_TEMP/release.jks"
-          else
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
             # release e beta si firmano solo con la chiave del progetto (docs/RILASCI.md › Firma):
             # così ogni versione aggiorna quella installata
             echo "::error::secret ANDROID_KEYSTORE_B64/ANDROID_KEYSTORE_PASSWORD mancanti: niente APK senza la chiave"
             exit 1
           fi
           echo "::add-mask::$KEYSTORE_PASSWORD"
-          export KEYSTORE_PASSWORD
-          SPLIT=1 tools/build_apk.sh TremendousPreparator.apk
-          # impronta del certificato: per verificare che un APK sia autentico
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/release.jks"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
           BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          for apk in TremendousPreparator*.apk; do
+            "$BT/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
+              --out "$apk.signed" "$apk"
+            mv "$apk.signed" "$apk"
+            "$BT/apksigner" verify "$apk"
+          done
+          # impronta del certificato: per verificare che un APK sia autentico
           FP="$("$BT/apksigner" verify --print-certs TremendousPreparator.apk | sed -n 's/.*SHA-256 digest: //p' | head -1)"
           echo "Certificato SHA-256: $FP"
           echo "CERT_SHA256=$FP" >> "$GITHUB_ENV"
@@ -118,18 +134,32 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.ver.outputs.tag }}
           VERSION: ${{ steps.ver.outputs.version }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           sha256sum TremendousPreparator*.apk > SHA256SUMS
+          FILES=(TremendousPreparator*.apk SHA256SUMS)
+          if [ -n "$UPDATE_SIGNING_KEY" ]; then
+            if [ "$TAG" = beta ]; then
+              MVER="$VERSION+$APP_BUILD"
+              CHAN=beta
+            else
+              MVER="$VERSION"
+              CHAN=stable
+            fi
+            cargo run --locked -q -p prep-core --bin prep -- sign-release \
+              --version="$MVER" --channel="$CHAN" --sums=SHA256SUMS
+            FILES+=(UPDATE_MANIFEST.json UPDATE_MANIFEST.sig)
+          fi
           if [ "$TAG" = beta ]; then
             gh release delete beta --cleanup-tag --yes 2>/dev/null || true
-            gh release create beta TremendousPreparator*.apk SHA256SUMS --target "$GITHUB_SHA" --prerelease \
+            gh release create beta "${FILES[@]}" --target "$GITHUB_SHA" --prerelease \
               --title "Beta $VERSION+$APP_BUILD" \
               --notes "Build automatica dell'ultimo commit (${GITHUB_SHA::7}), non ancora rilasciata: firmata con la stessa chiave delle release, si installa sopra la versione precedente. APK Android: TremendousPreparator.apk è universale (se non sai quale scegliere, prendi questo); -arm64-v8a e -armeabi-v7a sono più leggeri, per telefoni a 64 o 32 bit. Flatpak x86_64. Certificato SHA-256: ${CERT_SHA256}"
           else
             NOTES="$RUNNER_TEMP/note.md"
             cp "fastlane/metadata/android/it-IT/changelogs/$(python3 tools/version_code.py).txt" "$NOTES"
             printf '\n\nAPK: TremendousPreparator.apk è universale (se non sai quale scegliere, prendi questo); -arm64-v8a e -armeabi-v7a sono più leggeri.\nCertificato SHA-256: %s\n' "$CERT_SHA256" >> "$NOTES"
-            gh release create "$TAG" TremendousPreparator*.apk SHA256SUMS --verify-tag --latest \
+            gh release create "$TAG" "${FILES[@]}" --verify-tag --latest \
               --title "Tremendous Preparator $VERSION" --notes-file "$NOTES"
           fi
 
@@ -144,6 +174,8 @@ jobs:
       # niente avviso di git sul nome del ramo predefinito durante il checkout
       - run: git config --global init.defaultBranch main
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Rust stable
         run: |
@@ -169,11 +201,12 @@ jobs:
         env:
           # Flatpak distribuito qui: si aggiorna da solo dalle release (beta o stabili)
           TP_UPDATES: github
+          TP_UPDATE_PUBKEY: ${{ vars.TP_UPDATE_PUBKEY }}
           REL_TAG: ${{ needs.apk.outputs.tag }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           if [ "$REL_TAG" = beta ]; then export APP_BUILD="${RUN_NUMBER}-${GITHUB_SHA::7}"; fi
-          cargo build --release -p tremendouspreparator --bin prepapp-desktop
+          cargo build --locked --release -p tremendouspreparator --bin prepapp-desktop
           cp target/release/prepapp-desktop flatpak/tremendous-preparator
           ldd flatpak/tremendous-preparator
 
@@ -219,14 +252,35 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.apk.outputs.tag }}
+          VERSION: ${{ needs.apk.outputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
-          gh release download "$TAG" -p SHA256SUMS --clobber 2>/dev/null || touch SHA256SUMS
+          dl_ok=0
+          for i in 1 2 3 4; do
+            if gh release download "$TAG" -p SHA256SUMS --clobber; then dl_ok=1; break; fi
+            sleep $((i * 10))
+          done
+          [ "$dl_ok" = 1 ] || { echo "::error::impossibile scaricare SHA256SUMS della release $TAG"; exit 1; }
           grep -v 'TremendousPreparator-x86_64.flatpak$' SHA256SUMS > SHA256SUMS.tmp || true
           sha256sum TremendousPreparator-x86_64.flatpak >> SHA256SUMS.tmp
           mv SHA256SUMS.tmp SHA256SUMS
+          FILES=(TremendousPreparator-x86_64.flatpak SHA256SUMS)
+          if [ -n "$UPDATE_SIGNING_KEY" ]; then
+            if [ "$TAG" = beta ]; then
+              MVER="$VERSION+${RUN_NUMBER}-${GITHUB_SHA::7}"
+              CHAN=beta
+            else
+              MVER="$VERSION"
+              CHAN=stable
+            fi
+            cargo run --locked -q -p prep-core --bin prep -- sign-release \
+              --version="$MVER" --channel="$CHAN" --sums=SHA256SUMS
+            FILES+=(UPDATE_MANIFEST.json UPDATE_MANIFEST.sig)
+          fi
           # GitHub a volte risponde 404 sul caricamento appena dopo la creazione della release: riprova
           for i in 1 2 3 4; do
-            gh release upload "$TAG" TremendousPreparator-x86_64.flatpak SHA256SUMS --clobber && exit 0
+            gh release upload "$TAG" "${FILES[@]}" --clobber && exit 0
             sleep $((i * 15))
           done
           exit 1

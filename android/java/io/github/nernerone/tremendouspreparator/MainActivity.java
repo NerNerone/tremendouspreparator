@@ -255,9 +255,14 @@ public class MainActivity extends NativeActivity {
         Uri uri = null;
         if (Intent.ACTION_VIEW.equals(intent.getAction())) {
             uri = intent.getData();
-            // invito a un gruppo di studio (link alla web app): lo si passa a Rust come file .invite
-            if (uri != null && "https".equals(uri.getScheme())) {
-                saveInvite(uri.toString());
+            // invito a un gruppo di studio: verifica host e prefisso prima di passarlo a Rust per la conferma
+            if (uri != null && "https".equalsIgnoreCase(uri.getScheme())) {
+                String host = uri.getHost();
+                String path = uri.getPath();
+                if ("nernerone.github.io".equalsIgnoreCase(host)
+                        && path != null && path.startsWith("/tremendouspreparator")) {
+                    saveInvite(uri.toString());
+                }
                 return;
             }
         } else if (Intent.ACTION_SEND.equals(intent.getAction())) {
@@ -265,7 +270,10 @@ public class MainActivity extends NativeActivity {
                 ? intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class)
                 : legacyStream(intent);
         }
-        if (uri != null) receive(uri);
+        // i file consegnati da altre app via intent vanno marcati come "intent-" per chiedere conferma
+        if (uri != null && "content".equalsIgnoreCase(uri.getScheme())) {
+            receive(uri, "intent", "");
+        }
     }
 
     private void saveInvite(String link) {
@@ -519,8 +527,23 @@ public class MainActivity extends NativeActivity {
     }
 
     private void receive(Uri uri, String prefix, String ext) {
+        if (uri == null || "file".equalsIgnoreCase(uri.getScheme())) return;
         final File dir = new File(getFilesDir(), "import");
         new Thread(() -> {
+            try {
+                // blocca URI che puntano alla cartella privata dell'app
+                String rawPath = uri.getPath();
+                if (rawPath != null) {
+                    String dataDir = getApplicationInfo().dataDir;
+                    String filesDir = getFilesDir().getCanonicalPath();
+                    String canon = new File(rawPath).getCanonicalPath();
+                    if ((dataDir != null && canon.startsWith(dataDir)) || canon.startsWith(filesDir)) {
+                        return;
+                    }
+                }
+            } catch (Exception ignored) {
+                // URI content:// non locale: ok
+            }
             dir.mkdirs();
             // i file scelti in «Contenuti» hanno già nome e ora nel prefisso
             File dst = new File(dir, prefix.startsWith("file-") ? prefix : prefix + "-" + System.currentTimeMillis() + ext);

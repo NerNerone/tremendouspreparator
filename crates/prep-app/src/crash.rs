@@ -48,12 +48,34 @@ fn redact_home_prefix(line: &str, prefix: &str, sep: char) -> String {
     out
 }
 
-/// Rimuove i nomi utente dai percorsi locali nei backtrace / rapporti di errore.
+fn redact_token_prefix(s: &str, prefix: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(pos) = rest.find(prefix) {
+        out.push_str(&rest[..pos]);
+        out.push_str(prefix);
+        out.push_str("[REDACTED]");
+        let after = &rest[pos + prefix.len()..];
+        let end = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '+' | '/' | '=')))
+            .unwrap_or(after.len());
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Rimuove i nomi utente dai percorsi locali ed eventuali token/codici dai rapporti di errore.
 pub fn redact_paths(s: &str) -> String {
     let mut t = redact_home_prefix(s, "/var/home/", '/');
     t = redact_home_prefix(&t, "/home/", '/');
     t = redact_home_prefix(&t, "/Users/", '/');
-    redact_home_prefix(&t, "C:\\Users\\", '\\')
+    t = redact_home_prefix(&t, "C:\\Users\\", '\\');
+    t = redact_home_prefix(&t, "c:\\users\\", '\\');
+    for pref in ["github_pat_", "ghp_", "gho_", "Bearer ", "#g="] {
+        t = redact_token_prefix(&t, pref);
+    }
+    t
 }
 
 /// Registra i panic nella cartella `crash/`, poi lascia proseguire il comportamento normale.
@@ -154,10 +176,30 @@ mod tests {
 
     #[test]
     fn redacts_home_paths() {
-        let s = "/var/home/alice/proj/src/app.rs\n/home/bob/x\n/Users/carol/y\nC:\\Users\\dave\\z";
+        let s = "/var/home/alice/proj/src/app.rs\n/home/bob/x\n/Users/carol/y\nC:\\Users\\dave\\z\nc:\\users\\eve\\w";
         let r = redact_paths(s);
-        assert!(!r.contains("alice") && !r.contains("bob") && !r.contains("carol") && !r.contains("dave"));
+        assert!(
+            !r.contains("alice")
+                && !r.contains("bob")
+                && !r.contains("carol")
+                && !r.contains("dave")
+                && !r.contains("eve")
+        );
         assert!(r.contains("~/proj/src/app.rs"));
         assert!(r.contains("~\\z"));
+        assert!(r.contains("~\\w"));
+    }
+
+    #[test]
+    fn redacts_tokens_and_invites() {
+        let s = "err github_pat_11ABCDEF_secret123 ghp_secretToken99 Authorization: Bearer eyJhbGciOi.payload.sig https://x/#g=ABCD1234&k=deadbeef";
+        let r = redact_paths(s);
+        assert!(!r.contains("11ABCDEF"));
+        assert!(!r.contains("secretToken99"));
+        assert!(!r.contains("eyJhbGciOi"));
+        assert!(!r.contains("ABCD1234"));
+        assert!(r.contains("github_pat_[REDACTED]"));
+        assert!(r.contains("Bearer [REDACTED]"));
+        assert!(r.contains("#g=[REDACTED]"));
     }
 }

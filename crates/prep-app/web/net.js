@@ -2,13 +2,17 @@
 // Ci si ricollega da soli con attese crescenti finché wsClose non chiude il collegamento.
 const links = new Map();
 
+const MAX_MSG_BYTES = 256 * 1024;
+
+function isLoopbackHost(h) {
+  return ["localhost", "127.0.0.1", "::1", "[::1]"].includes(h);
+}
+
 function allowedRelayUrl(url) {
   try {
     const u = new URL(url);
-    return (
-      u.protocol === "wss:" ||
-      (u.protocol === "ws:" && ["localhost", "127.0.0.1", "::1", "[::1]"].includes(u.hostname))
-    );
+    const localPage = typeof location !== "undefined" && isLoopbackHost(location.hostname);
+    return u.protocol === "wss:" || (localPage && u.protocol === "ws:" && isLoopbackHost(u.hostname));
   } catch (e) {
     return false;
   }
@@ -41,7 +45,7 @@ function connect(link) {
     for (const f of link.queue.splice(0)) ws.send(f);
   };
   ws.onmessage = (ev) => {
-    if (typeof ev.data === "string") link.cb(1, ev.data);
+    if (typeof ev.data === "string" && ev.data.length <= MAX_MSG_BYTES) link.cb(1, ev.data);
   };
   ws.onclose = (ev) => {
     if (link.ws !== ws) return;

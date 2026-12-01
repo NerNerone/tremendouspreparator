@@ -202,12 +202,19 @@ pub fn install(data_dir: PathBuf, c: Colors) {
         }
         let src = stage.join("hicolor");
         let ok = if crate::flatpak::inside() {
-            // fuori dal Flatpak: la cartella dei dati ha lo stesso percorso
-            let script = format!(
-                "d=\"${{XDG_DATA_HOME:-$HOME/.local/share}}/icons\"; mkdir -p \"$d\" && cp -r '{}' \"$d/\" && touch \"$d/hicolor\"",
-                src.display()
-            );
-            Command::new("flatpak-spawn").args(["--host", "sh", "-c", &script]).status().is_ok_and(|s| s.success())
+            // fuori dal Flatpak: la cartella dei dati ha lo stesso percorso (passato come "$1" posizionale)
+            let src_str = src.to_string_lossy().into_owned();
+            Command::new("flatpak-spawn")
+                .args([
+                    "--host",
+                    "sh",
+                    "-c",
+                    "d=\"${XDG_DATA_HOME:-$HOME/.local/share}/icons\"; mkdir -p \"$d\" && cp -r -- \"$1\" \"$d/\" && touch \"$d/hicolor\"",
+                    "sh",
+                    &src_str,
+                ])
+                .status()
+                .is_ok_and(|s| s.success())
         } else {
             let base = std::env::var_os("XDG_DATA_HOME")
                 .map(PathBuf::from)

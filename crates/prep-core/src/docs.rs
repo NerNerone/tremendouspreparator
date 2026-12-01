@@ -135,7 +135,9 @@ fn attr<'a>(n: Node<'a, '_>, name: &str) -> Option<&'a str> {
 }
 
 fn table_md(rows: &[Vec<String>]) -> String {
-    let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
+    const MAX_COLS: usize = 64;
+    const MAX_ROWS: usize = 2_000;
+    let cols = rows.iter().map(Vec::len).max().unwrap_or(0).min(MAX_COLS);
     if cols == 0 {
         return String::new();
     }
@@ -145,7 +147,7 @@ fn table_md(rows: &[Vec<String>]) -> String {
         format!("| {} |", cells.join(" | "))
     };
     let mut out = vec![line(&rows[0]), format!("|{}", " --- |".repeat(cols))];
-    out.extend(rows[1..].iter().map(line));
+    out.extend(rows[1..].iter().take(MAX_ROWS).map(line));
     out.join("\n")
 }
 
@@ -251,6 +253,7 @@ fn docx(z: &BTreeMap<String, Vec<u8>>, sel: &[u32]) -> Result<Doc, String> {
                         .and_then(|l| attr(l, "val"))
                         .and_then(|v| v.parse::<usize>().ok())
                         .unwrap_or(0)
+                        .min(16)
                 });
                 let list = list.or_else(|| list_styles.iter().any(|l| l == style).then_some(0));
                 // il salto di pagina viene prima del testo del paragrafo
@@ -321,7 +324,12 @@ fn pptx_paras(sp: Node) -> Vec<(usize, String)> {
     sp.descendants()
         .filter(|n| n.tag_name().name() == "p" && n.tag_name().namespace().is_some_and(|ns| ns.contains("drawingml")))
         .map(|p| {
-            let lvl = kids(p, "pPr").next().and_then(|r| attr(r, "lvl")).and_then(|v| v.parse().ok()).unwrap_or(0);
+            let lvl = kids(p, "pPr")
+                .next()
+                .and_then(|r| attr(r, "lvl"))
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(0)
+                .min(16);
             let text: String = p
                 .descendants()
                 .filter(|n| matches!(n.tag_name().name(), "t" | "br"))
@@ -439,7 +447,16 @@ fn pptx(z: &BTreeMap<String, Vec<u8>>, sel: &[u32]) -> Result<Doc, String> {
 
 // ---------- OpenDocument ----------
 
+const MAX_ODF_DEPTH: usize = 64;
+
 fn odf_text(n: Node) -> String {
+    odf_text_depth(n, 0)
+}
+
+fn odf_text_depth(n: Node, depth: usize) -> String {
+    if depth >= MAX_ODF_DEPTH {
+        return String::new();
+    }
     let mut s = String::new();
     for c in n.children() {
         if c.is_text() {
@@ -449,7 +466,7 @@ fn odf_text(n: Node) -> String {
                 "s" | "tab" => s.push(' '),
                 "line-break" => s.push('\n'),
                 "note" => {}
-                _ => s.push_str(&odf_text(c)),
+                _ => s.push_str(&odf_text_depth(c, depth + 1)),
             }
         }
     }
@@ -457,6 +474,13 @@ fn odf_text(n: Node) -> String {
 }
 
 fn odf_blocks(n: Node, depth: usize, out: &mut Vec<String>) {
+    odf_blocks_inner(n, depth, 0, out);
+}
+
+fn odf_blocks_inner(n: Node, list_depth: usize, xml_depth: usize, out: &mut Vec<String>) {
+    if xml_depth >= MAX_ODF_DEPTH {
+        return;
+    }
     for c in n.children().filter(|c| c.is_element()) {
         match c.tag_name().name() {
             "h" => {
@@ -476,10 +500,10 @@ fn odf_blocks(n: Node, depth: usize, out: &mut Vec<String>) {
                 let mut items = Vec::new();
                 for it in kids(c, "list-item") {
                     let mut sub = Vec::new();
-                    odf_blocks(it, depth + 1, &mut sub);
+                    odf_blocks_inner(it, (list_depth + 1).min(16), xml_depth + 1, &mut sub);
                     for (k, line) in sub.into_iter().enumerate() {
                         if k == 0 && !line.trim_start().starts_with("- ") {
-                            items.push(format!("{}- {line}", "  ".repeat(depth)));
+                            items.push(format!("{}- {line}", "  ".repeat(list_depth.min(16))));
                         } else {
                             items.push(line);
                         }
@@ -497,7 +521,9 @@ fn odf_blocks(n: Node, depth: usize, out: &mut Vec<String>) {
                     .collect();
                 out.push(table_md(&rows));
             }
-            "frame" | "custom-shape" | "text-box" | "section" | "g" => odf_blocks(c, depth, out),
+            "frame" | "custom-shape" | "text-box" | "section" | "g" => {
+                odf_blocks_inner(c, list_depth, xml_depth + 1, out);
+            }
             _ => {}
         }
     }
@@ -542,14 +568,25 @@ fn epub(z: &BTreeMap<String, Vec<u8>>) -> Result<Doc, String> {
         .filter(|n| n.tag_name().name() == "item")
         .filter_map(|n| Some((attr(n, "id")?, attr(n, "href")?)))
         .collect();
+    const MAX_EPUB_OUT: usize = 32 << 20;
     let mut out = Vec::new();
+    let mut total_bytes = 0usize;
+    let mut seen_paths = std::collections::BTreeSet::new();
     for r in doc.descendants().filter(|n| n.tag_name().name() == "itemref") {
         let Some(href) = attr(r, "idref").and_then(|id| items.get(id)) else { continue };
         let path = format!("{dir}{}", href.split('#').next().unwrap_or(href));
+        if !seen_paths.insert(path.clone()) {
+            continue;
+        }
         if let Some(h) = xml(z, &path) {
             let md = html_to_md(&h);
-            if !md.trim().is_empty() {
-                out.push(md.trim().to_string());
+            let trimmed = md.trim();
+            if !trimmed.is_empty() {
+                total_bytes = total_bytes.saturating_add(trimmed.len());
+                if total_bytes > MAX_EPUB_OUT {
+                    return Err("EPUB: testo troppo grande".into());
+                }
+                out.push(trimmed.to_string());
             }
         }
     }
@@ -729,5 +766,43 @@ mod tests {
         assert!(h.md.contains("# Titolo") && h.md.contains("Un **testo** & altro") && h.md.contains("- a"), "{}", h.md);
         assert_eq!(to_markdown("# già Markdown\n".as_bytes(), &[]).unwrap().kind, "testo");
         assert!(to_markdown(b"\xff\xfe\x00binario", &[]).is_err());
+    }
+
+    #[test]
+    fn hostile_indent_odf_depth_and_epub_duplicates_are_bounded() {
+        // DOCX con ilvl enorme non deve andare in panic
+        let doc = format!(
+            r#"<w:document {W}><w:body><w:p><w:pPr><w:numPr><w:ilvl w:val="999999999999999"/></w:numPr></w:pPr><w:r><w:t>x</w:t></w:r></w:p></w:body></w:document>"#
+        );
+        let d = to_markdown(&zip(&[("word/document.xml", &doc)]), &[]).unwrap();
+        assert!(d.md.contains("- x"));
+
+        // ODF annidato 1000 livelli non deve fare stack overflow
+        let mut odf_xml = String::from(
+            r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text>"#,
+        );
+        for _ in 0..1000 {
+            odf_xml.push_str("<draw:g>");
+        }
+        odf_xml.push_str("<text:p>ok</text:p>");
+        for _ in 0..1000 {
+            odf_xml.push_str("</draw:g>");
+        }
+        odf_xml.push_str("</office:text></office:body></office:document-content>");
+        let _ = to_markdown(
+            &zip(&[("mimetype", "application/vnd.oasis.opendocument.text"), ("content.xml", &odf_xml)]),
+            &[],
+        )
+        .unwrap();
+
+        // EPUB con itemref duplicati viene deduplicato
+        let opf = r#"<package><manifest><item id="c1" href="c1.xhtml"/></manifest><spine><itemref idref="c1"/><itemref idref="c1"/><itemref idref="c1"/></spine></package>"#;
+        let container = r#"<container><rootfiles><rootfile full-path="content.opf"/></rootfiles></container>"#;
+        let ep = to_markdown(
+            &zip(&[("META-INF/container.xml", container), ("content.opf", opf), ("c1.xhtml", "<p>Ciao</p>")]),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(ep.md.matches("Ciao").count(), 1);
     }
 }

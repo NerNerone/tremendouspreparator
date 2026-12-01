@@ -346,7 +346,7 @@ impl Ctrl {
         let refs: Vec<prep_core::group::GroupRef> = serde_json::from_value(v["groups"].clone()).unwrap_or_default();
         let left: std::collections::BTreeMap<String, i64> =
             serde_json::from_value(v["left"].clone()).unwrap_or_default();
-        if self.groups.merge_own(&refs, &left) {
+        if self.groups.merge_from_repo(&refs, &left, Self::now_secs()) {
             let _ = self.groups.save(&self.store.base);
             self.group_connect();
             self.refresh_group();

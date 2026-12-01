@@ -67,11 +67,36 @@ fn lock_name(data_dir: &Path) -> String {
     format!("tremendous-preparator-promemoria-{uid}-{sum}")
 }
 
-fn single_instance(data_dir: &Path) -> Option<std::os::unix::net::UnixListener> {
-    use std::os::linux::net::SocketAddrExt;
-    let name = lock_name(data_dir);
-    let addr = std::os::unix::net::SocketAddr::from_abstract_name(name.as_bytes()).ok()?;
-    std::os::unix::net::UnixListener::bind_addr(&addr).ok()
+struct InstanceLock {
+    _listener: std::os::unix::net::UnixListener,
+    path: PathBuf,
+}
+
+impl Drop for InstanceLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+fn single_instance(data_dir: &Path) -> Option<InstanceLock> {
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::{UnixListener, UnixStream};
+    let dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(|d| PathBuf::from(d).join("tremendouspreparator"))
+        .unwrap_or_else(|| data_dir.to_path_buf());
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    let sock = dir.join(format!("{}.sock", lock_name(data_dir)));
+    if sock.exists() {
+        if UnixStream::connect(&sock).is_ok() {
+            // un altro nostro demone è davvero attivo
+            return None;
+        }
+        let _ = std::fs::remove_file(&sock);
+    }
+    let listener = UnixListener::bind(&sock).ok()?;
+    let _ = std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600));
+    Some(InstanceLock { _listener: listener, path: sock })
 }
 
 /// Corpo del processo `--promemoria`: ogni minuto controlla se è scattata una fascia

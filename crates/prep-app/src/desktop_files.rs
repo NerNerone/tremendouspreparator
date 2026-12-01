@@ -4,81 +4,127 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+/// Esito della finestra di scelta file: distingue l'annullamento esplicito dell'utente dalla
+/// reale assenza di un selettore (portale/zenity/kdialog).
+pub enum PickOutcome {
+    Picked(PathBuf),
+    Cancelled,
+    Unavailable,
+}
+
 /// Finestra «Apri file» di sistema; `None` se annullata o non disponibile.
 pub fn pick_file() -> Option<PathBuf> {
     pick_file_titled("Aggiungi un file ai contenuti")
 }
 
+/// Come [`pick_file`], ma distingue `Cancelled` da `Unavailable`.
+pub fn pick_file_outcome(title: &str) -> PickOutcome {
+    match portal_choose_outcome(title, false) {
+        PickOutcome::Unavailable => match command_outcome("zenity", &["--file-selection", &format!("--title={title}")])
+        {
+            PickOutcome::Unavailable => command_outcome("kdialog", &["--getopenfilename", "."]),
+            other => other,
+        },
+        other => other,
+    }
+}
+
 /// Come [`pick_file`], con il titolo della finestra.
 pub fn pick_file_titled(title: &str) -> Option<PathBuf> {
-    portal_open(title).or_else(|| {
-        command("zenity", &["--file-selection", &format!("--title={title}")])
-            .or_else(|| command("kdialog", &["--getopenfilename", "."]))
-    })
+    match pick_file_outcome(title) {
+        PickOutcome::Picked(p) => Some(p),
+        PickOutcome::Cancelled | PickOutcome::Unavailable => None,
+    }
+}
+
+fn command_outcome(cmd: &str, args: &[&str]) -> PickOutcome {
+    let out = match std::process::Command::new(cmd).args(args).output() {
+        Ok(o) => o,
+        Err(_) => return PickOutcome::Unavailable,
+    };
+    let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if out.status.success() && !p.is_empty() {
+        PickOutcome::Picked(PathBuf::from(p))
+    } else {
+        PickOutcome::Cancelled
+    }
 }
 
 fn command(cmd: &str, args: &[&str]) -> Option<PathBuf> {
-    let out = std::process::Command::new(cmd).args(args).output().ok()?;
-    let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (out.status.success() && !p.is_empty()).then(|| PathBuf::from(p))
+    match command_outcome(cmd, args) {
+        PickOutcome::Picked(p) => Some(p),
+        _ => None,
+    }
 }
 
-/// org.freedesktop.portal.FileChooser.OpenFile: la risposta arriva come segnale sulla
-/// richiesta creata dal portale.
-fn portal_open(title: &str) -> Option<PathBuf> {
-    portal_choose(title, false)
-}
-
-/// Come [`portal_open`], ma si sceglie una cartella (portale con accesso in scrittura, anche
-/// dal Flatpak).
+/// Come [`portal_choose_outcome`], per scegliere una cartella.
 fn portal_folder(title: &str) -> Option<PathBuf> {
-    portal_choose(title, true)
+    match portal_choose_outcome(title, true) {
+        PickOutcome::Picked(p) => Some(p),
+        _ => None,
+    }
 }
 
-fn portal_choose(title: &str, directory: bool) -> Option<PathBuf> {
+fn portal_choose_outcome(title: &str, directory: bool) -> PickOutcome {
     use zbus::zvariant::{OwnedValue, Value};
-    let conn = zbus::blocking::Connection::session().ok()?;
-    let token = format!("tp{}{}", std::process::id(), u8::from(directory));
-    let sender = conn.unique_name()?.trim_start_matches(':').replace('.', "_");
+    let Ok(conn) = zbus::blocking::Connection::session() else { return PickOutcome::Unavailable };
+    let token = format!("tp{}", prep_core::p2p::random_id());
+    let Some(uname) = conn.unique_name() else { return PickOutcome::Unavailable };
+    let sender = uname.trim_start_matches(':').replace('.', "_");
     let request = format!("/org/freedesktop/portal/desktop/request/{sender}/{token}");
     // ci si iscrive al segnale prima della chiamata, così la risposta non si perde
-    let rule = zbus::MatchRule::builder()
+    let Ok(rule) = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .sender("org.freedesktop.portal.Desktop")
-        .ok()?
-        .interface("org.freedesktop.portal.Request")
-        .ok()?
-        .member("Response")
-        .ok()?
-        .path(request.as_str())
-        .ok()?
-        .build();
-    let it = zbus::blocking::MessageIterator::for_match_rule(rule, &conn, Some(4)).ok()?;
+        .and_then(|b| b.interface("org.freedesktop.portal.Request"))
+        .and_then(|b| b.member("Response"))
+        .and_then(|b| b.path(request.as_str()))
+        .map(|b| b.build())
+    else {
+        return PickOutcome::Unavailable;
+    };
+    let Ok(it) = zbus::blocking::MessageIterator::for_match_rule(rule, &conn, Some(4)) else {
+        return PickOutcome::Unavailable;
+    };
     let mut opts: HashMap<&str, Value> =
         HashMap::from([("handle_token", Value::from(token.as_str())), ("modal", Value::from(true))]);
     if directory {
         opts.insert("directory", Value::from(true));
     }
-    conn.call_method(
-        Some("org.freedesktop.portal.Desktop"),
-        "/org/freedesktop/portal/desktop",
-        Some("org.freedesktop.portal.FileChooser"),
-        "OpenFile",
-        &("", title, opts),
-    )
-    .ok()?;
+    if conn
+        .call_method(
+            Some("org.freedesktop.portal.Desktop"),
+            "/org/freedesktop/portal/desktop",
+            Some("org.freedesktop.portal.FileChooser"),
+            "OpenFile",
+            &("", title, opts),
+        )
+        .is_err()
+    {
+        return PickOutcome::Unavailable;
+    }
     for msg in it.flatten() {
         let Ok((code, results)) = msg.body().deserialize::<(u32, HashMap<String, OwnedValue>)>() else {
             continue;
         };
         if code != 0 {
-            return None;
+            return PickOutcome::Cancelled;
         }
-        let uris: Vec<String> = results.get("uris")?.try_clone().ok()?.try_into().ok()?;
-        let uri = uris.into_iter().next()?;
-        return Some(PathBuf::from(decode(uri.strip_prefix("file://")?)));
+        let Some(uris_val) = results.get("uris").and_then(|v| v.try_clone().ok()) else {
+            return PickOutcome::Cancelled;
+        };
+        let Ok(uris) = Vec::<String>::try_from(uris_val) else {
+            return PickOutcome::Cancelled;
+        };
+        let Some(uri) = uris.into_iter().next() else {
+            return PickOutcome::Cancelled;
+        };
+        return match uri.strip_prefix("file://") {
+            Some(raw) => PickOutcome::Picked(PathBuf::from(decode(raw))),
+            None => PickOutcome::Cancelled,
+        };
     }
-    None
+    PickOutcome::Cancelled
 }
 
 /// Decodifica percentuale di un percorso `file://`.
