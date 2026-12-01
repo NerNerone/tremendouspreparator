@@ -1,0 +1,103 @@
+// Schermo largo, durante un quiz o le flashcard: il materiale della materia nel riquadro accanto.
+// Un libro o uno strumento scelto qui si apre nello stesso riquadro (← torna a questo elenco),
+// il quiz resta dov'è.
+import { M3, Icons } from "../theme.slint";
+import { AppState } from "../state.slint";
+import { Page, IconButton, GRow, Scroller } from "../components.slint";
+
+export component BesideMaterial inherits Page {
+    VerticalLayout {
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 4px;
+            height: 60px;
+            spacing: 4px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text {
+                    text: "Materiale";
+                    font-size: 17px;
+                    font-weight: 800;
+                    color: M3.on-surface;
+                }
+                Text {
+                    text: AppState.side-subject;
+                    font-size: 12px;
+                    color: M3.on-surface-variant;
+                    overflow: elide;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.close;
+                    tint: M3.on-surface;
+                    clicked => {
+                        AppState.side-study = -1;
+                    }
+                }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            Scroller {
+                width: parent.width;
+                height: parent.height;
+                align: start;
+                pad: 16px;
+                pad-top: 4px;
+                gap: 3px;
+
+                if AppState.side-books.length > 0: Text {
+                    text: "Libri";
+                    font-size: 14px;
+                    font-weight: 700;
+                    color: M3.primary;
+                    height: 34px;
+                    vertical-alignment: center;
+                }
+                for b[i] in AppState.side-books: GRow {
+                    first: i == 0;
+                    last: i == AppState.side-books.length - 1;
+                    icon: Icons.book;
+                    title: b.title;
+                    sub: b.available ? (b.chapters + " capitoli") : "Non incluso nel pacchetto";
+                    trail: 1;
+                    clicked => {
+                        if (b.available) {
+                            AppState.open-book(b.id);
+                        }
+                    }
+                }
+
+                if AppState.side-tools.length > 0: Text {
+                    text: "Strumenti";
+                    font-size: 14px;
+                    font-weight: 700;
+                    color: M3.primary;
+                    height: 40px;
+                    vertical-alignment: bottom;
+                }
+                for t[i] in AppState.side-tools: GRow {
+                    first: i == 0;
+                    last: i == AppState.side-tools.length - 1;
+                    icon: t.tk == 1 ? Icons.toc : t.tk == 2 ? Icons.calculate : Icons.apps;
+                    title: t.label;
+                    sub: t.sub != "" ? t.sub : t.tk == 1 ? "Elenco da consultare" : t.tk == 2 ? "Calcolatore" : "Tabella interattiva";
+                    trail: 1;
+                    clicked => {
+                        AppState.open-tool(t.id);
+                    }
+                }
+
+                if AppState.side-books.length == 0 && AppState.side-tools.length == 0: Text {
+                    text: "Il pacchetto non ha libri né strumenti per questa materia.";
+                    font-size: 14px;
+                    color: M3.on-surface-variant;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

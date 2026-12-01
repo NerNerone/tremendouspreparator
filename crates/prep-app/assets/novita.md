@@ -3,6 +3,14 @@
 Le novità più recenti in alto. Ogni punto compare una volta sola, alla prima apertura dopo
 l'aggiornamento che lo porta.
 
+## 1 dicembre 2026
+
+- Quiz e flashcard su schermo largo: il pulsante con il libro apre accanto il materiale della materia; libri e strumenti (come la tavola periodica) si aprono lì, il quiz resta dov'è. Anche «Se vuoi approfondire» apre il libro accanto.
+- Obiettivi: «Modifica» sopra la lista del piano mostra su ogni argomento il pulsante per toglierlo.
+- Sincronizzazione tra i propri dispositivi: un dispositivo che riceve il pacchetto dell'esame ora riceve subito anche i progressi (prima arrivavano solo ricollegandosi).
+- Flatpak: testo estratto, OCR e PDF divisi si salvano di nuovo in Download (prima «Read-only file system»); se Download non è scrivibile si sceglie la cartella.
+- Flatpak installato per tutto il sistema: l'aggiornamento chiede la password di amministratore invece di fallire; i gestori di software vedono il numero di versione vero.
+
 ## 25 novembre 2026
 
 - Computer (Linux e Flatpak): l'icona dell'app, la nuova con il segnalibro a scacchi, prende il colore scelto in Aspetto e lo segue quando lo cambi (anche nella barra delle app di KDE).

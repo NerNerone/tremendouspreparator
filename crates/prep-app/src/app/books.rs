@@ -152,7 +152,7 @@ impl Ctrl {
         self.reader = Some(reader);
         self.ui().global::<AppState>().set_rd_toc_visible(false);
         self.render_reader();
-        self.set_page(P_READER);
+        self.show_reader();
     }
 
     pub(super) fn open_book(&mut self, id: &str) {
@@ -161,7 +161,7 @@ impl Ctrl {
                 self.reader = Some(r);
                 self.ui().global::<AppState>().set_rd_toc_visible(true);
                 self.render_reader();
-                self.set_page(P_READER);
+                self.show_reader();
             }
             None => self.toast("Libro non disponibile"),
         }
@@ -293,6 +293,60 @@ impl Ctrl {
         }
         self.ui().global::<AppState>().set_rd_toc_visible(false);
         self.render_reader();
+    }
+
+    /// Durante un quiz o le flashcard su schermo largo libri e strumenti si aprono nel riquadro
+    /// accanto: il quiz resta dov'è.
+    pub(super) fn beside_now(&self) -> bool {
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.get_wide_window() && matches!(st.get_page(), P_QUIZ | P_CARDS)
+    }
+
+    fn show_reader(&mut self) {
+        if self.beside_now() {
+            self.ui().global::<AppState>().set_side_study(P_READER);
+        } else {
+            self.set_page(P_READER);
+        }
+    }
+
+    /// Riquadro accanto al quiz: libri e strumenti della materia della domanda (o della carta).
+    pub(super) fn side_study_open(&mut self) {
+        let topic = match (&self.quiz, &self.cards) {
+            (Some(q), _) if self.ui().global::<AppState>().get_page() == P_QUIZ => {
+                q.questions.get(q.idx).map(|x| x.topic.clone())
+            }
+            (_, Some(c)) => c.queue.get(c.idx).and_then(|id| self.content.card(id)).map(|x| x.topic.clone()),
+            _ => None,
+        };
+        let cur = self.ui().global::<AppState>().get_current_subject().to_string();
+        let subject = topic
+            .as_deref()
+            .and_then(|t| self.content.subject_of_topic(t))
+            .or_else(|| self.content.subject(&cur))
+            .cloned();
+        let sid = subject.as_ref().map(|s| s.id.clone()).unwrap_or_default();
+        let books: Vec<BookVM> = self
+            .content
+            .books
+            .iter()
+            .filter(|b| b.subject == sid)
+            .map(|b| BookVM {
+                id: ss(&b.id),
+                title: ss(&b.title),
+                author: ss(&b.author),
+                chapters: b.chapters.len() as i32,
+                available: b.chapters.iter().any(|c| self.read_book_file(&c.file).is_some()),
+            })
+            .collect();
+        let tools = self.subject_tools(subject.as_ref());
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_side_subject(ss(subject.as_ref().map(|s| s.name.as_str()).unwrap_or("")));
+        st.set_side_books(model(books));
+        st.set_side_tools(model(tools));
+        st.set_side_study(0);
     }
 
     pub(super) fn current_question_ref(&self) -> Option<BookRef> {

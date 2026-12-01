@@ -60,6 +60,10 @@ impl Ctrl {
                     self.open_exam(&id);
                 }
                 self.refresh_settings_info();
+                // gli altri propri dispositivi collegati mandano ora i progressi di questo esame
+                if self.p2p.as_ref().is_some_and(|p| p.started) {
+                    self.with_engine(Sess::Sync, |e, c| e.exams_changed(c));
+                }
                 self.toast(format!(
                     "{} «{name}»: {} domande, {} flashcard",
                     if is_new { "Esame aggiunto" } else { "Contenuti aggiornati" },

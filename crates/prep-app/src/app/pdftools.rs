@@ -343,11 +343,8 @@ impl Ctrl {
 
     #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
     fn save_outputs(&mut self, files: &[(String, Vec<u8>)], _mime: &str) -> Result<String, String> {
-        let mut dir = None;
-        for (name, bytes) in files {
-            let p = crate::desktop_files::save_to_downloads(name, bytes)?;
-            dir = p.parent().map(|d| d.display().to_string());
-        }
+        let saved = crate::desktop_files::save_files(files)?;
+        let dir = saved.first().and_then(|p| p.parent()).map(|d| d.display().to_string());
         Ok(format!(", salvati in {}.", dir.unwrap_or_default()))
     }
 }

@@ -343,10 +343,13 @@ impl Ctrl {
         if i >= g.topics.len() {
             return;
         }
+        let name = self.content.topic(&g.topics[i]).map(|t| t.name.clone()).unwrap_or_else(|| g.topics[i].clone());
         g.topics.remove(i);
         g.targets.remove(i);
-        if let Err(e) = g.record(&self.store) {
-            self.toast(format!("Errore: {e}"));
+        match g.record(&self.store) {
+            Ok(()) if g.topics.is_empty() => self.toast("Tolti tutti gli obiettivi: ecco una nuova proposta"),
+            Ok(()) => self.toast(format!("«{name}» tolto dagli obiettivi di oggi")),
+            Err(e) => self.toast(format!("Errore: {e}")),
         }
         self.refresh_goals();
         self.write_reminder();

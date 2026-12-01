@@ -223,7 +223,11 @@ impl Ctrl {
         self.tool = Some(t);
         self.tl_refresh_list();
         self.tl_refresh_calc();
-        self.set_page(P_TOOL);
+        if self.beside_now() {
+            st.set_side_study(P_TOOL);
+        } else {
+            self.set_page(P_TOOL);
+        }
     }
 
     /// Scheda di una casella della griglia (−2: come si legge, −1: chiusa).

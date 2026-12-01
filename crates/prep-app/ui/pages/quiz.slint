@@ -115,6 +115,19 @@ export component QuizPage inherits Page {
                     }
                 }
             }
+            // schermo largo: libri e strumenti della materia nel riquadro accanto
+            if AppState.wide-window: IconButton {
+                icon: Icons.book;
+                tint: AppState.side-study >= 0 ? M3.primary : M3.on-surface;
+                filled: AppState.side-study >= 0;
+                clicked => {
+                    if (AppState.side-study >= 0) {
+                        AppState.side-study = -1;
+                    } else {
+                        AppState.side-study-open();
+                    }
+                }
+            }
             IconButton {
                 icon: Icons.pause;
                 tint: M3.on-surface;

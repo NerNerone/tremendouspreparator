@@ -488,6 +488,14 @@ export global AppState {
     in-out property <bool> side-right: true;
     in-out property <float> split-frac: 0.42;
     in-out property <bool> split-closed;
+    // schermo largo, durante un quiz o le flashcard: riquadro accanto con il materiale della
+    // materia (-1 chiuso, 0 elenco, 9 libro, 12 strumento); `wide-window` lo dice al codice
+    in-out property <int> side-study: -1;
+    in-out property <bool> wide-window;
+    in property <string> side-subject;
+    in property <[BookVM]> side-books;
+    in property <[ToolVM]> side-tools;
+    callback side-study-open();
 
     // home
     in property <float> overall;

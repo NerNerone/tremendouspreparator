@@ -19,8 +19,8 @@ finish-args:
   - --talk-name=org.freedesktop.Flatpak
   # solo per cancellare l'avvio automatico creato dalle versioni precedenti; da togliere più avanti
   - --filesystem=xdg-config/autostart:create
-  # importazione del pacchetto contenuti (.json.gz) da Download
-  - --filesystem=xdg-download:ro
+  # Download: importare il pacchetto contenuti (.json.gz) e salvarci testo, OCR e PDF divisi
+  - --filesystem=xdg-download
 modules:
   - name: tremendous-preparator
     buildsystem: simple

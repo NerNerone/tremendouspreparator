@@ -135,6 +135,7 @@ pub fn maybe_run(ui: &AppWindow) {
                 "exammenu" => st.set_exam_menu(true),
                 "nonews" => st.set_news_visible(false),
                 "side" => st.set_side_page(arg.parse().unwrap_or(-1)),
+                "sidestudy" => st.invoke_side_study_open(),
                 "offerbranch" => {
                     st.set_offer_branch_name("semestre-aperto".into());
                     st.set_offer_branch(true);

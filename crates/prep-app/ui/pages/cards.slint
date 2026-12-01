@@ -59,6 +59,22 @@ export component CardsPage inherits Page {
                     color: M3.on-surface-variant;
                 }
             }
+            // schermo largo: libri e strumenti della materia nel riquadro accanto
+            if AppState.wide-window: VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.book;
+                    tint: AppState.side-study >= 0 ? M3.primary : M3.on-surface;
+                    filled: AppState.side-study >= 0;
+                    clicked => {
+                        if (AppState.side-study >= 0) {
+                            AppState.side-study = -1;
+                        } else {
+                            AppState.side-study-open();
+                        }
+                    }
+                }
+            }
         }
         if !AppState.c-done: HorizontalLayout {
             padding-left: 20px;

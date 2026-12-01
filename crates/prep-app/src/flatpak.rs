@@ -36,15 +36,39 @@ pub fn install_and_restart(bundle: &Path) -> Result<bool, String> {
     // stessa installazione di adesso: per utente o di sistema
     let loc = host(&["flatpak", "info", "--show-location", &id]).unwrap_or_default();
     let home = std::env::var("HOME").unwrap_or_default();
-    let scope = if !home.is_empty() && loc.trim().starts_with(&home) { "--user" } else { "--system" };
+    let user = !home.is_empty() && loc.trim().starts_with(&home);
     let path = bundle.to_string_lossy();
-    host(&["flatpak", "install", scope, "--noninteractive", "-y", "--bundle", &path])
-        .map_err(|e| format!("installazione non riuscita: {e}"))?;
+    // Di sistema serve la password (polkit): niente --noninteractive, che la vieterebbe e
+    // farebbe fallire l'installazione («not allowed for user»); -y risponde sì al resto.
+    let mut args = vec!["flatpak", "install", if user { "--user" } else { "--system" }, "-y"];
+    if user {
+        args.push("--noninteractive");
+    }
+    args.extend(["--bundle", &path]);
+    if let Err(e) = host(&args) {
+        // stesso commit già installato (aggiornamento ripetuto): non è un errore
+        if !e.contains("already installed") {
+            return Err(install_error(&e, user));
+        }
+    }
     // riavvio: la nuova versione parte un attimo dopo che questa si è chiusa
-    let cmd = format!("sleep 1; flatpak run {id}");
     Command::new("flatpak-spawn")
-        .args(["--host", "sh", "-c", &cmd])
+        .args(["--host", "sh", "-c", "sleep 1; exec flatpak run \"$1\"", "sh", &id])
         .spawn()
         .map_err(|e| format!("riavvio non riuscito: {e}"))?;
     Ok(true)
+}
+
+/// Messaggio comprensibile per un'installazione non riuscita, con il testo di flatpak.
+fn install_error(e: &str, user: bool) -> String {
+    let e = e.lines().rfind(|l| !l.trim().is_empty()).unwrap_or(e).trim();
+    if !user && (e.contains("not allowed") || e.contains("Not authorized") || e.contains("authentication")) {
+        format!(
+            "installazione non autorizzata: l'app è installata per tutto il sistema e serve la password \
+             di amministratore ({e}). In alternativa, da terminale: flatpak install --system --bundle \
+             con il file scaricato"
+        )
+    } else {
+        format!("installazione non riuscita: {e}")
+    }
 }

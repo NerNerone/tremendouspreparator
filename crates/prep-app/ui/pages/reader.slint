@@ -183,6 +183,8 @@ component BlockView inherits VerticalLayout {
 }
 
 export component ReaderPage inherits Page {
+    // nel riquadro accanto a un quiz: ← torna all'elenco del materiale, niente quiz dal libro
+    in property <bool> beside;
     VerticalLayout {
         // testata: libro, posizione, indice
         HorizontalLayout {
@@ -194,7 +196,11 @@ export component ReaderPage inherits Page {
                 icon: Icons.back;
                 tint: M3.on-surface;
                 clicked => {
-                    AppState.back();
+                    if (root.beside) {
+                        AppState.side-study = 0;
+                    } else {
+                        AppState.back();
+                    }
                 }
             }
             VerticalLayout {
@@ -389,7 +395,7 @@ export component ReaderPage inherits Page {
                             }
                         }
                     }
-                    if AppState.rd-topic != "": VerticalLayout {
+                    if AppState.rd-topic != "" && !root.beside: VerticalLayout {
                         alignment: center;
                         padding-left: 6px;
                         M3Button {

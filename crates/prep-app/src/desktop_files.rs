@@ -26,14 +26,26 @@ fn command(cmd: &str, args: &[&str]) -> Option<PathBuf> {
 /// org.freedesktop.portal.FileChooser.OpenFile: la risposta arriva come segnale sulla
 /// richiesta creata dal portale.
 fn portal_open(title: &str) -> Option<PathBuf> {
+    portal_choose(title, false)
+}
+
+/// Come [`portal_open`], ma si sceglie una cartella (portale con accesso in scrittura, anche
+/// dal Flatpak).
+fn portal_folder(title: &str) -> Option<PathBuf> {
+    portal_choose(title, true)
+}
+
+fn portal_choose(title: &str, directory: bool) -> Option<PathBuf> {
     use zbus::zvariant::{OwnedValue, Value};
     let conn = zbus::blocking::Connection::session().ok()?;
-    let token = format!("tp{}", std::process::id());
+    let token = format!("tp{}{}", std::process::id(), u8::from(directory));
     let sender = conn.unique_name()?.trim_start_matches(':').replace('.', "_");
     let request = format!("/org/freedesktop/portal/desktop/request/{sender}/{token}");
     // ci si iscrive al segnale prima della chiamata, così la risposta non si perde
     let rule = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
+        .sender("org.freedesktop.portal.Desktop")
+        .ok()?
         .interface("org.freedesktop.portal.Request")
         .ok()?
         .member("Response")
@@ -42,8 +54,11 @@ fn portal_open(title: &str) -> Option<PathBuf> {
         .ok()?
         .build();
     let it = zbus::blocking::MessageIterator::for_match_rule(rule, &conn, Some(4)).ok()?;
-    let opts: HashMap<&str, Value> =
+    let mut opts: HashMap<&str, Value> =
         HashMap::from([("handle_token", Value::from(token.as_str())), ("modal", Value::from(true))]);
+    if directory {
+        opts.insert("directory", Value::from(true));
+    }
     conn.call_method(
         Some("org.freedesktop.portal.Desktop"),
         "/org/freedesktop/portal/desktop",
@@ -122,17 +137,60 @@ fn sanitize_filename(name: &str) -> String {
 
 /// Salva `bytes` nella cartella Download (senza sovrascrivere: aggiunge un numero).
 pub fn save_to_downloads(name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-    let dir = downloads_dirs().into_iter().find(|d| d.is_dir()).ok_or("cartella Download non trovata")?;
-    let safe = sanitize_filename(name);
-    let (stem, ext) = safe.split_once('.').unwrap_or((&safe, ""));
-    let mut p = dir.join(&safe);
-    let mut n = 2;
-    while p.exists() {
-        p = if ext.is_empty() { dir.join(format!("{stem}-{n}")) } else { dir.join(format!("{stem}-{n}.{ext}")) };
-        n += 1;
+    save_files(&[(name.to_string(), bytes.to_vec())]).map(|mut v| v.remove(0))
+}
+
+/// Salva i file nella cartella Download. Se lì non si può scrivere (il Flatpak installato
+/// prima di questa versione la vede in sola lettura) o non c'è, si sceglie una cartella con la
+/// finestra di sistema, una volta per tutti i file.
+pub fn save_files(files: &[(String, Vec<u8>)]) -> Result<Vec<PathBuf>, String> {
+    let first = downloads_dirs().into_iter().find(|d| d.is_dir());
+    let err = match &first {
+        Some(dir) => match save_in(dir, files) {
+            Ok(v) => return Ok(v),
+            Err(e) => e,
+        },
+        None => std::io::Error::new(std::io::ErrorKind::NotFound, "cartella Download non trovata"),
+    };
+    let blocked = matches!(
+        err.kind(),
+        std::io::ErrorKind::ReadOnlyFilesystem | std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::NotFound
+    );
+    if !blocked {
+        return Err(err.to_string());
     }
-    std::fs::write(&p, bytes).map_err(|e| e.to_string())?;
-    Ok(p)
+    let dir = portal_folder("Scegli dove salvare")
+        .or_else(|| command("zenity", &["--file-selection", "--directory", "--title=Scegli dove salvare"]))
+        .ok_or_else(|| format!("non posso scrivere in Download ({err}) e non è stata scelta un'altra cartella"))?;
+    save_in(&dir, files).map_err(|e| e.to_string())
+}
+
+fn save_in(dir: &std::path::Path, files: &[(String, Vec<u8>)]) -> std::io::Result<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    for (name, bytes) in files {
+        let safe = sanitize_filename(name);
+        let (stem, ext) = safe.split_once('.').unwrap_or((&safe, ""));
+        let mut p = dir.join(&safe);
+        let mut n = 2;
+        // create_new: non si sovrascrive nulla e non si seguono collegamenti già presenti
+        let file = loop {
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
+                Ok(f) => break f,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => {
+                    p = if ext.is_empty() {
+                        dir.join(format!("{stem}-{n}"))
+                    } else {
+                        dir.join(format!("{stem}-{n}.{ext}"))
+                    };
+                    n += 1;
+                }
+                Err(e) => return Err(e),
+            }
+        };
+        std::io::Write::write_all(&mut &file, bytes)?;
+        out.push(p);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

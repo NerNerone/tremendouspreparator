@@ -360,6 +360,10 @@ pub enum Msg {
         /// profilo condiviso tra i propri dispositivi (solo nella stanza di sincronizzazione)
         #[serde(default, skip_serializing_if = "Option::is_none")]
         profile: Option<Profile>,
+        /// ripresentazione dopo un cambio degli esami installati: si risponde con gli elenchi
+        /// dei progressi, senza trattarla come un nuovo arrivo (il collegamento resta com'è)
+        #[serde(default, skip_serializing_if = "is_false")]
+        again: bool,
     },
     /// file di progressi posseduti per un esame: (percorso, sha256)
     Inv {
@@ -437,6 +441,10 @@ impl Out {
     fn new(to: Option<&str>, msg: Msg) -> Out {
         Out { to: to.map(str::to_string), msg, payload: vec![], stored: false }
     }
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// Testo in chiaro di un messaggio: lunghezza dell'intestazione (4 byte) ‖ intestazione JSON ‖ carico.
@@ -647,7 +655,17 @@ impl Engine {
     fn hello(&self, host: &dyn Host, to: Option<&str>, reply: bool) -> Out {
         let exams = host.offers().into_iter().filter(|e| self.allowed(&e.id)).collect();
         let profile = if self.profile { host.profile() } else { None };
-        Out::new(to, Msg::Hello { name: self.name.clone(), platform: self.platform.clone(), exams, reply, profile })
+        let (name, platform) = (self.name.clone(), self.platform.clone());
+        Out::new(to, Msg::Hello { name, platform, exams, reply, profile, again: false })
+    }
+
+    /// Ripresentazione dopo un cambio degli esami (vedi `Msg::Hello::again`).
+    fn hello_again(&self, host: &dyn Host, to: Option<&str>) -> Out {
+        let mut o = self.hello(host, to, false);
+        if let Msg::Hello { again, .. } = &mut o.msg {
+            *again = true;
+        }
+        o
     }
 
     /// Il profilo locale è cambiato: ci si ripresenta a tutti (come risposta, così nessuno
@@ -679,6 +697,16 @@ impl Engine {
     pub fn start(&mut self, host: &dyn Host, now: i64) -> Vec<Out> {
         self.last_hello = now;
         vec![self.hello(host, None, false)]
+    }
+
+    /// Gli esami installati sono cambiati (es. un pacchetto importato): ci si ripresenta a tutti
+    /// come prima volta, così ognuno risponde con l'elenco dei progressi anche di quell'esame
+    /// (prima di averlo installato, l'elenco ricevuto veniva scartato).
+    pub fn exams_changed(&mut self, host: &dyn Host) -> Vec<Out> {
+        if self.peers.is_empty() || !self.progress {
+            return vec![];
+        }
+        vec![self.hello_again(host, None)]
     }
 
     /// Nuovi progressi locali (es. fine di un quiz): li si annuncia ai dispositivi presenti.
@@ -819,14 +847,14 @@ impl Engine {
             p.last_seen = now;
         }
         match env.msg {
-            Msg::Hello { name, platform, exams, reply, profile } => {
+            Msg::Hello { name, platform, exams, reply, profile, again } => {
                 let known = self.peers.contains_key(&from);
                 if let Some(profile) = profile.filter(|_| self.profile) {
                     self.events.push(Event::Profile { from: from.clone(), profile });
                 }
                 self.peers.insert(from.clone(), Peer { name, platform, exams: exams.clone(), last_seen: now });
                 self.events.push(Event::Peer(from.clone()));
-                if !known || !reply {
+                if !known || (!reply && !again) {
                     self.events.push(Event::Joined(from.clone()));
                 }
                 if !reply || !known {
@@ -963,6 +991,11 @@ impl Engine {
                     self.dl = None;
                     let result =
                         if ok { host.import_pack(&bytes) } else { Err("pacchetto arrivato danneggiato".into()) };
+                    // tra i propri dispositivi: ora che l'esame c'è, ci si ripresenta a chi l'ha
+                    // mandato, che risponde con l'elenco dei progressi (il primo era stato scartato)
+                    if result.is_ok() && self.progress {
+                        out.push(self.hello_again(host, Some(&from)));
+                    }
                     self.events.push(Event::PackDone { exam, result });
                 } else if d.parts[..(d.next.min(n)) as usize].iter().all(|p| p.is_some()) && d.next < n {
                     // finestra completa: si chiede la successiva
@@ -1048,6 +1081,8 @@ mod tests {
         pack: Vec<u8>,
         imported: Vec<Vec<u8>>,
         profile: Option<Profile>,
+        /// esame che un pacchetto importato installa (per i test)
+        installs: Option<String>,
     }
 
     impl Host for Mem {
@@ -1075,6 +1110,9 @@ mod tests {
         }
         fn import_pack(&mut self, bytes: &[u8]) -> Result<String, String> {
             self.imported.push(bytes.to_vec());
+            if let Some(id) = self.installs.clone() {
+                self.exams.push(offer(&id));
+            }
             Ok("Esame".into())
         }
         fn profile(&self) -> Option<Profile> {
@@ -1216,6 +1254,36 @@ mod tests {
         assert_eq!(bb.1.imported.len(), 1);
         assert_eq!(bb.1.imported[0], aa.1.pack);
         assert!(bb.0.events.iter().any(|e| matches!(e, Event::PackDone { result: Ok(_), .. })));
+    }
+
+    #[test]
+    fn progress_follow_a_pack_received() {
+        // il computer non ha l'esame: l'elenco dei progressi del telefono arriva e viene scartato;
+        // dopo aver ricevuto il pacchetto ci si ripresenta e i progressi passano
+        let room = Room::derive("u", "p");
+        let mut a = (Engine::new("A", "Telefono", "android"), Mem::default());
+        let mut b =
+            (Engine::new("B", "Computer", "linux"), Mem { installs: Some("anat".into()), ..Default::default() });
+        a.1.exams = vec![offer("anat")];
+        a.1.files.insert(("anat".into(), "progress/sessions/s1.json".into()), b"{\"a\":1}".to_vec());
+        a.1.pack = vec![3u8; CHUNK + 5];
+        let first = a.0.start(&a.1, 1000);
+        run(&mut a, &mut b, &room, first, 0);
+        assert!(b.1.files.is_empty());
+        let req = b.0.download("A", "anat", 2000);
+        let (mut bb, mut aa) = (b, a);
+        run(&mut bb, &mut aa, &room, req, 0);
+        assert_eq!(bb.1.imported.len(), 1);
+        assert_eq!(bb.1.files.get(&("anat".into(), "progress/sessions/s1.json".into())).unwrap(), b"{\"a\":1}");
+        // stessa cosa se il pacchetto arriva da un'altra strada (importato a mano)
+        let mut c = (Engine::new("C", "Tablet", "android"), Mem::default());
+        let first = c.0.start(&c.1, 3000);
+        run(&mut c, &mut aa, &room, first, 0);
+        assert!(c.1.files.is_empty());
+        c.1.exams.push(offer("anat"));
+        let again = c.0.exams_changed(&c.1);
+        run(&mut c, &mut aa, &room, again, 0);
+        assert!(c.1.files.contains_key(&("anat".into(), "progress/sessions/s1.json".into())));
     }
 
     #[test]

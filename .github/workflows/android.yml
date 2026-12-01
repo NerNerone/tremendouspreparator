@@ -33,6 +33,7 @@ jobs:
       contents: write
     outputs:
       tag: ${{ steps.ver.outputs.tag }}
+      version: ${{ steps.ver.outputs.version }}
     steps:
       # niente avviso di git sul nome del ramo predefinito durante il checkout
       - run: git config --global init.defaultBranch main
@@ -182,7 +183,23 @@ jobs:
           flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08
 
       - name: Costruisci il bundle
+        env:
+          REL_TAG: ${{ needs.apk.outputs.tag }}
+          VERSION: ${{ needs.apk.outputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
+          # versione vera nei metadati (gestori di software e «flatpak info»): le beta portano
+          # il numero di build, così ogni aggiornamento ha una versione più alta della precedente
+          if [ "$REL_TAG" = beta ]; then V="$VERSION+$RUN_NUMBER"; else V="$VERSION"; fi
+          python3 - "$V" <<'PY'
+          import datetime, re, sys
+          p = "flatpak/io.github.nernerone.TremendousPreparator.metainfo.xml"
+          s = open(p, encoding="utf-8").read()
+          line = f'<release version="{sys.argv[1]}" date="{datetime.date.today().isoformat()}"/>'
+          s = re.sub(r"<releases>\n", "<releases>\n    " + line + "\n", s, count=1)
+          open(p, "w", encoding="utf-8").write(s)
+          PY
+          grep -m2 '<release ' flatpak/io.github.nernerone.TremendousPreparator.metainfo.xml
           cd flatpak
           flatpak-builder --user --force-clean --repo=repo build io.github.nernerone.TremendousPreparator.yml
           flatpak build-bundle repo ../TremendousPreparator-x86_64.flatpak io.github.nernerone.TremendousPreparator \

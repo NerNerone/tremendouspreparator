@@ -340,6 +340,8 @@ component CalcView inherits Scroller {
 }
 
 export component ToolPage inherits Page {
+    // nel riquadro accanto a un quiz: ← torna all'elenco del materiale
+    in property <bool> beside;
     // foglio dal basso: scheda della casella (tl-sel ≥ 0) o «come si usa» (−2)
     property <float> sheet: AppState.tl-sel != -1 ? 1 : 0;
     animate sheet {
@@ -354,7 +356,13 @@ export component ToolPage inherits Page {
                 title: AppState.tl-title;
                 subtitle: AppState.tl-subtitle != "" ? AppState.tl-subtitle : AppState.tl-kind == 0 ? "Tocca una casella per i dettagli" : "";
                 back => {
-                    AppState.back();
+                    if (root.beside && AppState.tl-sel != -1) {
+                        AppState.tl-sel = -1;
+                    } else if (root.beside) {
+                        AppState.side-study = 0;
+                    } else {
+                        AppState.back();
+                    }
                 }
             }
             if AppState.tl-kind == 2: VerticalLayout {

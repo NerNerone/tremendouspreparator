@@ -1511,6 +1511,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_card_grade(|g| with_ctrl(|c| c.card_grade(g)));
     st.on_card_toggle_unsure(|| with_ctrl(|c| c.card_toggle_unsure()));
     st.on_flag_toggle(|id| with_ctrl(|c| c.toggle_flag(&id, true)));
+    st.on_side_study_open(|| with_ctrl(|c| c.side_study_open()));
     st.on_open_ref_quiz(|| {
         with_ctrl(|c| {
             let r = c.current_question_ref();

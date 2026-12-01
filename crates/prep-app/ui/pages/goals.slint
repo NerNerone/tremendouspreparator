@@ -11,7 +11,7 @@ component GoalRow inherits Rectangle {
     in property <GoalVM> g;
     in property <bool> first;
     in property <bool> last;
-    // 0 interruttore (proposta), 1 ▶ / ✓ (piano), 2 + / ✓ (aggiungi)
+    // 0 interruttore (proposta), 1 ▶ / ✓ (piano), 2 + / ✓ (aggiungi), 3 − (togli, in modifica)
     in property <int> mode;
     in property <bool> review;
     in property <bool> progress;
@@ -95,7 +95,26 @@ component GoalRow inherits Rectangle {
                     root.act();
                 }
             }
-            if root.mode != 0: Rectangle {
+            if root.mode == 3: Rectangle {
+                width: 44px;
+                height: 44px;
+                border-radius: 22px;
+                background: M3.error-container;
+                Icon {
+                    x: 11px;
+                    y: 11px;
+                    width: 22px;
+                    height: 22px;
+                    source: Icons.remove;
+                    tint: M3.on-error-container;
+                }
+                TouchArea {
+                    clicked => {
+                        root.act();
+                    }
+                }
+            }
+            if root.mode == 1 || root.mode == 2: Rectangle {
                 property <bool> ok: root.mode == 1 ? root.done : root.g.selected;
                 width: 44px;
                 height: 44px;
@@ -151,6 +170,8 @@ component ListLabel inherits HorizontalLayout {
 }
 
 export component GoalsPage inherits Page {
+    // modifica del piano confermato: le righe si tolgono invece di aprirsi
+    property <bool> removing: false;
     // foglio «Aggiungi un argomento» e spiegazione del piano (dal pulsante ⓘ)
     property <bool> add-open;
     property <bool> info-open;
@@ -313,19 +334,26 @@ export component GoalsPage inherits Page {
                 // da studiare
                 if AppState.goals.length > 0: ListLabel {
                     text: "Da studiare";
-                    link: AppState.goals-confirmed ? "" : "Nuova proposta";
+                    // sul piano confermato: «Modifica» mostra su ogni riga il comando per toglierla
+                    link: AppState.goals-confirmed ? (root.removing ? "Fine" : "Modifica") : "Nuova proposta";
                     link-clicked => {
-                        AppState.goals-edit();
+                        if (AppState.goals-confirmed) {
+                            root.removing = !root.removing;
+                        } else {
+                            AppState.goals-edit();
+                        }
                     }
                 }
                 for g[i] in AppState.goals: GoalRow {
                     g: g;
                     first: i == 0;
                     last: i == AppState.goals.length - 1;
-                    mode: AppState.goals-confirmed ? 1 : 0;
+                    mode: AppState.goals-confirmed ? (root.removing ? 3 : 1) : 0;
                     progress: AppState.goals-confirmed;
                     act => {
-                        if (AppState.goals-confirmed) {
+                        if (AppState.goals-confirmed && root.removing) {
+                            AppState.goals-remove(i);
+                        } else if (AppState.goals-confirmed) {
                             AppState.goals-train(g.topic);
                         } else {
                             AppState.goals-toggle(i);
