@@ -1247,6 +1247,19 @@ export component FabMenu inherits Rectangle {
                 }
             }
         }
+        // concentrazione già attiva su un altro proprio dispositivo: ci si unisce (stessa fine)
+        if AppState.fab-open && AppState.focus-available && !AppState.focus-active && AppState.focus-join-label != "": HorizontalLayout {
+            alignment: end;
+            FabMenuItem {
+                icon: Icons.focus;
+                title: "Unisciti alla concentrazione";
+                sub: AppState.focus-join-label + " · come sull'altro tuo dispositivo";
+                clicked => {
+                    AppState.fab-open = false;
+                    AppState.focus-join();
+                }
+            }
+        }
         if AppState.fab-open && root.race && AppState.focus-available && !AppState.focus-active: HorizontalLayout {
             alignment: end;
             FabMenuItem {

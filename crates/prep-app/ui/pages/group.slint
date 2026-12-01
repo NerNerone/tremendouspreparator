@@ -1080,6 +1080,39 @@ component FocusSheet inherits Rectangle {
                     }
                 }
             }
+            // concentrazione già attiva su un altro proprio dispositivo: ci si unisce con la stessa fine
+            if AppState.focus-join-label != "" && !AppState.focus-active: Rectangle {
+                background: M3.primary-container;
+                border-radius: 16px;
+                height: jl.preferred-height;
+                jl := HorizontalLayout {
+                    padding: 12px;
+                    spacing: 10px;
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: "Attiva sull'altro tuo dispositivo";
+                            font-weight: 700;
+                            color: M3.on-primary-container;
+                        }
+                        Text {
+                            text: AppState.focus-join-label + ": unisciti con la stessa fine";
+                            font-size: Type.label;
+                            color: M3.on-primary-container;
+                            wrap: word-wrap;
+                        }
+                    }
+                    M3Button {
+                        text: "Unisciti";
+                        kind: 0;
+                        compact: true;
+                        clicked => {
+                            AppState.focus-join();
+                        }
+                    }
+                }
+            }
             Text {
                 text: AppState.on-android
                     ? "Per il tempo scelto il telefono resta su Tremendous e sulle app spuntate qui sotto; dopo, finché non termini la sessione (anche al pit stop). Se apri altro, torni qui con un avviso. Chiamate, numeri d'emergenza e sveglia restano sempre possibili. Il blocco non si annulla prima della scadenza."

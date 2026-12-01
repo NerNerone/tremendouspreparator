@@ -5,6 +5,7 @@ l'aggiornamento che lo porta.
 
 ## 1 dicembre 2026
 
+- Concentrazione su più dispositivi: se un altro tuo dispositivo ce l'ha attiva, «Unisciti alla concentrazione» (nel pulsante in basso e in cima al foglio) la avvia qui con la stessa fine; allungandola di 15 minuti su un dispositivo si allunga anche sull'altro. La sessione di studio resta una sola.
 - Squadra più affidabile: un collegamento ai relay che muore in silenzio (rete cambiata, Wi-Fi che cade) ora si riapre da solo entro un minuto e mezzo, e appena riaperto gli altri ti rivedono; prima restavi invisibile finché non riavviavi l'app. Moltiplicatore, effetti, ritmo e soste arrivano agli altri subito (non più ogni 10 s); punti e tempo dei compagni salgono regolari anche se gli orologi dei dispositivi non sono allineati; chi è in pista non sparisce per un messaggio perso (resta in gara fino a 3 minuti senza segnale). A fine sessione i totali restano sui relay subito, così i conti di fine giornata tornano anche per chi apre l'app dopo.
 - Home: la Revisione AI mostra il riassunto e le prime priorità; «Tutta la revisione e il piano» apre il resto (priorità, piano giorno per giorno, note per materia) in un foglio. Con il testo grande del telefono la Home non arrivava in fondo: ora sì.
 - Piano di oggi in Home: ▶ chiede come studiare l'argomento (sezione del libro, quiz o flashcard), come in Obiettivi.

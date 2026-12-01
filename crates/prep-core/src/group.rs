@@ -117,6 +117,10 @@ pub struct Status {
     /// su un altro dispositivo dello stesso utente (i moltiplicatori si sommano)
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub focus: bool,
+    /// fine della concentrazione di questo dispositivo (secondi Unix, 0 se non c'è): solo tra i
+    /// propri dispositivi, per unirsi alla stessa concentrazione da un altro
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub focus_until: i64,
     /// chiave pubblica di questo utente per il gruppo (vedi [`crate::gate`]): nei gruppi ancora
     /// aperti l'amministratore la registra, così chiudendo il gruppo può dare la chiave a tutti
     #[serde(default, skip_serializing_if = "String::is_empty")]

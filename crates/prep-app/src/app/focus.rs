@@ -373,6 +373,68 @@ impl Ctrl {
     }
 
     /// Avvia concentrazione e sessione di studio, dopo la conferma (non si annulla).
+    /// Fine della concentrazione su questo dispositivo (secondi Unix), 0 se non è attiva.
+    pub(super) fn local_focus_until(&self) -> i64 {
+        crate::focus::state()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .filter(|j| j["active"].as_bool().unwrap_or(false))
+            .and_then(|j| j["until"].as_i64())
+            .map(|ms| ms / 1000)
+            .unwrap_or(0)
+    }
+
+    /// Concentrazione attiva su un altro proprio dispositivo sentito di recente: quando finisce.
+    pub(super) fn twin_focus_until(&self, now: i64) -> Option<i64> {
+        // prove sul computer: un altro dispositivo finto in concentrazione per N minuti
+        #[cfg(all(debug_assertions, not(target_os = "android"), not(target_arch = "wasm32")))]
+        if let Some(m) = std::env::var("PREP_FAKE_TWIN_FOCUS").ok().and_then(|v| v.parse::<i64>().ok()) {
+            return Some((now / 60 + m) * 60);
+        }
+        self.own_devs
+            .values()
+            .filter(|(s, at)| now - at < 35 && s.focus_until > now + 60)
+            .map(|(s, _)| s.focus_until)
+            .max()
+    }
+
+    /// «Unisciti alla concentrazione» (mostrato se un altro proprio dispositivo ce l'ha attiva) e,
+    /// se ci si è uniti, la fine allineata: allungata là, si allunga anche qui.
+    pub(super) fn focus_follow_twin(&mut self, now: i64) {
+        let twin = self.twin_focus_until(now);
+        let label = match twin {
+            Some(u) if !self.focus_on => {
+                let t = chrono::DateTime::from_timestamp(u, 0)
+                    .map(|d| d.with_timezone(&chrono::Local).format("%H:%M").to_string());
+                format!("fino alle {}", t.unwrap_or_default())
+            }
+            _ => String::new(),
+        };
+        self.ui().global::<AppState>().set_focus_join_label(ss(label));
+        if !self.focus_on {
+            self.focus_joined = false;
+            return;
+        }
+        let (Some(u), true) = (twin, self.focus_joined) else { return };
+        let mine = self.local_focus_until();
+        if mine > 0 && u > mine + 30 && u - now <= 4 * 3600 {
+            let allowed = self.store.settings().focus_allowed;
+            crate::focus::start(&serde_json::json!({ "until": u * 1000, "allowed": allowed }).to_string());
+            self.toast("Concentrazione allungata come sull'altro tuo dispositivo");
+            self.refresh_focus();
+        }
+    }
+
+    /// Si unisce alla concentrazione dell'altro proprio dispositivo: stessa fine, stessa sessione.
+    pub(super) fn focus_join(&mut self) {
+        let now = Self::now_secs();
+        let Some(u) = self.twin_focus_until(now) else {
+            self.toast("La concentrazione sull'altro dispositivo è già finita");
+            return;
+        };
+        self.focus_join_until = Some(u * 1000);
+        self.focus_start();
+    }
+
     pub(super) fn focus_start(&mut self) {
         let j: serde_json::Value =
             crate::focus::state().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
@@ -380,7 +442,11 @@ impl Ctrl {
             self.toast("Prima concedi «Accesso all'utilizzo» e «Mostra sopra altre app» qui sopra");
             return;
         }
-        let minutes = self.focus_minutes();
+        // unendosi a un altro dispositivo: i minuti che mancano alla sua fine
+        let minutes = match self.focus_join_until {
+            Some(u) => ((u / 1000 - Self::now_secs()).max(60) as u32).div_ceil(60),
+            None => self.focus_minutes(),
+        };
         let n = self.store.settings().focus_allowed.len();
         self.open_dialog(
             Dialog::FocusStart,
@@ -403,8 +469,10 @@ impl Ctrl {
     /// Conferma data: blocco e sessione di studio partono.
     pub(super) fn focus_begin(&mut self) {
         self.focus_confirm = None;
-        let minutes = self.focus_minutes() as i64;
-        let until = Utc::now().timestamp_millis() + minutes * 60_000;
+        let join = self.focus_join_until.take();
+        self.focus_joined = join.is_some();
+        let until = join.unwrap_or_else(|| Utc::now().timestamp_millis() + self.focus_minutes() as i64 * 60_000);
+        let minutes = ((until - Utc::now().timestamp_millis()).max(60_000) / 60_000).max(1);
         let allowed = self.store.settings().focus_allowed;
         crate::focus::start(&serde_json::json!({ "until": until, "allowed": allowed }).to_string());
         self.ui().global::<AppState>().set_focus_open(false);

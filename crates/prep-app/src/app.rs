@@ -462,6 +462,10 @@ pub struct Ctrl {
     run: prep_core::score::Run,
     /// concentrazione attiva (scia blu) e altri membri in pista (scia di gruppo)
     focus_on: bool,
+    /// «Unisciti alla concentrazione»: fine da usare (ms) al prossimo avvio, e se la propria
+    /// segue quella dell'altro dispositivo (allungata là, allungata qui)
+    focus_join_until: Option<i64>,
+    focus_joined: bool,
     racing_others: usize,
     /// parte degli obiettivi di oggi fatti, 0..1 (piano: fino a +0,5 al ritmo e coriandoli)
     plan_frac: f64,
@@ -1314,6 +1318,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         cal_sel: String::new(),
         run: Default::default(),
         focus_on: false,
+        focus_join_until: None,
+        focus_joined: false,
         racing_others: 0,
         plan_frac: 0.0,
         focus_planned: 0,
@@ -1866,7 +1872,13 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_focus_setup(|o| with_ctrl(|c| c.focus_setup(o)));
     st.on_focus_toggle(|p| with_ctrl(|c| c.focus_toggle(&p)));
     st.on_focus_set_minutes(|m| with_ctrl(|c| c.focus_set_minutes(m)));
-    st.on_focus_start(|| with_ctrl(|c| c.focus_start()));
+    st.on_focus_start(|| {
+        with_ctrl(|c| {
+            c.focus_join_until = None;
+            c.focus_start()
+        })
+    });
+    st.on_focus_join(|| with_ctrl(|c| c.focus_join()));
     st.on_focus_perm(|k| crate::focus::permission(&k));
     st.on_focus_launch(|p| crate::focus::launch(&p));
     st.on_focus_dial(crate::focus::dial);

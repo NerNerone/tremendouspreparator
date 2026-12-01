@@ -895,6 +895,9 @@ export global AppState {
     // «blocco fino alle 22:41» (attivo) o l'ora di fine se partisse adesso (foglio)
     in property <string> focus-until-label;
     callback focus-start();
+    // concentrazione attiva su un altro proprio dispositivo: «fino alle 20:55» (vuoto se no)
+    in property <string> focus-join-label;
+    callback focus-join();
     callback focus-perm(string);
     callback focus-launch(string);
     callback focus-dial();

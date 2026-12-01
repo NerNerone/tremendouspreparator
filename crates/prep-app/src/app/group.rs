@@ -298,6 +298,8 @@ impl Ctrl {
             let mut light = self.my_group_status(now, false);
             light.hist = None;
             light.prof = None;
+            // solo ai propri dispositivi: quando finisce la concentrazione qui
+            light.focus_until = if self.focus_on { self.local_focus_until() } else { 0 };
             self.with_engine(Sess::Sync, move |e, _| vec![e.group_status(light)]);
         }
         if !in_group {
@@ -484,6 +486,7 @@ impl Ctrl {
                 }
                 self.own_devs.insert(from.clone(), (status.clone(), now));
                 self.twin_resolve(now);
+                self.focus_follow_twin(now);
             }
             return;
         }
@@ -694,6 +697,7 @@ impl Ctrl {
                 self.with_engine(Sess::Sync, |e, c| e.reannounce(c));
             }
         }
+        self.focus_follow_twin(now);
         if self.groups_dirty && now - self.groups_saved >= 30 {
             self.groups_dirty = false;
             self.groups_saved = now;
