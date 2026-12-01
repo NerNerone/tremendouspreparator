@@ -66,12 +66,19 @@ Ogni pacchetto contenuti descrive **un esame**. L'app tiene un archivio separato
   primo capitolo di `content/books.json` che elenca l'argomento della domanda.
 - `fill` numerico: `numeric.value` + `tolerance` relativa (0,02 = ±2%). L'utente può scrivere `1,5`, `3e-4`,
   `3x10^-4`, `3·10⁻⁴`, anche seguiti dall'unità.
+- `figure` (facoltativo): figura mostrata sotto il testo, un **SVG del pacchetto**: `content/figure/<nome>.svg`
+  oppure una figura di un libro (`books/…/*.svg`). Niente formati raster e niente `<image>` verso file esterni
+  (l'app non le carica). `figure_alt` (facoltativo) è la didascalia.
+  Es. `"figure": "content/figure/moto-uniforme.svg", "figure_alt": "Grafico spazio-tempo"`.
 
 ## Flashcard — `content/flashcards/<qualsiasi>.json`
 
 ```json
 { "schema": 1, "cards": [ { "id": "bio-u3-c001", "topic": "bio-u3-t3", "front": "…", "back": "…", "source": "…" } ] }
 ```
+
+- Facoltativi, come per le domande: `ref`; `figure` (sul fronte), `back_figure` (sul retro, dopo averla girata;
+  senza, il retro ripete quella del fronte) e `figure_alt` (didascalia), con gli stessi percorsi ammessi.
 
 ## Strumenti — `content/tools/<id>.json`
 

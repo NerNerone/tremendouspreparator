@@ -60,6 +60,20 @@
                 "minimum": 1
               }
             }
+          },
+          "figure": {
+            "type": "string",
+            "pattern": "^(content/figure|books)/[^\\\\]+\\.svg$",
+            "description": "figura sul fronte: SVG del pacchetto (content/figure/ o books/)"
+          },
+          "back_figure": {
+            "type": "string",
+            "pattern": "^(content/figure|books)/[^\\\\]+\\.svg$",
+            "description": "figura sul retro"
+          },
+          "figure_alt": {
+            "type": "string",
+            "description": "didascalia della figura"
           }
         }
       }

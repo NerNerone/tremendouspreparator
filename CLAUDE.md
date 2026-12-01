@@ -80,9 +80,12 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
    completamento). Risposta multipla: il numero di opzioni di `exam.options`, tutte plausibili,
    una sola corretta. Completamento: risposta breve e non ambigua con le varianti in `answers`,
    oppure `numeric` con tolleranza. **Spiegazione sempre**; `source` (da dove viene) e `ref`
-   (sezione e pagina del libro) per il riquadro «Se vuoi approfondire».
+   (sezione e pagina del libro) per il riquadro «Se vuoi approfondire». Una figura solo se la
+   domanda non si capisce senza: `figure` = un SVG in `content/figure/` (o una figura di un
+   libro in `books/`), `figure_alt` = didascalia (guida 3.6).
 4. **Flashcard** — `content/flashcards/<materia>-<fonte>.json`: una carta per definizione,
-   formula, legge o eccezione da ricordare; retro breve.
+   formula, legge o eccezione da ricordare; retro breve. Figure facoltative: `figure` sul
+   fronte, `back_figure` sul retro.
 5. **Priorità** — prima le unità con più CFU e gli argomenti senza domande.
 6. **Verifica** — con lo strumento `prep` del repository dell'app:
 

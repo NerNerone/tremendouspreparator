@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 220" width="320" height="220" font-family="sans-serif" font-size="12">
+  <title>Grafico spazio-tempo di un moto uniforme</title>
+  <g stroke="#d8dbe3" stroke-width="1">
+    <line x1="50" y1="30" x2="50" y2="180"/><line x1="100" y1="30" x2="100" y2="180"/>
+    <line x1="150" y1="30" x2="150" y2="180"/><line x1="200" y1="30" x2="200" y2="180"/>
+    <line x1="250" y1="30" x2="250" y2="180"/><line x1="300" y1="30" x2="300" y2="180"/>
+    <line x1="50" y1="30" x2="300" y2="30"/><line x1="50" y1="60" x2="300" y2="60"/>
+    <line x1="50" y1="90" x2="300" y2="90"/><line x1="50" y1="120" x2="300" y2="120"/>
+    <line x1="50" y1="150" x2="300" y2="150"/>
+  </g>
+  <g stroke="#1b1b1f" stroke-width="1.5" fill="none">
+    <path d="M50 180H305M300 176l5 4-5 4"/>
+    <path d="M50 180V22M46 27l4-5 4 5"/>
+  </g>
+  <path d="M50 180L300 30" stroke="#1d5bb8" stroke-width="3" fill="none"/>
+  <circle cx="300" cy="30" r="4" fill="#1d5bb8"/>
+  <g fill="#1b1b1f" text-anchor="middle">
+    <text x="50" y="196">0</text><text x="100" y="196">2</text><text x="150" y="196">4</text>
+    <text x="200" y="196">6</text><text x="250" y="196">8</text><text x="300" y="196">10</text>
+    <text x="178" y="214">t (s)</text>
+  </g>
+  <g fill="#1b1b1f" text-anchor="end">
+    <text x="44" y="184">0</text><text x="44" y="154">10</text><text x="44" y="124">20</text>
+    <text x="44" y="94">30</text><text x="44" y="64">40</text><text x="44" y="34">50</text>
+  </g>
+  <text x="14" y="20" fill="#1b1b1f">s (m)</text>
+</svg>

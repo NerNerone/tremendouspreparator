@@ -65,3 +65,16 @@ Chi risponde può scrivere `19,6`, `1.96e1`, `19,6 m/s`, anche `3x10^-4` o `3·1
 - Una domanda, un concetto. Niente «tutte le precedenti» o «nessuna delle precedenti».
 - Opzioni sbagliate plausibili: errori tipici (unità sbagliata, formula scambiata, segno), non risposte assurde.
 - Spiegazione sempre presente: il passaggio chiave, non solo la risposta.
+
+## 3.6 Figure
+
+Una domanda può mostrare una figura sotto il testo (un grafico, uno schema, una struttura):
+
+```
+"figure": "content/figure/moto-uniforme.svg", "figure_alt": "Grafico spazio-tempo: da 0 m a 0 s fino a 50 m a 10 s"
+```
+
+- `figure`: un file **SVG** del pacchetto, in `content/figure/` (un nome per figura, minuscole e trattini) oppure una figura che c'è già in un libro (`books/…/fig/2-1.svg`). Niente PNG o JPEG: una foto si ridisegna come schema (prompt 8.6) o si descrive nel testo.
+- `figure_alt` (facoltativo): didascalia sotto la figura; se l'SVG non si può mostrare, resta questa.
+- Il file si aggiunge da *Gestisci contenuti* (o lo si mette nella cartella): un `.svg` con lo stesso nome di una figura citata da una domanda va da solo al suo posto. «Controlla» segnala le figure mancanti, fuori dal pacchetto o che rimandano a file esterni.
+- La figura deve servire alla domanda: se basta il testo, meglio senza.
