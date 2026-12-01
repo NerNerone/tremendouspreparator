@@ -58,7 +58,8 @@ impl Ctrl {
         self.quiz = None;
         self.tick.stop();
         self.refresh_home();
-        self.set_page(self.tab_return());
+        let back = self.session_end_page();
+        self.set_page(back);
     }
 
     /// L'app passa in secondo piano durante un quiz: pausa automatica (si riprende dalla barra
@@ -547,7 +548,8 @@ impl Ctrl {
             });
         }
         if items.is_empty() {
-            self.set_page(if q.unit.is_some() { P_UNIT } else { self.tab_return() });
+            let back = if q.unit.is_some() && self.session_return.is_none() { P_UNIT } else { self.session_end_page() };
+            self.set_page(back);
             return;
         }
         let mut score = score_items(&items, rules.correct, rules.wrong, rules.omitted);
@@ -721,6 +723,13 @@ impl Ctrl {
         if std::mem::take(&mut self.results_from_log) {
             self.refresh_simlog();
             self.set_page(P_SIMLOG);
+        } else if self.session_return.is_some() {
+            // si torna dove il quiz era partito (piano di oggi, obiettivi, unità, libro…)
+            if let Some(u) = unit {
+                self.unit_id = u;
+            }
+            let back = self.session_end_page();
+            self.set_page(back);
         } else if let Some(u) = unit {
             self.unit_id = u;
             self.refresh_unit();

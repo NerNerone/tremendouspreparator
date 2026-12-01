@@ -372,6 +372,8 @@ pub struct Ctrl {
     cars_model: Rc<VecModel<CarVM>>,
     /// squadra dei box di ogni sosta in corso: (membro, inizio sosta) → meccanici
     crews: BTreeMap<(String, i64), ModelRc<CrewVM>>,
+    /// pagina da cui è partito il quiz (o il mazzo di flashcard) in corso: ci si torna alla fine
+    session_return: Option<i32>,
     /// monoposto in gara: posizione e velocità mandate all'interfaccia e quando (secondi Unix
     /// con i millesimi), per correggere a poco a poco invece che a scatti
     car_track: std::collections::HashMap<String, (f64, f64, f64)>,
@@ -899,6 +901,11 @@ impl Ctrl {
             self.flush_flags();
         }
         let ui = self.ui();
+        // un quiz o le flashcard partono da qui: finiti (o messi in pausa) si torna qui
+        let cur = ui.global::<AppState>().get_page();
+        if (page == P_QUIZ || page == P_CARDS) && !matches!(cur, P_QUIZ | P_CARDS | P_RESULTS) {
+            self.session_return = Some(cur);
+        }
         ui.global::<AppState>().set_fab_mini(false);
         ui.global::<AppState>().set_page(page);
     }
@@ -909,6 +916,20 @@ impl Ctrl {
         ui.global::<AppState>().set_fab_open(false);
         self.studia_sub = None;
         self.set_page(tab_page(tab));
+    }
+
+    /// Pagina a cui tornare finito (o messo in pausa) un quiz o un mazzo di flashcard: quella da
+    /// cui era partito (piano di oggi, obiettivi, unità, libro…), altrimenti [`Ctrl::tab_return`].
+    fn session_end_page(&mut self) -> i32 {
+        match self.session_return.take() {
+            Some(p) if !matches!(p, P_QUIZ | P_CARDS | P_RESULTS) => {
+                if p == P_UNIT {
+                    self.refresh_unit();
+                }
+                p
+            }
+            _ => self.tab_return(),
+        }
     }
 
     /// Pagina a cui tornare finita una sessione: la pagina di Studia da cui si era partiti
@@ -1281,6 +1302,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         race_view: None,
         cars_model: Rc::new(VecModel::default()),
         crews: BTreeMap::new(),
+        session_return: None,
         car_track: std::collections::HashMap::new(),
         pit_cache: None,
         photos: BTreeMap::new(),

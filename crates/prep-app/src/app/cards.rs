@@ -190,6 +190,7 @@ impl Ctrl {
     pub(super) fn cards_close(&mut self) {
         self.save_cards();
         self.cards = None;
-        self.set_page(self.tab_return());
+        let back = self.session_end_page();
+        self.set_page(back);
     }
 }
