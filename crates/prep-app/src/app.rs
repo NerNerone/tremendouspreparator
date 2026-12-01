@@ -405,6 +405,9 @@ pub struct Ctrl {
     group_period: prep_core::group::Period,
     group_timer: Timer,
     group_last_send: i64,
+    /// ultimo «aspetto in gara» mandato (stato, moltiplicatore, effetti, ritmo, sosta): quando
+    /// cambia lo stato parte subito, senza aspettare il giro dei 10 s
+    race_sig: String,
     /// ultima volta che si è mandata la mappa di calore al gruppo
     hist_sent: i64,
     /// schede degli altri ripetute al gruppo; propria scheda lasciata sui relay (quando e con
@@ -1279,6 +1282,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         group_period: prep_core::group::Period::Today,
         group_timer: Timer::default(),
         group_last_send: 0,
+        race_sig: String::new(),
         hist_sent: 0,
         cards_sent: 0,
         card_stored: (0, prep_core::group::State::Idle),

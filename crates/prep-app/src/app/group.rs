@@ -665,6 +665,8 @@ impl Ctrl {
             State::Pause => 2,
         });
         self.group_send();
+        // e la scheda conservata sui relay, subito: se l'app si chiude ora i totali restano
+        self.group_store_card(Self::now_secs());
         self.refresh_group();
     }
 
@@ -695,6 +697,26 @@ impl Ctrl {
         self.study_notify(now);
         if self.study_since.is_some_and(|t| now - t >= 60) {
             self.study_flush(now);
+        }
+        // cambi visibili in gara (moltiplicatore, effetti, ritmo, sosta, attività): subito agli
+        // altri, al più ogni 2 s; il resto viaggia comunque ogni 10 s
+        let live = self.group.as_ref().is_some_and(|p| p.started) || self.p2p.as_ref().is_some_and(|p| p.started);
+        if live {
+            let s = self.my_group_status(now, false);
+            let sig = format!(
+                "{:?}|{}|{}|{}|{}|{}|{}",
+                s.state,
+                (s.mult * 100.0).round() as i32,
+                s.fx,
+                (s.level * 20.0).round() as i32,
+                (s.plan * 20.0).round() as i32,
+                s.pit_since,
+                s.doing
+            );
+            if sig != self.race_sig && now - self.group_last_send >= 2 {
+                self.race_sig = sig;
+                self.group_send();
+            }
         }
         if (self.group.is_some() || self.p2p.is_some()) && now - self.group_last_send >= 10 {
             self.group_send();
@@ -829,13 +851,15 @@ impl Ctrl {
 
     /// Lascia sui relay la propria scheda (una sola per dispositivo, la più recente, che scade
     /// dopo 24 ore): chi apre l'app quando questo dispositivo è spento la trova lo stesso.
-    /// Ogni 10 minuti, o un minuto dopo essere entrati o usciti dalla pista.
+    /// Subito a ogni cambio di stato (fine sessione compresa: i totali di fine giornata restano
+    /// giusti anche per chi apre l'app dopo), ogni 2 minuti in pista o ai box, ogni 10 da fermi.
     fn group_store_card(&mut self, now: i64) {
         if !self.group.as_ref().is_some_and(|p| p.started) {
             return;
         }
         let (at, state) = self.card_stored;
-        let due = now - at >= 600 || (state != self.study_state && now - at >= 60);
+        let every = if self.study_state == prep_core::group::State::Idle { 600 } else { 120 };
+        let due = now - at >= every || (state != self.study_state && now - at >= 2);
         if !due {
             return;
         }
@@ -1587,7 +1611,7 @@ impl Ctrl {
             if let Some(m) = self.groups.active().and_then(|g| g.members.get(&me_id)) {
                 for (d, ds) in &m.devices {
                     if *d != me_dev {
-                        devs.push(prep_core::group::frozen(&ds.status, ds.last_seen, &ck));
+                        devs.push(prep_core::group::frozen(&ds.local(), ds.last_seen, &ck));
                         seen.push(d.clone());
                     }
                 }

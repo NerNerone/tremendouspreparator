@@ -23,8 +23,14 @@ mod imp {
     use std::net::{TcpStream, ToSocketAddrs};
     use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
     use std::sync::Arc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
     use tungstenite::Message;
+
+    /// Ogni quanto si manda un ping al relay (tiene vivo il collegamento attraverso i NAT).
+    const PING_EVERY: Duration = Duration::from_secs(25);
+    /// Senza niente dal relay per tanto (nemmeno la risposta al ping) il collegamento è morto
+    /// anche se il sistema non se n'è accorto (rete cambiata, NAT scaduto): ci si ricollega.
+    const SILENCE_MAX: Duration = Duration::from_secs(70);
 
     enum Conn {
         Plain(TcpStream),
@@ -152,7 +158,18 @@ mod imp {
                 Ok(mut ws) => {
                     wait = 2;
                     deliver(NetEvent::Open(idx));
+                    let mut last_rx = Instant::now();
+                    let mut last_ping = Instant::now();
                     let why = loop {
+                        if last_rx.elapsed() > SILENCE_MAX {
+                            break "il relay non risponde: mi ricollego".to_string();
+                        }
+                        if last_ping.elapsed() > PING_EVERY {
+                            last_ping = Instant::now();
+                            if let Err(e) = ws.send(Message::Ping(Vec::new().into())) {
+                                break e.to_string();
+                            }
+                        }
                         // invio di quello che c'è in coda
                         let mut closed = false;
                         loop {
@@ -176,9 +193,13 @@ mod imp {
                             break String::new();
                         }
                         match ws.read() {
-                            Ok(Message::Text(t)) => deliver(NetEvent::Frame(idx, t.to_string())),
+                            Ok(Message::Text(t)) => {
+                                last_rx = Instant::now();
+                                deliver(NetEvent::Frame(idx, t.to_string()))
+                            }
                             Ok(Message::Close(_)) => break "chiuso dal relay".to_string(),
-                            Ok(_) => {}
+                            // pong, ping del relay, binari: il collegamento è vivo
+                            Ok(_) => last_rx = Instant::now(),
                             Err(tungstenite::Error::Io(e))
                                 if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) =>
                             {

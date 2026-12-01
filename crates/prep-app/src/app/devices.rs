@@ -465,12 +465,21 @@ impl Ctrl {
                     p.links[i].send(&p2p::subscribe("tp", &p.room.tag, Self::now_secs() - 30));
                     p.subscribed[i] = true;
                 }
-                if !p.started {
+                let first = !p.started;
+                if first {
                     p.started = true;
                     let now = Self::now_secs();
                     self.with_engine(k, |e, c| e.start(c, now));
                 }
                 self.refresh_sessions();
+                // collegamento (ri)aperto: chi c'è nella stanza ci rivede subito, senza aspettare
+                // il prossimo giro (dopo una rete caduta gli altri ci avevano perso)
+                if matches!(k, Sess::Group | Sess::Sync) {
+                    self.group_send();
+                    if k == Sess::Group && !first {
+                        self.group_send_cards();
+                    }
+                }
             }
             NetEvent::Closed(_, why) => {
                 if i < p.open.len() {

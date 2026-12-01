@@ -241,6 +241,32 @@ pub struct DevStatus {
     /// true se l'ultimo stato salvato viene solo da una scheda ripetuta (non dal dispositivo dal vivo)
     #[serde(default, skip_serializing_if = "is_false")]
     pub from_card: bool,
+    /// scarto tra il nostro orologio e quello del dispositivo (nostro − suo, secondi), stimato
+    /// all'arrivo di ogni stato dal vivo: i suoi istanti si leggono nel nostro tempo, così punti
+    /// e tempo salgono regolari anche se gli orologi non sono allineati
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub skew: i64,
+}
+
+fn is_zero(v: &i64) -> bool {
+    *v == 0
+}
+
+impl DevStatus {
+    /// Lo stato con gli istanti portati sul nostro orologio.
+    pub fn local(&self) -> Status {
+        let mut s = self.status.clone();
+        if self.skew != 0 {
+            s.at += self.skew;
+            if s.pit_since > 0 {
+                s.pit_since += self.skew;
+            }
+            if s.since > 0 {
+                s.since += self.skew;
+            }
+        }
+        s
+    }
 }
 
 /// Un membro del gruppo (un utente, con uno o più dispositivi).
@@ -257,6 +283,10 @@ pub struct Member {
 
 /// Da quanto tempo (secondi) un dispositivo che tace è considerato non collegato.
 pub const ONLINE_SECS: i64 = 45;
+/// Chi era in pista (o ai box) e tace da poco resta in gara: un telefono in background o una
+/// rete che salta per un attimo non lo tolgono dalla pista al primo stato perso. Chi esce con
+/// «Termina» lo dice (stato fermo) e sparisce subito.
+pub const TRACK_GRACE_SECS: i64 = 180;
 
 impl Member {
     /// Registra lo stato arrivato da un dispositivo.
@@ -268,7 +298,20 @@ impl Member {
         if status.prof.is_none() {
             status.prof = self.devices.get(dev).and_then(|d| d.status.prof.clone());
         }
-        self.devices.insert(dev.to_string(), DevStatus { status: status.clone(), last_seen: now, from_card: false });
+        // uno stato dal vivo descrive il dispositivo «adesso»: la differenza tra il nostro adesso e
+        // il suo è lo scarto degli orologi (con il ritardo della rete, trascurabile)
+        let raw = if now > 0 && status.at > 0 { (now - status.at).clamp(-MAX_INFO_SKEW, MAX_INFO_SKEW) } else { 0 };
+        // il ritardo della rete (o uno stato rimasto in coda) può solo allungare la differenza:
+        // lo scarto vero è vicino al minimo visto. Un valore più basso vale subito, uno più alto
+        // si avvicina a piccoli passi (orologio corretto nel frattempo); entro 2 s resta quello
+        // di prima, così gli istanti mostrati (pit stop, inizio sessione) non ballano
+        let skew = match self.devices.get(dev).filter(|d| !d.from_card).map(|d| d.skew) {
+            Some(old) if (raw - old).abs() <= 2 => old,
+            Some(old) if raw > old => old + 3,
+            _ => raw,
+        };
+        self.devices
+            .insert(dev.to_string(), DevStatus { status: status.clone(), last_seen: now, from_card: false, skew });
         self.status = status;
         self.last_seen = now;
     }
@@ -279,14 +322,15 @@ impl Member {
         if self.devices.is_empty() {
             return vec![frozen(&self.status, self.last_seen, c)];
         }
-        self.devices.values().map(|d| frozen(&d.status, d.last_seen, c)).collect()
+        self.devices.values().map(|d| frozen(&d.local(), d.last_seen, c)).collect()
     }
 }
 
 /// Lo stato di un dispositivo e se è collegato. Chi non si fa più sentire smette di contare
 /// all'ultima volta che è stato visto (non continua a «studiare» per ore).
 pub fn frozen(s: &Status, last_seen: i64, c: &Clock) -> (Status, bool) {
-    if c.now - last_seen < ONLINE_SECS {
+    let quiet = c.now - last_seen;
+    if quiet < ONLINE_SECS || (s.state != State::Idle && quiet < TRACK_GRACE_SECS) {
         return (s.clone(), true);
     }
     let mut f = s.clone();
@@ -1209,7 +1253,8 @@ impl Group {
             m.status = status.clone();
         }
         m.last_seen = m.last_seen.max(last_seen);
-        m.devices.insert(dev, DevStatus { status, last_seen, from_card: true });
+        let skew = old.map_or(0, |d| d.skew);
+        m.devices.insert(dev, DevStatus { status, last_seen, from_card: true, skew });
         true
     }
 
@@ -2749,8 +2794,12 @@ mod tests {
         assert!(on);
         assert_eq!(c.state, State::Studying);
         assert_eq!(c.today, 600 + 300 + 10);
-        // un dispositivo che tace da troppo non è più in pista, ma il suo tempo resta
+        // chi era in pista e tace da poco resta in gara (rete che salta, telefono in background)
         let (c, on) = combine(&g.members[&uid].device_list(&ck(now + 100)), &ck(now + 100));
+        assert!(on && c.state == State::Studying);
+        // dopo la tolleranza non è più in pista, ma il suo tempo resta
+        let late = now + TRACK_GRACE_SECS + 5;
+        let (c, on) = combine(&g.members[&uid].device_list(&ck(late)), &ck(late));
         assert!(!on && c.state == State::Idle && c.today >= 900);
         // solo l'amministratore autenticato toglie membri, e solo con firma valida e tempo coerente
         let (sk, pk) = new_admin_keypair();
@@ -2978,18 +3027,51 @@ mod tests {
             now + 2,
         );
         assert_eq!(g.members["u1"].devices["d1"].status.at, now + 1);
-        // chi sparisce mentre studia smette di contare
+        // chi sparisce mentre studia smette di contare (dopo la tolleranza della pista)
         let mut m = Member::default();
         m.update(
             "d1",
             Status { state: State::Studying, today: 60, day: "2026-11-12".into(), at: now, ..Default::default() },
-            now + 30,
+            now,
         );
-        let ck = Clock { now: now + 4000, today, day0: 0, week0: 0, month0: 0 };
-        let (c, on) = combine(&m.device_list(&ck), &ck);
+        let ck = |n: i64| Clock { now: n, today, day0: 0, week0: 0, month0: 0 };
+        let (c, on) = combine(&m.device_list(&ck(now + 30)), &ck(now + 30));
+        assert!(on && c.state == State::Studying && c.today == 90);
+        let (c, on) = combine(&m.device_list(&ck(now + 4000)), &ck(now + 4000));
         assert!(!on);
-        assert_eq!(c.today, 90);
+        assert_eq!(c.today, 60);
         assert_eq!(c.state, State::Idle);
+    }
+
+    #[test]
+    fn clock_skew_does_not_freeze_or_inflate_live_points() {
+        let today = NaiveDate::from_ymd_opt(2026, 11, 12).unwrap();
+        let ck = |n: i64| Clock { now: n, today, day0: 0, week0: 0, month0: 0 };
+        let now = 1_000_000;
+        let st = |at: i64, today: u64| Status {
+            state: State::Studying,
+            today,
+            day: "2026-11-12".into(),
+            at,
+            mult: 2.0,
+            pts: [today as f64 * 2.0, 0.0, 0.0, 0.0],
+            ..Default::default()
+        };
+        // il suo orologio è 40 s avanti: senza correzione i punti resterebbero fermi 40 s
+        let mut m = Member::default();
+        m.update("d", st(now + 40, 100), now);
+        let (c, _) = combine(&m.device_list(&ck(now + 10)), &ck(now + 10));
+        assert_eq!(c.today, 110);
+        assert!((points(&c, &ck(now + 10), Period::Today) - 220.0).abs() < 1e-6);
+        // il suo orologio è 40 s indietro: senza correzione conterebbe 40 s in più
+        let mut m = Member::default();
+        m.update("d", st(now - 40, 100), now);
+        let (c, _) = combine(&m.device_list(&ck(now + 10)), &ck(now + 10));
+        assert_eq!(c.today, 110);
+        // uno stato rimasto in coda (arrivato 60 s dopo) non sposta la stima tutta in una volta
+        m.update("d", st(now - 40 + 20, 120), now + 20);
+        m.update("d", st(now - 40 + 30, 130), now + 90);
+        assert!(m.devices["d"].skew <= 40 + 3);
     }
 
     #[test]
