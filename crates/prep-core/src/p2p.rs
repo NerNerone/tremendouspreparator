@@ -486,6 +486,11 @@ pub trait Host {
     fn pack(&mut self, exam: &str) -> Result<Vec<u8>, String>;
     /// importa un pacchetto ricevuto; restituisce il nome dell'esame
     fn import_pack(&mut self, bytes: &[u8]) -> Result<String, String>;
+    /// importa un pacchetto richiesto per uno specifico `expected_exam` (previene sovrascrittura
+    /// di un esame diverso tramite `syllabus.json` forgiato)
+    fn import_pack_for(&mut self, _expected_exam: &str, bytes: &[u8]) -> Result<String, String> {
+        self.import_pack(bytes)
+    }
     /// profilo da tenere uguale sui propri dispositivi (vedi [`Engine::profile`])
     fn profile(&self) -> Option<Profile> {
         None
@@ -551,8 +556,8 @@ pub enum Event {
     },
 }
 
-/// File in arrivo a pezzi: (mittente, esame, percorso) → pezzi ricevuti.
-type Partial = BTreeMap<(String, String, String), Vec<Option<Vec<u8>>>>;
+/// File in arrivo a pezzi: (mittente, esame, percorso) → (ultimo aggiornamento, pezzi ricevuti).
+type Partial = BTreeMap<(String, String, String), (i64, Vec<Option<Vec<u8>>>)>;
 
 struct Download {
     exam: String,
@@ -571,6 +576,7 @@ struct PeerSeq {
     /// ha già mandato buste con `ts`/`seq`: da qui in poi le buste senza non valgono più
     modern: bool,
     max_ts: i64,
+    last_seen: i64,
     recent: BTreeSet<(i64, u64)>,
     stored_recent: BTreeSet<(i64, u64)>,
 }
@@ -725,6 +731,9 @@ impl Engine {
             out.push(self.hello(host, None, true));
         }
         self.peers.retain(|_, p| now - p.last_seen < PEER_TTL);
+        if now > 0 {
+            self.partial.retain(|_, (at, _)| now - *at < 300);
+        }
         if let Some(d) = &mut self.dl {
             if now - d.last > 90 {
                 let exam = d.exam.clone();
@@ -767,19 +776,58 @@ impl Engine {
         self.dl = None;
     }
 
-    /// Evento della stanza già decifrato. `event_id` serve a scartare i doppioni.
-    pub fn receive(&mut self, host: &mut dyn Host, event_id: &str, plain: &[u8], now: i64) -> Vec<Out> {
-        if !self.seen_set.insert(event_id.to_string()) {
-            return vec![];
+    fn mark_seen(&mut self, key: String) -> bool {
+        if !self.seen_set.insert(key.clone()) {
+            return false;
         }
-        self.seen.push_back(event_id.to_string());
-        if self.seen.len() > 4000 {
+        self.seen.push_back(key);
+        if self.seen.len() > 8000 {
             if let Some(old) = self.seen.pop_front() {
                 self.seen_set.remove(&old);
             }
         }
+        true
+    }
+
+    fn ensure_peer_slot(&mut self, from: &str, now: i64) {
+        if self.peer_seq.contains_key(from) || self.peer_seq.len() < MAX_TRACKED_PEERS {
+            return;
+        }
+        // prima elimina le voci scadute oltre la finestra efimera
+        if now > 0 {
+            let cutoff = now - MAX_EPHEMERAL_AGE;
+            self.peer_seq.retain(|_, p| p.last_seen >= cutoff);
+        }
+        // se ancora pieno, evict LRU (il meno visto di recente) invece di bloccare per sempre nuovi peer
+        if self.peer_seq.len() >= MAX_TRACKED_PEERS {
+            if let Some(oldest) = self
+                .peer_seq
+                .iter()
+                .min_by_key(|(_, p)| p.last_seen)
+                .map(|(k, _)| k.clone())
+            {
+                self.peer_seq.remove(&oldest);
+            }
+        }
+    }
+
+    /// Evento della stanza già decifrato. `event_id` serve a scartare i doppioni.
+    pub fn receive(&mut self, host: &mut dyn Host, event_id: &str, plain: &[u8], now: i64) -> Vec<Out> {
+        if !self.mark_seen(format!("e:{event_id}")) {
+            return vec![];
+        }
+        // deduplica anche sul contenuto decifrato: un relay non può ri-firmare la stessa busta
+        // sotto un nuovo event_id per aggirare seen_set
+        if !self.mark_seen(format!("p:{}", sha256_hex(plain))) {
+            return vec![];
+        }
         let Some((env, payload)) = decode(plain) else { return vec![] };
-        if env.v != 1 || env.from == self.device || env.to.as_deref().is_some_and(|t| t != self.device) {
+        if env.v != 1
+            || env.from.is_empty()
+            || env.from.len() > 64
+            || env.from == self.device
+            || env.to.as_deref().is_some_and(|t| t != self.device)
+        {
             return vec![];
         }
         let is_group_msg = matches!(env.msg, Msg::Group(_) | Msg::GroupMsg(_));
@@ -793,6 +841,9 @@ impl Engine {
             if env.stored || self.peer_seq.get(&env.from).is_some_and(|p| p.modern) {
                 return vec![];
             }
+            self.ensure_peer_slot(&env.from, now);
+            let ps = self.peer_seq.entry(env.from.clone()).or_default();
+            ps.last_seen = ps.last_seen.max(now);
             return self.dispatch(host, env, payload, now);
         }
         if now > 0 {
@@ -804,11 +855,10 @@ impl Engine {
                 return vec![];
             }
         }
-        if !self.peer_seq.contains_key(&env.from) && self.peer_seq.len() >= MAX_TRACKED_PEERS {
-            return vec![];
-        }
+        self.ensure_peer_slot(&env.from, now);
         let ps = self.peer_seq.entry(env.from.clone()).or_default();
         ps.modern = true;
+        ps.last_seen = ps.last_seen.max(now);
         if env.stored {
             if !ps.stored_recent.insert((env.ts, env.seq)) {
                 return vec![];
@@ -819,14 +869,18 @@ impl Engine {
                 }
             }
         } else {
-            if ps.max_ts > REPLAY_WINDOW_SECS && env.ts < ps.max_ts - REPLAY_WINDOW_SECS {
+            // l'orizzonte di replay non supera mai l'orologio locale `now`: un timestamp futuro
+            // forgiato da un altro membro non può silenziare i messaggi legittimi del dispositivo
+            let horizon = if now > 0 { ps.max_ts.min(now) } else { ps.max_ts };
+            if horizon > REPLAY_WINDOW_SECS && env.ts < horizon - REPLAY_WINDOW_SECS {
                 return vec![];
             }
             if !ps.recent.insert((env.ts, env.seq)) {
                 return vec![];
             }
-            if env.ts > ps.max_ts {
-                ps.max_ts = env.ts;
+            let capped_ts = if now > 0 { env.ts.min(now) } else { env.ts };
+            if capped_ts > ps.max_ts {
+                ps.max_ts = capped_ts;
                 let cutoff = ps.max_ts - REPLAY_WINDOW_SECS;
                 ps.recent.retain(|&(t, _)| t >= cutoff);
             }
@@ -849,6 +903,19 @@ impl Engine {
         match env.msg {
             Msg::Hello { name, platform, exams, reply, profile, again } => {
                 let known = self.peers.contains_key(&from);
+                if !known && self.peers.len() >= MAX_TRACKED_PEERS {
+                    self.peers.retain(|_, p| now - p.last_seen < PEER_TTL);
+                    if self.peers.len() >= MAX_TRACKED_PEERS {
+                        if let Some(oldest) = self
+                            .peers
+                            .iter()
+                            .min_by_key(|(_, p)| p.last_seen)
+                            .map(|(k, _)| k.clone())
+                        {
+                            self.peers.remove(&oldest);
+                        }
+                    }
+                }
                 if let Some(profile) = profile.filter(|_| self.profile) {
                     self.events.push(Event::Profile { from: from.clone(), profile });
                 }
@@ -903,7 +970,7 @@ impl Engine {
                     || n == 0
                     || i >= n
                     || payload.len() > CHUNK
-                    || n as usize * CHUNK > MAX_FILE + CHUNK
+                    || (n as u64).saturating_mul(CHUNK as u64) > (MAX_FILE + CHUNK) as u64
                 {
                     return out;
                 }
@@ -911,14 +978,22 @@ impl Engine {
                 if !self.partial.contains_key(&key) && self.partial.len() >= MAX_PARTIAL_FILES {
                     return out;
                 }
-                let parts = self.partial.entry(key.clone()).or_insert_with(|| vec![None; n as usize]);
+                let (at, parts) = self.partial.entry(key.clone()).or_insert_with(|| (now, vec![None; n as usize]));
+                *at = now;
                 if parts.len() != n as usize {
                     *parts = vec![None; n as usize];
                 }
                 parts[i as usize] = Some(payload);
                 if parts.iter().all(|p| p.is_some()) {
-                    let bytes: Vec<u8> =
-                        self.partial.remove(&key).unwrap_or_default().into_iter().flatten().flatten().collect();
+                    let bytes: Vec<u8> = self
+                        .partial
+                        .remove(&key)
+                        .map(|(_, v)| v)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .flatten()
+                        .flatten()
+                        .collect();
                     if bytes.len() <= MAX_FILE && host.write_file(&exam, &path, &bytes) {
                         match self.events.iter_mut().rev().find_map(|e| match e {
                             Event::Files { exam: x, n } if *x == exam => Some(n),
@@ -949,7 +1024,7 @@ impl Engine {
                 }
                 let (sha, bytes) = &self.packs[&exam];
                 let n = bytes.len().div_ceil(CHUNK).max(1) as u32;
-                for i in first..(first + count.min(WINDOW * 2)).min(n) {
+                for i in first..first.saturating_add(count.min(WINDOW * 2)).min(n) {
                     let a = i as usize * CHUNK;
                     let b = (a + CHUNK).min(bytes.len());
                     out.push(Out {
@@ -989,8 +1064,11 @@ impl Engine {
                     let bytes: Vec<u8> = d.parts.drain(..).flatten().flatten().collect();
                     let ok = bytes.len() as u64 == d.size && sha256_hex(&bytes) == d.sha;
                     self.dl = None;
-                    let result =
-                        if ok { host.import_pack(&bytes) } else { Err("pacchetto arrivato danneggiato".into()) };
+                    let result = if ok {
+                        host.import_pack_for(&exam, &bytes)
+                    } else {
+                        Err("pacchetto arrivato danneggiato".into())
+                    };
                     // tra i propri dispositivi: ora che l'esame c'è, ci si ripresenta a chi l'ha
                     // mandato, che risponde con l'elenco dei progressi (il primo era stato scartato)
                     if result.is_ok() && self.progress {
@@ -1429,5 +1507,68 @@ mod tests {
         );
         let _ = dst.receive(&mut host, "ev-oom", &evil, 1000);
         assert!(dst.events.is_empty());
+    }
+
+    #[test]
+    fn forged_future_ts_cannot_silence_honest_device() {
+        let mut victim = Engine::new("V", "V", "linux").share_only(vec![]);
+        let mut honest = Engine::new("H", "H", "linux").share_only(vec![]);
+        let mut attacker = Engine::new("H", "M", "linux").share_only(vec![]);
+        let mut host = Mem::default();
+        let now = 1_700_000_000i64;
+        let msg = Out::new(None, Msg::Group(crate::group::Status::default()));
+        let w0 = honest.wire_at(&msg, now);
+        let _ = victim.receive(&mut host, "ev-0", &w0, now);
+        assert_eq!(victim.events.len(), 1);
+        victim.events.clear();
+        // Un attaccante manda un messaggio forgiato a now + 899 con lo stesso from="H"
+        let wf = attacker.wire_at(&msg, now + 899);
+        let _ = victim.receive(&mut host, "ev-forged", &wf, now);
+        victim.events.clear();
+        // Il dispositivo onesto a now + 20 deve continuare a essere accettato!
+        let w1 = honest.wire_at(&msg, now + 20);
+        let _ = victim.receive(&mut host, "ev-1", &w1, now + 20);
+        assert_eq!(victim.events.len(), 1, "un timestamp futuro forgiato non deve silenziare il dispositivo onesto");
+    }
+
+    #[test]
+    fn peer_seq_evicts_instead_of_permanently_locking_out_new_peers() {
+        let mut victim = Engine::new("V", "V", "linux").share_only(vec![]);
+        let mut host = Mem::default();
+        let now = 1_700_000_000i64;
+        for i in 0..(MAX_TRACKED_PEERS + 10) {
+            let mut fake = Engine::new(&format!("fake-{i}"), "F", "linux").share_only(vec![]);
+            let w = fake.wire_at(&Out::new(None, Msg::Group(crate::group::Status::default())), now + i as i64);
+            let _ = victim.receive(&mut host, &format!("ev-{i}"), &w, now + i as i64);
+        }
+        victim.events.clear();
+        let mut legit = Engine::new("legit-new", "L", "linux").share_only(vec![]);
+        let w = legit.wire_at(&Out::new(None, Msg::Group(crate::group::Status::default())), now + 2000);
+        let _ = victim.receive(&mut host, "ev-legit", &w, now + 2000);
+        assert_eq!(victim.events.len(), 1, "un nuovo peer deve poter entrare dopo eviction LRU");
+    }
+
+    #[test]
+    fn relay_rewrap_with_new_event_id_is_deduplicated_by_content() {
+        let mut dst = Engine::new("B", "PC", "linux");
+        let mut host = Mem::default();
+        let legacy = encode(
+            &Envelope {
+                v: 1,
+                from: "A".into(),
+                to: None,
+                ts: 0,
+                seq: 0,
+                stored: false,
+                msg: Msg::Group(crate::group::Status::default()),
+            },
+            &[],
+        );
+        let _ = dst.receive(&mut host, "ev-orig", &legacy, 5000);
+        assert_eq!(dst.events.len(), 1);
+        dst.events.clear();
+        // Stesso contenuto ri-impacchettato dal relay con nuovo event_id: va scartato
+        let _ = dst.receive(&mut host, "ev-rewrapped", &legacy, 5001);
+        assert!(dst.events.is_empty(), "una copia ri-firmata dal relay non deve essere rieseguita");
     }
 }

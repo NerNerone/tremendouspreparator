@@ -22,8 +22,8 @@ pub enum DirectEvent {
     Closed(String),
 }
 
-fn deliver(sess: usize, peer: String, ev: DirectEvent) {
-    let _ = slint::invoke_from_event_loop(move || crate::app::on_direct_event(sess, peer, ev));
+fn deliver(sess: usize, gen: u64, peer: String, ev: DirectEvent) {
+    let _ = slint::invoke_from_event_loop(move || crate::app::on_direct_event(sess, gen, peer, ev));
 }
 
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -66,15 +66,15 @@ mod imp {
 
     impl Conn {
         /// Apre un collegamento con `peer`; chi `initiator` prepara l'offerta.
-        pub fn open(sess: usize, peer: &str, initiator: bool) -> Conn {
+        pub fn open(sess: usize, gen: u64, peer: &str, initiator: bool) -> Conn {
             let (tx, rx) = channel();
             let peer = peer.to_string();
             std::thread::spawn(move || {
-                let why = match run(sess, &peer, initiator, rx) {
+                let why = match run(sess, gen, &peer, initiator, rx) {
                     Ok(()) => String::new(),
                     Err(e) => e,
                 };
-                deliver(sess, peer, DirectEvent::Closed(why));
+                deliver(sess, gen, peer, DirectEvent::Closed(why));
             });
             Conn { tx }
         }
@@ -109,7 +109,7 @@ mod imp {
     fn stun_mapped(sock: &UdpSocket, server: &str) -> Option<SocketAddr> {
         let addr = server.to_socket_addrs().ok()?.find(|a| a.is_ipv4())?;
         let mut tid = [0u8; 12];
-        tid.copy_from_slice(&prep_core::p2p::random_id().as_bytes()[..12]);
+        getrandom::getrandom(&mut tid).ok()?;
         let mut req = vec![0x00, 0x01, 0x00, 0x00, 0x21, 0x12, 0xA4, 0x42];
         req.extend_from_slice(&tid);
         let deadline = Instant::now() + Duration::from_millis(1500);
@@ -117,7 +117,10 @@ mod imp {
         sock.send_to(&req, addr).ok()?;
         while Instant::now() < deadline {
             sock.set_read_timeout(Some(Duration::from_millis(200))).ok()?;
-            let Ok((n, _)) = sock.recv_from(&mut buf) else { continue };
+            let Ok((n, src)) = sock.recv_from(&mut buf) else { continue };
+            if src != addr {
+                continue;
+            }
             let b = &buf[..n];
             if n < 20 || b[0..2] != [0x01, 0x01] || b[8..20] != tid {
                 continue;
@@ -145,7 +148,8 @@ mod imp {
         None
     }
 
-    fn run(sess: usize, peer: &str, initiator: bool, rx: Receiver<Cmd>) -> Result<(), String> {
+    fn run(sess: usize, gen: u64, peer: &str, initiator: bool, rx: Receiver<Cmd>) -> Result<(), String> {
+        const MAX_DATA_FRAME: usize = 256 * 1024;
         let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| e.to_string())?;
         let port = sock.local_addr().map_err(|e| e.to_string())?.port();
         let ip = local_ip();
@@ -163,6 +167,9 @@ mod imp {
             }
         }
         for s in STUN {
+            if matches!(rx.try_recv(), Ok(Cmd::Close) | Err(TryRecvError::Disconnected)) {
+                return Ok(());
+            }
             if let Some(mapped) = stun_mapped(&sock, s) {
                 if mapped != host {
                     if let Ok(c) = Candidate::server_reflexive(mapped, host, "udp") {
@@ -178,7 +185,7 @@ mod imp {
             api.add_channel("tp".into());
             let (offer, p) = api.apply().ok_or("offerta non creata")?;
             pending = Some(p);
-            deliver(sess, peer.to_string(), DirectEvent::Signal("offer".into(), offer.to_sdp_string()));
+            deliver(sess, gen, peer.to_string(), DirectEvent::Signal("offer".into(), offer.to_sdp_string()));
         }
         let mut cid: Option<ChannelId> = None;
         let mut outq: std::collections::VecDeque<Vec<u8>> = Default::default();
@@ -194,6 +201,7 @@ mod imp {
                             let answer = rtc.sdp_api().accept_offer(offer).map_err(|e| e.to_string())?;
                             deliver(
                                 sess,
+                                gen,
                                 peer.to_string(),
                                 DirectEvent::Signal("answer".into(), answer.to_sdp_string()),
                             );
@@ -230,9 +238,12 @@ mod imp {
                     Output::Event(e) => match e {
                         Event::ChannelOpen(id, _) => {
                             cid = Some(id);
-                            deliver(sess, peer.to_string(), DirectEvent::Open);
+                            deliver(sess, gen, peer.to_string(), DirectEvent::Open);
                         }
-                        Event::ChannelData(d) => deliver(sess, peer.to_string(), DirectEvent::Data(d.data)),
+                        Event::ChannelData(d) if d.data.len() <= MAX_DATA_FRAME => {
+                            deliver(sess, gen, peer.to_string(), DirectEvent::Data(d.data));
+                        }
+                        Event::ChannelData(_) => {}
                         Event::ChannelClose(_) => return Err("canale chiuso".into()),
                         Event::IceConnectionStateChange(IceConnectionState::Disconnected) => {
                             return Err("collegamento interrotto".into())
@@ -286,10 +297,17 @@ mod imp {
 
     pub struct Conn {
         id: u32,
+        _cb: Closure<dyn FnMut(u32, String, js_sys::Uint8Array)>,
+    }
+
+    impl Drop for Conn {
+        fn drop(&mut self) {
+            rtc_close(self.id);
+        }
     }
 
     impl Conn {
-        pub fn open(sess: usize, peer: &str, initiator: bool) -> Conn {
+        pub fn open(sess: usize, gen: u64, peer: &str, initiator: bool) -> Conn {
             let id = NEXT.with(|n| {
                 let v = n.get();
                 n.set(v + 1);
@@ -305,16 +323,20 @@ mod imp {
                             DirectEvent::Signal(k.to_string(), sdp.to_string())
                         }
                         1 => DirectEvent::Open,
-                        2 => DirectEvent::Data(bytes.to_vec()),
+                        2 => {
+                            if bytes.length() as usize > 256 * 1024 {
+                                return;
+                            }
+                            DirectEvent::Data(bytes.to_vec())
+                        }
                         _ => DirectEvent::Closed(text),
                     };
-                    deliver(sess, peer.clone(), ev);
+                    deliver(sess, gen, peer.clone(), ev);
                 },
             );
             let stun: Vec<String> = STUN.iter().map(|s| format!("stun:{s}")).collect();
             rtc_open(id, initiator, &stun.join(","), &cb);
-            cb.forget();
-            Conn { id }
+            Conn { id, _cb: cb }
         }
 
         pub fn signal(&self, kind: &str, sdp: &str) {

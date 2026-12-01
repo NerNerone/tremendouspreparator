@@ -522,6 +522,7 @@ const LINKS_PER_SESS: usize = 16;
 
 /// Stanza di sincronizzazione aperta: motore, collegamenti ai relay e coda d'invio.
 struct P2p {
+    gen: u64,
     room: p2p::Room,
     signer: p2p::Signer,
     /// tolto temporaneamente mentre lavora (ha bisogno del controller come `Host`)
@@ -678,6 +679,14 @@ impl p2p::Host for Ctrl {
         let _ = self.exams.save(&self.store.base);
         Ok(name)
     }
+
+    fn import_pack_for(&mut self, expected_exam: &str, bytes: &[u8]) -> Result<String, String> {
+        let (id, _) = prep_core::pack::exam_of(bytes)?;
+        if id != expected_exam {
+            return Err(format!("il pacchetto ricevuto riguarda «{id}» invece di «{expected_exam}»"));
+        }
+        self.import_pack(bytes)
+    }
     fn profile(&self) -> Option<p2p::Profile> {
         let s = self.store.settings();
         // una foto messa prima che si sincronizzasse vale come la più vecchia possibile
@@ -696,8 +705,8 @@ impl p2p::Host for Ctrl {
 }
 
 /// Evento di un collegamento diretto consegnato sul thread dell'interfaccia (vedi `direct`).
-pub(crate) fn on_direct_event(sess: usize, peer: String, ev: crate::direct::DirectEvent) {
-    with_ctrl(|c| c.direct_event(Sess::from_index(sess), peer, ev));
+pub(crate) fn on_direct_event(sess: usize, gen: u64, peer: String, ev: crate::direct::DirectEvent) {
+    with_ctrl(|c| c.direct_event(Sess::from_index(sess), gen, peer, ev));
 }
 
 /// Modalità dimostrativa: un PDF «scelto» per uno strumento («split», «text» o «ocr»).
