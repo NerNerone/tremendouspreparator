@@ -109,22 +109,14 @@ final class Updater {
         if (archCode < instCode) {
             return "aggiornamento rifiutato: versione inferiore a quella installata";
         }
+        // Le build beta hanno tutte lo stesso versionCode e versionName (il numero di build sta
+        // solo nella versione interna dell'app): un versionCode uguale va accettato. Che la build
+        // sia davvero più nuova lo ha già verificato l'app sul manifest firmato (numero di build
+        // strettamente maggiore) prima di arrivare qui; Android rifiuta comunque i downgrade.
         String instName = installed.versionName != null ? installed.versionName : "";
         String archName = archive.versionName != null ? archive.versionName : "";
-        boolean instBeta = instName.contains("+");
-        boolean archBeta = archName.contains("+");
-        if (!instBeta && archBeta) {
+        if (!instName.contains("+") && archName.contains("+")) {
             return "aggiornamento rifiutato: impossibile sostituire una release stabile con una beta";
-        }
-        if (!instBeta && archCode == instCode) {
-            return "aggiornamento rifiutato: versione non più recente di quella installata";
-        }
-        if (instBeta && archCode == instCode) {
-            long instBuild = parseBuildNumber(instName);
-            long archBuild = parseBuildNumber(archName);
-            if (instBuild >= 0 && archBuild >= 0 && archBuild <= instBuild) {
-                return "aggiornamento rifiutato: build beta non più recente di quella installata";
-            }
         }
         return null;
     }
@@ -132,19 +124,6 @@ final class Updater {
     @SuppressWarnings("deprecation")
     private static long versionCode(PackageInfo pi) {
         return Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
-    }
-
-    private static long parseBuildNumber(String versionName) {
-        int plus = versionName.indexOf('+');
-        if (plus < 0) return -1L;
-        String tail = versionName.substring(plus + 1);
-        int dash = tail.indexOf('-');
-        String num = (dash >= 0 ? tail.substring(0, dash) : tail).trim();
-        try {
-            return Long.parseLong(num);
-        } catch (NumberFormatException e) {
-            return -1L;
-        }
     }
 
     @SuppressWarnings("deprecation")
