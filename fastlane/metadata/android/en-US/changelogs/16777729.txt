@@ -1,0 +1,4 @@
+• More reliable team view: connections reopen on their own, live states and points
+• Focus mode: join another device's session, free apps during pit stops, up to 12 hours
+• Figures in quizzes and flashcards; compact AI review on the home screen
+• Automatic updates work again on Android

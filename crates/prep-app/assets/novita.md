@@ -5,7 +5,7 @@ l'aggiornamento che lo porta.
 
 ## 1 dicembre 2026
 
-- Android: l'aggiornamento automatico delle beta non partiva più («versione non più recente di quella installata»): le beta hanno lo stesso numero di versione Android, e che siano più nuove lo garantisce già il manifest firmato.
+- Versione 0.2.1. Android: l'aggiornamento automatico delle beta non partiva più («versione non più recente di quella installata»); con il numero di versione nuovo l'app installata si aggiorna da sola, senza scaricare niente a mano.
 - Concentrazione più seria sul computer: se chiudi l'app a forza si riapre da sola, e dopo un riavvio riparte all'accesso finché il blocco non è scaduto (l'avvio automatico c'è solo durante un blocco).
 - Concentrazione: «Al pit stop le altre app sono libere» (attivo di default, la scelta resta) su telefono e computer: ai box usi tutto, in pista torna il blocco. Durata fino a 12 ore, con il cursore «Altro» e i pulsanti − e + per regolarla.
 - Concentrazione su più dispositivi: se un altro tuo dispositivo ce l'ha attiva, «Unisciti alla concentrazione» (nel pulsante in basso e in cima al foglio) la avvia qui con la stessa fine; allungandola di 15 minuti su un dispositivo si allunga anche sull'altro. La sessione di studio resta una sola.

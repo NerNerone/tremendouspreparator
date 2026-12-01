@@ -4549,7 +4549,7 @@ dependencies = [
 
 [[package]]
 name = "prep-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305 0.10.1",
@@ -6211,7 +6211,7 @@ dependencies = [
 
 [[package]]
 name = "tremendouspreparator"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
