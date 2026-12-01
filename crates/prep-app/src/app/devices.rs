@@ -236,6 +236,8 @@ impl Ctrl {
     /// il destinatario (o sta per aprirsi), altrimenti cifrati e firmati attraverso i relay.
     pub(super) fn p2p_enqueue(&mut self, k: Sess, outs: Vec<p2p::Out>) {
         let direct_only = self.store.settings().direct_only;
+        // gruppo su approvazione: ai soli membri, sigillato (vedi `group_seal_outs`)
+        let outs = if k == Sess::Group { self.group_seal_outs(outs) } else { outs };
         let Some(p) = self.sess_mut(k) else { return };
         let Some(eng) = p.engine.as_mut() else { return };
         let now = Self::now_secs();
@@ -443,6 +445,8 @@ impl Ctrl {
             match ev {
                 p2p::Event::Peer(_) => {}
                 p2p::Event::Profile { from, profile } => self.profile_in(from, profile),
+                // gruppo su approvazione: gli stati in chiaro non contano (arrivano sigillati)
+                p2p::Event::Group { .. } if k == Sess::Group && self.group_closed() => {}
                 p2p::Event::Group { from, status } => self.group_status_in(k, from, status),
                 // tra i propri dispositivi passano solo le richieste di foto
                 p2p::Event::GroupMsg { from, msg } if k != Sess::Group => {
@@ -451,7 +455,11 @@ impl Ctrl {
                     }
                 }
                 p2p::Event::GroupMsg { from, msg } => self.group_msg_in(from, msg),
+                p2p::Event::GroupPhoto { .. } if k == Sess::Group && self.group_closed() => {}
                 p2p::Event::GroupPhoto { from, hash, bytes } => self.group_photo_in(from, hash, bytes),
+                // gruppo su approvazione: niente collegamenti diretti (tutto passa sigillato dai relay)
+                p2p::Event::Joined(_) if k == Sess::Group && self.group_closed() => self.group_joined_closed(),
+                p2p::Event::Signal { .. } if k == Sess::Group && self.group_closed() => {}
                 p2p::Event::Joined(peer) => {
                     if k == Sess::Group {
                         // chi arriva riceve subito il nostro stato (con la mappa di calore) e le

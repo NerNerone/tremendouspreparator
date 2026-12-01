@@ -1648,6 +1648,8 @@ export component GroupPage inherits Page {
     property <bool> cal-open: false;
     // scelta del circuito (amministratore)
     property <bool> circuit-open: false;
+    // amministratore: foglio delle richieste di entrare
+    property <bool> req-open: false;
     // pagina che spiega pit stop ed effetti in pista (dalla legenda)
     property <bool> pit-open: false;
     property <bool> has-group: AppState.group-has && AppState.group-code != "";
@@ -1863,8 +1865,135 @@ export component GroupPage inherits Page {
             opacity: 0;
         }
 
+        // gruppo su approvazione, chi ha chiesto di entrare: in attesa dell'amministratore
+        if AppState.grp-waiting: Rectangle {
+            height: wcl.preferred-height;
+            Rectangle {
+                x: 8px;
+                width: parent.width - 16px;
+                border-radius: 32px;
+                background: M3.surface-container;
+                wcl := VerticalLayout {
+                    padding: 24px;
+                    padding-top: 28px;
+                    spacing: 10px;
+                    alignment: center;
+                    Text {
+                        text: "Hai chiesto di entrare";
+                        font-size: 21px;
+                        font-weight: 800;
+                        color: M3.on-surface;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: "L'amministratore di «" + AppState.group-name + "» deve accettarti: appena lo fa ti avvisiamo e compari in classifica. Nel frattempo nessuno vede il tuo stato e tu non vedi la gara; il tempo di studio conta lo stesso.";
+                        font-size: 14px;
+                        color: M3.on-surface-variant;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        padding-top: 4px;
+                        Rectangle {
+                            height: 32px;
+                            width: wt.preferred-width + 40px;
+                            border-radius: 16px;
+                            background: M3.secondary-container;
+                            Rectangle {
+                                x: 14px;
+                                y: 12px;
+                                width: 8px;
+                                height: 8px;
+                                border-radius: 4px;
+                                background: #E8A100;
+                            }
+                            wt := Text {
+                                x: 30px;
+                                text: AppState.grp-waiting-sub;
+                                font-size: 13px;
+                                font-weight: 700;
+                                color: M3.on-secondary-container;
+                                vertical-alignment: center;
+                                height: parent.height;
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        padding-top: 6px;
+                        M3Button {
+                            text: "Annulla richiesta";
+                            kind: 2;
+                            clicked => {
+                                AppState.group-leave(AppState.group-code);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // amministratore: richieste di entrare
+        if AppState.group-admin && AppState.grp-requests.length > 0: Rectangle {
+            height: 72px;
+            Rectangle {
+                x: 8px;
+                width: parent.width - 16px;
+                height: 64px;
+                border-radius: 24px;
+                background: M3.primary-container;
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 10px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 36px;
+                            height: 36px;
+                            border-radius: 18px;
+                            background: M3.primary;
+                            Text {
+                                text: AppState.grp-requests[0].initial;
+                                color: M3.on-primary;
+                                font-weight: 800;
+                                font-size: 15px;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: AppState.grp-requests.length == 1 ? "1 richiesta di ingresso" : AppState.grp-requests.length + " richieste di ingresso";
+                            font-size: 15px;
+                            font-weight: 800;
+                            color: M3.on-primary-container;
+                        }
+                        Text {
+                            text: AppState.grp-requests[0].name + (AppState.grp-requests.length > 1 ? " e altri chiedono di entrare" : " chiede di entrare");
+                            font-size: 12.5px;
+                            color: M3.on-primary-container;
+                            overflow: elide;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        M3Button {
+                            text: "Guarda";
+                            clicked => {
+                                root.req-open = true;
+                                AppState.sheet-open = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // la gara: riquadro grande con titolo, stato e il piede (tempo, pit stop, paddock)
-        Rectangle {
+        if !AppState.grp-waiting: Rectangle {
             height: min(400px + (AppState.paddock-n > 0 ? 44px : 0px), parent.height * 0.56);
             race-box := Rectangle {
                 x: 8px;
@@ -3168,6 +3297,181 @@ export component GroupPage inherits Page {
                             AppState.group-set-circuit(v);
                             root.circuit-open = false;
                             AppState.sheet-open = false;
+                        }
+                    }
+                }
+                // ingresso: su approvazione (i gruppi nuovi lo sono già; non si torna indietro)
+                Text {
+                    text: "Ingresso";
+                    font-size: 14px;
+                    font-weight: 700;
+                    color: M3.primary;
+                    height: 40px;
+                    vertical-alignment: bottom;
+                }
+                Rectangle {
+                    border-radius: 20px;
+                    background: M3.surface-container;
+                    height: apl.preferred-height;
+                    apl := HorizontalLayout {
+                        padding: 14px;
+                        padding-left: 16px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: "Approvazione per entrare";
+                                font-size: 15px;
+                                font-weight: 600;
+                                color: M3.on-surface;
+                            }
+                            Text {
+                                text: AppState.grp-closed
+                                    ? "Attiva: chi ha il codice chiede di entrare e decidi tu. Chi togli non legge più niente."
+                                    : "Ora chiunque abbia il codice entra subito. Attivandola i membri con l'app aggiornata restano dentro; gli altri dovranno chiedere.";
+                                font-size: 12.5px;
+                                color: M3.on-surface-variant;
+                                wrap: word-wrap;
+                            }
+                        }
+                        if !AppState.grp-closed: VerticalLayout {
+                            alignment: center;
+                            M3Button {
+                                text: "Attiva";
+                                clicked => {
+                                    AppState.group-close();
+                                    root.circuit-open = false;
+                                    AppState.sheet-open = false;
+                                }
+                            }
+                        }
+                        if AppState.grp-closed: VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                width: 22px;
+                                height: 22px;
+                                source: Icons.check;
+                                tint: M3.primary;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // amministratore: richieste di entrare (Rifiuta / Accetta)
+    if root.req-open: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        background: #00000040;
+        TouchArea {
+            clicked => {
+                root.req-open = false;
+                AppState.sheet-open = false;
+            }
+        }
+        Rectangle {
+            y: parent.height - self.height;
+            height: min(parent.height - 48px, rsh.preferred-height);
+            border-top-left-radius: 28px;
+            border-top-right-radius: 28px;
+            background: M3.surface-container-low;
+            TouchArea { }
+            rsh := VerticalLayout {
+                padding: 20px;
+                padding-top: 14px;
+                spacing: 3px;
+                HorizontalLayout {
+                    alignment: center;
+                    padding-bottom: 8px;
+                    Rectangle {
+                        width: 36px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: M3.outline-variant;
+                    }
+                }
+                Text {
+                    text: "Richieste di ingresso";
+                    font-size: 22px;
+                    font-weight: 900;
+                    color: M3.on-surface;
+                }
+                Text {
+                    text: "Hanno il codice del gruppo. Entrano solo se li accetti; chi rifiuti non riceve avvisi.";
+                    font-size: 13px;
+                    color: M3.on-surface-variant;
+                    wrap: word-wrap;
+                    height: self.preferred-height + 10px;
+                }
+                if AppState.grp-requests.length == 0: Text {
+                    text: "Nessuna richiesta in attesa.";
+                    font-size: 14px;
+                    color: M3.on-surface-variant;
+                }
+                for r[i] in AppState.grp-requests: Rectangle {
+                    border-top-left-radius: i == 0 ? 22px : 6px;
+                    border-top-right-radius: i == 0 ? 22px : 6px;
+                    border-bottom-left-radius: i == AppState.grp-requests.length - 1 ? 22px : 6px;
+                    border-bottom-right-radius: i == AppState.grp-requests.length - 1 ? 22px : 6px;
+                    background: M3.surface-container;
+                    height: rql.preferred-height;
+                    rql := VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Rectangle {
+                                width: 44px;
+                                height: 44px;
+                                border-radius: 22px;
+                                background: M3.primary;
+                                Text {
+                                    text: r.initial;
+                                    color: M3.on-primary;
+                                    font-weight: 800;
+                                    font-size: 17px;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: r.name;
+                                    font-size: 15.5px;
+                                    font-weight: 700;
+                                    color: M3.on-surface;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: r.sub;
+                                    font-size: 12.5px;
+                                    color: M3.on-surface-variant;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 8px;
+                            M3Button {
+                                text: "Rifiuta";
+                                kind: 2;
+                                clicked => {
+                                    AppState.group-request(r.pk, false);
+                                }
+                            }
+                            M3Button {
+                                text: "Accetta";
+                                clicked => {
+                                    AppState.group-request(r.pk, true);
+                                }
+                            }
                         }
                     }
                 }

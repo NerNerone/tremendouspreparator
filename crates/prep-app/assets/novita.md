@@ -5,6 +5,8 @@ l'aggiornamento che lo porta.
 
 ## 1 dicembre 2026
 
+- Gruppi su approvazione: chi ha il codice chiede di entrare e l'amministratore accetta o rifiuta (fascia «Richieste di ingresso» in Squadra). Classifica, stati, schede e avvisi viaggiano cifrati con una chiave che hanno solo i membri accettati; chi viene tolto non legge più niente. I gruppi nuovi sono già così; in quelli esistenti l'amministratore lo attiva dal pulsante del circuito › «Approvazione per entrare».
+
 - Quiz e flashcard su schermo largo: il pulsante con il libro apre accanto il materiale della materia; libri e strumenti (come la tavola periodica) si aprono lì, il quiz resta dov'è. Anche «Se vuoi approfondire» apre il libro accanto.
 - Obiettivi: ▶ su un argomento chiede come studiarlo: la sezione del libro che lo tratta, i quiz o le flashcard (su schermo largo anche il quiz con il libro accanto). Senza libro sull'argomento parte subito il quiz, come prima.
 - Obiettivi: «Modifica» sopra la lista del piano mostra su ogni argomento il pulsante per toglierlo.

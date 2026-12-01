@@ -307,10 +307,7 @@ impl Ctrl {
     /// Elenco dei propri gruppi nel repository (senza le chiavi di amministratore, che
     /// viaggiano solo cifrate tra i propri dispositivi): un file nuovo quando cambia.
     pub(super) fn groups_to_repo(&mut self) {
-        let mut refs = self.groups.refs();
-        for r in &mut refs {
-            r.admin_sk.clear();
-        }
+        let refs: Vec<_> = self.groups.refs().into_iter().map(|r| r.without_secrets()).collect();
         if refs.is_empty() && self.groups.left.is_empty() {
             return;
         }
@@ -343,7 +340,13 @@ impl Ctrl {
         };
         let Ok(t) = vfs::read_to_string(&last) else { return };
         let Ok(v) = serde_json::from_str::<serde_json::Value>(&t) else { return };
-        let refs: Vec<prep_core::group::GroupRef> = serde_json::from_value(v["groups"].clone()).unwrap_or_default();
+        // dal repository mai chiavi né segreti (viaggiano solo tra i propri dispositivi, cifrati)
+        let refs: Vec<prep_core::group::GroupRef> =
+            serde_json::from_value::<Vec<prep_core::group::GroupRef>>(v["groups"].clone())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|r| r.without_secrets())
+                .collect();
         let left: std::collections::BTreeMap<String, i64> =
             serde_json::from_value(v["left"].clone()).unwrap_or_default();
         if self.groups.merge_own(&refs, &left) {

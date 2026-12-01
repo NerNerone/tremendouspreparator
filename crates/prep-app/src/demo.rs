@@ -166,6 +166,16 @@ pub fn maybe_run(ui: &AppWindow) {
                     eprintln!("INVITO {}", st.get_group_link());
                 }
                 "gjoin" => st.invoke_group_join(arg.into()),
+                // invito da file (il link contiene «&», che qui separa i comandi)
+                "gjoinfile" => st.invoke_group_join(std::fs::read_to_string(arg).unwrap_or_default().trim().into()),
+                "gaccept" => {
+                    if let Some(r) = slint::Model::row_data(&st.get_grp_requests(), 0) {
+                        st.invoke_group_request(r.pk, true);
+                    }
+                }
+                "ginvite" => {
+                    let _ = std::fs::write(arg, st.get_group_link().as_str());
+                }
                 "fxdemo" => crate::app::demo_fx(),
                 "pdftools" => st.invoke_open_pdf_tools(),
                 "creator" => st.invoke_open_creator(arg == "new"),

@@ -468,6 +468,14 @@ export struct GpBookVM {
     best: bool,
 }
 
+// richiesta di entrare nel gruppo (la vede solo l'amministratore)
+export struct JoinReqVM {
+    pk: string,
+    name: string,
+    sub: string,
+    initial: string,
+}
+
 export struct GoalVM {
     topic: string,
     name: string,
@@ -1171,6 +1179,13 @@ export global AppState {
     callback goals-review(string);
     callback goals-add(string);
     callback goals-remove(int);
+    // gruppi su approvazione: stato, attesa, richieste (solo amministratore)
+    in property <bool> grp-closed;
+    in property <bool> grp-waiting;
+    in property <string> grp-waiting-sub;
+    in property <[JoinReqVM]> grp-requests;
+    callback group-request(string, bool);
+    callback group-close();
     // ▶ di un obiettivo (o di un ripasso): prepara il foglio con libri e quiz dell'argomento
     callback goals-play(string, bool);
     callback gp-read(int);

@@ -117,6 +117,10 @@ pub struct Status {
     /// su un altro dispositivo dello stesso utente (i moltiplicatori si sommano)
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub focus: bool,
+    /// chiave pubblica di questo utente per il gruppo (vedi [`crate::gate`]): nei gruppi ancora
+    /// aperti l'amministratore la registra, così chiudendo il gruppo può dare la chiave a tutti
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub gpk: String,
 }
 
 /// Numeri del profilo per l'esame su cui si studia; a zero le funzioni non usate (che il
@@ -476,12 +480,19 @@ fn info_digest(
     removed: &[String],
     at: i64,
     circuit: Option<u32>,
+    epoch: u32,
 ) -> [u8; 32] {
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
     // con il circuito scelto dall'amministratore la firma copre anche quello (v2); senza resta
-    // quella di prima (v1)
-    h.update(if circuit.is_some() { b"tp-group-info-v2\0" } else { b"tp-group-info-v1\0" });
+    // quella di prima (v1); i gruppi su approvazione (epoca > 0) firmano anche l'epoca (v3)
+    h.update(if epoch > 0 {
+        b"tp-group-info-v3\0".as_slice()
+    } else if circuit.is_some() {
+        b"tp-group-info-v2\0".as_slice()
+    } else {
+        b"tp-group-info-v1\0".as_slice()
+    });
     let push_str = |h: &mut Sha256, s: &str| {
         h.update((s.len() as u32).to_be_bytes());
         h.update(s.as_bytes());
@@ -495,7 +506,11 @@ fn info_digest(
         push_str(&mut h, r);
     }
     h.update(at.to_be_bytes());
-    if let Some(c) = circuit {
+    if epoch > 0 {
+        h.update([u8::from(circuit.is_some())]);
+        h.update(circuit.unwrap_or(0).to_be_bytes());
+        h.update(epoch.to_be_bytes());
+    } else if let Some(c) = circuit {
         h.update(c.to_be_bytes());
     }
     h.finalize().into()
@@ -511,13 +526,14 @@ pub fn sign_info(
     removed: &[String],
     at: i64,
     circuit: Option<u32>,
+    epoch: u32,
     sk_hex: &str,
 ) -> Option<String> {
     let sk_bytes: [u8; 32] = hex_dec(sk_hex.trim())?;
     let sk = k256::schnorr::SigningKey::from_bytes(&k256::FieldBytes::from(sk_bytes)).ok()?;
     let mut aux = [0u8; 32];
     getrandom::getrandom(&mut aux).expect("generatore casuale");
-    let digest = info_digest(code, admin, name, photo, removed, at, circuit);
+    let digest = info_digest(code, admin, name, photo, removed, at, circuit, epoch);
     let sig = sk.sign_raw(&digest, &aux).ok()?;
     Some(hex_enc(&sig.to_bytes()))
 }
@@ -532,6 +548,7 @@ pub fn verify_info_sig(
     removed: &[String],
     at: i64,
     circuit: Option<u32>,
+    epoch: u32,
     pk_hex: &str,
     sig_hex: &str,
 ) -> bool {
@@ -548,7 +565,7 @@ pub fn verify_info_sig(
     let Ok(sig) = k256::schnorr::Signature::try_from(sig_bytes.as_slice()) else {
         return false;
     };
-    let digest = info_digest(code, admin, name, photo, removed, at, circuit);
+    let digest = info_digest(code, admin, name, photo, removed, at, circuit, epoch);
     vk.verify_prehash(&digest, &sig).is_ok()
 }
 
@@ -571,7 +588,18 @@ pub enum GroupMsg {
         /// circuito scelto dall'amministratore (assente = uno diverso ogni giorno)
         #[serde(default, skip_serializing_if = "Option::is_none")]
         circuit: Option<u32>,
+        /// gruppo su approvazione: epoca della chiave del gruppo in uso (0 = gruppo aperto)
+        #[serde(default, skip_serializing_if = "is_zero_u32")]
+        epoch: u32,
     },
+    /// richiesta di entrare (gruppo su approvazione), firmata con la chiave `pk` di chi chiede;
+    /// la vede e la decide solo l'amministratore
+    JoinReq { pk: String, uid: String, name: String, photo: String, at: i64, sig: String },
+    /// chiave del gruppo di un'epoca, cifrata per ciascun destinatario e firmata
+    /// dall'amministratore: a chi viene accettato o, cambiando chiave, ai membri rimasti
+    Keys { epoch: u32, at: i64, boxes: Vec<crate::gate::KeyBox>, sig: String },
+    /// messaggio per i soli membri, cifrato con la chiave del gruppo di `epoch` (vedi [`Inner`])
+    Sealed { epoch: u32, data: String },
     /// richiesta di una foto che non si ha (la manda chi ce l'ha)
     PhotoGet { hash: String },
     /// una foto (JPEG in base64; le versioni nuove usano `p2p::Msg::GroupPhoto`)
@@ -581,6 +609,47 @@ pub enum GroupMsg {
     /// schede dei membri (stato, tempi, punti, foto, mappa di calore), ripetute da chi le
     /// conosce o conservate sui relay: arrivano anche quando l'interessato è offline
     Cards { cards: Vec<Card> },
+}
+
+/// Contenuto di un `GroupMsg::Sealed`: lo stato di chi lo manda o un altro messaggio del gruppo.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "i", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)]
+pub enum Inner {
+    Status { status: Status },
+    Msg { msg: GroupMsg },
+}
+
+/// Richiesta di entrare in attesa della decisione dell'amministratore.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct JoinRequest {
+    pub pk: String,
+    pub uid: String,
+    pub name: String,
+    pub photo: String,
+    /// quando è arrivata la prima volta
+    pub since: i64,
+    /// ultima volta che si è fatta sentire
+    pub at: i64,
+}
+
+/// Cosa fare con una richiesta di entrare ricevuta.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RequestResult {
+    Ignored,
+    /// in attesa della decisione (`true` se nuova)
+    Pending(bool),
+    /// chi era già membro e ha perso la chiave: gliela si manda subito
+    Grant(GroupMsg),
+}
+
+/// Al massimo tante richieste in attesa (le più vecchie lasciano il posto).
+const MAX_REQUESTS: usize = 30;
+/// Una richiesta non ripetuta da tanto si dimentica.
+const REQUEST_TTL: i64 = 7 * 86400;
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
 }
 
 /// Ultimo stato noto di un dispositivo di un membro, con quando si è fatto sentire.
@@ -651,6 +720,26 @@ pub struct Group {
     /// precedente all'amministratore (vedi [`Group::legacy`])
     #[serde(default)]
     pub joined_at: i64,
+    /// gruppo su approvazione: epoca annunciata dall'amministratore (0 = gruppo aperto)
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub info_epoch: u32,
+    /// chiave del gruppo che si ha e la sua epoca (vuota = non ancora accettati)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub key: String,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub epoch: u32,
+    /// chiave privata personale per questo gruppo (richieste firmate, chiave del gruppo
+    /// cifrata per noi); uguale sui propri dispositivi
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub my_sk: String,
+    /// solo amministratore: chiavi pubbliche dei membri accettati (chiave → utente)
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub member_pks: BTreeMap<String, String>,
+    /// solo amministratore: richieste di entrare in attesa e chiavi rifiutate
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requests: Vec<JoinRequest>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refused: Vec<String>,
 }
 
 /// Cosa fare con un `Info` ricevuto.
@@ -706,10 +795,211 @@ impl Group {
             &self.removed,
             self.info_at,
             self.circuit,
+            self.info_epoch,
             &self.admin_sk,
         ) {
             self.admin_sig = sig;
         }
+    }
+
+    // ---------- ingresso su approvazione (vedi `crate::gate`) ----------
+
+    /// Gruppo su approvazione (si entra solo se l'amministratore accetta).
+    pub fn closed(&self) -> bool {
+        self.info_epoch > 0 || self.epoch > 0
+    }
+
+    /// Serve la chiave del gruppo: non ancora accettati, o cambiata mentre si era via.
+    pub fn needs_key(&self) -> bool {
+        self.closed() && (self.key.is_empty() || self.epoch < self.info_epoch)
+    }
+
+    /// Chiave pubblica personale per il gruppo (creata la prima volta).
+    pub fn my_pk(&mut self) -> String {
+        if crate::gate::public_of(&self.my_sk).is_none() {
+            self.my_sk = crate::gate::keypair().0;
+        }
+        crate::gate::public_of(&self.my_sk).unwrap_or_default()
+    }
+
+    /// Sigilla un messaggio per i membri; `None` senza chiave.
+    pub fn seal(&self, inner: &Inner) -> Option<GroupMsg> {
+        if self.key.is_empty() {
+            return None;
+        }
+        let plain = serde_json::to_vec(inner).ok()?;
+        let data = crate::gate::seal(&self.code, &self.key, self.epoch, &plain)?;
+        Some(GroupMsg::Sealed { epoch: self.epoch, data })
+    }
+
+    /// Apre un messaggio sigillato della propria epoca.
+    pub fn open(&self, epoch: u32, data: &str) -> Option<Inner> {
+        if self.key.is_empty() || epoch != self.epoch {
+            return None;
+        }
+        let plain = crate::gate::open(&self.code, &self.key, epoch, data)?;
+        serde_json::from_slice(&plain).ok()
+    }
+
+    /// Richiesta di entrare (o di riavere la chiave), firmata con la chiave personale.
+    pub fn join_req(&mut self, uid: &str, name: &str, photo: &str, now: i64) -> Option<GroupMsg> {
+        self.my_pk();
+        let name: String = name.trim().chars().take(40).collect();
+        let (pk, sig) = crate::gate::sign_join(&self.my_sk, &self.code, uid, &name, photo, now)?;
+        Some(GroupMsg::JoinReq { pk, uid: uid.to_string(), name, photo: photo.to_string(), at: now, sig })
+    }
+
+    /// Chiave del gruppo corrente per queste chiavi pubbliche, firmata (solo l'amministratore).
+    fn keys_msg(&self, pks: &[String], now: i64) -> Option<GroupMsg> {
+        if self.admin_sk.is_empty() || self.key.is_empty() {
+            return None;
+        }
+        let boxes: Vec<crate::gate::KeyBox> =
+            pks.iter().filter_map(|pk| crate::gate::key_box(&self.code, pk, self.epoch, &self.key)).collect();
+        if boxes.is_empty() {
+            return None;
+        }
+        let sig = crate::gate::sign_boxes(&self.admin_sk, &self.code, self.epoch, now, &boxes)?;
+        Some(GroupMsg::Keys { epoch: self.epoch, at: now, boxes, sig })
+    }
+
+    /// L'amministratore chiude il gruppo (d'ora in poi si entra su approvazione) o, se è già
+    /// chiuso, cambia la chiave: nuova epoca, chiave per i membri registrati (tranne `drop`).
+    /// Restituisce il messaggio con le chiavi da mandare (dopo aver mandato le impostazioni).
+    pub fn rekey(&mut self, me: &str, drop: &[String], now: i64) -> Option<GroupMsg> {
+        if self.admin_sk.is_empty() {
+            return None;
+        }
+        let my_pk = self.my_pk();
+        self.member_pks.retain(|_, uid| !drop.contains(uid));
+        self.member_pks.insert(my_pk, me.to_string());
+        self.key = crate::gate::new_group_key();
+        self.epoch = self.epoch.max(self.info_epoch) + 1;
+        self.info_epoch = self.epoch;
+        self.info_at = self.info_at.max(now - 1) + 1;
+        self.sign_current_info();
+        let pks: Vec<String> = self.member_pks.keys().cloned().collect();
+        self.keys_msg(&pks, now)
+    }
+
+    /// Richiesta di entrare ricevuta (conta solo per l'amministratore).
+    #[allow(clippy::too_many_arguments)]
+    pub fn request_in(
+        &mut self,
+        pk: &str,
+        uid: &str,
+        name: &str,
+        photo: &str,
+        at: i64,
+        sig: &str,
+        now: i64,
+    ) -> RequestResult {
+        if self.admin_sk.is_empty() || !self.closed() || self.key.is_empty() {
+            return RequestResult::Ignored;
+        }
+        if at > now + MAX_INFO_SKEW || at < now - REQUEST_TTL || name.chars().count() > 40 || uid.len() > 64 {
+            return RequestResult::Ignored;
+        }
+        if !crate::gate::verify_join(&self.code, pk, uid, name, photo, at, sig) {
+            return RequestResult::Ignored;
+        }
+        if self.refused.iter().any(|r| r == pk) {
+            return RequestResult::Ignored;
+        }
+        // chiave di un membro già accettato (ha perso un cambio di chiave, o un suo dispositivo
+        // nuovo): l'identità è la chiave, non l'utente dichiarato
+        if let Some(member) = self.member_pks.get(pk) {
+            if self.removed.contains(member) {
+                return RequestResult::Ignored;
+            }
+            return self.keys_msg(&[pk.to_string()], now).map_or(RequestResult::Ignored, RequestResult::Grant);
+        }
+        self.requests.retain(|r| now - r.at < REQUEST_TTL);
+        if let Some(r) = self.requests.iter_mut().find(|r| r.pk == pk) {
+            if at > r.at {
+                r.at = at;
+                r.name = name.to_string();
+                r.photo = photo.to_string();
+                r.uid = uid.to_string();
+            }
+            return RequestResult::Pending(false);
+        }
+        if self.requests.len() >= MAX_REQUESTS {
+            self.requests.sort_by_key(|r| r.at);
+            self.requests.remove(0);
+        }
+        let since = at.min(now);
+        self.requests.push(JoinRequest {
+            pk: pk.to_string(),
+            uid: uid.to_string(),
+            name: name.to_string(),
+            photo: photo.to_string(),
+            since,
+            at: since,
+        });
+        RequestResult::Pending(true)
+    }
+
+    /// L'amministratore accetta una richiesta: la chiave del gruppo per quella chiave.
+    pub fn accept(&mut self, pk: &str, now: i64) -> Option<GroupMsg> {
+        let i = self.requests.iter().position(|r| r.pk == pk)?;
+        let r = self.requests.remove(i);
+        // chi era stato tolto e viene riaccettato non è più tra i rimossi (cambia l'Info)
+        if self.removed.contains(&r.uid) {
+            self.removed.retain(|x| *x != r.uid);
+            self.info_at = self.info_at.max(now - 1) + 1;
+            self.sign_current_info();
+        }
+        self.member_pks.insert(r.pk.clone(), r.uid.clone());
+        self.keys_msg(&[r.pk], now)
+    }
+
+    /// L'amministratore rifiuta: la richiesta sparisce e quella chiave non viene più mostrata.
+    pub fn refuse(&mut self, pk: &str) {
+        self.requests.retain(|r| r.pk != pk);
+        if !self.refused.iter().any(|r| r == pk) {
+            self.refused.push(pk.to_string());
+        }
+        if self.refused.len() > 200 {
+            self.refused.remove(0);
+        }
+    }
+
+    /// Chiavi ricevute: se c'è quella per noi, firmata dall'amministratore e di un'epoca
+    /// nuova, la si prende. `true` se ora si ha una chiave nuova.
+    pub fn keys_in(&mut self, epoch: u32, at: i64, boxes: &[crate::gate::KeyBox], sig: &str, now: i64) -> bool {
+        if self.admin_pk.is_empty() || epoch == 0 || at > now + MAX_INFO_SKEW {
+            return false;
+        }
+        if epoch < self.epoch || (epoch == self.epoch && !self.key.is_empty()) {
+            return false;
+        }
+        if !crate::gate::verify_boxes(&self.admin_pk, &self.code, epoch, at, boxes, sig) {
+            return false;
+        }
+        let me = self.my_pk();
+        let Some(b) = boxes.iter().find(|b| b.to == me) else { return false };
+        let Some(key) = crate::gate::open_box(&self.code, &self.my_sk, epoch, b) else { return false };
+        self.key = key;
+        self.epoch = epoch;
+        self.info_epoch = self.info_epoch.max(epoch);
+        true
+    }
+
+    /// Gruppo ancora aperto: l'amministratore registra la chiave personale di chi manda lo
+    /// stato, per dargli la chiave quando chiude il gruppo.
+    pub fn note_member_key(&mut self, uid: &str, gpk: &str) {
+        if self.closed() || self.admin_sk.is_empty() || gpk.is_empty() || uid.is_empty() {
+            return;
+        }
+        if crate::gate::public_of(&self.my_sk).as_deref() == Some(gpk) {
+            return;
+        }
+        if self.removed.iter().any(|r| r == uid) || gpk.len() != 64 {
+            return;
+        }
+        self.member_pks.retain(|_, u| u != uid);
+        self.member_pks.insert(gpk.to_string(), uid.to_string());
     }
 
     /// Sposta solo i dispositivi del membro sotto `new` in seguito a `status.prev`, senza mai
@@ -852,13 +1142,19 @@ impl Group {
         pk: &str,
         sig: &str,
         circuit: Option<u32>,
+        epoch: u32,
         now: i64,
     ) -> InfoResult {
         // impostazioni senza firma (versioni precedenti, compresa la privata): valgono solo nei
         // gruppi nati prima delle firme e solo per chi è l'amministratore, nome e foto, come
         // allora; mai per togliere membri
         if pk.is_empty() && sig.is_empty() {
-            if admin.is_empty() || !self.admin_pk.is_empty() || at <= self.info_at || at > now + MAX_INFO_SKEW {
+            if admin.is_empty()
+                || self.closed()
+                || !self.admin_pk.is_empty()
+                || at <= self.info_at
+                || at > now + MAX_INFO_SKEW
+            {
                 return InfoResult::Ignored;
             }
             if !self.admin.is_empty() && self.admin != admin {
@@ -881,7 +1177,11 @@ impl Group {
         {
             return InfoResult::Ignored;
         }
-        if !verify_info_sig(&self.code, admin, name, photo, removed, at, circuit, pk, sig) {
+        // un gruppo su approvazione non torna aperto
+        if self.closed() && epoch < self.info_epoch.max(1) {
+            return InfoResult::Ignored;
+        }
+        if !verify_info_sig(&self.code, admin, name, photo, removed, at, circuit, epoch, pk, sig) {
             return InfoResult::Ignored;
         }
         if !self.admin_pk.is_empty() {
@@ -901,6 +1201,7 @@ impl Group {
         self.removed = removed.to_vec();
         self.circuit = circuit;
         self.info_at = at;
+        self.info_epoch = self.info_epoch.max(epoch);
         for r in removed {
             self.members.remove(r);
         }
@@ -946,6 +1247,32 @@ pub struct GroupRef {
     pub circuit: Option<u32>,
     #[serde(default)]
     pub joined_at: i64,
+    /// gruppo su approvazione (tra i propri dispositivi: chiave, epoca, chiave personale e,
+    /// per l'amministratore, i membri); mai nel repository
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub info_epoch: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub key: String,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub epoch: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub my_sk: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub member_pks: BTreeMap<String, String>,
+    /// rimossi firmati con le impostazioni (servono a verificarne la firma)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<String>,
+}
+
+impl GroupRef {
+    /// Senza segreti (per il repository GitHub): niente chiavi private né chiave del gruppo.
+    pub fn without_secrets(mut self) -> GroupRef {
+        self.admin_sk.clear();
+        self.key.clear();
+        self.my_sk.clear();
+        self.member_pks.clear();
+        self
+    }
 }
 
 impl Groups {
@@ -1017,6 +1344,12 @@ impl Groups {
                 info_at: g.info_at,
                 circuit: g.circuit,
                 joined_at: g.joined_at,
+                info_epoch: g.info_epoch,
+                key: g.key.clone(),
+                epoch: g.epoch,
+                my_sk: g.my_sk.clone(),
+                member_pks: g.member_pks.clone(),
+                removed: g.removed.clone(),
             })
             .collect()
     }
@@ -1050,10 +1383,32 @@ impl Groups {
                     info_at: r.info_at,
                     circuit: r.circuit,
                     joined_at: r.joined_at.max(1),
+                    info_epoch: r.info_epoch,
+                    key: r.key.clone(),
+                    epoch: r.epoch,
+                    my_sk: r.my_sk.clone(),
+                    member_pks: r.member_pks.clone(),
+                    removed: r.removed.clone(),
                     ..Default::default()
                 }),
                 Some(g) => {
-                    if r.info_at > g.info_at {
+                    // impostazioni più recenti: solo se firmate dalla stessa chiave (un altro
+                    // dispositivo o il repository non possono sostituire l'amministratore)
+                    let signed = !r.admin_pk.is_empty()
+                        && (g.admin_pk.is_empty() || g.admin_pk == r.admin_pk)
+                        && verify_info_sig(
+                            &g.code,
+                            &r.admin,
+                            &r.name,
+                            &r.photo,
+                            &r.removed,
+                            r.info_at,
+                            r.circuit,
+                            r.info_epoch,
+                            &r.admin_pk,
+                            &r.admin_sig,
+                        );
+                    if r.info_at > g.info_at && (signed || (r.admin_pk.is_empty() && g.admin_pk.is_empty())) {
                         g.name = r.name.clone();
                         g.photo = r.photo.clone();
                         g.circuit = r.circuit;
@@ -1067,15 +1422,34 @@ impl Groups {
                         if !r.admin_sig.is_empty() {
                             g.admin_sig = r.admin_sig.clone();
                         }
+                        if signed {
+                            g.removed = r.removed.clone();
+                        }
                     }
                     if g.admin.is_empty() && !r.admin.is_empty() {
                         g.admin = r.admin.clone();
                     }
-                    if g.admin_pk.is_empty() && !r.admin_pk.is_empty() {
+                    if g.admin_pk.is_empty() && signed {
                         g.admin_pk = r.admin_pk.clone();
                     }
                     if g.admin_sk.is_empty() && !r.admin_sk.is_empty() {
                         g.admin_sk = r.admin_sk.clone();
+                    }
+                    // chiave del gruppo: quella dell'epoca più recente, con la chiave personale a
+                    // cui era stata data (così tutti i propri dispositivi aprono le stesse)
+                    if !r.key.is_empty() && (g.key.is_empty() || r.epoch > g.epoch) {
+                        g.key = r.key.clone();
+                        g.epoch = r.epoch;
+                        if !r.my_sk.is_empty() {
+                            g.my_sk = r.my_sk.clone();
+                        }
+                    }
+                    if g.my_sk.is_empty() && !r.my_sk.is_empty() {
+                        g.my_sk = r.my_sk.clone();
+                    }
+                    g.info_epoch = g.info_epoch.max(r.info_epoch).max(g.epoch);
+                    for (k, v) in &r.member_pks {
+                        g.member_pks.entry(k.clone()).or_insert_with(|| v.clone());
                     }
                 }
             }
@@ -1138,6 +1512,22 @@ fn dec(s: &str) -> String {
 /// Link d'invito: apre la web app (o l'app) sulla scheda Gruppo con il codice già inserito.
 pub fn invite_link(code: &str, name: &str) -> String {
     format!("{APP_URL}#g={}&n={}", normalize(code).replace('-', ""), enc(name))
+}
+
+/// Invito con la chiave pubblica dell'amministratore (`a=`): chi entra sa già chi può
+/// accettarlo e firmare le impostazioni, senza fidarsi della prima firma che arriva.
+pub fn invite_link_admin(code: &str, name: &str, admin_pk: &str) -> String {
+    if admin_pk.is_empty() {
+        return invite_link(code, name);
+    }
+    format!("{}&a={admin_pk}", invite_link(code, name))
+}
+
+/// Chiave dell'amministratore scritta nell'invito (64 cifre esadecimali), se c'è.
+pub fn invite_admin(text: &str) -> Option<String> {
+    let i = text.find("a=")?;
+    let v: String = text[i + 2..].chars().take_while(|c| c.is_ascii_hexdigit()).collect();
+    (v.len() == 64 && text[..i].ends_with('&')).then(|| v.to_ascii_lowercase())
 }
 
 /// Codice e nome da un link d'invito o da un codice scritto a mano.
@@ -2166,40 +2556,40 @@ mod tests {
         // solo l'amministratore autenticato toglie membri, e solo con firma valida e tempo coerente
         let (sk, pk) = new_admin_keypair();
         let (other_sk, other_pk) = new_admin_keypair();
-        let sig = sign_info("X", "boss", "Nuovo", "", std::slice::from_ref(&uid), now, None, &sk).unwrap();
-        let other_sig = sign_info("X", "altro", "N", "", std::slice::from_ref(&uid), now, None, &other_sk).unwrap();
+        let sig = sign_info("X", "boss", "Nuovo", "", std::slice::from_ref(&uid), now, None, 0, &sk).unwrap();
+        let other_sig = sign_info("X", "altro", "N", "", std::slice::from_ref(&uid), now, None, 0, &other_sk).unwrap();
         assert_eq!(
-            g.apply_info("me", "altro", "N", "", std::slice::from_ref(&uid), now, &other_pk, &other_sig, None, now),
+            g.apply_info("me", "altro", "N", "", std::slice::from_ref(&uid), now, &other_pk, &other_sig, None, 0, now),
             InfoResult::Ignored
         );
         assert_eq!(
-            g.apply_info("me", "boss", "Nuovo", "", std::slice::from_ref(&uid), now, &pk, "", None, now),
+            g.apply_info("me", "boss", "Nuovo", "", std::slice::from_ref(&uid), now, &pk, "", None, 0, now),
             InfoResult::Ignored
         );
         assert_eq!(
-            g.apply_info("me", "boss", "Nuovo", "", std::slice::from_ref(&uid), now + 1000, &pk, &sig, None, now),
+            g.apply_info("me", "boss", "Nuovo", "", std::slice::from_ref(&uid), now + 1000, &pk, &sig, None, 0, now),
             InfoResult::Ignored
         );
         assert_eq!(
-            g.apply_info("me", "boss", "Nuovo", "", std::slice::from_ref(&uid), now, &pk, &sig, None, now),
+            g.apply_info("me", "boss", "Nuovo", "", std::slice::from_ref(&uid), now, &pk, &sig, None, 0, now),
             InfoResult::Applied
         );
         assert!(g.members.is_empty() && g.name == "Nuovo");
         // chiave diversa non può sostituirsi nemmeno conoscendo l'id dell'amministratore
-        let spoof_sig = sign_info("X", "boss", "Falso", "", &[], now + 1, None, &other_sk).unwrap();
+        let spoof_sig = sign_info("X", "boss", "Falso", "", &[], now + 1, None, 0, &other_sk).unwrap();
         assert_eq!(
-            g.apply_info("me", "boss", "Falso", "", &[], now + 1, &other_pk, &spoof_sig, None, now + 1),
+            g.apply_info("me", "boss", "Falso", "", &[], now + 1, &other_pk, &spoof_sig, None, 0, now + 1),
             InfoResult::Ignored
         );
         g.status_in("d2", Status { uid: uid.clone(), ..Default::default() }, now);
         assert!(g.members.is_empty());
         assert_eq!(
-            g.apply_info("me", "boss", "Nuovo", "", std::slice::from_ref(&uid), now, &pk, &sig, None, now),
+            g.apply_info("me", "boss", "Nuovo", "", std::slice::from_ref(&uid), now, &pk, &sig, None, 0, now),
             InfoResult::Ignored
         );
-        let kick_me = sign_info("X", "boss", "Nuovo", "", &["me".into()], now + 1, None, &sk).unwrap();
+        let kick_me = sign_info("X", "boss", "Nuovo", "", &["me".into()], now + 1, None, 0, &sk).unwrap();
         assert_eq!(
-            g.apply_info("me", "boss", "Nuovo", "", &["me".into()], now + 1, &pk, &kick_me, None, now + 1),
+            g.apply_info("me", "boss", "Nuovo", "", &["me".into()], now + 1, &pk, &kick_me, None, 0, now + 1),
             InfoResult::Removed
         );
     }
@@ -2221,22 +2611,25 @@ mod tests {
         // gruppo nato nella versione privata: l'amministratore si sa dalle impostazioni senza firma
         let mut g = Group { code: "L".into(), ..Default::default() };
         assert_eq!(
-            g.apply_info("me", "uold", "Serali", "", &["uvittima".into()], now, "", "", None, now),
+            g.apply_info("me", "uold", "Serali", "", &["uvittima".into()], now, "", "", None, 0, now),
             InfoResult::Applied
         );
         assert_eq!(g.admin, "uold");
         assert_eq!(g.name, "Serali");
         assert!(g.removed.is_empty(), "senza firma non si toglie nessuno");
         // un altro non può prendersi l'amministrazione
-        assert_eq!(g.apply_info("me", "uevil", "X", "", &[], now + 1, "", "", None, now + 1), InfoResult::Ignored);
+        assert_eq!(g.apply_info("me", "uevil", "X", "", &[], now + 1, "", "", None, 0, now + 1), InfoResult::Ignored);
         // gruppo già firmato: le impostazioni senza firma non valgono più
         let mut adm = Group { code: "L".into(), admin: "uold".into(), info_at: now + 2, ..Default::default() };
         adm.sign_current_info();
         assert_eq!(
-            g.apply_info("me", "uold", &adm.name, "", &[], now + 2, &adm.admin_pk, &adm.admin_sig, None, now + 2),
+            g.apply_info("me", "uold", &adm.name, "", &[], now + 2, &adm.admin_pk, &adm.admin_sig, None, 0, now + 2),
             InfoResult::Applied
         );
-        assert_eq!(g.apply_info("me", "uold", "Falso", "", &[], now + 3, "", "", None, now + 3), InfoResult::Ignored);
+        assert_eq!(
+            g.apply_info("me", "uold", "Falso", "", &[], now + 3, "", "", None, 0, now + 3),
+            InfoResult::Ignored
+        );
     }
 
     #[test]
@@ -2283,6 +2676,7 @@ mod tests {
                 &a.admin_pk,
                 &a.admin_sig,
                 None,
+                0,
                 now
             ),
             InfoResult::Applied
@@ -2302,6 +2696,7 @@ mod tests {
                 &b.admin_pk,
                 &b.admin_sig,
                 None,
+                0,
                 now
             ),
             InfoResult::Applied
@@ -2313,12 +2708,12 @@ mod tests {
         let mut adm = Group { code: "Q".into(), admin: "unew".into(), info_at: now, ..Default::default() };
         adm.sign_current_info();
         assert_eq!(
-            old.apply_info("uz", "unew", "N", "", &[], now, &adm.admin_pk, &adm.admin_sig, None, now),
+            old.apply_info("uz", "unew", "N", "", &[], now, &adm.admin_pk, &adm.admin_sig, None, 0, now),
             InfoResult::Ignored,
             "firma su un nome diverso"
         );
         assert_eq!(
-            old.apply_info("uz", &adm.admin, &adm.name, "", &[], now, &adm.admin_pk, &adm.admin_sig, None, now),
+            old.apply_info("uz", &adm.admin, &adm.name, "", &[], now, &adm.admin_pk, &adm.admin_sig, None, 0, now),
             InfoResult::Applied
         );
         // da firmato, un «prev» non basta più a prendersi l'amministrazione
@@ -2473,5 +2868,145 @@ mod tests {
         pc.add(day, 60);
         phone.set_other("pc", pc.own());
         assert_eq!(phone.combined().day(day), 1860);
+    }
+
+    fn keys_of(m: &GroupMsg) -> (u32, i64, Vec<crate::gate::KeyBox>, String) {
+        match m {
+            GroupMsg::Keys { epoch, at, boxes, sig } => (*epoch, *at, boxes.clone(), sig.clone()),
+            _ => panic!("non è un messaggio di chiavi"),
+        }
+    }
+
+    #[test]
+    fn join_on_approval() {
+        let now = 1_800_000_000;
+        let code = "ABCD-EFGH-JKMN-PQRS";
+        // l'amministratore crea il gruppo; il membro B c'è già e ha mandato la sua chiave
+        let mut admin = Group { code: code.into(), admin: "ua".into(), info_at: now - 10, ..Default::default() };
+        admin.sign_current_info();
+        let mut b = Group { code: code.into(), admin_pk: admin.admin_pk.clone(), ..Default::default() };
+        let bpk = b.my_pk();
+        admin.note_member_key("ub", &bpk);
+        // chiude il gruppo: chiave a B
+        let keys = admin.rekey("ua", &[], now).expect("chiavi");
+        assert!(admin.closed() && admin.epoch == 1 && admin.info_epoch == 1);
+        let (e, at, boxes, sig) = keys_of(&keys);
+        assert!(b.keys_in(e, at, &boxes, &sig, now));
+        let st = Status { uid: "ub".into(), name: "Bea".into(), ..Default::default() };
+        let sealed = b.seal(&Inner::Status { status: st.clone() }).unwrap();
+        let GroupMsg::Sealed { epoch, data } = &sealed else { panic!() };
+        assert_eq!(admin.open(*epoch, data), Some(Inner::Status { status: st }));
+
+        // C ha solo il codice: non legge i messaggi sigillati
+        let mut c = Group { code: code.into(), admin_pk: admin.admin_pk.clone(), info_epoch: 1, ..Default::default() };
+        assert!(c.needs_key() && c.open(*epoch, data).is_none());
+        // chiede di entrare: in attesa finché l'amministratore non decide
+        let GroupMsg::JoinReq { pk, uid, name, photo, at, sig } = c.join_req("uc", "Carlo", "", now).unwrap() else {
+            panic!()
+        };
+        assert_eq!(admin.request_in(&pk, &uid, &name, &photo, at, &sig, now), RequestResult::Pending(true));
+        assert_eq!(admin.request_in(&pk, &uid, &name, &photo, at, &sig, now), RequestResult::Pending(false));
+        // una firma alterata o un nome diverso non passano
+        assert_eq!(admin.request_in(&pk, &uid, "Altro", &photo, at, &sig, now), RequestResult::Ignored);
+        // chi dichiara l'utente di B con un'altra chiave non riceve niente in automatico
+        let mut fake = Group { code: code.into(), ..Default::default() };
+        let GroupMsg::JoinReq { pk: fpk, uid: fuid, name: fname, photo: fphoto, at: fat, sig: fsig } =
+            fake.join_req("ub", "Bea", "", now).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(admin.request_in(&fpk, &fuid, &fname, &fphoto, fat, &fsig, now), RequestResult::Pending(true));
+        admin.refuse(&fpk);
+        assert_eq!(admin.request_in(&fpk, &fuid, &fname, &fphoto, fat, &fsig, now), RequestResult::Ignored);
+        // accettato: riceve la chiave e legge
+        let grant = admin.accept(&pk, now).unwrap();
+        let (e, at, boxes, sig) = keys_of(&grant);
+        // una consegna firmata da un'altra chiave non vale
+        let (other_sk, _) = crate::gate::keypair();
+        let forged = crate::gate::sign_boxes(&other_sk, code, e, at, &boxes).unwrap();
+        assert!(!c.keys_in(e, at, &boxes, &forged, now));
+        assert!(c.keys_in(e, at, &boxes, &sig, now));
+        assert!(!c.needs_key() && c.open(*epoch, data).is_some());
+        // la stessa consegna ripetuta non cambia niente
+        assert!(!c.keys_in(e, at, &boxes, &sig, now));
+
+        // l'amministratore toglie C: nuova chiave solo per chi resta
+        admin.removed.push("uc".into());
+        let rekey = admin.rekey("ua", &["uc".into()], now + 5).unwrap();
+        let (e2, at2, boxes2, sig2) = keys_of(&rekey);
+        assert_eq!(e2, 2);
+        assert!(!c.keys_in(e2, at2, &boxes2, &sig2, now + 5));
+        let s2 = admin.seal(&Inner::Msg { msg: GroupMsg::PhotoGet { hash: "h".into() } }).unwrap();
+        let GroupMsg::Sealed { epoch: ep2, data: d2 } = &s2 else { panic!() };
+        assert!(c.open(*ep2, d2).is_none());
+        // C non riceve più la chiave in automatico: la sua richiesta torna all'amministratore
+        let GroupMsg::JoinReq { pk, uid, name, photo, at, sig } = c.join_req("uc", "Carlo", "", now + 6).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(admin.request_in(&pk, &uid, &name, &photo, at, &sig, now + 6), RequestResult::Pending(true));
+        admin.refuse(&pk);
+        // B era offline durante il cambio: richiede con la sua chiave e la riceve subito
+        assert!(b.open(*ep2, d2).is_none());
+        let GroupMsg::JoinReq { pk, uid, name, photo, at, sig } = b.join_req("ub", "Bea", "", now + 7).unwrap() else {
+            panic!()
+        };
+        let RequestResult::Grant(g) = admin.request_in(&pk, &uid, &name, &photo, at, &sig, now + 7) else {
+            panic!("chi era già membro riceve la chiave in automatico")
+        };
+        let (e3, at3, boxes3, sig3) = keys_of(&g);
+        assert!(b.keys_in(e3, at3, &boxes3, &sig3, now + 7));
+        assert!(b.open(*ep2, d2).is_some());
+        // una consegna vecchia (epoca 1) non torna indietro
+        let (e, at, boxes, sig) = keys_of(&keys);
+        assert!(!b.keys_in(e, at, &boxes, &sig, now + 8) && b.epoch == 2);
+    }
+
+    #[test]
+    fn closed_info_and_own_devices() {
+        let now = 1_800_000_000;
+        let mut admin = Group { code: "Q".into(), admin: "ua".into(), info_at: now - 10, ..Default::default() };
+        admin.sign_current_info();
+        admin.rekey("ua", &[], now).unwrap();
+        // un membro vede che il gruppo è su approvazione; un'Info aperta non lo riapre
+        let mut m = Group { code: "Q".into(), ..Default::default() };
+        let r = m.apply_info(
+            "um",
+            &admin.admin,
+            &admin.name,
+            &admin.photo,
+            &admin.removed,
+            admin.info_at,
+            &admin.admin_pk,
+            &admin.admin_sig,
+            admin.circuit,
+            admin.info_epoch,
+            now,
+        );
+        assert_eq!(r, InfoResult::Applied);
+        assert!(m.closed() && m.needs_key());
+        assert_eq!(
+            m.apply_info("um", "ua", "Aperto", "", &[], now + 50, "", "", None, 0, now + 50),
+            InfoResult::Ignored
+        );
+        // tra i propri dispositivi passano chiave e chiave personale; nel repository no
+        let mut mine = Groups { groups: vec![admin.clone()], active: "Q".into(), ..Default::default() };
+        let refs = mine.refs();
+        assert!(!refs[0].key.is_empty() && !refs[0].my_sk.is_empty());
+        let stripped = refs[0].clone().without_secrets();
+        assert!(stripped.key.is_empty() && stripped.my_sk.is_empty() && stripped.admin_sk.is_empty());
+        let mut other = Groups { groups: vec![Group { code: "Q".into(), ..Default::default() }], ..Default::default() };
+        other.merge_own(&refs, &BTreeMap::new());
+        assert_eq!(other.groups[0].key, admin.key);
+        assert_eq!(other.groups[0].admin_pk, admin.admin_pk);
+        // un riferimento con un'altra chiave di amministratore, non firmato da quella in uso, non la sostituisce
+        let mut forged = refs[0].clone();
+        let (_, fpk) = crate::gate::keypair();
+        forged.admin_pk = fpk;
+        forged.info_at += 100;
+        forged.name = "Preso".into();
+        mine.merge_own(&[forged], &BTreeMap::new());
+        assert_eq!(mine.groups[0].admin_pk, admin.admin_pk);
+        assert_ne!(mine.groups[0].name, "Preso");
     }
 }

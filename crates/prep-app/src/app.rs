@@ -3,8 +3,8 @@
 use crate::periodic;
 use crate::{
     AppState, AppWindow, BlockVM, BookVM, BtDevVM, CarVM, CrewVM, ExamDateVM, ExamSectionVM, ExamVM, FeedbackVM,
-    FlagVM, FocusAppVM, GoalVM, GpBookVM, GroupVM, NavCellVM, NavRowVM, NewsVM, OfferVM, OptionVM, PeerVM, QzOptVM,
-    RankVM, RemVM, ResultItemVM, SimRowVM, SubjectVM, SwatchVM, TocVM, ToolVM, TopicVM, UnitVM,
+    FlagVM, FocusAppVM, GoalVM, GpBookVM, GroupVM, JoinReqVM, NavCellVM, NavRowVM, NewsVM, OfferVM, OptionVM, PeerVM,
+    QzOptVM, RankVM, RemVM, ResultItemVM, SimRowVM, SubjectVM, SwatchVM, TocVM, ToolVM, TopicVM, UnitVM,
 };
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 use prep_core::answer::{is_correct, Given};
@@ -383,6 +383,8 @@ pub struct Ctrl {
     kick_armed: Option<(String, Instant)>,
     /// ultimo invio delle impostazioni del gruppo (amministratore)
     info_sent: i64,
+    /// ultima richiesta di entrare (o della chiave) mandata al gruppo attivo
+    join_req_sent: i64,
     /// id utente già calcolato (e quando)
     uid_cache: Option<(String, i64)>,
     /// app installate (per la concentrazione): pacchetto, nome, icona
@@ -1240,6 +1242,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         ping_sent: BTreeMap::new(),
         kick_armed: None,
         info_sent: 0,
+        join_req_sent: 0,
         uid_cache: None,
         focus_apps: Vec::new(),
         #[cfg(target_os = "linux")]
@@ -1517,6 +1520,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_side_study_open(|| with_ctrl(|c| c.side_study_open()));
     st.on_goals_play(|t, review| with_ctrl(|c| c.goals_play(t.to_string(), review)));
     st.on_gp_read(|i| with_ctrl(|c| c.gp_read(i)));
+    st.on_group_request(|pk, accept| with_ctrl(|c| c.group_request_decide(&pk, accept)));
+    st.on_group_close(|| with_ctrl(|c| c.group_close()));
     st.on_open_ref_quiz(|| {
         with_ctrl(|c| {
             let r = c.current_question_ref();
