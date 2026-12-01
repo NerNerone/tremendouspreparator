@@ -2252,14 +2252,16 @@ impl Ctrl {
         st.set_race_live(on_track > 0);
         let others_online = all.iter().filter(|(i, _, on, _)| *on && *i != me_id).count();
         let link = self.group.as_ref().map(|p| p.open.iter().any(|o| *o)).unwrap_or(false);
+        // breve: sta su una riga sotto il nome del gruppo
         st.set_group_info(ss(format!(
-            "{} membri · {} in pista{}",
+            "{} {} · {} in pista{}",
             all.len(),
+            if all.len() == 1 { "membro" } else { "membri" },
             on_track,
             if !link {
-                " · collegamento in corso…".to_string()
+                " · in collegamento".to_string()
             } else if others_online == 0 {
-                " · nessun altro collegato ora".to_string()
+                " · nessuno collegato".to_string()
             } else if others_online == 1 {
                 " · 1 collegato".to_string()
             } else {

@@ -1765,7 +1765,9 @@ export component GroupPage inherits Page {
                     text: !AppState.group-has ? "Studia insieme ad altri, ognuno dal suo dispositivo" : AppState.group-info;
                     font-size: 12px;
                     color: M3.on-surface-variant;
-                    wrap: word-wrap;
+                    // dentro un gruppo una riga sola (prima andava a capo e spingeva giù la gara)
+                    wrap: AppState.group-has ? no-wrap : word-wrap;
+                    overflow: elide;
                 }
             }
             VerticalLayout {
@@ -2136,8 +2138,8 @@ export component GroupPage inherits Page {
                     }
                 }
                 // piede della gara (Traguardo, proposta A): tempo, punti e giro; in pista il moltiplicatore e
-                // chi ti precede; con la concentrazione l'anello col tempo e «+15′». I comandi stanno
-                // nel pulsante in basso
+                // chi ti precede. La concentrazione sta nella plancia in basso (proposta B), con i
+                // comandi della gara
                 if AppState.car-sel == "": Rectangle {
                     x: 10px;
                     width: parent.width - 20px;
@@ -2152,20 +2154,20 @@ export component GroupPage inherits Page {
                     spacing: 6px;
                     HorizontalLayout {
                         spacing: 12px;
-                        // concentrazione: il tempo che manca; pit stop: i 10′ delle gomme nuove
-                        if AppState.focus-active || (AppState.study-state == 2 && AppState.pit-left != ""): Rectangle {
+                        // pit stop: i 10′ delle gomme nuove
+                        if AppState.study-state == 2 && AppState.pit-left != "": Rectangle {
                             width: 58px;
                             height: 58px;
                             RingProgress {
                                 width: 58px;
                                 height: 58px;
-                                value: AppState.focus-active ? (AppState.focus-left != "" ? AppState.focus-left-frac : 1) : AppState.pit-frac;
+                                value: AppState.pit-frac;
                                 thickness: 6px;
-                                fill: AppState.focus-active ? M3.primary : M3.warn;
-                                track: (AppState.focus-active ? M3.primary : M3.warn).with-alpha(0.18);
+                                fill: M3.warn;
+                                track: M3.warn.with-alpha(0.18);
                             }
                             Text {
-                                text: AppState.focus-active ? (AppState.focus-left != "" ? AppState.focus-left : "∞") : AppState.pit-left;
+                                text: AppState.pit-left;
                                 font-size: self.text.character-count > 5 ? 10px : 13px;
                                 font-weight: 900;
                                 color: M3.on-surface;
@@ -2176,7 +2178,7 @@ export component GroupPage inherits Page {
                             alignment: center;
                             spacing: 2px;
                             Text {
-                                text: AppState.focus-active ? "Concentrazione · DRS aperto" : AppState.study-state == 2 ? "Pit stop · gomme soft" : AppState.study-today;
+                                text: AppState.study-state == 2 ? "Pit stop · gomme soft" : AppState.study-today + (AppState.focus-active && AppState.study-state == 1 ? " · DRS" : "");
                                 font-size: 15px;
                                 font-weight: 800;
                                 color: M3.on-surface;
@@ -2184,7 +2186,6 @@ export component GroupPage inherits Page {
                             }
                             Text {
                                 text: AppState.study-elsewhere ? "Sessione aperta su un altro tuo dispositivo"
-                                    : AppState.focus-active ? (AppState.ahead-text != "" ? AppState.ahead-text : AppState.focus-until-label)
                                     : AppState.study-state == 2 ? (AppState.pit-left != "" && AppState.pit-frac > 0 ? "rientra entro " + AppState.pit-left + " per il ×1,2 · " : "") + AppState.study-today
                                     : AppState.study-state == 1 ? (AppState.ahead-text != "" ? AppState.ahead-text : "in pista")
                                     : "al paddock · «Scendi in pista» col pulsante in basso";
@@ -2192,12 +2193,7 @@ export component GroupPage inherits Page {
                                 color: M3.on-surface-variant;
                                 wrap: word-wrap;
                             }
-                            if AppState.focus-active && AppState.ahead-text != "": Text {
-                                text: AppState.focus-until-label;
-                                font-size: 12px;
-                                color: M3.on-surface-variant;
-                            }
-                            if !AppState.focus-active && AppState.study-state != 2: Rectangle {
+                            if AppState.study-state != 2: Rectangle {
                                 height: 6px;
                                 border-radius: 3px;
                                 background: M3.surface-container-highest;
@@ -2241,53 +2237,6 @@ export component GroupPage inherits Page {
                                     clicked => {
                                         AppState.focus-setup(true);
                                     }
-                                }
-                            }
-                        }
-                        if AppState.focus-active && AppState.focus-left != "": VerticalLayout {
-                            alignment: center;
-                            Rectangle {
-                                width: 52px;
-                                height: 32px;
-                                border-radius: 16px;
-                                background: ext.pressed ? M3.secondary-container.darker(0.08) : M3.secondary-container;
-                                Text {
-                                    text: "+15′";
-                                    font-size: 13px;
-                                    font-weight: 800;
-                                    color: M3.on-secondary-container;
-                                }
-                                ext := TouchArea {
-                                    clicked => {
-                                        AppState.focus-extend(15);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    // concentrazione: le app permesse, da aprire senza uscire dalla gara
-                    if AppState.focus-active: Flickable {
-                        height: 36px;
-                        interactive: true;
-                        content-width: max(self.width, apps.preferred-width);
-                        content-height: 36px;
-                        apps := HorizontalLayout {
-                            x: 0px;
-                            height: 36px;
-                            spacing: 6px;
-                            alignment: start;
-                            for a[ai] in AppState.focus-launcher: AppChip {
-                                app: a;
-                                small: true;
-                                clicked => {
-                                    AppState.focus-launch(a.pkg);
-                                }
-                            }
-                            if AppState.on-android: AppChip {
-                                app: { label: "Telefono" };
-                                small: true;
-                                clicked => {
-                                    AppState.focus-dial();
                                 }
                             }
                         }
@@ -2544,9 +2493,10 @@ export component GroupPage inherits Page {
                     }
                 }
             }
-            // spazio per il pulsante della gara (e «Termina» sopra) nell'angolo in basso
+            // spazio per il pulsante della gara (e «Termina» sopra) nell'angolo in basso, o per
+            // la plancia della concentrazione
             Rectangle {
-                height: AppState.study-state != 0 ? 148px : 84px;
+                height: AppState.focus-active ? 88px : AppState.study-state != 0 ? 148px : 84px;
             }
         }
     }

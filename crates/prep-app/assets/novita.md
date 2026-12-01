@@ -5,6 +5,7 @@ l'aggiornamento che lo porta.
 
 ## 1 dicembre 2026
 
+- Concentrazione: una sola plancia sopra la barra in basso, su tutte le schede, con il tempo che manca, «Pit» e il tasto rosso per terminare. In Squadra la pista resta intera (prima la scheda della concentrazione ne copriva metà) e i pulsanti non coprono più «Esci da questo gruppo». Toccando la plancia: app permesse, +15 minuti, termina.
 - Gruppi su approvazione: chi ha il codice chiede di entrare e l'amministratore accetta o rifiuta (fascia «Richieste di ingresso» in Squadra). Classifica, stati, schede e avvisi viaggiano cifrati con una chiave che hanno solo i membri accettati; chi viene tolto non legge più niente. I gruppi nuovi sono già così; in quelli esistenti l'amministratore lo attiva dal pulsante del circuito › «Approvazione per entrare».
 
 - Quiz e flashcard su schermo largo: il pulsante con il libro apre accanto il materiale della materia; libri e strumenti (come la tavola periodica) si aprono lì, il quiz resta dov'è. Anche «Se vuoi approfondire» apre il libro accanto.

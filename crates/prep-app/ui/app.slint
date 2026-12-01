@@ -11,6 +11,7 @@ import { AppState } from "state.slint";
 import { NavItem, M3Button, Scroller, FabMenu, SessionBar, WavyProgress, Icon, OutlinedField } from "components.slint";
 import { CropDialog } from "crop.slint";
 import { FocusPill } from "focuspill.slint";
+import { FocusDock, FocusDockSheet } from "focusdock.slint";
 import { HomePage, StudyPage, UnitPage, QuizPage, ResultsPage, CardsPage, DecksPage, QuizHubPage, SettingsPage, ReaderPage, FeedbackPage, GoalsPage, ToolPage, GroupPage, ContentsPage, PdfToolsPage, CreatorPage, SimLogPage, TuPage, BesideMaterial } from "pages.slint";
 
 export { AppState, M3, FocusPill }
@@ -32,6 +33,16 @@ export component AppWindow inherits Window {
     // durante lo studio di gruppo i comandi della sessione stanno in basso: niente pulsante
     property <bool> show-fab: root.show-nav && AppState.page != 18 && AppState.page != 11 && AppState.car-sel == "" && !AppState.sheet-open && !AppState.profile-open && !AppState.focus-open;
     property <bool> show-bar: root.show-nav && AppState.paused-title != "";
+    // cambiando scheda il foglio della plancia si chiude
+    function close-dock() {
+        if (AppState.focus-dock-open) {
+            AppState.focus-dock-open = false;
+            AppState.sheet-open = false;
+        }
+    }
+    // concentrazione attiva (proposta B): una plancia sopra la barra, su tutte le schede; in
+    // Squadra fa anche da comando della gara (al posto del pulsante in basso)
+    property <bool> show-dock: root.show-nav && AppState.focus-active && AppState.car-sel == "" && !AppState.profile-open && !AppState.focus-open;
     // Traguardo, schermo largo (da 840 px): barra laterale al posto di quella in basso e, se
     // scelta, una seconda scheda principale aperta accanto (a sinistra) a quella in uso
     property <bool> wide: root.width >= 840px && root.show-nav;
@@ -140,6 +151,7 @@ export component AppWindow inherits Window {
                         if (root.split && AppState.side-page == it.pg) {
                             AppState.side-page = AppState.page;
                         }
+                        root.close-dock();
                         AppState.go-tab(it.tab);
                     }
                     menu => {
@@ -198,17 +210,26 @@ export component AppWindow inherits Window {
                     width: parent.width - 16px;
                     y: parent.height - self.height - 8px;
                 }
-                if root.show-fab: FabMenu {
+                if root.show-dock: FocusDock {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    y: parent.height - self.height - 8px - (root.show-bar ? 72px : 0px);
+                }
+                if root.show-fab && !(root.show-dock && AppState.page == 13): FabMenu {
                     x: parent.width - self.width - 16px;
-                    y: parent.height - self.height - 16px - (root.show-bar ? 72px : 0px);
+                    y: parent.height - self.height - 16px - (root.show-bar ? 72px : 0px) - (root.show-dock ? 72px : 0px);
                     // scorrendo in giù si riduce al solo simbolo
                     extended: (AppState.page == 0 || AppState.page == 13) && !AppState.fab-mini;
                     race: AppState.page == 13;
                 }
+                if root.show-dock: FocusDockSheet {
+                    width: parent.width;
+                    height: parent.height;
+                }
             }
 
-            // concentrazione attiva: il tempo che manca, su ogni pagina
-            if AppState.focus-active: Rectangle {
+            // concentrazione attiva fuori dalle schede (quiz, lettore…): il tempo che manca
+            if AppState.focus-active && !root.show-dock: Rectangle {
                 height: 30px;
                 background: M3.primary-container;
                 HorizontalLayout {
@@ -242,6 +263,7 @@ export component AppWindow inherits Window {
                         active: AppState.tab == 0;
                         clicked => {
                             AppState.fab-open = false;
+                            root.close-dock();
                             AppState.go-tab(0);
                         }
                     }
@@ -253,6 +275,7 @@ export component AppWindow inherits Window {
                         badge: AppState.due-count;
                         clicked => {
                             AppState.fab-open = false;
+                            root.close-dock();
                             AppState.go-tab(1);
                         }
                     }
@@ -264,6 +287,7 @@ export component AppWindow inherits Window {
                         badge: AppState.study-state == 1 ? 1 : 0;
                         clicked => {
                             AppState.fab-open = false;
+                            root.close-dock();
                             AppState.go-tab(2);
                         }
                     }
@@ -274,6 +298,7 @@ export component AppWindow inherits Window {
                         active: AppState.tab == 3;
                         clicked => {
                             AppState.fab-open = false;
+                            root.close-dock();
                             AppState.go-tab(3);
                         }
                     }

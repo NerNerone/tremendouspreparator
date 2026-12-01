@@ -129,6 +129,11 @@ impl Ctrl {
         st.set_focus_restricted(restricted && !usage);
         st.set_focus_overlay_ok(overlay);
         st.set_focus_active(active);
+        if !active && st.get_focus_dock_open() {
+            // blocco finito con il foglio della plancia aperto: si chiude con lui
+            st.set_focus_dock_open(false);
+            st.set_sheet_open(false);
+        }
         // bandiera gialla: concentrazione chiusa prima della fine prevista, mentre si studia;
         // dura fino a quella fine o finché la concentrazione non riparte
         if active {

@@ -240,6 +240,10 @@ pub fn maybe_run(ui: &AppWindow) {
                 "focusapp" => st.invoke_focus_toggle(arg.into()),
                 "focusmin" => st.invoke_focus_set_minutes(arg.parse().unwrap_or(50)),
                 "focusstart" => st.invoke_focus_start(),
+                "dock" => {
+                    st.set_focus_dock_open(true);
+                    st.set_sheet_open(true);
+                }
                 "gkickother" => {
                     // rimuove il primo membro che non sia io (due tocchi: conferma)
                     let r = st.get_ranking();

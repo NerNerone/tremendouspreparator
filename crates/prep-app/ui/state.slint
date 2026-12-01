@@ -877,6 +877,8 @@ export global AppState {
     callback focus-perm(string);
     callback focus-launch(string);
     callback focus-dial();
+    // plancia della concentrazione: foglio dei dettagli aperto
+    in-out property <bool> focus-dock-open;
     in-out property <string> group-new-name;
     in-out property <string> group-join-text;
     callback group-create(string);

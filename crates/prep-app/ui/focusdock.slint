@@ -1,0 +1,360 @@
+// Traguardo (proposta B): con la concentrazione attiva, un'unica plancia sopra la barra di
+// navigazione al posto della scheda nella gara, della striscia blu e dei pulsanti della gara.
+// Toccandola si apre il foglio con i dettagli (app permesse, +15′, termina).
+import { M3, Icons, Type } from "theme.slint";
+import { AppState, FocusAppVM } from "state.slint";
+import { RingProgress, Icon, M3Button } from "components.slint";
+
+// pulsante quadrato della plancia (stop) o con la scritta (Pit / Riparti / In pista)
+component DockButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <color> tone;
+    in property <color> on-tone;
+    callback clicked;
+    height: 44px;
+    width: root.text == "" ? 44px : dbr.preferred-width;
+    border-radius: 14px;
+    background: dta.pressed ? root.tone.darker(10%) : root.tone;
+    dbr := HorizontalLayout {
+        padding-left: root.text == "" ? 10px : 12px;
+        padding-right: root.text == "" ? 10px : 14px;
+        spacing: 6px;
+        Icon {
+            source: root.icon;
+            tint: root.on-tone;
+            width: 22px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+        }
+        if root.text != "": Text {
+            text: root.text;
+            font-size: 14px;
+            font-weight: 800;
+            color: root.on-tone;
+            vertical-alignment: center;
+        }
+    }
+    dta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component FocusDock inherits Rectangle {
+    property <int> rs: AppState.study-state;
+    height: 64px;
+    border-radius: 22px;
+    background: bta.pressed ? M3.primary-container.darker(6%) : M3.primary-container;
+    drop-shadow-blur: 14px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: #00000038;
+    bta := TouchArea {
+        clicked => {
+            AppState.focus-dock-open = true;
+            AppState.sheet-open = true;
+        }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Rectangle {
+            width: 44px;
+            height: 44px;
+            y: (parent.height - self.height) / 2;
+            RingProgress {
+                width: 44px;
+                height: 44px;
+                value: AppState.focus-left != "" ? AppState.focus-left-frac : 1;
+                thickness: 5px;
+                fill: M3.primary;
+                track: M3.on-primary-container.with-alpha(0.15);
+            }
+            if AppState.focus-left == "": Text {
+                text: "∞";
+                font-size: 16px;
+                font-weight: 900;
+                color: M3.on-primary-container;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: (root.rs == 1 ? "DRS aperto" : root.rs == 2 ? "Pit stop" : "Concentrazione") + (AppState.focus-left != "" ? " · " + AppState.focus-left : "");
+                font-size: 15px;
+                font-weight: 800;
+                color: M3.on-primary-container;
+                overflow: elide;
+            }
+            Text {
+                text: AppState.study-elsewhere ? "sessione su un altro tuo dispositivo" : AppState.focus-until-label;
+                font-size: Type.label;
+                color: M3.on-primary-container.with-alpha(0.8);
+                overflow: elide;
+            }
+        }
+        // «Termina»: piccolo e rosso, solo con la gara in corso
+        if root.rs != 0 && !AppState.study-elsewhere: DockButton {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.stop;
+            tone: M3.error-container;
+            on-tone: M3.error;
+            clicked => {
+                AppState.study-stop();
+            }
+        }
+        if !AppState.study-elsewhere: DockButton {
+            y: (parent.height - self.height) / 2;
+            icon: root.rs == 1 ? Icons.pause : Icons.play-arrow;
+            text: root.rs == 1 ? "Pit" : root.rs == 2 ? "Riparti" : "In pista";
+            tone: M3.primary;
+            on-tone: M3.on-primary;
+            clicked => {
+                if (root.rs == 1) {
+                    AppState.study-pause();
+                } else {
+                    AppState.study-start();
+                }
+            }
+        }
+    }
+}
+
+// riga del foglio (stile di «Come vuoi studiarlo?»): angoli grandi solo in cima e in fondo
+component DockRow inherits Rectangle {
+    in property <bool> first;
+    in property <bool> last;
+    in property <string> title;
+    in property <string> tag;
+    in property <image> icon;
+    in property <bool> has-icon;
+    in property <image> app-icon;
+    in property <bool> has-app-icon;
+    callback clicked;
+    height: 56px;
+    border-top-left-radius: root.first ? 20px : 6px;
+    border-top-right-radius: root.first ? 20px : 6px;
+    border-bottom-left-radius: root.last ? 20px : 6px;
+    border-bottom-right-radius: root.last ? 20px : 6px;
+    background: rta.pressed ? M3.surface-container-highest : M3.surface-container;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 16px;
+        spacing: 12px;
+        Rectangle {
+            width: 36px;
+            height: 36px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 10px;
+            background: root.has-app-icon ? transparent : M3.secondary-container;
+            if root.has-app-icon: Image {
+                width: 36px;
+                height: 36px;
+                source: root.app-icon;
+            }
+            if !root.has-app-icon && root.has-icon: Icon {
+                x: 7px;
+                y: 7px;
+                width: 22px;
+                height: 22px;
+                source: root.icon;
+                tint: M3.on-secondary-container;
+            }
+            if !root.has-app-icon && !root.has-icon: Text {
+                text: root.title.character-count > 0 ? "•" : "";
+                color: M3.on-secondary-container;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            text: root.title;
+            font-size: 15px;
+            font-weight: 600;
+            color: M3.on-surface;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        Text {
+            text: root.tag;
+            font-size: 12.5px;
+            color: M3.on-surface-variant;
+            vertical-alignment: center;
+        }
+    }
+    rta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component FocusDockSheet inherits Rectangle {
+    property <int> rs: AppState.study-state;
+    property <float> k: AppState.focus-dock-open ? 1 : 0;
+    animate k {
+        duration: 320ms;
+        easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+    }
+    function close() {
+        AppState.focus-dock-open = false;
+        AppState.sheet-open = false;
+    }
+    if root.k > 0.01: Rectangle {
+        background: M3.scrim.with-alpha(0.5 * root.k);
+        TouchArea {
+            clicked => {
+                root.close();
+            }
+        }
+        Rectangle {
+            width: parent.width;
+            height: min(parent.height - 48px, sl.preferred-height);
+            y: parent.height - self.height * root.k;
+            border-top-left-radius: 28px;
+            border-top-right-radius: 28px;
+            background: M3.surface-container-low;
+            TouchArea { }
+            sl := VerticalLayout {
+                padding: 16px;
+                padding-top: 10px;
+                padding-bottom: 24px;
+                spacing: 3px;
+                HorizontalLayout {
+                    alignment: center;
+                    padding-bottom: 10px;
+                    Rectangle {
+                        width: 32px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: M3.outline-variant;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 16px;
+                    padding-left: 4px;
+                    padding-bottom: 14px;
+                    Rectangle {
+                        width: 72px;
+                        height: 72px;
+                        RingProgress {
+                            width: 72px;
+                            height: 72px;
+                            value: AppState.focus-left != "" ? AppState.focus-left-frac : 1;
+                            thickness: 7px;
+                            fill: M3.primary;
+                            track: M3.primary.with-alpha(0.18);
+                        }
+                        Text {
+                            text: AppState.focus-left != "" ? AppState.focus-left : "∞";
+                            font-size: 15px;
+                            font-weight: 900;
+                            color: M3.on-surface;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: "Concentrazione";
+                            font-size: 20px;
+                            font-weight: 800;
+                            color: M3.on-surface;
+                        }
+                        Text {
+                            text: (root.rs == 1 ? "DRS aperto: in pista i punti corrono più in fretta.\n" : root.rs == 2 ? "Ai box: le app restano bloccate.\n" : "Al paddock: le app restano bloccate.\n") + AppState.focus-until-label;
+                            font-size: 13px;
+                            color: M3.on-surface-variant;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                Text {
+                    text: "App permesse";
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: M3.primary;
+                }
+                Rectangle {
+                    height: 4px;
+                }
+                for a[i] in AppState.focus-launcher: DockRow {
+                    first: i == 0;
+                    last: i == AppState.focus-launcher.length - 1 && !AppState.on-android;
+                    title: a.label;
+                    tag: "apri";
+                    has-app-icon: a.has-icon;
+                    app-icon: a.icon;
+                    has-icon: true;
+                    icon: Icons.apps;
+                    clicked => {
+                        root.close();
+                        AppState.focus-launch(a.pkg);
+                    }
+                }
+                if AppState.on-android: DockRow {
+                    first: AppState.focus-launcher.length == 0;
+                    last: true;
+                    title: "Telefono";
+                    tag: "sempre";
+                    has-icon: true;
+                    icon: Icons.smartphone;
+                    clicked => {
+                        root.close();
+                        AppState.focus-dial();
+                    }
+                }
+                if AppState.focus-launcher.length == 0 && !AppState.on-android: Text {
+                    text: "Nessuna app permessa in questo blocco.";
+                    font-size: 13px;
+                    color: M3.on-surface-variant;
+                }
+                HorizontalLayout {
+                    padding-top: 16px;
+                    spacing: 8px;
+                    if AppState.focus-left != "": M3Button {
+                        horizontal-stretch: 1;
+                        text: "+15 minuti";
+                        kind: 1;
+                        clicked => {
+                            AppState.focus-extend(15);
+                        }
+                    }
+                    if !AppState.study-elsewhere: M3Button {
+                        horizontal-stretch: 1;
+                        text: root.rs == 1 ? "Pit stop" : root.rs == 2 ? "Riparti" : "Scendi in pista";
+                        kind: 0;
+                        clicked => {
+                            root.close();
+                            if (root.rs == 1) {
+                                AppState.study-pause();
+                            } else {
+                                AppState.study-start();
+                            }
+                        }
+                    }
+                }
+                if root.rs != 0 && !AppState.study-elsewhere: HorizontalLayout {
+                    padding-top: 5px;
+                    M3Button {
+                        horizontal-stretch: 1;
+                        text: "Termina la sessione";
+                        kind: 2;
+                        clicked => {
+                            root.close();
+                            AppState.study-stop();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
