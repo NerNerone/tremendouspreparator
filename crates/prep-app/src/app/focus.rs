@@ -420,8 +420,10 @@ impl Ctrl {
             .max()
     }
 
-    /// «Unisciti alla concentrazione» (mostrato se un altro proprio dispositivo ce l'ha attiva) e,
-    /// se ci si è uniti, la fine allineata: allungata là, si allunga anche qui.
+    /// «Unisciti alla concentrazione» (mostrato se un altro proprio dispositivo ce l'ha attiva) e
+    /// la fine allineata tra i propri dispositivi, nei due versi: «+15′» su quello che si è unito
+    /// allunga anche la sessione madre, e viceversa (tra i propri dispositivi la concentrazione
+    /// è una sola: l'altra c'è solo unendosi).
     pub(super) fn focus_follow_twin(&mut self, now: i64) {
         let twin = self.twin_focus_until(now);
         let label = match twin {
@@ -434,10 +436,9 @@ impl Ctrl {
         };
         self.ui().global::<AppState>().set_focus_join_label(ss(label));
         if !self.focus_on {
-            self.focus_joined = false;
             return;
         }
-        let (Some(u), true) = (twin, self.focus_joined) else { return };
+        let Some(u) = twin else { return };
         let mine = self.local_focus_until();
         if mine > 0 && u > mine + 30 && u - now <= Self::FOCUS_MAX_MIN as i64 * 60 {
             let allowed = self.store.settings().focus_allowed;
@@ -505,7 +506,6 @@ impl Ctrl {
     pub(super) fn focus_begin(&mut self) {
         self.focus_confirm = None;
         let join = self.focus_join_until.take();
-        self.focus_joined = join.is_some();
         let until = join.unwrap_or_else(|| Utc::now().timestamp_millis() + self.focus_minutes() as i64 * 60_000);
         let minutes = ((until - Utc::now().timestamp_millis()).max(60_000) / 60_000).max(1);
         let allowed = self.store.settings().focus_allowed;

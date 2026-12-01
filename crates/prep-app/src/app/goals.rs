@@ -394,6 +394,7 @@ impl Ctrl {
             (subject, "Domande sull'argomento".to_string())
         };
         let cards = self.content.cards.iter().filter(|c| c.topic == topic).count();
+        let tools = self.subject_tools(self.content.subject_of_topic(&topic)).len();
         let ui = self.ui();
         let st = ui.global::<AppState>();
         st.set_gp_topic(ss(&topic));
@@ -403,6 +404,7 @@ impl Ctrl {
         st.set_gp_review(review);
         st.set_gp_quiz_sub(ss(quiz_sub));
         st.set_gp_cards(cards as i32);
+        st.set_gp_tools(tools as i32);
         st.set_gp_books(model(books));
     }
 
@@ -1045,8 +1047,12 @@ impl Ctrl {
             }
             extra.push(t(6, "", "Crea con l'AI"));
             // riga «Strumenti» sotto i riquadri: cosa c'è dentro, in breve
-            let names: Vec<String> = extra.iter().take(2).map(|x| x.label.to_lowercase()).collect();
+            let names: Vec<String> = extra.iter().take(2).map(|x| x.label.to_string()).collect();
             let mut hint = names.join(", ");
+            // minuscola solo l'iniziale («Crea con l'AI» → «crea con l'AI»)
+            if let Some(c) = hint.chars().next() {
+                hint = c.to_lowercase().chain(hint.chars().skip(1)).collect();
+            }
             if extra.len() > 2 {
                 hint.push_str(" e altri");
             }

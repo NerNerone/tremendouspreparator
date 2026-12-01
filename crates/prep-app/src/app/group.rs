@@ -727,8 +727,11 @@ impl Ctrl {
         let live = self.group.as_ref().is_some_and(|p| p.started) || self.p2p.as_ref().is_some_and(|p| p.started);
         if live {
             let s = self.my_group_status(now, false);
+            // anche la fine della concentrazione: allungata qui, gli altri propri dispositivi
+            // nella stessa sessione si allineano subito
+            let fu = if self.focus_on { self.local_focus_until() } else { 0 };
             let sig = format!(
-                "{:?}|{}|{}|{}|{}|{}|{}",
+                "{fu}|{:?}|{}|{}|{}|{}|{}|{}",
                 s.state,
                 (s.mult * 100.0).round() as i32,
                 s.fx,
@@ -2602,6 +2605,12 @@ fn month_start(today: chrono::NaiveDate, back: i32) -> chrono::NaiveDate {
         m += 12;
         y -= 1;
     }
+    // il mese dopo (back = -1): a dicembre è gennaio dell'anno dopo (prima la mappa di
+    // dicembre restava vuota)
+    while m > 12 {
+        m -= 12;
+        y += 1;
+    }
     chrono::NaiveDate::from_ymd_opt(y, m as u32, 1).unwrap_or(today)
 }
 
@@ -3237,7 +3246,15 @@ impl Ctrl {
 
 #[cfg(test)]
 mod tests {
-    use super::smooth_step;
+    use super::{month_start, smooth_step};
+
+    #[test]
+    fn month_after_december_is_january() {
+        let d = |y, m, g| chrono::NaiveDate::from_ymd_opt(y, m, g).unwrap();
+        assert_eq!(month_start(d(2026, 12, 1), -1), d(2027, 1, 1));
+        assert_eq!(month_start(d(2026, 12, 1), 0), d(2026, 12, 1));
+        assert_eq!(month_start(d(2027, 1, 5), 1), d(2026, 12, 1));
+    }
 
     #[test]
     fn race_positions_are_corrected_gradually_and_never_backwards() {

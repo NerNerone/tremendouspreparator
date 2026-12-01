@@ -1167,6 +1167,21 @@ export component HomePage inherits Page {
         duration: 320ms;
         easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
     }
+    // trascinato in basso dalla maniglia (o dal titolo): oltre 100 px si chiude, sennò torna su
+    property <length> ai-drag: 0px;
+    property <bool> ai-dragging: false;
+    animate ai-drag {
+        duration: root.ai-dragging ? 0ms : 220ms;
+        easing: ease-out;
+    }
+    // chiuso del tutto: alla prossima apertura riparte da su
+    changed ai-k => {
+        if (root.ai-k < 0.01 && !AppState.ai-open) {
+            root.ai-dragging = true;
+            root.ai-drag = 0px;
+            root.ai-dragging = false;
+        }
+    }
     if root.ai-k > 0.01: Rectangle {
         background: M3.scrim.with-alpha(0.5 * root.ai-k);
         TouchArea {
@@ -1178,7 +1193,7 @@ export component HomePage inherits Page {
         Rectangle {
             width: parent.width;
             height: parent.height - 48px;
-            y: parent.height - self.height * root.ai-k;
+            y: parent.height - self.height * root.ai-k + root.ai-drag;
             border-top-left-radius: 28px;
             border-top-right-radius: 28px;
             background: M3.surface-container-low;
@@ -1255,6 +1270,28 @@ export component HomePage inherits Page {
                     text: AppState.ai-notes-text;
                     wrap: word-wrap;
                     color: M3.on-surface-variant;
+                }
+            }
+            // maniglia e titolo: si trascina giù per chiudere
+            TouchArea {
+                y: 0px;
+                height: 84px;
+                moved => {
+                    if (self.pressed) {
+                        root.ai-dragging = true;
+                        root.ai-drag = max(0px, self.mouse-y - self.pressed-y);
+                    }
+                }
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                        root.ai-dragging = false;
+                        if (root.ai-drag > 100px) {
+                            AppState.ai-open = false;
+                            AppState.sheet-open = false;
+                        } else {
+                            root.ai-drag = 0px;
+                        }
+                    }
                 }
             }
         }

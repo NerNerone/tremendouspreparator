@@ -5,6 +5,15 @@ l'aggiornamento che lo porta.
 
 ## 1 dicembre 2026
 
+- Calendario della squadra: tocca un giorno (in «Tu», in un membro o in «Gruppo») e sotto compare la classifica di quel giorno, con punti, tempo e su cosa ha studiato ognuno.
+- Gara più fluida: le monoposto degli altri non scattano più in avanti né tornano indietro; quando arriva uno stato nuovo accelerano o rallentano per qualche secondo fino al punto giusto.
+- Concentrazione su più dispositivi: «+15 minuti» sul dispositivo che si è unito allunga anche la sessione madre (e viceversa).
+- Le impostazioni della concentrazione si aprono sopra a tutto e, chiudendole senza attivarla, la barra (e su schermo largo la seconda scheda) resta dov'era.
+- Schermo largo: barra laterale anche nel lettore e negli strumenti; scegliendo un'altra scheda il libro resta aperto accanto.
+- «Come vuoi studiarlo?»: su schermo largo anche «Quiz con gli strumenti accanto» (es. la tavola periodica).
+- Studia: Quiz, Flashcard e Simulazione in una fila, «Strumenti» come riga sotto.
+- «Tutta la revisione» si chiude trascinandola verso il basso.
+- La mappa di calore di dicembre non resta più vuota.
 - Più dispositivi tuoi in pista: chi è già in pista resta l'unica sessione. Sull'altro non si scende in pista né si avvia una concentrazione propria: ci si unisce a quella della sessione madre (stesso +0,1 e stessa fine del blocco). Se per un problema di collegamento parte comunque, appena si vedono la sessione partita dopo si chiude, il tempo in comune conta una volta sola e si propone subito di unirsi alla concentrazione.
 - Flatpak installato per tutto il sistema: se l'aggiornamento non può chiedere la password («not allowed for user») si installa per il tuo utente, senza password; da lì gli aggiornamenti vanno sempre lì.
 - Versione 0.2.1. Android: l'aggiornamento automatico delle beta non partiva più («versione non più recente di quella installata»); con il numero di versione nuovo l'app installata si aggiorna da sola, senza scaricare niente a mano.

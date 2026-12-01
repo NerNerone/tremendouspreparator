@@ -1237,6 +1237,9 @@ export global AppState {
     in property <bool> gp-review;
     in property <string> gp-quiz-sub;
     in property <int> gp-cards;
+    // strumenti della materia dell'argomento (per «Quiz con gli strumenti accanto»)
+    in property <int> gp-tools;
+    callback gp-quiz-tools();
     in property <[GpBookVM]> gp-books;
     callback goals-pick-subject(string);
     callback open-settings();

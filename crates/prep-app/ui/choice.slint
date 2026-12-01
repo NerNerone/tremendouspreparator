@@ -213,8 +213,8 @@ export component StudyChoiceSheet inherits Rectangle {
                 // schermo largo: il quiz e, nel riquadro accanto, la sezione del libro
                 if AppState.wide-window: GpOption {
                     first: false;
-                    last: AppState.gp-cards == 0;
-                    icon: Icons.apps;
+                    last: AppState.gp-cards == 0 && AppState.gp-tools == 0;
+                    icon: Icons.book;
                     title: "Quiz con il libro accanto";
                     sub: "Il quiz qui e la sezione del libro nel riquadro a destra";
                     clicked => {
@@ -226,6 +226,24 @@ export component StudyChoiceSheet inherits Rectangle {
                             AppState.goals-train(AppState.gp-topic);
                         }
                         AppState.gp-read(0);
+                    }
+                }
+                // schermo largo: il quiz e, accanto, gli strumenti della materia (tavola periodica…)
+                if AppState.wide-window && AppState.gp-tools > 0: GpOption {
+                    first: false;
+                    last: AppState.gp-cards == 0;
+                    icon: Icons.build;
+                    title: "Quiz con gli strumenti accanto";
+                    sub: AppState.gp-tools == 1 ? "Il quiz qui e lo strumento della materia nel riquadro a destra" : "Il quiz qui e gli strumenti della materia nel riquadro a destra";
+                    clicked => {
+                        AppState.gp-open = false;
+                        AppState.sheet-open = false;
+                        if (AppState.gp-review) {
+                            AppState.goals-review(AppState.gp-topic);
+                        } else {
+                            AppState.goals-train(AppState.gp-topic);
+                        }
+                        AppState.gp-quiz-tools();
                     }
                 }
                 if AppState.gp-cards > 0: GpOption {

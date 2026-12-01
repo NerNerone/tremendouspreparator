@@ -468,7 +468,6 @@ pub struct Ctrl {
     /// «Unisciti alla concentrazione»: fine da usare (ms) al prossimo avvio, e se la propria
     /// segue quella dell'altro dispositivo (allungata là, allungata qui)
     focus_join_until: Option<i64>,
-    focus_joined: bool,
     racing_others: usize,
     /// parte degli obiettivi di oggi fatti, 0..1 (piano: fino a +0,5 al ritmo e coriandoli)
     plan_frac: f64,
@@ -1331,7 +1330,6 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         run: Default::default(),
         focus_on: false,
         focus_join_until: None,
-        focus_joined: false,
         racing_others: 0,
         plan_frac: 0.0,
         focus_planned: 0,
@@ -1576,6 +1574,18 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_side_study_open(|| with_ctrl(|c| c.side_study_open()));
     st.on_goals_play(|t, review| with_ctrl(|c| c.goals_play(t.to_string(), review)));
     st.on_gp_read(|i| with_ctrl(|c| c.gp_read(i)));
+    // quiz appena aperto: nel riquadro accanto gli strumenti della materia (uno solo: subito quello)
+    st.on_gp_quiz_tools(|| {
+        with_ctrl(|c| {
+            c.side_study_open();
+            let tools = c.ui().global::<AppState>().get_side_tools();
+            if tools.row_count() == 1 {
+                if let Some(t) = tools.row_data(0) {
+                    c.open_tool(&t.id);
+                }
+            }
+        })
+    });
     st.on_group_request(|pk, accept| with_ctrl(|c| c.group_request_decide(&pk, accept)));
     st.on_group_close(|| with_ctrl(|c| c.group_close()));
     st.on_open_ref_quiz(|| {
