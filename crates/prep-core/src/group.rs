@@ -156,6 +156,9 @@ pub struct Hist {
     /// su cosa (attività, secondi), per i primi [`WHAT_DAYS`] giorni
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub what: Vec<Vec<(String, u32)>>,
+    /// punti per giorno, allineati a `secs` (vuoto nelle versioni precedenti: un punto al secondo)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pts: Vec<u32>,
 }
 
 impl Hist {
@@ -165,6 +168,19 @@ impl Hist {
         let off = (today - d).num_days();
         (0..HIST_DAYS as i64)
             .map(|i| if i - off < 0 { 0 } else { self.secs.get((i - off) as usize).copied().unwrap_or(0) })
+            .collect()
+    }
+
+    /// Punti per giorno riallineati su `today` come [`Hist::on`]; senza punti (versioni
+    /// precedenti) un punto al secondo.
+    pub fn pts_on(&self, today: NaiveDate) -> Vec<u32> {
+        if self.pts.is_empty() {
+            return self.on(today);
+        }
+        let Ok(d) = NaiveDate::parse_from_str(&self.day, "%Y-%m-%d") else { return vec![0; HIST_DAYS] };
+        let off = (today - d).num_days();
+        (0..HIST_DAYS as i64)
+            .map(|i| if i - off < 0 { 0 } else { self.pts.get((i - off) as usize).copied().unwrap_or(0) })
             .collect()
     }
 
@@ -363,6 +379,7 @@ pub fn combine(devs: &[(Status, bool)], c: &Clock) -> (Status, bool) {
     let mut pts = [0.0f64; 4];
     let (mut mult, mut fx, mut level, mut plan) = (0.0f32, 0u8, 0.0f32, 0.0f32);
     let mut hist = vec![0u32; HIST_DAYS];
+    let mut phist = vec![0u32; HIST_DAYS];
     let mut what: Vec<BTreeMap<String, u64>> = vec![BTreeMap::new(); WHAT_DAYS];
     let mut any_hist = false;
     let mut pits = Vec::new();
@@ -394,6 +411,9 @@ pub fn combine(devs: &[(Status, bool)], c: &Clock) -> (Status, bool) {
             any_hist = true;
             for (x, y) in hist.iter_mut().zip(h.on(today)) {
                 *x += y;
+            }
+            for (x, y) in phist.iter_mut().zip(h.pts_on(today)) {
+                *x = x.saturating_add(y);
             }
             for (i, w) in what.iter_mut().enumerate() {
                 for (k, v) in h.what_on(today, i) {
@@ -430,7 +450,8 @@ pub fn combine(devs: &[(Status, bool)], c: &Clock) -> (Status, bool) {
     out.plan = plan;
     out.day = today.format("%Y-%m-%d").to_string();
     out.at = now;
-    out.hist = any_hist.then(|| Hist { day: out.day.clone(), secs: hist, what: what.iter().map(top).collect() });
+    out.hist =
+        any_hist.then(|| Hist { day: out.day.clone(), secs: hist, what: what.iter().map(top).collect(), pts: phist });
     // profilo: quello del dispositivo sentito più di recente che lo ha mandato (i progressi
     // sono sincronizzati tra i propri dispositivi, quindi i numeri coincidono)
     out.prof =
@@ -2059,7 +2080,12 @@ pub fn my_status(
             let mut h = log.hist(today);
             h[0] = t.min(u32::MAX as u64) as u32;
             let what = (0..WHAT_DAYS as i64).map(|i| log.what(today - Duration::days(i))).collect();
-            Hist { day: today.format("%Y-%m-%d").to_string(), secs: h, what }
+            let day_pts = |d: NaiveDate| log.pts.get(&d.format("%Y-%m-%d").to_string()).copied().unwrap_or(0.0);
+            let mut p: Vec<u32> = (0..HIST_DAYS as i64)
+                .map(|i| day_pts(today - Duration::days(i)).round().clamp(0.0, u32::MAX as f64) as u32)
+                .collect();
+            p[0] = pts[0].round().clamp(0.0, u32::MAX as f64) as u32;
+            Hist { day: today.format("%Y-%m-%d").to_string(), secs: h, what, pts: p }
         }),
         ..Default::default()
     }
@@ -2165,6 +2191,29 @@ pub fn standings<'a>(
             .then(value(b.1, c, p).cmp(&value(a.1, c, p)))
             .then(a.1.name.cmp(&b.1.name))
     });
+    v
+}
+
+/// Classifica del giorno di `i` giorni fa: (id, stato, punti, secondi) dal primo all'ultimo.
+/// Oggi vale come la classifica in gara (con il tratto in corso); i giorni passati vengono dalla
+/// mappa di calore che ogni membro manda. Chi non l'ha mai mandata resta fuori.
+pub fn day_standings<'a>(
+    members: impl Iterator<Item = (&'a str, &'a Status)>,
+    c: &Clock,
+    i: usize,
+) -> Vec<(&'a str, &'a Status, f64, u64)> {
+    let mut v: Vec<(&str, &Status, f64, u64)> = members
+        .filter_map(|(id, s)| {
+            if i == 0 {
+                return Some((id, s, points(s, c, Period::Today), value(s, c, Period::Today)));
+            }
+            let h = s.hist.as_ref()?;
+            let secs = h.on(c.today).get(i).copied().unwrap_or(0) as u64;
+            let pts = h.pts_on(c.today).get(i).copied().unwrap_or(0) as f64;
+            Some((id, s, pts, secs))
+        })
+        .collect();
+    v.sort_by(|a, b| b.2.total_cmp(&a.2).then(b.3.cmp(&a.3)).then(a.1.name.cmp(&b.1.name)));
     v
 }
 
@@ -2742,7 +2791,12 @@ mod tests {
         assert!(!on);
         assert_eq!(live(&f, &c), (0, 0, 0, 90_000 + 1800));
         // mappa di calore riallineata su oggi
-        let h = Hist { day: "2027-01-31".into(), secs: vec![7, 8], what: vec![vec![("Flashcard".into(), 7)]] };
+        let h = Hist {
+            day: "2027-01-31".into(),
+            secs: vec![7, 8],
+            what: vec![vec![("Flashcard".into(), 7)]],
+            ..Default::default()
+        };
         assert_eq!(h.on(c.today)[..3], [0, 7, 8]);
         assert_eq!(h.what_on(c.today, 1), vec![("Flashcard".to_string(), 7)]);
         assert!(h.what_on(c.today, 0).is_empty());
@@ -3091,6 +3145,31 @@ mod tests {
         log.sub_span(t0, t0 + 10_000, 2.0, &tz);
         assert_eq!(log.day(day), 0);
         assert!(log.points(day)[0] >= 0.0);
+    }
+
+    #[test]
+    fn day_standings_rank_past_days_by_points_and_old_versions_by_seconds() {
+        let tz = chrono::FixedOffset::east_opt(0).unwrap();
+        let now = midnight(&tz, NaiveDate::from_ymd_opt(2026, 12, 1).unwrap()) + 3600;
+        let c = Clock::new(now, &tz);
+        // ieri: Anna 1000 s ma con ×2 (2000 punti), Bea 1500 s senza punti (versione vecchia)
+        let mut log = StudyLog::default();
+        let y = midnight(&tz, c.today - Duration::days(1));
+        log.add_span(y, y + 1000, "Quiz", &tz);
+        log.add_points(y, y + 1000, 2.0, &tz);
+        let anna = my_status("Anna", 0, State::Idle, &log, None, &c, true, ONE);
+        assert_eq!(anna.hist.as_ref().unwrap().pts[1], 2000);
+        let mut bea = Status { name: "Bea".into(), day: anna.day.clone(), at: now, ..Default::default() };
+        bea.hist = Some(Hist { day: anna.day.clone(), secs: vec![0, 1500], ..Default::default() });
+        let cleo = Status { name: "Cleo".into(), day: anna.day.clone(), at: now, ..Default::default() };
+        let m = [("a", &anna), ("b", &bea), ("c", &cleo)];
+        let r = day_standings(m.iter().copied(), &c, 1);
+        let ids: Vec<&str> = r.iter().map(|x| x.0).collect();
+        assert_eq!(ids, ["a", "b"]);
+        assert_eq!((r[0].2, r[0].3), (2000.0, 1000));
+        assert_eq!((r[1].2, r[1].3), (1500.0, 1500));
+        // oggi ci sono tutti (dai numeri in diretta)
+        assert_eq!(day_standings(m.iter().copied(), &c, 0).len(), 3);
     }
 
     #[test]

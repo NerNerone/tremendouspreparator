@@ -185,6 +185,8 @@ component BlockView inherits VerticalLayout {
 export component ReaderPage inherits Page {
     // nel riquadro accanto a un quiz: ← torna all'elenco del materiale, niente quiz dal libro
     in property <bool> beside;
+    // schermo largo: aperto come seconda scheda accanto a una principale (← lo chiude)
+    in property <bool> docked;
     VerticalLayout {
         // testata: libro, posizione, indice
         HorizontalLayout {
@@ -198,6 +200,8 @@ export component ReaderPage inherits Page {
                 clicked => {
                     if (root.beside) {
                         AppState.side-study = 0;
+                    } else if (root.docked) {
+                        AppState.side-page = -1;
                     } else {
                         AppState.back();
                     }

@@ -13,7 +13,7 @@ import { CropDialog } from "crop.slint";
 import { FocusPill } from "focuspill.slint";
 import { FocusDock, FocusDockSheet } from "focusdock.slint";
 import { StudyChoiceSheet } from "choice.slint";
-import { HomePage, StudyPage, UnitPage, QuizPage, ResultsPage, CardsPage, DecksPage, QuizHubPage, SettingsPage, ReaderPage, FeedbackPage, GoalsPage, ToolPage, GroupPage, ContentsPage, PdfToolsPage, CreatorPage, SimLogPage, TuPage, BesideMaterial } from "pages.slint";
+import { HomePage, StudyPage, UnitPage, QuizPage, ResultsPage, CardsPage, DecksPage, QuizHubPage, SettingsPage, ReaderPage, FeedbackPage, GoalsPage, ToolPage, GroupPage, ContentsPage, PdfToolsPage, CreatorPage, SimLogPage, TuPage, BesideMaterial, FocusSheet } from "pages.slint";
 
 export { AppState, M3, FocusPill }
 
@@ -28,11 +28,14 @@ export component AppWindow inherits Window {
     // telefono; le griglie degli strumenti (tavola periodica) hanno più spazio
     property <length> column-max: AppState.page == 12 && AppState.tl-kind == 0 ? 1240px : 720px;
     property <length> side: max(0px, (root.width - root.column-max) / 2);
-    // senza barra quando il foglio della concentrazione è aperto: arriva fino in fondo allo schermo
-    property <bool> show-nav: !AppState.focus-open && (AppState.page == 0 || AppState.page == 1 || AppState.page == 2 || AppState.page == 6 || AppState.page == 8 || AppState.page == 11 || AppState.page == 13 || AppState.page == 18);
+    // schede con la barra; su schermo largo anche il lettore e gli strumenti, così dalla barra
+    // laterale si apre un'altra scheda accanto. Il foglio della concentrazione sta sopra a tutto
+    // (non nasconde più la barra: su schermo largo questo toglieva anche la seconda scheda)
+    property <bool> show-nav: AppState.page == 0 || AppState.page == 1 || AppState.page == 2 || AppState.page == 6 || AppState.page == 8 || AppState.page == 11 || AppState.page == 13 || AppState.page == 18
+        || (root.width >= 840px && (AppState.page == 9 || AppState.page == 12));
     // «Studia ora»: esteso in Oggi, solo simbolo nelle altre schede principali
     // durante lo studio di gruppo i comandi della sessione stanno in basso: niente pulsante
-    property <bool> show-fab: root.show-nav && AppState.page != 18 && AppState.page != 11 && AppState.car-sel == "" && !AppState.sheet-open && !AppState.profile-open && !AppState.focus-open;
+    property <bool> show-fab: root.show-nav && AppState.page != 18 && AppState.page != 11 && AppState.page != 9 && AppState.page != 12 && AppState.car-sel == "" && !AppState.sheet-open && !AppState.profile-open && !AppState.focus-open;
     property <bool> show-bar: root.show-nav && AppState.paused-title != "";
     // cambiando scheda il foglio della plancia si chiude
     function close-dock() {
@@ -114,6 +117,13 @@ export component AppWindow inherits Window {
             if !root.qsplit && AppState.side-page == 1: StudyPage { }
             if !root.qsplit && AppState.side-page == 13: GroupPage { }
             if !root.qsplit && AppState.side-page == 18: TuPage { }
+            // il lettore o uno strumento lasciati aperti accanto (toccando un'altra scheda)
+            if !root.qsplit && AppState.side-page == 9: ReaderPage {
+                docked: true;
+            }
+            if !root.qsplit && AppState.side-page == 12: ToolPage {
+                docked: true;
+            }
             if root.qsplit && AppState.side-study == 0: BesideMaterial { }
             if root.qsplit && AppState.side-study == 9: ReaderPage {
                 beside: true;
@@ -151,6 +161,11 @@ export component AppWindow inherits Window {
                         // (prima la seconda spariva e restava una sola scheda)
                         if (root.split && AppState.side-page == it.pg) {
                             AppState.side-page = AppState.page;
+                        }
+                        // dal lettore o da uno strumento: restano aperti accanto alla scheda scelta
+                        if (AppState.page == 9 || AppState.page == 12) {
+                            AppState.side-page = AppState.page;
+                            AppState.split-closed = false;
                         }
                         root.close-dock();
                         AppState.go-tab(it.tab);
@@ -445,6 +460,21 @@ export component AppWindow inherits Window {
                 AppState.toast = "";
             }
         }
+    }
+
+    // impostazioni della concentrazione, da qualunque scheda: sopra a tutta l'app
+    if AppState.focus-open: Rectangle {
+        y: root.safe-area-insets.top;
+        height: root.height - root.safe-area-insets.top - max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height);
+        FocusSheet {
+            width: 100%;
+            height: 100%;
+        }
+    }
+    if AppState.focus-open && root.safe-area-insets.bottom > 0: Rectangle {
+        y: root.height - root.safe-area-insets.bottom;
+        height: root.safe-area-insets.bottom;
+        background: M3.surface;
     }
 
     // menu della barra laterale: aprire la scheda qui o accanto

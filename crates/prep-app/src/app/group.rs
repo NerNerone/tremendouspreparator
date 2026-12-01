@@ -1622,7 +1622,10 @@ impl Ctrl {
     pub(super) fn refresh_group(&mut self) {
         use prep_core::group::{fmt_secs, live, standings, Period, State};
         use prep_core::score::LAP_PTS;
-        let now = Self::now_secs();
+        // un solo istante per secondi e millesimi: letti in due momenti, al cambio di secondo la
+        // posizione delle monoposto risultava indietro di un secondo e poi scattava in avanti
+        let now_ms = Utc::now().timestamp_millis();
+        let now = now_ms.div_euclid(1000);
         let ck = prep_core::group::Clock::local(now);
         let today = ck.today;
         let me_dev = self.device_id();
@@ -1766,7 +1769,9 @@ impl Ctrl {
         let mut cars: Vec<CarVM> = Vec::new();
         // (nome, posizione, velocità, io, in gara): per «X m davanti» in concentrazione
         let mut racers: Vec<(String, f32, f32, bool, bool)> = Vec::new();
-        let frac = (Utc::now().timestamp_subsec_millis() as f64 / 1000.0).clamp(0.0, 0.999);
+        let frac = now_ms.rem_euclid(1000) as f64 / 1000.0;
+        let now_f = now_ms as f64 / 1000.0;
+        self.car_track.retain(|k, _| all.iter().any(|(id, _, _, _)| id == k));
         let empty_crew: ModelRc<CrewVM> = ModelRc::default();
         // soste finite: via dalla cache
         let pitting: BTreeSet<(String, i64)> = all
@@ -1830,11 +1835,12 @@ impl Ctrl {
             // posizione = punti di oggi (un giro ogni LAP_PTS), velocità = moltiplicatore
             let m = if s.mult > 0.0 { s.mult as f64 } else { 1.0 };
             let secs = prep_core::group::live_pts(s, &ck)[0] + if racing { frac * m } else { 0.0 };
+            let (f, v) = self.smooth_car(id, secs / LAP_PTS, if racing { m / LAP_PTS } else { 0.0 }, racing, now_f);
             cars.push(CarVM {
                 id: ss(id),
                 crew,
-                f: (secs / LAP_PTS) as f32,
-                v: if racing { (m / LAP_PTS) as f32 } else { 0.0 },
+                f: f as f32,
+                v: v as f32,
                 side: side as f32,
                 stack: 0.0,
                 run: 0.0,
@@ -2103,6 +2109,10 @@ impl Ctrl {
             })
             .collect();
         let hm = heat_month(&my_long, today, self.heat_back[0]);
+        let gsel = self.gcal_sel.unwrap_or(-1);
+        let label_of =
+            |cells: &[crate::HeatVM]| cells.iter().find(|c| c.idx as i64 == gsel).map(|c| c.label.to_string());
+        let my_label = label_of(&hm.cells).unwrap_or_default();
         if let Some(m) = sync_model(st.get_my_heat(), hm.cells) {
             st.set_my_heat(m);
         }
@@ -2139,9 +2149,11 @@ impl Ctrl {
             self.heat_back[1] = 0;
         }
         let member_hist = all.iter().find(|(id, _, _, _)| *id == sel).and_then(|(_, s, _, _)| s.hist.as_ref());
+        let mut member_label = String::new();
         match member_hist {
             Some(h) => {
                 let hm = heat_month(&h.on(today), today, self.heat_back[1]);
+                member_label = label_of(&hm.cells).unwrap_or_default();
                 if let Some(m) = sync_model(st.get_member_heat(), hm.cells) {
                     st.set_member_heat(m);
                 }
@@ -2155,7 +2167,9 @@ impl Ctrl {
             }
         }
         st.set_member_heat_next(self.heat_back[1] > 0);
-        self.refresh_group_calendar(&all, today);
+        st.set_cal_day_label(ss(if sel.is_empty() { my_label } else { member_label }));
+        st.set_gcal_sel(gsel as i32);
+        self.refresh_group_calendar(&all, today, &ck, &me_id);
         self.refresh_profile(&all, &cars, &ck);
         let p = self.group_period;
         let refs: Vec<(&str, &prep_core::group::Status)> = all.iter().map(|(i, s, _, _)| (i.as_str(), s)).collect();
@@ -2615,13 +2629,13 @@ fn heat_month(hist: &[u32], today: chrono::NaiveDate, back: i32) -> HeatMonth {
     for k in 0..weeks * 7 {
         let date = first + chrono::Duration::days(k);
         if date < start || date >= next {
-            cells.push(crate::HeatVM { level: -1, label: ss(""), day: ss("") });
+            cells.push(crate::HeatVM { level: -1, label: ss(""), day: ss(""), idx: -1 });
             continue;
         }
         let day = ss(date.day().to_string());
         let Some(secs) = known(date) else {
             // futuro o prima della storia conservata
-            cells.push(crate::HeatVM { level: -2, label: ss(""), day });
+            cells.push(crate::HeatVM { level: -2, label: ss(""), day, idx: -1 });
             continue;
         };
         let level = match secs {
@@ -2633,6 +2647,7 @@ fn heat_month(hist: &[u32], today: chrono::NaiveDate, back: i32) -> HeatMonth {
         };
         let what = if secs == 0 { "niente studio".to_string() } else { prep_core::group::fmt_secs(secs as u64) };
         cells.push(crate::HeatVM {
+            idx: (today - date).num_days() as i32,
             level,
             label: ss(format!(
                 "{} {}: {what}",
@@ -2667,12 +2682,29 @@ fn heat_month(hist: &[u32], today: chrono::NaiveDate, back: i32) -> HeatMonth {
 }
 
 impl Ctrl {
+    /// Posizione (giri) e velocità (giri al secondo) da mostrare per una monoposto, a partire da
+    /// quelle calcolate dagli stati ricevuti. Ogni stato nuovo corregge la stima fatta fin lì
+    /// (ritardi del relay, moltiplicatore cambiato, orologio dell'altro dispositivo stimato
+    /// meglio): invece di un salto, la macchina accelera o rallenta per qualche secondo finché
+    /// non torna dove deve essere, senza mai fare marcia indietro. Solo uno scarto grande
+    /// (mezzo giro, cioè un'app rimasta a lungo senza notizie) fa saltare al punto giusto.
+    fn smooth_car(&mut self, id: &str, target: f64, vt: f64, racing: bool, now: f64) -> (f64, f64) {
+        let (f, v) = match self.car_track.get(id).copied() {
+            Some((f0, v0, t0)) => smooth_step(f0, v0, now - t0, target, vt, racing),
+            None => (target, vt),
+        };
+        self.car_track.insert(id.to_string(), (f, v, now));
+        (f, v)
+    }
+
     /// Calendario del gruppo (settimana o mese): studio di tutti per giorno; il giorno toccato
     /// mostra chi ha studiato, quanto e su cosa.
     fn refresh_group_calendar(
         &mut self,
         all: &[(String, prep_core::group::Status, bool, i64)],
         today: chrono::NaiveDate,
+        ck: &prep_core::group::Clock,
+        me_id: &str,
     ) {
         use chrono::{Datelike, Duration};
         use prep_core::group::{fmt_secs, HIST_DAYS};
@@ -2751,38 +2783,70 @@ impl Ctrl {
                 }
             })
             .collect();
-        // dettaglio del giorno toccato
-        let mut lines: Vec<String> = Vec::new();
+        // classifica del giorno toccato: punti di quel giorno, poi tempo e su cosa
+        let (mut rank, mut rank_title, mut rank_note) = (Vec::new(), String::new(), String::new());
         if let Some(i) = self.gcal_sel.filter(|i| (0..HIST_DAYS as i64).contains(i)) {
             let d = today - Duration::days(i);
-            type Who<'a> = (&'a str, u32, Vec<(String, u32)>);
-            let mut who: Vec<Who> = rows
-                .iter()
-                .filter(|(_, v, _)| v[i as usize] > 0)
-                .map(|(n, v, h)| {
-                    (n.as_str(), v[i as usize], h.map(|h| h.what_on(today, i as usize)).unwrap_or_default())
-                })
-                .collect();
-            who.sort_by_key(|w| std::cmp::Reverse(w.1));
-            lines.push(format!(
-                "{} {} {}: {}",
+            let refs = all.iter().map(|(id, s, _, _)| (id.as_str(), s));
+            let order = prep_core::group::day_standings(refs, ck, i as usize);
+            let (on, off): (Vec<_>, Vec<_>) = order.into_iter().partition(|r| r.2 >= 0.5 || r.3 > 0);
+            let total: u64 = on.iter().map(|r| r.3).sum();
+            rank_title = format!(
+                "{}{} {} {} · {}",
+                if i == 0 { "Oggi, " } else { "" },
                 DAYS[d.weekday().num_days_from_monday() as usize],
                 d.day(),
                 MONTHS[d.month0() as usize],
-                if who.is_empty() {
-                    "nessuno ha studiato".to_string()
-                } else {
-                    format!("{} in tutto", fmt_secs(day_total(i)))
-                }
-            ));
-            for (name, secs, what) in who {
-                let on: Vec<String> = what.iter().map(|(k, v)| format!("{k} {}", fmt_secs(*v as u64))).collect();
-                lines.push(if on.is_empty() {
-                    format!("{name} · {}", fmt_secs(secs as u64))
-                } else {
-                    format!("{name} · {} — {}", fmt_secs(secs as u64), on.join(", "))
-                });
+                if on.is_empty() { "nessuno ha studiato".to_string() } else { format!("{} in tutto", fmt_secs(total)) }
+            );
+            let mut notes = Vec::new();
+            let names =
+                |v: &[&prep_core::group::Status]| v.iter().map(|s| s.name.clone()).collect::<Vec<_>>().join(", ");
+            let idle: Vec<&prep_core::group::Status> = off.iter().map(|r| r.1).collect();
+            if !idle.is_empty() && !on.is_empty() {
+                notes.push(format!("Non ha studiato: {}", names(&idle)));
             }
+            let unknown: Vec<&prep_core::group::Status> = all
+                .iter()
+                .filter(|(id, s, _, _)| i > 0 && s.hist.is_none() && !on.iter().any(|r| r.0 == id.as_str()))
+                .map(|(_, s, _, _)| s)
+                .collect();
+            if !unknown.is_empty() {
+                notes.push(format!("Ancora nessun dato da: {}", names(&unknown)));
+            }
+            rank_note = notes.join("\n");
+            let photos: Vec<Option<slint::Image>> = on
+                .iter()
+                .map(|r| r.1.photo.clone())
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(|h| self.photo_image(&h))
+                .collect();
+            rank = on
+                .iter()
+                .zip(photos)
+                .enumerate()
+                .map(|(k, ((id, s, pts, secs), photo))| {
+                    let me = *id == me_id;
+                    let what = s.hist.as_ref().map(|h| h.what_on(today, i as usize)).unwrap_or_default();
+                    let on: Vec<String> =
+                        what.iter().take(2).map(|(k, v)| format!("{k} {}", fmt_secs(*v as u64))).collect();
+                    RankVM {
+                        pos: k as i32 + 1,
+                        id: ss(*id),
+                        name: ss(if me { format!("{} (tu)", s.name) } else { s.name.clone() }),
+                        color: slint::Color::from_argb_encoded(s.color),
+                        value: ss(format!("{} pt", fmt_pts(*pts))),
+                        time: ss(fmt_secs(*secs)),
+                        status: ss(on.join(", ")),
+                        me,
+                        has_photo: photo.is_some(),
+                        photo: photo.unwrap_or_default(),
+                        initial: ss(s.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()),
+                        ..Default::default()
+                    }
+                })
+                .collect();
         }
         let ui = self.ui();
         let st = ui.global::<AppState>();
@@ -2791,12 +2855,36 @@ impl Ctrl {
         }
         st.set_gcal_title(ss(title));
         st.set_gcal_month(self.gcal_month);
-        if let Some(m) = sync_model(st.get_gcal_lines(), lines.iter().map(ss).collect::<Vec<_>>()) {
-            st.set_gcal_lines(m);
+        if let Some(m) = sync_model(st.get_day_rank(), rank) {
+            st.set_day_rank(m);
         }
+        st.set_day_rank_title(ss(rank_title));
+        st.set_day_rank_note(ss(rank_note));
         // si torna indietro finché c'è storia (12 settimane)
         st.set_gcal_can_prev((today - first).num_days() + 7 < HIST_DAYS as i64);
         st.set_gcal_can_next(self.gcal_off > 0);
+    }
+}
+
+/// Un passo della correzione graduale di [`Ctrl::smooth_car`]: dalla posizione mostrata `f0`
+/// con velocità `v0` di `dt` secondi fa, verso `target` con velocità vera `vt`.
+fn smooth_step(f0: f64, v0: f64, dt: f64, target: f64, vt: f64, racing: bool) -> (f64, f64) {
+    // in quanti secondi si recupera lo scarto; oltre `SNAP` giri si salta; ferma ai box, resta
+    // fino a `HOLD` giri più avanti piuttosto che tornare indietro
+    const TAU: f64 = 2.5;
+    const SNAP: f64 = 0.5;
+    const HOLD: f64 = 0.1;
+    let p = f0 + v0 * dt.clamp(0.0, 10.0);
+    let err = target - p;
+    if err.abs() > SNAP {
+        (target, vt)
+    } else if racing {
+        // mai ferma né all'indietro: al più rallenta a un quarto
+        (p, (vt + err / TAU).max(vt * 0.25))
+    } else if (-HOLD..=0.0).contains(&err) {
+        (p, 0.0)
+    } else {
+        (target, 0.0)
     }
 }
 
@@ -3144,5 +3232,35 @@ impl Ctrl {
     /// aperta qui (la prima concentrazione vale +1,0, ognuna in più +0,1).
     pub(super) fn twin_focus(&self, now: i64) -> u32 {
         self.own_devs.values().filter(|(s, at)| s.focus && now - at < 35).count() as u32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::smooth_step;
+
+    #[test]
+    fn race_positions_are_corrected_gradually_and_never_backwards() {
+        let v = 1.0 / 60.0;
+        // lo stato nuovo dice che è un po' indietro (pit stop arrivato in ritardo, orologio
+        // stimato meglio): continua da dov'è, più piano, e recupera
+        let (f, v1) = smooth_step(1.0, v, 1.0, 1.0, v, true);
+        assert!((f - (1.0 + v)).abs() < 1e-9);
+        assert!(v1 < v && v1 > 0.0);
+        // un po' avanti: accelera
+        let (_, v2) = smooth_step(1.0, v, 1.0, 1.1, v, true);
+        assert!(v2 > v);
+        // ai box poco dopo il punto vero: resta ferma lì
+        let (f3, v3) = smooth_step(1.05, 0.0, 1.0, 1.0, 0.0, false);
+        assert_eq!((f3, v3), (1.05, 0.0));
+        // in ritardo di molto (app ferma a lungo): salta
+        assert_eq!(smooth_step(1.0, v, 1.0, 3.0, v, true), (3.0, v));
+        // in pochi passi da un secondo lo scarto si riduce a quasi niente
+        let (mut f, mut vv, mut target) = (1.0, v, 0.95);
+        for _ in 0..15 {
+            target += v;
+            (f, vv) = smooth_step(f, vv, 1.0, target, v, true);
+        }
+        assert!((target - f).abs() < 0.01 && (vv - v).abs() < 0.01, "scarto {}", target - f);
     }
 }

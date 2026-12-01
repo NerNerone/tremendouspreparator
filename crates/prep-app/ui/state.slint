@@ -356,6 +356,8 @@ export struct CrUnitVM {
 // un giorno della mappa di calore: intensità 0..4 (-1 = giorno che deve ancora venire)
 // un giorno della mappa di calore: livello 0..4, -1 fuori dal mese, -2 senza dati
 export struct HeatVM {
+    // giorni fa (-1 = fuori dalla storia)
+    idx: int,
     level: int,
     label: string,
     day: string,
@@ -941,7 +943,13 @@ export global AppState {
     in property <[GHeatVM]> gcal-cells;
     in property <string> gcal-title;
     in property <bool> gcal-month;
-    in property <[string]> gcal-lines;
+    // giorno toccato nel calendario (giorni fa, -1 = nessuno), la sua etichetta nelle mappe di
+    // calore e la classifica di quel giorno
+    in property <int> gcal-sel: -1;
+    in property <string> cal-day-label;
+    in property <[RankVM]> day-rank;
+    in property <string> day-rank-title;
+    in property <string> day-rank-note;
     in property <bool> gcal-can-prev;
     in property <bool> gcal-can-next;
     callback gcal-mode(bool);

@@ -1035,21 +1035,30 @@ component PermRow inherits Rectangle {
 }
 
 // impostazione della concentrazione: permessi, durata, app permesse, avvio
-component FocusSheet inherits Rectangle {
+// foglio delle impostazioni della concentrazione: sta sopra a tutta l'app (app.slint), da
+// qualunque scheda lo si apra; su schermo largo resta largo al massimo quanto un telefono grande
+export component FocusSheet inherits Rectangle {
     // durata scelta con il cursore («Altro»)
     property <bool> custom: false;
     // campo di ricerca delle app aperto
     property <bool> app-search: false;
     background: #0007;
-    TouchArea { }
+    TouchArea {
+        clicked => {
+            AppState.focus-setup(false);
+        }
+    }
     // foglio dal basso: attaccato al fondo dello schermo, arrotondato solo in alto, dello stesso
     // colore della fascia di sistema sotto (così non resta sospeso)
     Rectangle {
+        width: min(parent.width, 640px);
+        x: (parent.width - self.width) / 2;
         y: parent.height * 0.06;
         height: parent.height * 0.94;
         border-top-left-radius: 24px;
         border-top-right-radius: 24px;
         background: M3.surface;
+        TouchArea { }
         VerticalLayout {
             padding: 16px;
             padding-bottom: 20px;
@@ -1477,6 +1486,11 @@ component Heatmap inherits VerticalLayout {
     in property <bool> can-prev;
     in property <bool> can-next;
     callback shift(int);
+    // calendario: il giorno toccato è condiviso con la classifica del giorno (`picked`)
+    in property <bool> shared;
+    in property <int> sel-idx: -1;
+    in property <string> sel-label;
+    callback picked(int);
     property <string> sel;
     property <length> gap: 4px;
     spacing: 6px;
@@ -1532,7 +1546,7 @@ component Heatmap inherits VerticalLayout {
             height: self.width;
             border-radius: 6px;
             background: c.level < 0 ? (c.level == -2 ? M3.surface-container : transparent) : c.level == 0 ? M3.surface-container-highest : M3.primary.with-alpha(0.15 + 0.85 * c.level / 4);
-            border-width: root.sel == c.label && c.level >= 0 ? 2px : 0;
+            border-width: c.level >= 0 && (root.shared ? c.idx == root.sel-idx : root.sel == c.label) ? 2px : 0;
             border-color: M3.on-surface;
             Text {
                 text: c.day;
@@ -1542,7 +1556,11 @@ component Heatmap inherits VerticalLayout {
             TouchArea {
                 enabled: c.level >= 0;
                 clicked => {
-                    root.sel = root.sel == c.label ? "" : c.label;
+                    if root.shared {
+                        root.picked(c.idx);
+                    } else {
+                        root.sel = root.sel == c.label ? "" : c.label;
+                    }
                 }
             }
         }
@@ -1550,7 +1568,7 @@ component Heatmap inherits VerticalLayout {
     HorizontalLayout {
         spacing: 4px;
         Text {
-            text: root.sel != "" ? root.sel : "Tocca un giorno per i dettagli";
+            text: root.shared ? (root.sel-idx >= 0 && root.sel-label != "" ? root.sel-label : "Tocca un giorno: la classifica di quel giorno") : root.sel != "" ? root.sel : "Tocca un giorno per i dettagli";
             font-size: Type.label;
             color: M3.on-surface-variant;
             horizontal-stretch: 1;
@@ -2589,10 +2607,6 @@ export component GroupPage inherits Page {
             }
         }
     }
-    if AppState.focus-open: FocusSheet {
-        width: 100%;
-        height: 100%;
-    }
 
     // profilo di un membro: studio, mappa di calore, numeri dell'esame
     if AppState.profile-open: Rectangle {
@@ -2813,6 +2827,12 @@ export component GroupPage inherits Page {
                                     title: AppState.member-heat-title;
                                     can-prev: AppState.member-heat-prev;
                                     can-next: AppState.member-heat-next;
+                                    shared: has-group;
+                                    sel-idx: AppState.gcal-sel;
+                                    sel-label: AppState.cal-day-label;
+                                    picked(i) => {
+                                        AppState.gcal-select(i);
+                                    }
                                     shift(d) => {
                                         AppState.heat-shift(1, d);
                                     }
@@ -2832,6 +2852,12 @@ export component GroupPage inherits Page {
                                     title: AppState.my-heat-title;
                                     can-prev: AppState.my-heat-prev;
                                     can-next: AppState.my-heat-next;
+                                    shared: has-group;
+                                    sel-idx: AppState.gcal-sel;
+                                    sel-label: AppState.cal-day-label;
+                                    picked(i) => {
+                                        AppState.gcal-select(i);
+                                    }
                                     shift(d) => {
                                         AppState.heat-shift(0, d);
                                     }
@@ -2900,19 +2926,101 @@ export component GroupPage inherits Page {
                                         }
                                     }
                                 }
-                                for line[k] in AppState.gcal-lines: Text {
-                                    text: line;
-                                    wrap: word-wrap;
-                                    font-size: k == 0 ? Type.body : Type.label;
-                                    font-weight: k == 0 ? 700 : 400;
-                                    color: k == 0 ? M3.on-surface : M3.on-surface-variant;
-                                }
-                                if AppState.gcal-lines.length == 0: Text {
-                                    text: "Tocca un giorno: chi ha studiato, quanto e su cosa.";
+                                if AppState.gcal-sel < 0: Text {
+                                    text: "Tocca un giorno: la classifica di quel giorno.";
                                     font-size: Type.label;
                                     color: M3.on-surface-variant;
                                 }
                             }
+                        }
+                    }
+                    // classifica del giorno toccato (in qualunque vista)
+                    if has-group && AppState.day-rank-title != "": VerticalLayout {
+                        spacing: 3px;
+                        HorizontalLayout {
+                            padding-left: 4px;
+                            padding-bottom: 6px;
+                            spacing: 8px;
+                            Icon {
+                                source: Icons.flag;
+                                tint: M3.primary;
+                                width: 20px;
+                                height: 20px;
+                                y: (parent.height - self.height) / 2;
+                            }
+                            Text {
+                                text: AppState.day-rank-title;
+                                font-size: Type.body;
+                                font-weight: 700;
+                                color: M3.on-surface;
+                                horizontal-stretch: 1;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                            }
+                        }
+                        for r[ri] in AppState.day-rank: Rectangle {
+                            border-top-left-radius: ri == 0 ? 24px : 6px;
+                            border-top-right-radius: ri == 0 ? 24px : 6px;
+                            border-bottom-left-radius: ri == AppState.day-rank.length - 1 ? 24px : 6px;
+                            border-bottom-right-radius: ri == AppState.day-rank.length - 1 ? 24px : 6px;
+                            background: r.me ? M3.secondary-container : M3.surface-container;
+                            min-height: 60px;
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                padding-top: 8px;
+                                padding-bottom: 8px;
+                                spacing: 12px;
+                                Text {
+                                    text: r.pos;
+                                    font-weight: 900;
+                                    font-size: 18px;
+                                    color: r.pos == 1 ? #c79100 : r.pos == 2 ? #8d99a6 : r.pos == 3 ? #a86a3d : M3.on-surface-variant;
+                                    vertical-alignment: center;
+                                    min-width: 18px;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Avatar {
+                                        width: 36px;
+                                        photo: r.photo;
+                                        has-photo: r.has-photo;
+                                        initial: r.initial;
+                                        ring: r.color;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+                                    Text {
+                                        text: r.name;
+                                        font-size: 15px;
+                                        color: M3.on-surface;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: r.time + (r.status != "" ? " · " + r.status : "");
+                                        font-size: Type.label;
+                                        color: M3.on-surface-variant;
+                                        overflow: elide;
+                                    }
+                                }
+                                Text {
+                                    text: r.value;
+                                    font-size: 17px;
+                                    font-weight: 900;
+                                    color: M3.on-surface;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                    wrap: no-wrap;
+                                }
+                            }
+                        }
+                        if AppState.day-rank-note != "": Text {
+                            text: AppState.day-rank-note;
+                            font-size: Type.label;
+                            color: M3.on-surface-variant;
+                            wrap: word-wrap;
                         }
                     }
             }

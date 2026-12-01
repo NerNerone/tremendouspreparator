@@ -372,6 +372,9 @@ pub struct Ctrl {
     cars_model: Rc<VecModel<CarVM>>,
     /// squadra dei box di ogni sosta in corso: (membro, inizio sosta) → meccanici
     crews: BTreeMap<(String, i64), ModelRc<CrewVM>>,
+    /// monoposto in gara: posizione e velocità mandate all'interfaccia e quando (secondi Unix
+    /// con i millesimi), per correggere a poco a poco invece che a scatti
+    car_track: std::collections::HashMap<String, (f64, f64, f64)>,
     /// posti dei pit stop già calcolati: (circuito, membri, soste) → (lato, fila)
     pit_cache: Option<(PitKey, Vec<(f64, u32)>)>,
     /// foto già decodificate per l'interfaccia (hash → immagine)
@@ -948,6 +951,11 @@ impl Ctrl {
             self.crop_cancel();
             return true;
         }
+        // impostazioni della concentrazione aperte (anche senza averla attivata): si chiudono
+        if st.get_focus_open() {
+            self.focus_setup(false);
+            return true;
+        }
         match st.get_page() {
             P_QUIZ => {
                 self.open_dialog(
@@ -1274,6 +1282,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         race_view: None,
         cars_model: Rc::new(VecModel::default()),
         crews: BTreeMap::new(),
+        car_track: std::collections::HashMap::new(),
         pit_cache: None,
         photos: BTreeMap::new(),
         crop: None,
