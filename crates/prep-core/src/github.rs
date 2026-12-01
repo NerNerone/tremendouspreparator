@@ -64,6 +64,9 @@ struct RepoInfo {
     /// i dati (progressi, elenco dei gruppi con i loro codici) vanno solo in un repository privato
     #[serde(default)]
     private: bool,
+    /// GitHub Enterprise `internal` imposta `private: true` ma `visibility: "internal"`
+    #[serde(default)]
+    visibility: String,
 }
 
 /// Messaggio per un repository dei dati pubblico.
@@ -187,7 +190,9 @@ fn enc_path(p: &str) -> String {
 #[cfg(not(target_arch = "wasm32"))]
 impl GitHub {
     pub fn new(cfg: RepoConfig) -> GitHub {
+        let https_only = !(cfg!(test) && cfg.api_base.starts_with("http://127.0.0.1"));
         let agent: Agent = Agent::config_builder()
+            .https_only(https_only)
             .timeout_global(Some(Duration::from_secs(40)))
             .http_status_as_error(false)
             .user_agent("tremendouspreparator-app")
@@ -260,7 +265,8 @@ impl GitHub {
         }
         let body = Self::check(st, String::from_utf8_lossy(&b).into_owned())?;
         let info: RepoInfo = serde_json::from_str(&body).map_err(|e| GhError::Parse(e.to_string()))?;
-        if info.private {
+        let truly_private = info.private && (info.visibility.is_empty() || info.visibility == "private");
+        if truly_private {
             Ok(())
         } else {
             Err(GhError::Http(403, PUBLIC_REPO.into()))
@@ -298,6 +304,9 @@ impl GitHub {
     }
 
     pub fn blob(&self, sha: &str) -> Result<Vec<u8>, GhError> {
+        if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(GhError::Parse("sha blob non valido".into()));
+        }
         let (st, b) = self.get(&self.url(&format!("/git/blobs/{sha}")), "application/vnd.github.raw+json")?;
         if (200..300).contains(&st) {
             Ok(b)

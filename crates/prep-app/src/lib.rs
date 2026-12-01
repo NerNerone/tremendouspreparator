@@ -73,17 +73,34 @@ pub fn install_fonts(data_dir: &std::path::Path) {
 #[cfg(target_os = "android")]
 static ANDROID_APP: std::sync::OnceLock<slint::android::AndroidApp> = std::sync::OnceLock::new();
 
-/// Apre il selettore di file di sistema (MainActivity.pickContentPack): il file scelto
-/// viene copiato da Java in files/import/, dove l'app lo trova e lo importa.
 #[cfg(target_os = "android")]
-pub(crate) fn android_pick_pack() -> Result<(), String> {
+fn with_android_jni<T>(f: impl FnOnce(&mut jni::JNIEnv<'_>, &jni::objects::JObject<'_>) -> Result<T, jni::errors::Error>) -> Result<T, String> {
     let app = ANDROID_APP.get().ok_or("attività non pronta")?;
     // SAFETY: puntatori validi per tutta la vita del processo, forniti da android-activity
     let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr() as *mut jni::sys::JavaVM) }.map_err(|e| e.to_string())?;
     let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
-    let activity = unsafe { jni::objects::JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject) };
-    env.call_method(&activity, "pickContentPack", "()V", &[]).map_err(|e| e.to_string())?;
-    Ok(())
+    // with_local_frame rilascia tutti i riferimenti locali anche sul thread android_main permanentemente allegato
+    let res = env.with_local_frame(16, |env| {
+        let activity = unsafe { jni::objects::JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject) };
+        let r = f(env, &activity);
+        // non lasciare mai l'oggetto Activity nel local frame da distruggere: dimenticalo dopo l'uso
+        std::mem::forget(activity);
+        r
+    });
+    if res.is_err() {
+        let _ = env.exception_clear();
+    }
+    res.map_err(|e| e.to_string())
+}
+
+/// Apre il selettore di file di sistema (MainActivity.pickContentPack): il file scelto
+/// viene copiato da Java in files/import/, dove l'app lo trova e lo importa.
+#[cfg(target_os = "android")]
+pub(crate) fn android_pick_pack() -> Result<(), String> {
+    with_android_jni(|env, activity| {
+        env.call_method(activity, "pickContentPack", "()V", &[])?;
+        Ok(())
+    })
 }
 
 /// Selettore di un file qualsiasi (pagina «Contenuti»): Java lo copia in files/import/ come
@@ -109,21 +126,18 @@ pub(crate) fn android_save_files(files: &[(std::path::PathBuf, String, &str)]) -
 /// Chiama un metodo `void` di MainActivity, con un argomento stringa facoltativo.
 #[cfg(target_os = "android")]
 fn android_call(method: &str, arg: Option<&str>) -> Result<(), String> {
-    let app = ANDROID_APP.get().ok_or("attività non pronta")?;
-    // SAFETY: puntatori validi per tutta la vita del processo, forniti da android-activity
-    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr() as *mut jni::sys::JavaVM) }.map_err(|e| e.to_string())?;
-    let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
-    let activity = unsafe { jni::objects::JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject) };
-    match arg {
-        Some(a) => {
-            let js = env.new_string(a).map_err(|e| e.to_string())?;
-            env.call_method(&activity, method, "(Ljava/lang/String;)V", &[(&js).into()]).map_err(|e| e.to_string())?;
+    with_android_jni(|env, activity| {
+        match arg {
+            Some(a) => {
+                let js = env.new_string(a)?;
+                env.call_method(activity, method, "(Ljava/lang/String;)V", &[(&js).into()])?;
+            }
+            None => {
+                env.call_method(activity, method, "()V", &[])?;
+            }
         }
-        None => {
-            env.call_method(&activity, method, "()V", &[]).map_err(|e| e.to_string())?;
-        }
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 /// Notifica fissa della sessione di studio (Android; JSON, vedi StudyNotify.java).
@@ -162,17 +176,11 @@ pub(crate) fn bt_cmd(method: &str, arg: Option<&str>) {
 /// Manda un messaggio sul collegamento Bluetooth aperto.
 pub(crate) fn bt_send(data: &[u8]) {
     #[cfg(target_os = "android")]
-    let _ = (|| -> Result<(), String> {
-        let app = ANDROID_APP.get().ok_or("attività non pronta")?;
-        // SAFETY: puntatori validi per tutta la vita del processo, forniti da android-activity
-        let vm =
-            unsafe { jni::JavaVM::from_raw(app.vm_as_ptr() as *mut jni::sys::JavaVM) }.map_err(|e| e.to_string())?;
-        let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
-        let activity = unsafe { jni::objects::JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject) };
-        let arr = env.byte_array_from_slice(data).map_err(|e| e.to_string())?;
-        env.call_method(&activity, "btSend", "([B)V", &[(&arr).into()]).map_err(|e| e.to_string())?;
+    let _ = with_android_jni(|env, activity| {
+        let arr = env.byte_array_from_slice(data)?;
+        env.call_method(activity, "btSend", "([B)V", &[(&arr).into()])?;
         Ok(())
-    })();
+    });
     #[cfg(not(target_os = "android"))]
     let _ = data;
 }
@@ -187,8 +195,20 @@ pub extern "system" fn Java_io_github_nernerone_tremendouspreparator_BtLink_nati
     text: jni::objects::JString<'l>,
     data: jni::objects::JByteArray<'l>,
 ) {
-    let text: String = env.get_string(&text).map(|s| s.into()).unwrap_or_default();
-    let data = env.convert_byte_array(&data).unwrap_or_default();
+    let text: String = match env.get_string(&text) {
+        Ok(s) => s.into(),
+        Err(_) => {
+            let _ = env.exception_clear();
+            String::new()
+        }
+    };
+    let data = match env.convert_byte_array(&data) {
+        Ok(b) => b,
+        Err(_) => {
+            let _ = env.exception_clear();
+            Vec::new()
+        }
+    };
     let _ = slint::invoke_from_event_loop(move || app::on_bt_event(kind, text, data));
 }
 
@@ -196,23 +216,14 @@ pub extern "system" fn Java_io_github_nernerone_tremendouspreparator_BtLink_nati
 pub(crate) fn system_tones() -> Option<Vec<u32>> {
     #[cfg(target_os = "android")]
     {
-        let r = (|| -> Result<Vec<u32>, String> {
-            let app = ANDROID_APP.get().ok_or("attività non pronta")?;
-            // SAFETY: puntatori validi per tutta la vita del processo, forniti da android-activity
-            let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr() as *mut jni::sys::JavaVM) }
-                .map_err(|e| e.to_string())?;
-            let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
-            let activity = unsafe { jni::objects::JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject) };
-            let obj = env
-                .call_method(&activity, "systemTones", "()[I", &[])
-                .and_then(|v| v.l())
-                .map_err(|e| e.to_string())?;
+        let r = with_android_jni(|env, activity| {
+            let obj = env.call_method(activity, "systemTones", "()[I", &[])?.l()?;
             let arr = jni::objects::JIntArray::from(obj);
-            let n = env.get_array_length(&arr).map_err(|e| e.to_string())? as usize;
+            let n = env.get_array_length(&arr)? as usize;
             let mut buf = vec![0i32; n];
-            env.get_int_array_region(&arr, 0, &mut buf).map_err(|e| e.to_string())?;
-            Ok(buf.into_iter().map(|x| x as u32).collect())
-        })();
+            env.get_int_array_region(&arr, 0, &mut buf)?;
+            Ok(buf.into_iter().map(|x| x as u32).collect::<Vec<u32>>())
+        });
         return r.ok().filter(|v| v.len() >= 65);
     }
     #[cfg(not(target_os = "android"))]
@@ -248,23 +259,19 @@ pub(crate) fn share_text(text: &str) -> bool {
 /// Chiama un metodo di MainActivity che restituisce una stringa (argomento stringa facoltativo).
 #[cfg(target_os = "android")]
 fn android_call_str(method: &str, arg: Option<&str>) -> Result<String, String> {
-    let app = ANDROID_APP.get().ok_or("attività non pronta")?;
-    // SAFETY: puntatori validi per tutta la vita del processo, forniti da android-activity
-    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr() as *mut jni::sys::JavaVM) }.map_err(|e| e.to_string())?;
-    let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
-    let activity = unsafe { jni::objects::JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject) };
-    let obj = match arg {
-        Some(a) => {
-            let js = env.new_string(a).map_err(|e| e.to_string())?;
-            env.call_method(&activity, method, "(Ljava/lang/String;)Ljava/lang/String;", &[(&js).into()])
-        }
-        None => env.call_method(&activity, method, "()Ljava/lang/String;", &[]),
-    }
-    .and_then(|v| v.l())
-    .map_err(|e| e.to_string())?;
-    let js = jni::objects::JString::from(obj);
-    let out: String = env.get_string(&js).map_err(|e| e.to_string())?.into();
-    Ok(out)
+    with_android_jni(|env, activity| {
+        let obj = match arg {
+            Some(a) => {
+                let js = env.new_string(a)?;
+                env.call_method(activity, method, "(Ljava/lang/String;)Ljava/lang/String;", &[(&js).into()])
+            }
+            None => env.call_method(activity, method, "()Ljava/lang/String;", &[]),
+        }?
+        .l()?;
+        let js = jni::objects::JString::from(obj);
+        let out: String = env.get_string(&js)?.into();
+        Ok(out)
+    })
 }
 
 /// Modalità concentrazione (Android, `FocusService.java`). Su desktop e web non c'è; con
@@ -418,33 +425,24 @@ pub fn wasm_start() {
 /// Passa l'APK all'installatore di sistema (classe Java `Updater`).
 #[cfg(target_os = "android")]
 pub(crate) fn install_apk(path: &std::path::Path) -> Result<(), String> {
-    let app = crate::ANDROID_APP.get().ok_or("attività non pronta")?;
-    // SAFETY: puntatori validi per tutta la vita del processo, forniti da android-activity
-    let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr() as *mut jni::sys::JavaVM) }.map_err(|e| e.to_string())?;
-    let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
-    let activity = unsafe { jni::objects::JObject::from_raw(app.activity_as_ptr() as jni::sys::jobject) };
-    // le classi dell'app si caricano con il class loader dell'attività
-    let loader = env
-        .call_method(&activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])
-        .and_then(|v| v.l())
-        .map_err(|e| e.to_string())?;
-    let name = env.new_string("io.github.nernerone.tremendouspreparator.Updater").map_err(|e| e.to_string())?;
-    let class = env
-        .call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[(&name).into()])
-        .and_then(|v| v.l())
-        .map_err(|e| e.to_string())?;
-    let class = jni::objects::JClass::from(class);
-    let p = env.new_string(path.to_string_lossy()).map_err(|e| e.to_string())?;
-    let out = env
-        .call_static_method(
-            &class,
-            "install",
-            "(Landroid/app/Activity;Ljava/lang/String;)Ljava/lang/String;",
-            &[(&activity).into(), (&p).into()],
-        )
-        .and_then(|v| v.l())
-        .map_err(|e| e.to_string())?;
-    let msg: String = env.get_string(&jni::objects::JString::from(out)).map_err(|e| e.to_string())?.into();
+    let msg = with_android_jni(|env, activity| {
+        // le classi dell'app si caricano con il class loader dell'attività
+        let loader = env.call_method(activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
+        let name = env.new_string("io.github.nernerone.tremendouspreparator.Updater")?;
+        let class = env.call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[(&name).into()])?.l()?;
+        let class = jni::objects::JClass::from(class);
+        let p = env.new_string(path.to_string_lossy())?;
+        let out = env
+            .call_static_method(
+                &class,
+                "install",
+                "(Landroid/app/Activity;Ljava/lang/String;)Ljava/lang/String;",
+                &[activity.into(), (&p).into()],
+            )?
+            .l()?;
+        let msg: String = env.get_string(&jni::objects::JString::from(out))?.into();
+        Ok(msg)
+    })?;
     if msg.is_empty() {
         Ok(())
     } else {

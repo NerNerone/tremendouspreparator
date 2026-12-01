@@ -223,17 +223,40 @@ fn read_json<T: for<'de> Deserialize<'de> + Default>(p: &Path) -> T {
     fs::read_to_string(p).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
+pub fn write_atomic_private(p: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_atomic_mode(p, bytes, true)
+}
+
 fn write_atomic_mode(p: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
     if let Some(dir) = p.parent() {
         fs::create_dir_all(dir)?;
+        #[cfg(unix)]
+        if private {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+        }
+    }
+    #[cfg(all(unix, not(target_arch = "wasm32")))]
+    if private {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+        let tmp = p.with_file_name(format!(".{name}.{}.tmp", crate::p2p::random_id()));
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+        let res = f.write_all(bytes).and_then(|_| f.sync_all());
+        drop(f);
+        if let Err(e) = res {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+        if let Err(e) = std::fs::rename(&tmp, p) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+        return Ok(());
     }
     let tmp = p.with_extension("tmp");
     fs::write(&tmp, bytes)?;
-    #[cfg(unix)]
-    if private {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
-    }
     #[cfg(not(unix))]
     let _ = private;
     fs::rename(&tmp, p)
@@ -317,7 +340,7 @@ impl Store {
         let p = self
             .mirror_path(repo_path)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "percorso non valido"))?;
-        write_atomic(&p, bytes)
+        write_atomic_mode(&p, bytes, repo_path.starts_with("progress/groups/"))
     }
 
     /// Tutti i file del mirror che la sincronizzazione segue (contenuti, libri, progressi),
@@ -451,5 +474,48 @@ impl Store {
 
     pub fn read_mirror(&self, repo_path: &str) -> Option<Vec<u8>> {
         fs::read(&self.mirror_path(repo_path)?).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safe_rel_rejects_traversal_and_specials() {
+        assert!(safe_rel("content/syllabus.json"));
+        assert!(!safe_rel(""));
+        assert!(!safe_rel("/etc/passwd"));
+        assert!(!safe_rel("../secret"));
+        assert!(!safe_rel("a/./b"));
+        assert!(!safe_rel("a\\b"));
+        assert!(!safe_rel("C:foo"));
+        assert!(!safe_rel("a\0b"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_settings_and_groups_are_0600() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("tp-store-perm-{}", crate::p2p::random_id()));
+        let store = Store::open(&dir).unwrap();
+        store.save_settings(&Settings::default()).unwrap();
+        let mode = std::fs::metadata(dir.join("settings.json")).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        store.write_mirror("progress/groups/g1.json", b"{}").unwrap();
+        let gmode = std::fs::metadata(dir.join("mirror/progress/groups/g1.json"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(gmode, 0o600);
+        // No temp files left behind
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

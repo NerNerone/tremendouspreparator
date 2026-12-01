@@ -1077,7 +1077,7 @@ impl Groups {
     }
 
     pub fn save(&self, base: &Path) -> std::io::Result<()> {
-        vfs::write(&base.join(GROUPS_FILE), serde_json::to_string_pretty(self)?.as_bytes())
+        crate::store::write_atomic_private(&base.join(GROUPS_FILE), serde_json::to_string_pretty(self)?.as_bytes())
     }
 
     pub fn active(&self) -> Option<&Group> {

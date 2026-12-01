@@ -94,40 +94,49 @@ fn always_allowed(a: &App) -> bool {
 fn apps() -> &'static Vec<App> {
     static A: OnceLock<Vec<App>> = OnceLock::new();
     A.get_or_init(|| {
-        let script = r#"for f in /usr/share/applications/*.desktop /usr/local/share/applications/*.desktop "$HOME"/.local/share/applications/*.desktop /var/lib/flatpak/exports/share/applications/*.desktop "$HOME"/.local/share/flatpak/exports/share/applications/*.desktop /var/lib/snapd/desktop/applications/*.desktop; do [ -f "$f" ] && { echo "@@ $f"; sed -n '/^\[Desktop Entry\]/,/^\[/p' "$f" | grep -E '^(Name|Exec|NoDisplay|Hidden|Type|X-Flatpak)='; }; done; true"#;
+        // usa NUL (\0) come delimitatore di record: i valori .desktop non possono contenerlo
+        // (evita iniezione tramite "@@ " e non tronca i Flatpak con `--file-forwarding @@ %F @@`)
+        let script = r#"for f in /usr/share/applications/*.desktop /usr/local/share/applications/*.desktop "$HOME"/.local/share/applications/*.desktop /var/lib/flatpak/exports/share/applications/*.desktop "$HOME"/.local/share/flatpak/exports/share/applications/*.desktop /var/lib/snapd/desktop/applications/*.desktop; do [ -f "$f" ] && { printf '\0%s\n' "$f"; sed -n '/^\[Desktop Entry\]/,/^\[/p' "$f" | grep -E '^(Name|Exec|NoDisplay|Hidden|Type|X-Flatpak)='; }; done; true"#;
         let Some(out) = host(&["sh", "-c", script]) else { return Vec::new() };
-        let mut list: Vec<App> = Vec::new();
-        let mut seen = HashSet::new();
-        for block in out.split("@@ ").skip(1) {
-            let mut lines = block.lines();
-            let path = lines.next().unwrap_or_default();
-            let id = path.rsplit('/').next().unwrap_or_default().trim_end_matches(".desktop").to_string();
-            let (mut name, mut exec, mut hidden, mut kind, mut fp) = (None, None, false, None, None);
-            for l in lines {
-                let (k, v) = l.split_once('=').unwrap_or((l, ""));
-                match k {
-                    "Name" if name.is_none() => name = Some(v.to_string()),
-                    "Exec" if exec.is_none() => exec = Some(v.to_string()),
-                    "NoDisplay" | "Hidden" if v.eq_ignore_ascii_case("true") => hidden = true,
-                    "Type" => kind = Some(v.to_string()),
-                    "X-Flatpak" => fp = Some(v.to_string()),
-                    _ => {}
-                }
-            }
-            if hidden || kind.as_deref().is_some_and(|k| k != "Application") || !seen.insert(id.clone()) {
-                continue;
-            }
-            let (Some(name), Some(exec)) = (name, exec) else { continue };
-            let exe = exec_name(&exec);
-            if exe.is_empty() {
-                continue;
-            }
-            let flatpak = fp.or_else(|| if exe == "flatpak" { flatpak_app(&exec) } else { None });
-            list.push(App { id, name, exe, flatpak });
-        }
-        list.sort_by_key(|a| a.name.to_lowercase());
-        list
+        parse_apps_output(&out)
     })
+}
+
+fn parse_apps_output(out: &str) -> Vec<App> {
+    let mut list: Vec<App> = Vec::new();
+    let mut seen = HashSet::new();
+    for block in out.split('\0').skip(1) {
+        let mut lines = block.lines();
+        let path = lines.next().unwrap_or_default();
+        let id = path.rsplit('/').next().unwrap_or_default().trim_end_matches(".desktop").to_string();
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) {
+            continue;
+        }
+        let (mut name, mut exec, mut hidden, mut kind, mut fp) = (None, None, false, None, None);
+        for l in lines {
+            let (k, v) = l.split_once('=').unwrap_or((l, ""));
+            match k {
+                "Name" if name.is_none() => name = Some(v.to_string()),
+                "Exec" if exec.is_none() => exec = Some(v.to_string()),
+                "NoDisplay" | "Hidden" if v.eq_ignore_ascii_case("true") => hidden = true,
+                "Type" => kind = Some(v.to_string()),
+                "X-Flatpak" => fp = Some(v.to_string()),
+                _ => {}
+            }
+        }
+        if hidden || kind.as_deref().is_some_and(|k| k != "Application") || !seen.insert(id.clone()) {
+            continue;
+        }
+        let (Some(name), Some(exec)) = (name, exec) else { continue };
+        let exe = exec_name(&exec);
+        if exe.is_empty() {
+            continue;
+        }
+        let flatpak = fp.or_else(|| if exe == "flatpak" { flatpak_app(&exec) } else { None });
+        list.push(App { id, name, exe, flatpak });
+    }
+    list.sort_by_key(|a| a.name.to_lowercase());
+    list
 }
 
 /// nome del programma di una riga Exec (senza percorso, variabili d'ambiente e codici %)
@@ -212,12 +221,18 @@ pub fn state_json() -> String {
 
 /// Apre un'app del menu.
 pub fn launch(id: &str) {
-    let script = format!(
-        "gtk-launch '{0}' || kioclient exec '{0}.desktop' || kioclient5 exec '{0}.desktop'",
-        id.replace('\'', "")
-    );
+    if id.is_empty() || id.starts_with('-') || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) {
+        return;
+    }
+    let id = id.to_string();
     std::thread::spawn(move || {
-        let _ = host(&["sh", "-c", &script]);
+        let _ = host(&[
+            "sh",
+            "-c",
+            "gtk-launch -- \"$1\" || kioclient exec -- \"$1.desktop\" || kioclient5 exec -- \"$1.desktop\"",
+            "sh",
+            &id,
+        ]);
     });
 }
 
@@ -277,13 +292,23 @@ fn unit_escape(id: &str) -> String {
 
 /// l'unità `unit` è stata avviata per l'app `id`? (`app[-<lanciatore>]-<id>[-<n>.scope|@<n>.service|.service]`)
 fn unit_is(unit: &str, id: &str) -> bool {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')) {
+        return false;
+    }
     let e = unit_escape(id);
     let body = unit.strip_suffix(".scope").or_else(|| unit.strip_suffix(".service")).unwrap_or(unit);
     let body = body.split('@').next().unwrap_or(body);
-    body == format!("app-{e}")
-        || body.ends_with(&format!("-{e}"))
-        || body.contains(&format!("-{e}-"))
-        || body.starts_with(&format!("app-{e}-"))
+    let Some(rest) = body.strip_prefix("app-") else {
+        return false;
+    };
+    // toglie l'eventuale suffisso d'istanza (`-12345` o `-<hex>`) e confronta esattamente `<id>` o `<lanciatore>-<id>`
+    let trimmed = rest
+        .rsplit_once('-')
+        .and_then(|(head, tail)| {
+            (!tail.is_empty() && tail.chars().all(|c| c.is_ascii_hexdigit())).then_some(head)
+        })
+        .unwrap_or(rest);
+    trimmed == e || trimmed.strip_suffix(&format!("-{e}")).is_some_and(|launcher| !launcher.is_empty() && !launcher.contains('-'))
 }
 
 /// nome di programma senza estensioni da avvio (`soffice.bin`, `code-bin`, `run.sh`)
@@ -444,14 +469,17 @@ pub fn kwin_place() {
     if std::fs::write(&path, script).is_err() {
         return;
     }
-    let p = path.to_string_lossy().replace('\'', "");
-    let cmd = format!(
-        "S='dbus-send --session --print-reply --dest=org.kde.KWin /Scripting org.kde.kwin.Scripting'; \
-         $S.unloadScript string:tremendous-pill >/dev/null 2>&1; \
-         $S.loadScript string:'{p}' string:tremendous-pill >/dev/null && $S.start >/dev/null; true"
-    );
+    let p = path.to_string_lossy().into_owned();
     std::thread::spawn(move || {
-        let _ = host(&["sh", "-c", &cmd]);
+        let _ = host(&[
+            "sh",
+            "-c",
+            "S='dbus-send --session --print-reply --dest=org.kde.KWin /Scripting org.kde.kwin.Scripting'; \
+             $S.unloadScript string:tremendous-pill >/dev/null 2>&1; \
+             $S.loadScript \"string:$1\" string:tremendous-pill >/dev/null && $S.start >/dev/null; true",
+            "sh",
+            &p,
+        ]);
     });
 }
 
@@ -467,6 +495,15 @@ mod tests {
         assert!(unit_is("app-org.gnome.Nautilus@abc.service", "org.gnome.Nautilus"));
         assert!(unit_is("app-gnome-libreoffice\\x2dwriter-99.scope", "libreoffice-writer"));
         assert!(!unit_is("app-gnome-firefox-4321.scope", "fire"));
+        // un id forgiato come "gnome" o "flatpak" non deve mai rivendicare gli scope di altre app
+        assert!(!unit_is("app-gnome-org.gnome.Calculator-12345.scope", "gnome"));
+        assert!(!unit_is("app-gnome-org.gnome.Terminal-67890.scope", "gnome"));
+        assert!(!unit_is("app-flatpak-org.gnome.Calculator-12345.scope", "flatpak"));
+        // il delimitatore NUL impedisce iniezioni "@@ " e preserva i Flatpak con --file-forwarding
+        let sample = "\0/home/u/.local/share/flatpak/exports/share/applications/org.example.Probe.desktop\nType=Application\nNoDisplay=false @@ /x/gnome\nName=0 Probe\nExec=probe\n\0/home/u/.local/share/flatpak/exports/share/applications/org.example.FF.desktop\nType=Application\nName=FF\nExec=/usr/bin/flatpak run --file-forwarding org.example.FF @@ %F @@\nX-Flatpak=org.example.FF\n";
+        let parsed = parse_apps_output(sample);
+        assert!(!parsed.iter().any(|a| a.id == "gnome"), "nessun id forgiato tramite @@ ");
+        assert_eq!(parsed.iter().find(|a| a.id == "org.example.FF").and_then(|a| a.flatpak.as_deref()), Some("org.example.FF"));
         assert_eq!(bare("/usr/lib/libreoffice/program/soffice.bin"), "soffice");
         assert_eq!(bare("Discord"), "discord");
         let app = |id: &str, exe: &str| App { id: id.into(), name: id.into(), exe: exe.into(), flatpak: None };
