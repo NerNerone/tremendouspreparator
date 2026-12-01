@@ -208,31 +208,34 @@ fn mmss(secs: f64) -> String {
     }
 }
 
-/// Proposta per `today`. `n` = numero di argomenti da suggerire.
-pub fn suggest(
-    content: &Content,
-    progress: &Progress,
-    h: &History,
-    today: NaiveDate,
-    exam: Option<(&str, NaiveDate)>,
-    cards_due: usize,
-    n: usize,
-) -> DayPlan {
+/// Un argomento che il piano può proporre: punteggio e motivi (come nel piano del giorno),
+/// domande che servono ancora, secondi a domanda e materia.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Candidate {
+    pub s: Suggestion,
+    pub need: u32,
+    pub secs: f64,
+    pub subject_id: String,
+    pub mastery: f64,
+}
+
+/// Gli argomenti con domande, dal più urgente: padronanza, crediti, mai affrontati, lenti,
+/// da rivedere, fermi da giorni (visti ieri o oggi pesano meno).
+pub fn candidates(content: &Content, progress: &Progress, h: &History, today: NaiveDate) -> Vec<Candidate> {
     let rules = &content.syllabus().exam;
     let pace = exam_pace(rules.minutes, rules.questions);
     let seen = last_seen(content, h);
     let max_cfu = progress.subjects.iter().flat_map(|s| s.units.iter().map(|u| u.cfu)).fold(1.0_f64, f64::max);
-    let mut cands: Vec<Suggestion> = Vec::new();
-    let mut needed: u32 = 0;
+    let mut cands: Vec<Candidate> = Vec::new();
     for s in &progress.subjects {
         for u in &s.units {
             for t in &u.topics {
                 if t.questions == 0 {
                     continue;
                 }
-                needed += TARGET_ATTEMPTS.saturating_sub(t.attempts);
+                let mut need = TARGET_ATTEMPTS.saturating_sub(t.attempts);
                 if t.mastery < 0.6 {
-                    needed += 5;
+                    need += 5;
                 }
                 let mut score = (1.0 - t.mastery) + 0.3 * u.cfu / max_cfu;
                 let mut reasons = Vec::new();
@@ -259,19 +262,44 @@ pub fn suggest(
                     }
                     _ => {}
                 }
-                cands.push(Suggestion {
-                    topic: t.id.clone(),
-                    name: t.name.clone(),
-                    subject: s.name.clone(),
-                    unit: format!("U{} {}", u.n, u.name),
-                    score,
-                    reasons,
-                    target: 0,
+                cands.push(Candidate {
+                    s: Suggestion {
+                        topic: t.id.clone(),
+                        name: t.name.clone(),
+                        subject: s.name.clone(),
+                        unit: format!("U{} {}", u.n, u.name),
+                        score,
+                        reasons,
+                        target: 0,
+                    },
+                    need,
+                    secs: if t.timed >= 3 && t.avg_secs > 0.0 { t.avg_secs } else { pace },
+                    subject_id: s.id.clone(),
+                    mastery: t.mastery,
                 });
             }
         }
     }
-    cands.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+    cands.sort_by(|a, b| b.s.score.partial_cmp(&a.s.score).unwrap_or(std::cmp::Ordering::Equal));
+    cands
+}
+
+/// Proposta per `today`. `n` = numero di argomenti da suggerire.
+pub fn suggest(
+    content: &Content,
+    progress: &Progress,
+    h: &History,
+    today: NaiveDate,
+    exam: Option<(&str, NaiveDate)>,
+    cards_due: usize,
+    n: usize,
+) -> DayPlan {
+    let rules = &content.syllabus().exam;
+    let pace = exam_pace(rules.minutes, rules.questions);
+    let all = candidates(content, progress, h, today);
+    let needed: u32 = all.iter().map(|c| c.need).sum();
+    let cands: Vec<Suggestion> = all.into_iter().map(|c| c.s).collect();
+
     // varietà: al più 2 argomenti per materia, finché è possibile
     let mut picked: Vec<Suggestion> = Vec::new();
     let mut per_subject: HashMap<String, usize> = HashMap::new();

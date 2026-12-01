@@ -23,6 +23,7 @@ pub mod plan;
 pub mod progress;
 pub mod quality;
 pub mod reminder;
+pub mod schedule;
 pub mod score;
 pub mod select;
 pub mod session;

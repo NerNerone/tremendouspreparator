@@ -313,6 +313,85 @@ fn main() {
                 std::process::exit(2);
             }
         }
+        "plan" => {
+            // piano in vigore (progress/plan/) e, con --propose, la proposta dell'app in JSON: l'AI
+            // parte da qui, conserva le modifiche a mano e scrive una versione nuova
+            use prep_core::schedule::{propose, Inputs, Schedule};
+            let sessions = load_sessions(&root);
+            let assessment: Option<Assessment> = fs::read_to_string(root.join("progress/assessment.json"))
+                .ok()
+                .and_then(|t| serde_json::from_str(&t).ok());
+            let h = build_history(&sessions);
+            let p = compute(&content, &h, assessment.as_ref());
+            let now = chrono::Utc::now();
+            let today = chrono::Local::now().date_naive();
+            let current = Schedule::latest_in(&root.join(prep_core::schedule::PLAN_DIR), &content, now);
+            if args.iter().any(|a| a == "--propose") {
+                let exams: Vec<(String, chrono::NaiveDate)> = content
+                    .syllabus()
+                    .exam
+                    .dates
+                    .iter()
+                    .filter_map(|d| {
+                        chrono::NaiveDate::parse_from_str(&d.date, "%Y-%m-%d").ok().map(|x| (d.label.clone(), x))
+                    })
+                    .collect();
+                let set = current.as_ref().map(|c| c.week_minutes).unwrap_or([0; 7]);
+                let s = propose(&Inputs {
+                    content: &content,
+                    progress: &p,
+                    history: &h,
+                    today,
+                    exams,
+                    minutes: set,
+                    sim_days: current.as_ref().map(|c| c.sim_days).unwrap_or(3),
+                    variant: 0,
+                });
+                println!("{}", serde_json::to_string_pretty(&s).unwrap_or_default());
+                return;
+            }
+            match current {
+                None => println!(
+                    "Nessun piano in {} (prep -- plan --propose per la proposta dell'app).",
+                    prep_core::schedule::PLAN_DIR
+                ),
+                Some(s) => {
+                    println!("Piano di «{}» del {}: {}", s.by, s.updated_at.to_rfc3339(), s.title);
+                    if !s.why.is_empty() {
+                        println!("{}", s.why);
+                    }
+                    println!("minuti per giorno (lun..dom, 0 = dallo storico): {:?} · simulazioni: {} giorni · ridistribuzione automatica: {}", s.week_minutes, s.sim_days, if s.auto { "sì" } else { "no" });
+                    for (d, day) in s.days.range(prep_core::schedule::day_key(today)..) {
+                        let items: Vec<String> = day
+                            .topics
+                            .iter()
+                            .map(|i| {
+                                format!(
+                                    "{} {} dom.",
+                                    content.topic(&i.topic).map(|t| t.name.as_str()).unwrap_or(&i.topic),
+                                    i.questions
+                                )
+                            })
+                            .collect();
+                        let tag = if day.sim {
+                            " [simulazione]"
+                        } else if day.rest {
+                            " [riposo]"
+                        } else {
+                            ""
+                        };
+                        println!(
+                            "{d}{tag}: {}{}",
+                            items.join(" · "),
+                            if day.review > 0 { format!(" · ripasso {}", day.review) } else { String::new() }
+                        );
+                    }
+                    for m in &s.milestones {
+                        println!("traguardo: {} (entro {})", m.text, m.by);
+                    }
+                }
+            }
+        }
         "feedback" => {
             // feedback ancora senza risposta (o tutti con --all)
             let all = args.iter().any(|a| a == "--all");
