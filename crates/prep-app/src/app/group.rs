@@ -526,8 +526,23 @@ impl Ctrl {
         let mine = self.session_start;
         let i_yield = since > 0 && (mine > since || (mine == since && self.device_id() > dev));
         if i_yield {
+            // il tratto studiato qui insieme all'altro dispositivo conta una volta sola: lo tiene
+            // la sessione partita prima, qui si toglie (tempo e punti)
+            if self.study_state == State::Studying && since > 0 {
+                self.study_flush(now);
+                let from = mine.max(since).min(now);
+                let mult = self.score_now(now).mult;
+                if now > from {
+                    self.study_log.sub_span(from, now, mult, &Local);
+                    let _ = self.study_log.save(&self.store.base);
+                }
+            }
             self.study_set(State::Idle);
-            self.toast("La sessione di studio è già aperta su un altro tuo dispositivo: continua lì");
+            self.toast("La sessione è già aperta su un altro tuo dispositivo: ti accodi a quella (il tempo in comune conta una volta)");
+            // con la concentrazione attiva là: subito la proposta di unirsi (stessa fine)
+            if !self.focus_on && self.twin_focus_until(now).is_some() {
+                self.focus_join();
+            }
         }
     }
 

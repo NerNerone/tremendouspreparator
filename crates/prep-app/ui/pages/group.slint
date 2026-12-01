@@ -1449,9 +1449,18 @@ component FocusSheet inherits Rectangle {
                     }
                 }
             }
+            // sessione aperta su un altro proprio dispositivo: qui non si scende in pista; ci si
+            // può solo unire alla sua concentrazione (banner in cima), se è attiva
+            if AppState.study-elsewhere && AppState.focus-join-label == "": Text {
+                text: "Sei già in pista con un altro tuo dispositivo: qui ti puoi solo unire alla sua concentrazione, quando è attiva.";
+                font-size: Type.label;
+                color: M3.on-surface-variant;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+            }
             M3Button {
-                text: AppState.focus-confirm ? AppState.focus-confirm-text : "Scendi in pista con la concentrazione";
-                enabled: AppState.focus-usage-ok && AppState.focus-overlay-ok;
+                text: AppState.focus-confirm ? AppState.focus-confirm-text : AppState.study-elsewhere ? "Unisciti alla concentrazione" : "Scendi in pista con la concentrazione";
+                enabled: AppState.focus-usage-ok && AppState.focus-overlay-ok && (!AppState.study-elsewhere || AppState.focus-join-label != "");
                 clicked => {
                     AppState.focus-start();
                 }

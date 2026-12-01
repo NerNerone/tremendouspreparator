@@ -305,7 +305,20 @@ pub fn install_and_restart(bundle: &Path) -> Result<bool, String> {
     if let Err(e) = host(&args) {
         // stesso commit già installato (aggiornamento ripetuto): non è un errore
         if !e.contains("already installed") {
-            return Err(install_error(&e, user));
+            let refused = e.contains("not allowed") || e.contains("Not authorized") || e.contains("authentication");
+            if user || !refused {
+                return Err(install_error(&e, user));
+            }
+            // installazione di sistema rifiutata (dalla sandbox polkit spesso non può chiedere la
+            // password): l'aggiornamento va nell'installazione dell'utente, che non la chiede e che
+            // `flatpak run` preferisce; da lì in poi gli aggiornamenti vanno sempre lì. Il runtime,
+            // se manca, arriva da Flathub (il bundle porta --runtime-repo)
+            let retry = ["flatpak", "install", "--user", "-y", "--noninteractive", "--bundle", &path];
+            if let Err(e2) = host(&retry) {
+                if !e2.contains("already installed") {
+                    return Err(install_error(&e2, true));
+                }
+            }
         }
     }
     // riavvio: la nuova versione parte un attimo dopo che questa si è chiusa

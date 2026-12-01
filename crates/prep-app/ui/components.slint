@@ -1260,7 +1260,7 @@ export component FabMenu inherits Rectangle {
                 }
             }
         }
-        if AppState.fab-open && root.race && AppState.focus-available && !AppState.focus-active: HorizontalLayout {
+        if AppState.fab-open && root.race && AppState.focus-available && !AppState.focus-active && !AppState.study-elsewhere: HorizontalLayout {
             alignment: end;
             FabMenuItem {
                 icon: Icons.focus;
@@ -1272,7 +1272,7 @@ export component FabMenu inherits Rectangle {
                 }
             }
         }
-        if AppState.fab-open && root.race && AppState.focus-available && !AppState.focus-active: HorizontalLayout {
+        if AppState.fab-open && root.race && AppState.focus-available && !AppState.focus-active && !AppState.study-elsewhere: HorizontalLayout {
             alignment: end;
             FabMenuItem {
                 icon: Icons.tune;
@@ -1321,7 +1321,7 @@ export component FabMenu inherits Rectangle {
             }
         }
         // concentrazione: solo dove c'è (Android e computer Linux; nella web app non c'è)
-        if AppState.fab-open && !root.race && AppState.focus-available: HorizontalLayout {
+        if AppState.fab-open && !root.race && AppState.focus-available && !AppState.study-elsewhere: HorizontalLayout {
             alignment: end;
             FabMenuItem {
                 icon: Icons.focus;

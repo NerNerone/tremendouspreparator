@@ -459,6 +459,18 @@ impl Ctrl {
     }
 
     pub(super) fn focus_start(&mut self) {
+        // un altro proprio dispositivo è già in pista: qui non parte niente di nuovo, ci si unisce
+        // alla sua concentrazione (stessa fine) se è attiva
+        if self.twin_active(Self::now_secs()) && self.study_state == prep_core::group::State::Idle {
+            match (self.focus_join_until, self.twin_focus_until(Self::now_secs())) {
+                (Some(_), _) => {}
+                (None, Some(u)) => self.focus_join_until = Some(u * 1000),
+                (None, None) => {
+                    self.toast("Sei già in pista con un altro tuo dispositivo: qui ti puoi solo unire alla sua concentrazione, quando è attiva");
+                    return;
+                }
+            }
+        }
         let j: serde_json::Value =
             crate::focus::state().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         if !j["usage"].as_bool().unwrap_or(false) || !j["overlay"].as_bool().unwrap_or(false) {

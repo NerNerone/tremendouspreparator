@@ -1948,6 +1948,33 @@ impl StudyLog {
         }
     }
 
+    /// Toglie il tratto `start..end` già registrato (tempo e punti con moltiplicatore `mult`),
+    /// diviso alle mezzanotti come [`StudyLog::add_span`]: serve quando due propri dispositivi
+    /// hanno studiato insieme per un momento e quello partito dopo cede (una sola sessione conta).
+    pub fn sub_span<Tz: TimeZone>(&mut self, start: i64, end: i64, mult: f64, tz: &Tz) {
+        let mut cur = start;
+        while cur < end {
+            let day = Clock::new(cur, tz).today;
+            let next = midnight(tz, day + Duration::days(1));
+            let stop = if next > cur { end.min(next) } else { end };
+            let key = day.format("%Y-%m-%d").to_string();
+            let secs = (stop - cur) as u64;
+            if let Some(v) = self.days.get_mut(&key) {
+                *v = v.saturating_sub(secs);
+            }
+            if let Some(p) = self.pts.get_mut(&key) {
+                *p = (*p - secs as f64 * mult).max(0.0);
+            }
+            if let Some(m) = self.what.get_mut(&key) {
+                // dall'attività più lunga del giorno (dove è finito il tratto in corso)
+                if let Some((_, v)) = m.iter_mut().max_by_key(|(_, v)| **v) {
+                    *v = v.saturating_sub(secs);
+                }
+            }
+            cur = stop;
+        }
+    }
+
     /// Punti di oggi, della settimana, del mese e in tutto (al giorno `day`).
     pub fn points(&self, day: NaiveDate) -> [f64; 4] {
         let get = |d: NaiveDate| self.pts.get(&d.format("%Y-%m-%d").to_string()).copied().unwrap_or(0.0);
@@ -3045,6 +3072,25 @@ mod tests {
         assert!(!on);
         assert_eq!(c.today, 60);
         assert_eq!(c.state, State::Idle);
+    }
+
+    #[test]
+    fn overlap_of_own_devices_is_removed_from_the_one_that_yields() {
+        let tz = chrono::FixedOffset::east_opt(3600).unwrap();
+        let mut log = StudyLog::default();
+        let t0 = 1_800_000_000;
+        // studio da t0 per 10 minuti a ×2; l'altro dispositivo era partito prima: cedono gli
+        // ultimi 4 minuti
+        log.add_span(t0, t0 + 600, "Quiz", &tz);
+        log.add_points(t0, t0 + 600, 2.0, &tz);
+        log.sub_span(t0 + 360, t0 + 600, 2.0, &tz);
+        let day = Clock::new(t0, &tz).today;
+        assert_eq!(log.day(day), 360);
+        assert!((log.points(day)[0] - 720.0).abs() < 1e-6);
+        // mai sotto zero
+        log.sub_span(t0, t0 + 10_000, 2.0, &tz);
+        assert_eq!(log.day(day), 0);
+        assert!(log.points(day)[0] >= 0.0);
     }
 
     #[test]

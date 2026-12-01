@@ -5,6 +5,8 @@ l'aggiornamento che lo porta.
 
 ## 1 dicembre 2026
 
+- Più dispositivi tuoi in pista: chi è già in pista resta l'unica sessione. Sull'altro non si scende in pista né si avvia una concentrazione propria: ci si unisce a quella della sessione madre (stesso +0,1 e stessa fine del blocco). Se per un problema di collegamento parte comunque, appena si vedono la sessione partita dopo si chiude, il tempo in comune conta una volta sola e si propone subito di unirsi alla concentrazione.
+- Flatpak installato per tutto il sistema: se l'aggiornamento non può chiedere la password («not allowed for user») si installa per il tuo utente, senza password; da lì gli aggiornamenti vanno sempre lì.
 - Versione 0.2.1. Android: l'aggiornamento automatico delle beta non partiva più («versione non più recente di quella installata»); con il numero di versione nuovo l'app installata si aggiorna da sola, senza scaricare niente a mano.
 - Concentrazione più seria sul computer: se chiudi l'app a forza si riapre da sola, e dopo un riavvio riparte all'accesso finché il blocco non è scaduto (l'avvio automatico c'è solo durante un blocco).
 - Concentrazione: «Al pit stop le altre app sono libere» (attivo di default, la scelta resta) su telefono e computer: ai box usi tutto, in pista torna il blocco. Durata fino a 12 ore, con il cursore «Altro» e i pulsanti − e + per regolarla.
