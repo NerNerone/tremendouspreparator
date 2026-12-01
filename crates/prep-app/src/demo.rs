@@ -136,6 +136,16 @@ pub fn maybe_run(ui: &AppWindow) {
                 "nonews" => st.set_news_visible(false),
                 "side" => st.set_side_page(arg.parse().unwrap_or(-1)),
                 "sidestudy" => st.invoke_side_study_open(),
+                "gplay" => {
+                    // ▶ del primo obiettivo del piano (o dell'argomento dato)
+                    let t = if arg.is_empty() {
+                        slint::Model::row_data(&st.get_goals(), 0).map(|g| g.topic.to_string()).unwrap_or_default()
+                    } else {
+                        arg.to_string()
+                    };
+                    st.invoke_goals_play(t.into(), false);
+                    st.set_gp_open(true);
+                }
                 "offerbranch" => {
                     st.set_offer_branch_name("semestre-aperto".into());
                     st.set_offer_branch(true);

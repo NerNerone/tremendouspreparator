@@ -461,6 +461,13 @@ export struct ToolItemVM {
     last: bool,
 }
 
+// foglio «Come vuoi studiarlo?» degli obiettivi: una sezione di un libro sull'argomento
+export struct GpBookVM {
+    title: string,
+    sub: string,
+    best: bool,
+}
+
 export struct GoalVM {
     topic: string,
     name: string,
@@ -489,7 +496,7 @@ export global AppState {
     in-out property <float> split-frac: 0.42;
     in-out property <bool> split-closed;
     // schermo largo, durante un quiz o le flashcard: riquadro accanto con il materiale della
-    // materia (-1 chiuso, 0 elenco, 9 libro, 12 strumento); `wide-window` lo dice al codice
+    // materia (-1 chiuso, 0 elenco, 9 libro, 12 strumento); `wide-window`: finestra da 840 px
     in-out property <int> side-study: -1;
     in-out property <bool> wide-window;
     in property <string> side-subject;
@@ -1164,6 +1171,18 @@ export global AppState {
     callback goals-review(string);
     callback goals-add(string);
     callback goals-remove(int);
+    // ▶ di un obiettivo (o di un ripasso): prepara il foglio con libri e quiz dell'argomento
+    callback goals-play(string, bool);
+    callback gp-read(int);
+    in-out property <bool> gp-open;
+    in property <string> gp-topic;
+    in property <string> gp-name;
+    in property <string> gp-sub;
+    in property <int> gp-sn: -1;
+    in property <bool> gp-review;
+    in property <string> gp-quiz-sub;
+    in property <int> gp-cards;
+    in property <[GpBookVM]> gp-books;
     callback goals-pick-subject(string);
     callback open-settings();
     callback open-feedback();

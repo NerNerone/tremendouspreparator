@@ -3,8 +3,8 @@
 use crate::periodic;
 use crate::{
     AppState, AppWindow, BlockVM, BookVM, BtDevVM, CarVM, CrewVM, ExamDateVM, ExamSectionVM, ExamVM, FeedbackVM,
-    FlagVM, FocusAppVM, GoalVM, GroupVM, NavCellVM, NavRowVM, NewsVM, OfferVM, OptionVM, PeerVM, QzOptVM, RankVM,
-    RemVM, ResultItemVM, SimRowVM, SubjectVM, SwatchVM, TocVM, ToolVM, TopicVM, UnitVM,
+    FlagVM, FocusAppVM, GoalVM, GpBookVM, GroupVM, NavCellVM, NavRowVM, NewsVM, OfferVM, OptionVM, PeerVM, QzOptVM,
+    RankVM, RemVM, ResultItemVM, SimRowVM, SubjectVM, SwatchVM, TocVM, ToolVM, TopicVM, UnitVM,
 };
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 use prep_core::answer::{is_correct, Given};
@@ -309,6 +309,8 @@ pub struct Ctrl {
     pending_flags: BTreeMap<String, bool>,
     dialog: Option<Dialog>,
     reader: Option<Reader>,
+    /// foglio «Come vuoi studiarlo?» degli obiettivi: i rimandi dei libri mostrati
+    gp_refs: Vec<BookRef>,
     fb_item: Option<String>,
     last_save: Instant,
     syncing: bool,
@@ -1194,6 +1196,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         pending_flags: BTreeMap::new(),
         dialog: None,
         reader: None,
+        gp_refs: Vec::new(),
         fb_item: None,
         last_save: Instant::now(),
         syncing: false,
@@ -1512,6 +1515,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_card_toggle_unsure(|| with_ctrl(|c| c.card_toggle_unsure()));
     st.on_flag_toggle(|id| with_ctrl(|c| c.toggle_flag(&id, true)));
     st.on_side_study_open(|| with_ctrl(|c| c.side_study_open()));
+    st.on_goals_play(|t, review| with_ctrl(|c| c.goals_play(t.to_string(), review)));
+    st.on_gp_read(|i| with_ctrl(|c| c.gp_read(i)));
     st.on_open_ref_quiz(|| {
         with_ctrl(|c| {
             let r = c.current_question_ref();

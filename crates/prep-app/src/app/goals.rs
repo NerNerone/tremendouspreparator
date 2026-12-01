@@ -355,6 +355,64 @@ impl Ctrl {
         self.write_reminder();
     }
 
+    /// ▶ di un obiettivo (o di un ripasso): prepara il foglio «Come vuoi studiarlo?» con le
+    /// sezioni dei libri sull'argomento. Senza libri l'elenco resta vuoto e si va ai quiz.
+    pub(super) fn goals_play(&mut self, topic: String, review: bool) {
+        let refs = self.topic_refs(&topic);
+        let books: Vec<GpBookVM> = refs
+            .iter()
+            .enumerate()
+            .map(|(i, (_, r))| {
+                let e = &r.entries[r.pos];
+                let title = if e.section.title == "Inizio" { e.chapter.clone() } else { e.section.title.clone() };
+                let page = e.section.page.map(|p| format!(" · p. {p}")).unwrap_or_default();
+                GpBookVM { title: ss(title), sub: ss(format!("{}{page}", r.title)), best: i == 0 && refs.len() > 1 }
+            })
+            .collect();
+        self.gp_refs = refs.into_iter().map(|(r, _)| r).collect();
+        let name = self.content.topic(&topic).map(|t| t.name.clone()).unwrap_or_else(|| topic.clone());
+        let subject = self.content.subject_of_topic(&topic).map(|s| s.name.clone()).unwrap_or_default();
+        let today = Local::now().date_naive();
+        let done = prep_core::plan::done_on(&self.content, &self.history, today).get(&topic).copied().unwrap_or(0);
+        let target = self
+            .today_goals()
+            .and_then(|g| g.topics.iter().position(|t| *t == topic).map(|i| g.targets[i]))
+            .unwrap_or(0);
+        let (sub, quiz_sub) = if review {
+            (format!("{subject} · da ripassare"), "Domande scelte con la ripetizione distanziata".to_string())
+        } else if target > 0 {
+            let left = target.saturating_sub(done);
+            (
+                format!("{subject} · {} di {target} domande fatte oggi", done.min(target)),
+                if left > 0 {
+                    format!("{left} domande che mancano all'obiettivo")
+                } else {
+                    "Obiettivo già raggiunto: altre domande per allenarti".to_string()
+                },
+            )
+        } else {
+            (subject, "Domande sull'argomento".to_string())
+        };
+        let cards = self.content.cards.iter().filter(|c| c.topic == topic).count();
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_gp_topic(ss(&topic));
+        st.set_gp_name(ss(name));
+        st.set_gp_sub(ss(sub));
+        st.set_gp_sn(self.subject_n(&topic));
+        st.set_gp_review(review);
+        st.set_gp_quiz_sub(ss(quiz_sub));
+        st.set_gp_cards(cards as i32);
+        st.set_gp_books(model(books));
+    }
+
+    /// Dal foglio: la sezione `i` del libro (accanto al quiz se è appena partito su schermo largo).
+    pub(super) fn gp_read(&mut self, i: i32) {
+        let r = self.gp_refs.get(i.max(0) as usize).cloned();
+        self.ui().global::<AppState>().set_gp_open(false);
+        self.open_ref(r);
+    }
+
     pub(super) fn goals_toggle(&mut self, i: i32) {
         if let Some(x) = self.plan_sel.get_mut(i as usize) {
             *x = !*x;

@@ -137,22 +137,51 @@ impl Ctrl {
         self.set_page(P_READER);
     }
 
+    /// Lettore del libro del rimando, già sulla sezione (o all'inizio del capitolo).
+    pub(super) fn reader_at(&self, r: &BookRef) -> Option<Reader> {
+        let mut reader = self.build_reader(&r.book)?;
+        let in_file: Vec<usize> =
+            reader.entries.iter().enumerate().filter(|(_, e)| e.file == r.file).map(|(i, _)| i).collect();
+        let &first = in_file.first()?;
+        let secs: Vec<Section> = in_file.iter().map(|&i| reader.entries[i].section.clone()).collect();
+        reader.pos = markdown::find_section(&secs, &r.section, r.page).map(|k| in_file[k]).unwrap_or(first);
+        Some(reader)
+    }
+
     pub(super) fn open_ref(&mut self, r: Option<BookRef>) {
         let Some(r) = r else { return };
-        let Some(mut reader) = self.build_reader(&r.book) else {
+        // capitolo che non c'è nel pacchetto: il libro dall'inizio, come prima
+        let Some(reader) = self.reader_at(&r).or_else(|| self.build_reader(&r.book)) else {
             self.toast("Libro non disponibile");
             return;
         };
-        let in_file: Vec<usize> =
-            reader.entries.iter().enumerate().filter(|(_, e)| e.file == r.file).map(|(i, _)| i).collect();
-        if let Some(&first) = in_file.first() {
-            let secs: Vec<Section> = in_file.iter().map(|&i| reader.entries[i].section.clone()).collect();
-            reader.pos = markdown::find_section(&secs, &r.section, r.page).map(|k| in_file[k]).unwrap_or(first);
-        }
         self.reader = Some(reader);
         self.ui().global::<AppState>().set_rd_toc_visible(false);
         self.render_reader();
         self.show_reader();
+    }
+
+    /// Le sezioni dei libri su un argomento, una per libro: prima quelle indicate sezione per
+    /// sezione in `books.json`, altrimenti l'inizio del capitolo che tratta l'argomento.
+    pub(super) fn topic_refs(&self, topic: &str) -> Vec<(BookRef, Reader)> {
+        let mut out = Vec::new();
+        for b in &self.content.books {
+            let by_section = b.chapters.iter().find_map(|ch| {
+                ch.sections.iter().find(|s| s.topics.iter().any(|t| t == topic)).map(|s| (ch, s.section.clone()))
+            });
+            let found = by_section.or_else(|| {
+                b.chapters.iter().find(|ch| ch.topics.iter().any(|t| t == topic)).map(|ch| (ch, String::new()))
+            });
+            let Some((ch, section)) = found else { continue };
+            let r = BookRef { book: b.id.clone(), file: ch.file.clone(), section, page: None };
+            if let Some(reader) = self.reader_at(&r) {
+                out.push((r, reader));
+            }
+            if out.len() >= 4 {
+                break;
+            }
+        }
+        out
     }
 
     pub(super) fn open_book(&mut self, id: &str) {

@@ -50,8 +50,10 @@ export component AppWindow inherits Window {
         : AppState.side-right ? root.rail-w : root.rail-w + root.comp-w + 12px;
     property <length> comp-x: AppState.side-right ? root.rail-w + root.main-w + 12px : root.rail-w;
     property <length> div-x: AppState.side-right ? root.rail-w + root.main-w : root.rail-w + root.comp-w;
-    changed study-wide => {
-        AppState.wide-window = root.study-wide;
+    // finestra larga (da 840 px): libri e strumenti possono aprirsi accanto a un quiz
+    property <bool> wide-screen: root.width >= 840px;
+    changed wide-screen => {
+        AppState.wide-window = root.wide-screen;
     }
     // schermo largo: si apre con due schede (quella in uso e Studia), finché non si chiude con ✕
     changed wide => {
@@ -863,7 +865,7 @@ export component AppWindow inherits Window {
 
     init => {
         fs.focus();
-        AppState.wide-window = root.study-wide;
+        AppState.wide-window = root.wide-screen;
         if (root.wide && AppState.side-page < 0 && !AppState.split-closed) {
             AppState.side-page = AppState.page == 1 ? 0 : 1;
         }
