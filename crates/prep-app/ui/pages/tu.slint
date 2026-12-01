@@ -41,8 +41,11 @@ component OptTile inherits Rectangle {
     in property <color> bg;
     in property <color> box;
     in property <color> on-box;
+    // altezza comune a tutti i riquadri (la decide il più alto, vedi TuPage)
+    in property <length> min-h: 128px;
+    out property <length> natural: ot.preferred-height;
     callback clicked;
-    height: max(128px, ot.preferred-height);
+    height: max(root.min-h, ot.preferred-height);
     border-radius: ta.pressed ? 20px : 28px;
     animate border-radius { duration: 150ms; }
     background: root.bg;
@@ -92,6 +95,8 @@ component OptTile inherits Rectangle {
 }
 
 export component TuPage inherits Page {
+    // i quattro riquadri di Opzioni alti uguali (prima «Studio» era più basso di «App»)
+    property <length> tile-h: max(max(128px, t-tu.natural), max(max(t-dev.natural, t-studio.natural), t-app.natural));
     Scroller {
         pad: 16px;
         pad-top: 18px;
@@ -195,7 +200,8 @@ export component TuPage inherits Page {
 
         HorizontalLayout {
             spacing: 8px;
-            OptTile {
+            t-tu := OptTile {
+                min-h: root.tile-h;
                 icon: Icons.palette;
                 width: (parent.width - 8px) / 2;
                 title: "Tu e l'aspetto";
@@ -207,7 +213,8 @@ export component TuPage inherits Page {
                     AppState.open-setting(0);
                 }
             }
-            OptTile {
+            t-dev := OptTile {
+                min-h: root.tile-h;
                 icon: Icons.devices;
                 width: (parent.width - 8px) / 2;
                 title: "Dispositivi";
@@ -222,7 +229,8 @@ export component TuPage inherits Page {
         }
         HorizontalLayout {
             spacing: 8px;
-            OptTile {
+            t-studio := OptTile {
+                min-h: root.tile-h;
                 icon: Icons.school;
                 width: (parent.width - 8px) / 2;
                 title: "Studio";
@@ -234,7 +242,8 @@ export component TuPage inherits Page {
                     AppState.open-setting(6);
                 }
             }
-            OptTile {
+            t-app := OptTile {
+                min-h: root.tile-h;
                 icon: Icons.update;
                 width: (parent.width - 8px) / 2;
                 title: "App";

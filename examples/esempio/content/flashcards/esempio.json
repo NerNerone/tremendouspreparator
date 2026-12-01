@@ -21,6 +21,15 @@
       "front": "Definizione di velocità media?",
       "back": "Spazio percorso diviso il tempo impiegato: v = Δs / Δt.",
       "source": "esempio"
+    },
+    {
+      "id": "es-sci-c003",
+      "topic": "sci-u1-t2",
+      "front": "Che cosa indica la pendenza di un grafico spazio-tempo?",
+      "back": "La velocità: Δs / Δt. Una retta vuol dire velocità costante (qui 5 m/s).",
+      "back_figure": "content/figure/moto-uniforme.svg",
+      "figure_alt": "Grafico spazio-tempo di un moto uniforme",
+      "source": "esempio"
     }
   ]
 }

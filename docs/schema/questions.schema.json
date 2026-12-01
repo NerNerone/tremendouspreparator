@@ -110,6 +110,15 @@
                 "minimum": 1
               }
             }
+          },
+          "figure": {
+            "type": "string",
+            "pattern": "^(content/figure|books)/[^\\\\]+\\.svg$",
+            "description": "SVG del pacchetto: content/figure/<nome>.svg o una figura di un libro in books/"
+          },
+          "figure_alt": {
+            "type": "string",
+            "description": "didascalia della figura"
           }
         },
         "allOf": [

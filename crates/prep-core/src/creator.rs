@@ -307,6 +307,7 @@ ISTRUZIONI:
 - {expl}
 - Una domanda verifica UN concetto del materiale; niente conoscenze che il materiale non contiene.
 - Nel testo i numeri con la virgola decimale; nel campo \"value\" con il punto.
+- Figure: di norma nessuna, il testo deve bastare. Solo se una domanda non si capisce senza (grafico da leggere, schema o struttura da riconoscere) aggiungi \"figure\": \"content/figure/{prefix}-q<numero>.svg\" e \"figure_alt\" con la didascalia, e in «DUBBI:» elenca ogni figura da disegnare (nome del file e cosa deve mostrare).
 - \"source\" e \"group\": lasciali come nell'esempio. \"group\" è il nome della fonte con cui chi studia sceglie da dove pescare le domande nei quiz (personalizzato, di unità e di argomento): uguale per tutte le domande di questo materiale. In \"source\" puoi aggiungere dopo una virgola il punto preciso (capitolo, pagina, numero dell'esercizio).
 
 MATERIALE: [allega il capitolo, gli appunti o le slide]",
@@ -334,6 +335,7 @@ ISTRUZIONI:
 - Una carta = una sola informazione da ricordare: definizioni, formule (con il significato di ogni simbolo e l'unità), leggi, eccezioni, confronti tra concetti simili, valori da sapere a memoria.
 - \"front\": domanda breve o termine, senza la risposta dentro. \"back\": la risposta in 1-3 frasi, completa e comprensibile da sola, fedele al materiale.
 - Niente doppioni; preferisci quello che il materiale sottolinea e che servirebbe all'esame.
+- Figure: di norma nessuna. Solo se servono (es. riconoscere una struttura) \"figure\" sul fronte o \"back_figure\" sul retro, con \"content/figure/{prefix}-c<numero>.svg\", e \"figure_alt\"; in «DUBBI:» elenca ogni figura da disegnare (nome del file e cosa deve mostrare).
 
 MATERIALE: [allega il capitolo, gli appunti o le slide]"
     )

@@ -40,6 +40,10 @@ const EXAMPLE: &[(&str, &[u8])] = &[
     ("content/questions/esempio.json", include_bytes!("../../assets/modello/esempio/content/questions/esempio.json")),
     ("content/flashcards/esempio.json", include_bytes!("../../assets/modello/esempio/content/flashcards/esempio.json")),
     ("content/tools/esempio.json", include_bytes!("../../assets/modello/esempio/content/tools/esempio.json")),
+    (
+        "content/figure/moto-uniforme.svg",
+        include_bytes!("../../assets/modello/esempio/content/figure/moto-uniforme.svg"),
+    ),
 ];
 
 /// File del modello; con `example` anche il pacchetto d'esempio.

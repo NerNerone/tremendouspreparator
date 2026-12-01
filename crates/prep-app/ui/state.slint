@@ -617,6 +617,10 @@ export global AppState {
     in property <int> q-index;
     in property <int> q-total;
     in property <string> q-text;
+    // figura della domanda (SVG del pacchetto), con la didascalia
+    in property <bool> q-has-figure;
+    in property <image> q-figure;
+    in property <string> q-figure-alt;
     in property <string> q-topic;
     in property <bool> q-is-mcq;
     in property <[OptionVM]> q-options;
@@ -660,6 +664,12 @@ export global AppState {
     // flashcard
     in property <string> c-front;
     in property <string> c-back;
+    // figure della flashcard: sul fronte e (dopo averla girata) sul retro
+    in property <bool> c-has-figure;
+    in property <image> c-figure;
+    in property <bool> c-has-back-figure;
+    in property <image> c-back-figure;
+    in property <string> c-figure-alt;
     in property <string> c-topic;
     in property <bool> c-flipped;
     in property <bool> c-unsure;

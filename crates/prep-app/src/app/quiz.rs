@@ -312,6 +312,10 @@ impl Ctrl {
         st.set_q_index(i as i32);
         st.set_q_total(q.questions.len() as i32);
         st.set_q_text(tx(&question.text));
+        let fig = self.figure_image(&question.figure);
+        st.set_q_has_figure(fig.is_some());
+        st.set_q_figure(fig.unwrap_or_default());
+        st.set_q_figure_alt(tx(&question.figure_alt));
         st.set_q_topic(ss(self.where_of(&question.topic)));
         st.set_q_is_mcq(question.kind == QKind::Mcq);
         let correct = is_correct(question, &q.given[i]);

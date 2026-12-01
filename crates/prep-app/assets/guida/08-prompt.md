@@ -67,6 +67,7 @@ Regole:
 - "fill": risposta breve e non ambigua (una parola, un nome, un numero). Per i numeri usa "numeric" con l'unità e "tolerance" relativa (0.02 = 2%); per le parole metti in "answers" anche sinonimi e grafie alternative.
 - Ogni domanda verifica UN concetto del testo; non usare conoscenze che il testo non contiene.
 - Testo in italiano corretto; numeri con la virgola decimale nel testo, con il punto nel campo "value".
+- Figure: se il TESTO ne ha e una domanda non si capisce senza (grafico da leggere, schema da riconoscere), aggiungi "figure": "content/figure/<nome-breve>.svg" e "figure_alt": "<didascalia>", e alla fine elenca a parte, fuori dal JSON, le figure da ridisegnare con il loro nome. Altrimenti nessuna figura: il testo della domanda deve bastare.
 - VARIANTE A, spiegazione semplice: "explanation" = il ragionamento o il calcolo che porta alla risposta, in 1-3 frasi.
 - VARIANTE B, spiegazione con note per ogni risposta: "explanation" = il ragionamento in 1-3 frasi, poi per OGNI opzione sbagliata una riga separata da "\n" nel formato "• B) <testo dell'opzione>: <perché è sbagliata, in una frase>". Le lettere seguono l'ordine di "options" (A = la prima). Più opzioni con lo stesso motivo: "• A), C) e E): <motivo>".
 
@@ -110,6 +111,7 @@ Regole:
 - "front": una domanda breve o un termine, senza la risposta dentro.
 - "back": la risposta in 1-3 frasi, completa e comprensibile anche da sola, fedele al testo.
 - Niente doppioni; preferisci ciò che il testo sottolinea o che servirebbe a rispondere a domande d'esame.
+- Figure (solo se servono davvero, es. riconoscere una struttura): "figure" sul fronte o "back_figure" sul retro, con "content/figure/<nome-breve>.svg", e "figure_alt"; elencale a parte, fuori dal JSON, da ridisegnare.
 
 TESTO:
 [incolla qui]
@@ -149,7 +151,7 @@ Ti allego una figura di un libro di [materia] (didascalia: "[didascalia]"). Ricr
 Rispondi con il solo codice SVG, in un blocco ```svg.
 ```
 
-Salva il risultato con il nome indicato nella riga `![…](…)` del capitolo (per esempio `2-1.svg`) e aggiungilo da *Gestisci contenuti*.
+Salva il risultato con il nome indicato nella riga `![…](…)` del capitolo (per esempio `2-1.svg`) e aggiungilo da *Gestisci contenuti*. Per la figura di una domanda o di una flashcard usa il nome scritto nel suo campo `figure` (per esempio `moto-uniforme.svg`): da *Gestisci contenuti* va in `content/figure/`.
 
 ## 8.7 Aggiungere note alle risposte di domande esistenti
 

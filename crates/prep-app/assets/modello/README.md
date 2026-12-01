@@ -10,6 +10,7 @@ nessun workflow, quindi non consuma minuti di GitHub Actions.
 content/syllabus.json         materie, unità, argomenti, regole e date d'esame
 content/questions/*.json      quiz
 content/flashcards/*.json     flashcard
+content/figure/*.svg          figure di quiz e flashcard (facoltative)
 content/books.json            libri registrati (facoltativo)
 books/<materia>/<libro>/*.md  libri in Markdown, figure .svg accanto (facoltativi)
 progress/                     sessioni, obiettivi, gruppi, feedback: li scrive l'app

@@ -94,6 +94,25 @@
         "tolerance": 0.0
       },
       "explanation": "1 m = 1000 mm."
+    },
+    {
+      "id": "es-sci-q004",
+      "topic": "sci-u1-t2",
+      "type": "mcq",
+      "difficulty": 1,
+      "source": "esempio",
+      "text": "Il grafico mostra la posizione di un carrello nel tempo. Qual è la sua velocità?",
+      "figure": "content/figure/moto-uniforme.svg",
+      "figure_alt": "Grafico spazio-tempo: da 0 m a 0 s fino a 50 m a 10 s",
+      "options": [
+        "0,2 m/s",
+        "2 m/s",
+        "5 m/s",
+        "10 m/s",
+        "50 m/s"
+      ],
+      "answer": 2,
+      "explanation": "Il grafico è una retta: moto uniforme. La velocità è la pendenza: 50 m / 10 s = 5 m/s."
     }
   ]
 }

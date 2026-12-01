@@ -189,6 +189,18 @@ pub struct Question {
     /// se manca si ricava da `source` (vedi [`Question::source_group`])
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub group: String,
+    /// figura mostrata sotto il testo: un SVG del pacchetto (`content/figure/…` o una figura di un
+    /// libro in `books/…`), vedi [`is_figure_path`]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub figure: String,
+    /// didascalia della figura (anche testo alternativo se non si può mostrare)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub figure_alt: String,
+}
+
+/// Percorso ammesso per la figura di una domanda o di una flashcard: un SVG dentro il pacchetto.
+pub fn is_figure_path(path: &str) -> bool {
+    path.ends_with(".svg") && crate::pack::in_pack(path)
 }
 
 /// Vedi [`Question::source_group`].
@@ -272,6 +284,22 @@ pub struct Flashcard {
     pub source: String,
     #[serde(default, rename = "ref", skip_serializing_if = "Option::is_none")]
     pub book_ref: Option<BookRef>,
+    /// figura sul fronte (vedi [`Question::figure`])
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub figure: String,
+    /// figura sul retro, mostrata dopo aver girato la carta
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub back_figure: String,
+    /// didascalia comune alle figure della carta
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub figure_alt: String,
+}
+
+impl Flashcard {
+    /// Le figure della carta (fronte e retro), quelle indicate.
+    pub fn figures(&self) -> impl Iterator<Item = &str> {
+        [self.figure.as_str(), self.back_figure.as_str()].into_iter().filter(|f| !f.is_empty())
+    }
 }
 
 /// Rimando a un punto di un libro in `books/`.

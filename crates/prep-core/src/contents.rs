@@ -280,14 +280,17 @@ pub fn add_file(store: &Store, name: &str, bytes: &[u8], subject: &str) -> Resul
                 serde_json::from_slice(bytes).map_err(|e| format!("strumento non valido: {e}"))?;
             format!("content/tools/{}", file_name(&t.id, "json"))
         }
-        // una figura con lo stesso nome di una citata da un capitolo va proprio lì (solo in books/*.svg)
+        // una figura con lo stesso nome di una citata da un capitolo, una domanda o una flashcard
+        // va proprio lì (in books/*.svg o content/figure/*.svg)
         Kind::Figure => {
             let want = file_name(name, "svg");
-            files_of(store)
+            let files = files_of(store);
+            files
                 .iter()
                 .filter(|(p, _)| p.ends_with(".md"))
                 .flat_map(|(_, t)| figure_refs(t))
                 .map(|(_, p)| p)
+                .chain(item_figure_refs(&files).into_keys())
                 .find(|p| {
                     crate::pack::in_pack(p)
                         && p.ends_with(".svg")
@@ -433,6 +436,7 @@ pub fn list(store: &Store) -> Vec<Entry> {
         }
         refs_of.insert(p.as_str(), refs);
     }
+    let item_figs = item_figure_refs(&files);
     let mut out: Vec<Entry> = files
         .iter()
         .map(|(path, text)| {
@@ -476,7 +480,11 @@ pub fn list(store: &Store) -> Vec<Entry> {
                     Some((alt, ch)) => {
                         (Kind::Figure, if alt.is_empty() { file } else { alt.clone() }, format!("figura di «{ch}»"))
                     }
-                    None => (Kind::Figure, file, "non usata in nessun capitolo".into()),
+                    None => match item_figs.get(path.as_str()) {
+                        Some(1) => (Kind::Figure, file, "figura di una domanda o flashcard".into()),
+                        Some(n) => (Kind::Figure, file, format!("figura di {n} domande o flashcard")),
+                        None => (Kind::Figure, file, "non usata da capitoli, quiz o flashcard".into()),
+                    },
                 }
             } else {
                 (Kind::Books, file, String::new())
@@ -500,6 +508,30 @@ pub fn list(store: &Store) -> Vec<Entry> {
 
 /// Quanti elementi ha l'elenco `key` di un file JSON, senza costruirne l'albero (i file delle
 /// domande pesano diversi MB).
+/// Figure citate da quiz e flashcard (`figure`, `back_figure`): percorso → quante domande o carte
+/// la usano.
+pub fn item_figure_refs(files: &[(String, String)]) -> std::collections::BTreeMap<String, usize> {
+    let mut out = std::collections::BTreeMap::new();
+    for (p, t) in files {
+        let key = if p.starts_with("content/questions/") {
+            "questions"
+        } else if p.starts_with("content/flashcards/") {
+            "cards"
+        } else {
+            continue;
+        };
+        let Ok(v) = serde_json::from_str::<Value>(t) else { continue };
+        for it in v.get(key).and_then(|a| a.as_array()).into_iter().flatten() {
+            for f in ["figure", "back_figure"] {
+                if let Some(s) = it.get(f).and_then(|x| x.as_str()).filter(|s| !s.is_empty()) {
+                    *out.entry(s.to_string()).or_insert(0) += 1;
+                }
+            }
+        }
+    }
+    out
+}
+
 fn count_items(text: &str, key: &str) -> usize {
     use serde::de::IgnoredAny;
     #[derive(serde::Deserialize)]
@@ -610,6 +642,26 @@ mod tests {
         let fig = l.iter().find(|e| e.path == "books/importati/fig/cinematica-1.svg").unwrap();
         assert_eq!(fig.info, "figura di «2 Cinematica»");
         assert_eq!(fig.name, "Figura 2.1: grafico s-t");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn figures_of_questions_go_to_their_path() {
+        let (st, dir) = store("figure-quiz");
+        assert!(crate::pack::in_pack("content/figure/piano.svg"));
+        assert!(!crate::pack::in_pack("content/figure/piano.png"));
+        assert!(!crate::pack::in_pack("content/figure/../../x.svg"));
+        let q = r#"{"schema":1,"questions":[{"id":"fq1","topic":"sci-u1-t1","type":"fill","text":"Quanto vale l'angolo?","answers":["30"],"explanation":"e","figure":"content/figure/piano.svg"}]}"#;
+        add_file(&st, "figure-quiz.json", q.as_bytes(), "sci").unwrap();
+        let svg = b"<svg xmlns='http://www.w3.org/2000/svg'><path d='M0 0L10 10'/></svg>";
+        let f = add_file(&st, "piano.svg", svg, "sci").unwrap();
+        assert_eq!(f.path, "content/figure/piano.svg");
+        let l = list(&st);
+        let e = l.iter().find(|e| e.path == "content/figure/piano.svg").unwrap();
+        assert_eq!(e.info, "figura di una domanda o flashcard");
+        // nel pacchetto esportato c'è anche la figura
+        let files = files_of(&st);
+        assert!(files.iter().any(|(p, _)| p == "content/figure/piano.svg"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -79,6 +79,13 @@ impl Ctrl {
         };
         st.set_c_front(tx(&card.front));
         st.set_c_back(tx(&card.back));
+        let front = self.figure_image(&card.figure);
+        let back = self.figure_image(&card.back_figure);
+        st.set_c_has_figure(front.is_some());
+        st.set_c_figure(front.unwrap_or_default());
+        st.set_c_has_back_figure(back.is_some());
+        st.set_c_back_figure(back.unwrap_or_default());
+        st.set_c_figure_alt(tx(&card.figure_alt));
         st.set_c_topic(ss(self.content.topic(&card.topic).map(|t| t.name.clone()).unwrap_or_default()));
         st.set_c_ref(ss(self
             .content

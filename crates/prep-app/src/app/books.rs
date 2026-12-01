@@ -74,6 +74,16 @@ impl Ctrl {
         crate::bundled::BUNDLED_BOOKS.iter().find(|(p, _)| *p == path).map(|(_, b)| b.to_vec())
     }
 
+    /// Figura di una domanda o flashcard: solo un SVG del pacchetto, senza rimandi a file esterni.
+    pub(super) fn figure_image(&self, path: &str) -> Option<slint::Image> {
+        if !prep_core::model::is_figure_path(path) {
+            return None;
+        }
+        self.read_book_bytes(path)
+            .filter(|svg| prep_core::contents::safe_svg(svg))
+            .and_then(|svg| slint::Image::load_from_svg_data(&svg).ok())
+    }
+
     pub(super) fn read_book_file(&self, path: &str) -> Option<String> {
         String::from_utf8(self.read_book_bytes(path)?).ok()
     }

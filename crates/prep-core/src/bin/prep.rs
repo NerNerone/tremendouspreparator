@@ -277,6 +277,27 @@ fn main() {
                     }
                 }
             }
+            // figure di domande e flashcard
+            let figs = content
+                .questions
+                .iter()
+                .filter(|q| !q.figure.is_empty())
+                .map(|q| (q.id.clone(), q.figure.clone()))
+                .chain(content.cards.iter().flat_map(|k| k.figures().map(|f| (k.id.clone(), f.to_string()))))
+                .collect::<Vec<_>>();
+            for (id, f) in figs {
+                if !prep_core::model::is_figure_path(&f) {
+                    warnings.push(format!("{id}: figura non ammessa {f} (serve un .svg in content/figure/ o books/)"));
+                } else {
+                    match read_book_checked(&f) {
+                        None => warnings.push(format!("{id}: figura mancante {f}")),
+                        Some(svg) if !prep_core::contents::safe_svg(svg.as_bytes()) => {
+                            warnings.push(format!("{id}: figura non valida o con rimandi esterni {f}"))
+                        }
+                        Some(_) => {}
+                    }
+                }
+            }
             for w in &warnings {
                 println!("⚠ {w}");
             }

@@ -54,10 +54,12 @@ struct Pack {
     files: BTreeMap<String, String>,
 }
 
-/// Percorsi che fanno parte di un pacchetto: contenuti JSON e libri (testo e formule).
+/// Percorsi che fanno parte di un pacchetto: contenuti JSON, figure di quiz e flashcard
+/// (`content/figure/*.svg`) e libri (testo, formule e figure).
 pub fn in_pack(path: &str) -> bool {
     crate::store::safe_rel(path)
         && ((path.starts_with("content/") && path.ends_with(".json"))
+            || (path.starts_with("content/figure/") && path.ends_with(".svg"))
             || (path.starts_with("books/") && (path.ends_with(".md") || path.ends_with(".svg"))))
 }
 

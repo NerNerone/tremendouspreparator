@@ -1902,3 +1902,35 @@ export component OutlinedField inherits Rectangle {
         }
     }
 }
+
+// figura di una domanda o di una flashcard: SVG su fondo chiaro (come le figure dei libri), larga
+// quanto lo spazio ma non più alta di `max-h`, con la didascalia sotto
+export component FigureBox inherits VerticalLayout {
+    in property <image> source;
+    in property <string> caption;
+    in property <length> max-h: 300px;
+    property <float> ratio: max(1, root.source.width) / max(1, root.source.height);
+    spacing: 6px;
+    Rectangle {
+        border-radius: 16px;
+        background: #ffffff;
+        height: fig.height + 16px;
+        fig := Image {
+            source: root.source;
+            image-fit: contain;
+            width: min(parent.width - 16px, root.max-h * root.ratio);
+            height: self.width / root.ratio;
+            x: (parent.width - self.width) / 2;
+            y: 8px;
+            accessible-role: image;
+            accessible-label: root.caption;
+        }
+    }
+    if root.caption != "": Text {
+        text: root.caption;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        font-size: Type.label;
+        color: M3.on-surface-variant;
+    }
+}

@@ -1,6 +1,6 @@
 import { M3, Icons, Type, Shape } from "../theme.slint";
 import { AppState, CarVM, CrewVM, FocusAppVM, RankVM, GroupVM, GoalVM, SubjectVM, UnitVM, TopicVM, OptionVM, NavRowVM, ResultItemVM, FlagVM, QzOptVM, BlockVM, TocVM, FeedbackVM } from "../state.slint";
-import { Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, RingProgress, WavyProgress, MorphLoader, Card, Section, Hint, SectionTitle, TopBar, ListRow, OptionTile, Pill, RefBox, StarRating, Scroller } from "../components.slint";
+import { Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, RingProgress, WavyProgress, MorphLoader, Card, Section, Hint, SectionTitle, TopBar, ListRow, OptionTile, Pill, RefBox, StarRating, Scroller, FigureBox } from "../components.slint";
 
 // uno dei tre pulsanti uniti del voto (Traguardo)
 component GradeSeg inherits Rectangle {
@@ -172,11 +172,22 @@ export component CardsPage inherits Page {
                             color: cv.show-back ? M3.on-surface-variant : M3.on-primary-container;
                             wrap: word-wrap;
                         }
+                        // fronte: la sua figura; retro: quella del retro (o, se manca, di nuovo il fronte)
+                        if !cv.show-back && AppState.c-has-figure: FigureBox {
+                            source: AppState.c-figure;
+                            caption: AppState.c-figure-alt;
+                            max-h: 200px;
+                        }
                         if cv.show-back: Text {
                             text: AppState.c-back;
                             font-size: 20px;
                             color: M3.on-surface;
                             wrap: word-wrap;
+                        }
+                        if cv.show-back && (AppState.c-has-back-figure || AppState.c-has-figure): FigureBox {
+                            source: AppState.c-has-back-figure ? AppState.c-back-figure : AppState.c-figure;
+                            caption: AppState.c-figure-alt;
+                            max-h: 200px;
                         }
                         if cv.show-back && AppState.c-ref != "": RefBox {
                             label: AppState.c-ref;

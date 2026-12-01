@@ -115,6 +115,27 @@ pub fn check(c: &Content, read: &dyn Fn(&str) -> Option<String>) -> Report {
         }
     }
 
+    // figure di domande e flashcard: un SVG del pacchetto, presente e senza riferimenti esterni
+    let figs = c
+        .questions
+        .iter()
+        .filter(|q| !q.figure.is_empty())
+        .map(|q| (&q.id, q.figure.as_str()))
+        .chain(c.cards.iter().flat_map(|k| k.figures().map(move |f| (&k.id, f))));
+    for (id, f) in figs {
+        if !crate::model::is_figure_path(f) {
+            r.errors.push(format!("{id}: figura «{f}» non ammessa (serve un .svg in content/figure/ o in books/)"));
+        } else {
+            match read(f) {
+                None => r.warnings.push(format!("{id}: manca la figura {f}")),
+                Some(svg) if !crate::contents::safe_svg(svg.as_bytes()) => {
+                    r.errors.push(format!("{id}: la figura {f} non è un SVG valido o rimanda a file esterni"))
+                }
+                Some(_) => {}
+            }
+        }
+    }
+
     // libri: capitoli, rimandi alle sezioni, figure
     for b in &c.books {
         for ch in &b.chapters {
@@ -219,5 +240,36 @@ mod tests {
         assert!(r.summary().contains("avvisi"));
         let empty = check(&Content::default(), &|_| None);
         assert_eq!(empty.errors.len(), 1);
+    }
+
+    #[test]
+    fn checks_figures_of_questions_and_cards() {
+        let syl = r#"{"schema":1,"title":"T","subjects":[{"id":"fis","name":"Fisica","units":[{"id":"fis-u1","n":1,"name":"U1","cfu":1,"topics":[{"id":"fis-u1-t1","name":"Moto"}]}]}]}"#;
+        let q = r#"{"schema":1,"questions":[
+            {"id":"ok","topic":"fis-u1-t1","type":"fill","text":"Pendenza del grafico?","answers":["2"],"explanation":"e","figure":"content/figure/g.svg","figure_alt":"grafico s-t"},
+            {"id":"fuori","topic":"fis-u1-t1","type":"fill","text":"Pendenza del grafico?","answers":["2"],"explanation":"e","figure":"../g.svg"},
+            {"id":"png","topic":"fis-u1-t1","type":"fill","text":"Pendenza del grafico?","answers":["2"],"explanation":"e","figure":"content/figure/g.png"},
+            {"id":"assente","topic":"fis-u1-t1","type":"fill","text":"Pendenza del grafico?","answers":["2"],"explanation":"e","figure":"content/figure/manca.svg"}]}"#;
+        let k = r#"{"schema":1,"cards":[{"id":"k1","topic":"fis-u1-t1","front":"Che grafico è?","back":"s-t","figure":"books/x/fig/1.svg","back_figure":"content/figure/esterna.svg"}]}"#;
+        let c = Content::from_files([
+            ("content/syllabus.json", syl),
+            ("content/questions/q.json", q),
+            ("content/flashcards/c.json", k),
+        ]);
+        assert_eq!(c.question("ok").unwrap().figure_alt, "grafico s-t");
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg'><circle r='5'/></svg>";
+        let bad = "<svg xmlns='http://www.w3.org/2000/svg'><image href='/etc/passwd'/></svg>";
+        let r = check(&c, &|p| match p {
+            "content/figure/g.svg" | "books/x/fig/1.svg" => Some(svg.to_string()),
+            "content/figure/esterna.svg" => Some(bad.to_string()),
+            _ => None,
+        });
+        let all = format!("{r:?}");
+        assert!(!all.contains("ok:"), "{all}");
+        assert!(r.errors.iter().any(|e| e.starts_with("fuori: figura «../g.svg» non ammessa")), "{all}");
+        assert!(r.errors.iter().any(|e| e.starts_with("png: figura")), "{all}");
+        assert!(r.warnings.iter().any(|w| w == "assente: manca la figura content/figure/manca.svg"), "{all}");
+        assert!(r.errors.iter().any(|e| e.contains("k1: la figura content/figure/esterna.svg")), "{all}");
+        assert!(!all.contains("books/x/fig/1.svg"), "{all}");
     }
 }
