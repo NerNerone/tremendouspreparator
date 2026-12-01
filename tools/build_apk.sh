@@ -39,8 +39,10 @@ TMP_PASS="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
   -keyalg RSA -keysize 2048 -validity 1 -dname "CN=tmp" >/dev/null 2>&1)
 (
   cd "$ROOT/crates/prep-app"
+  # cargo-apk non accetta --locked: il Cargo.lock si controlla prima, poi la build lo usa così com'è
+  cargo metadata --locked --format-version 1 >/dev/null
   CARGO_APK_RELEASE_KEYSTORE="$W/tmp.jks" CARGO_APK_RELEASE_KEYSTORE_PASSWORD="$TMP_PASS" \
-    cargo apk build --locked --release --lib
+    cargo apk build --release --lib
 )
 B="${CARGO_TARGET_DIR:-$ROOT/target}/release/apk"
 

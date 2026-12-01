@@ -1379,6 +1379,22 @@ pub struct GroupRef {
 }
 
 impl GroupRef {
+    /// Impostazioni firmate dalla chiave dell'amministratore che dichiarano (rimossi ed epoca compresi).
+    fn signed_info(&self) -> bool {
+        verify_info_sig(
+            &self.code,
+            &self.admin,
+            &self.name,
+            &self.photo,
+            &self.removed,
+            self.info_at,
+            self.circuit,
+            self.info_epoch,
+            &self.admin_pk,
+            &self.admin_sig,
+        )
+    }
+
     /// Senza segreti (per il repository GitHub): niente chiavi private né chiave del gruppo.
     pub fn without_secrets(mut self) -> GroupRef {
         self.admin_sk.clear();
@@ -1537,7 +1553,9 @@ impl Groups {
             match self.groups.iter_mut().find(|g| g.code == r.code) {
                 None => {
                     let info_at = cap_ts(r.info_at);
-                    // chiave del gruppo e chiave personale arrivano solo dai propri dispositivi
+                    // dal repository (non fidato) l'epoca e i rimossi valgono solo se firmati; chiave
+                    // del gruppo, chiave personale e chiavi dei membri solo dai propri dispositivi
+                    let ok = allow_admin_sk || (r_pk_valid && info_at == r.info_at && r.signed_info());
                     self.groups.push(Group {
                         code: r.code.clone(),
                         name: r.name.clone(),
@@ -1549,12 +1567,12 @@ impl Groups {
                         info_at,
                         circuit: r.circuit,
                         joined_at,
-                        info_epoch: r.info_epoch,
+                        info_epoch: if ok { r.info_epoch } else { 0 },
                         key: if allow_admin_sk { r.key.clone() } else { String::new() },
                         epoch: if allow_admin_sk { r.epoch } else { 0 },
                         my_sk: if allow_admin_sk { r.my_sk.clone() } else { String::new() },
-                        member_pks: r.member_pks.clone(),
-                        removed: r.removed.clone(),
+                        member_pks: if allow_admin_sk { r.member_pks.clone() } else { BTreeMap::new() },
+                        removed: if ok { r.removed.clone() } else { Vec::new() },
                         ..Default::default()
                     });
                 }
@@ -1566,20 +1584,7 @@ impl Groups {
                     let info_at = cap_ts(r.info_at);
                     // impostazioni più recenti: solo se firmate dalla stessa chiave (un altro
                     // dispositivo o il repository non possono sostituire l'amministratore)
-                    let signed = r_pk_valid
-                        && info_at == r.info_at
-                        && verify_info_sig(
-                            &g.code,
-                            &r.admin,
-                            &r.name,
-                            &r.photo,
-                            &r.removed,
-                            r.info_at,
-                            r.circuit,
-                            r.info_epoch,
-                            &r.admin_pk,
-                            &r.admin_sig,
-                        );
+                    let signed = r_pk_valid && info_at == r.info_at && r.signed_info();
                     // una chiave non ancora fissata si adotta solo con una firma che la verifica
                     let can_adopt_pk = g.admin_pk.is_empty() && signed;
                     if info_at > g.info_at && (signed || (r.admin_pk.is_empty() && g.admin_pk.is_empty())) {
@@ -1630,9 +1635,14 @@ impl Groups {
                     if allow_admin_sk && g.my_sk.is_empty() && !r.my_sk.is_empty() {
                         g.my_sk = r.my_sk.clone();
                     }
-                    g.info_epoch = g.info_epoch.max(r.info_epoch).max(g.epoch);
-                    for (k, v) in &r.member_pks {
-                        g.member_pks.entry(k.clone()).or_insert_with(|| v.clone());
+                    if allow_admin_sk || signed {
+                        g.info_epoch = g.info_epoch.max(r.info_epoch);
+                    }
+                    g.info_epoch = g.info_epoch.max(g.epoch);
+                    if allow_admin_sk {
+                        for (k, v) in &r.member_pks {
+                            g.member_pks.entry(k.clone()).or_insert_with(|| v.clone());
+                        }
                     }
                 }
             }
@@ -3149,6 +3159,90 @@ mod tests {
         // una consegna vecchia (epoca 1) non torna indietro
         let (e, at, boxes, sig) = keys_of(&keys);
         assert!(!b.keys_in(e, at, &boxes, &sig, now + 8) && b.epoch == 2);
+    }
+
+    #[test]
+    fn bare_code_join_pins_admin_on_first_signed_info() {
+        let now = 1_800_000_000;
+        let code = "ABCD-EFGH-JKMN-PQRT";
+        let mut admin = Group { code: code.into(), admin: "ua".into(), info_at: now - 10, ..Default::default() };
+        admin.sign_current_info();
+        admin.rekey("ua", &[], now).expect("chiavi");
+        admin.info_at = now;
+        admin.sign_current_info();
+        // entra con il solo codice (senza &k=): la chiave dell'amministratore arriva con le
+        // prime impostazioni firmate
+        let mut gs = Groups::default();
+        gs.join(code, "", now);
+        let c = gs.active_mut().unwrap();
+        assert!(c.admin_pk.is_empty());
+        let res = c.apply_info(
+            "uc",
+            &admin.admin,
+            &admin.name,
+            &admin.photo,
+            &admin.removed,
+            admin.info_at,
+            &admin.admin_pk,
+            &admin.admin_sig,
+            admin.circuit,
+            admin.info_epoch,
+            now,
+        );
+        assert_eq!(res, InfoResult::Applied);
+        assert!(c.closed() && c.needs_key() && c.admin_pk == admin.admin_pk);
+        let GroupMsg::JoinReq { pk, uid, name, photo, at, sig } = c.join_req("uc", "Carlo", "", now).unwrap() else {
+            panic!()
+        };
+        assert_eq!(admin.request_in(&pk, &uid, &name, &photo, at, &sig, now), RequestResult::Pending(true));
+        let (e, at, boxes, sig) = keys_of(&admin.accept(&pk, now).unwrap());
+        assert!(c.keys_in(e, at, &boxes, &sig, now));
+        assert!(!c.needs_key());
+    }
+
+    #[test]
+    fn repo_snapshot_cannot_inject_approval_state() {
+        let now = 1_800_000_000;
+        let code = "ABCD-EFGH-JKMN-PQRU";
+        let mut admin = Group { code: code.into(), admin: "ua".into(), info_at: now - 10, ..Default::default() };
+        admin.sign_current_info();
+        let (_, evil_pk) = crate::gate::keypair();
+        let (evil_sk, _) = crate::gate::keypair();
+        // firma vera delle impostazioni aperte, ma epoca, chiavi e membri aggiunti a mano
+        let forged = GroupRef {
+            code: code.into(),
+            name: admin.name.clone(),
+            admin: "ua".into(),
+            admin_pk: admin.admin_pk.clone(),
+            admin_sig: admin.admin_sig.clone(),
+            info_at: admin.info_at,
+            info_epoch: 3,
+            key: "11".repeat(32),
+            epoch: 3,
+            my_sk: evil_sk.clone(),
+            member_pks: [(evil_pk.clone(), "uevil".to_string())].into(),
+            removed: vec!["ub".into()],
+            joined_at: now - 100,
+            ..Default::default()
+        };
+        let check = |g: &Group| {
+            assert!(!g.closed(), "epoca non firmata");
+            assert!(g.key.is_empty() && g.my_sk != evil_sk && g.epoch == 0);
+            assert!(!g.member_pks.contains_key(&evil_pk), "nessuna chiave accettata in automatico");
+            assert!(g.removed.is_empty());
+        };
+        // gruppo già presente
+        let mut gs = Groups { groups: vec![admin.clone()], active: code.into(), ..Default::default() };
+        gs.merge_from_repo(std::slice::from_ref(&forged), &BTreeMap::new(), now);
+        check(&gs.groups[0]);
+        // gruppo nuovo
+        let mut fresh = Groups::default();
+        assert!(fresh.merge_from_repo(std::slice::from_ref(&forged), &BTreeMap::new(), now));
+        check(&fresh.groups[0]);
+        // dai propri dispositivi chiave e membri passano
+        let mut own = Groups::default();
+        own.merge_own(&[forged], &BTreeMap::new());
+        assert!(own.groups[0].member_pks.contains_key(&evil_pk) && !own.groups[0].key.is_empty());
     }
 
     #[test]
