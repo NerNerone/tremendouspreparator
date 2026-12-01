@@ -493,7 +493,7 @@ impl Ctrl {
             fresh = g.members.get(&uid).is_none_or(|m| !m.devices.contains_key(&from) || now - m.last_seen > 60);
             g.note_member_key(&uid, &status.gpk);
             g.status_in(&from, status, now);
-            let _ = self.groups.save(&self.store.base);
+            self.groups_dirty = true;
         }
         if fresh {
             // l'amministratore manda le impostazioni del gruppo; tutti il proprio stato e le
@@ -693,6 +693,11 @@ impl Ctrl {
             if !first && self.p2p.as_ref().is_some_and(|p| p.started) {
                 self.with_engine(Sess::Sync, |e, c| e.reannounce(c));
             }
+        }
+        if self.groups_dirty && now - self.groups_saved >= 30 {
+            self.groups_dirty = false;
+            self.groups_saved = now;
+            let _ = self.groups.save(&self.store.base);
         }
         self.study_notify(now);
         if self.study_since.is_some_and(|t| now - t >= 60) {
@@ -1004,7 +1009,7 @@ impl Ctrl {
                     }
                 }
                 if changed {
-                    let _ = self.groups.save(&self.store.base);
+                    self.groups_dirty = true;
                     self.refresh_group();
                 }
             }

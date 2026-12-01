@@ -408,6 +408,10 @@ pub struct Ctrl {
     /// ultimo «aspetto in gara» mandato (stato, moltiplicatore, effetti, ritmo, sosta): quando
     /// cambia lo stato parte subito, senza aspettare il giro dei 10 s
     race_sig: String,
+    /// stati e schede degli altri arrivati ma non ancora salvati (si salva al più ogni 30 s: con
+    /// gli invii immediati sarebbero molte scritture al secondo)
+    groups_dirty: bool,
+    groups_saved: i64,
     /// ultima volta che si è mandata la mappa di calore al gruppo
     hist_sent: i64,
     /// schede degli altri ripetute al gruppo; propria scheda lasciata sui relay (quando e con
@@ -1283,6 +1287,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         group_timer: Timer::default(),
         group_last_send: 0,
         race_sig: String::new(),
+        groups_dirty: false,
+        groups_saved: 0,
         hist_sent: 0,
         cards_sent: 0,
         card_stored: (0, prep_core::group::State::Idle),
