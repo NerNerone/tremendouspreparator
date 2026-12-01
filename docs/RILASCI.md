@@ -63,6 +63,22 @@ si cambia** e **non si perde** (senza, nessun aggiornamento è più possibile: b
 - Se la chiave fosse compromessa: lo schema di firma v3 permette di passare a una chiave nuova
   firmata dalla vecchia (Android 9+); su Android 8 servirebbe reinstallare.
 
+### Firma degli aggiornamenti (manifest)
+
+L'aggiornamento automatico scarica solo file elencati in `UPDATE_MANIFEST.json`, firmato (BIP-340)
+dalla CI; l'app verifica la firma con la chiave pubblica compilata dentro (`TP_UPDATE_PUBKEY`). Sul
+Flatpak la verifica è obbligatoria: senza chiave pubblica nella build, l'aggiornamento in app resta
+spento (si aggiorna scaricando il bundle a mano).
+
+- Si crea una volta: `cargo run -q -p prep-core --bin prep -- keygen-release` stampa le due righe.
+- `UPDATE_SIGNING_KEY` va nei **Secrets** del repository; `TP_UPDATE_PUBKEY` nelle **Variables**
+  (Settings › Secrets and variables › Actions). La chiave privata mai nel repository; copia di
+  riserva con il keystore.
+- La CI firma con `prep -- sign-release --version V --channel C --sums SHA256SUMS` e allega
+  `UPDATE_MANIFEST.json` e `.sig` alla release.
+- Cambiare la coppia rompe gli aggiornamenti delle build già installate (fidano la vecchia chiave
+  pubblica): si cambia solo se compromessa, e le build vecchie si aggiornano a mano.
+
 ## F-Droid (bozza, non inviata)
 
 Controllato sulla [Inclusion Policy](https://f-droid.org/docs/Inclusion_Policy/), sulle
