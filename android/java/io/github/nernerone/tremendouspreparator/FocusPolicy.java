@@ -17,6 +17,14 @@ final class FocusPolicy {
     /** Il pit stop tiene il telefono bloccato come la pista (solo «Termina» lo libera). */
     static final boolean PIT_HOLDS = true;
 
+    /** Mai libere durante il blocco, nemmeno ai box: impostazioni e installer delle app. */
+    static final Set<String> GUARDED = new java.util.HashSet<>(java.util.Arrays.asList(
+            "com.android.settings",
+            "com.google.android.packageinstaller",
+            "com.android.packageinstaller",
+            "com.samsung.android.packageinstaller",
+            "com.miui.securitycenter"));
+
     static final int IDLE = 0;
     static final int STUDYING = 1;
     static final int PIT = 2;
@@ -47,7 +55,9 @@ final class FocusPolicy {
                                boolean keyguardLocked, boolean inCall, String self,
                                Set<String> allowed, Set<String> always, boolean pitFree) {
         if (!enforcing(now, until, armed, session)) return false;
-        if (pitFree && session == PIT) return false;
+        // ai box con le app libere restano chiuse solo Impostazioni e installer: da lì si
+        // disinstallerebbe l'app (o le si toglierebbero i permessi) prima della fine del blocco
+        if (pitFree && session == PIT && !GUARDED.contains(foreground)) return false;
         if (keyguardLocked || inCall) return false;
         if (foreground == null || foreground.isEmpty()) return false;
         if (foreground.equals(self)) return false;

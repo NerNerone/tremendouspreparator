@@ -278,6 +278,23 @@ export component FocusDockSheet inherits Rectangle {
                         }
                     }
                 }
+                if AppState.focus-break-warn != "": Rectangle {
+                    border-radius: 14px;
+                    background: M3.error-container;
+                    height: bw.preferred-height + 20px;
+                    bw := Text {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        text: AppState.focus-break-warn;
+                        font-size: 13px;
+                        color: M3.on-error-container;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                    }
+                }
+                Rectangle {
+                    height: AppState.focus-break-warn != "" ? 10px : 0px;
+                }
                 Text {
                     text: "App permesse";
                     font-size: 13px;

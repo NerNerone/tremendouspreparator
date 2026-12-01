@@ -1824,7 +1824,7 @@ pub fn parse_invite(text: &str) -> Option<(String, String)> {
 
 impl From<DevLog> for StudyLog {
     fn from(d: DevLog) -> StudyLog {
-        StudyLog { days: d.days, pts: d.pts, what: d.what, ..Default::default() }
+        StudyLog { days: d.days, pts: d.pts, what: d.what, debuff_until: d.debuff_until, ..Default::default() }
     }
 }
 
@@ -1845,6 +1845,38 @@ pub struct StudyLog {
     /// totali sono la somma (vedi [`StudyLog::combined`])
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub others: BTreeMap<String, DevLog>,
+    /// blocco di concentrazione in corso su questo dispositivo: resta scritto finché non si
+    /// chiude da sé (scadenza); se sparisce prima, è una rottura (vedi [`StudyLog::focus_break`])
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<FocusBlock>,
+    /// malus per una concentrazione rotta: fino a quest'istante (secondi Unix) il moltiplicatore
+    /// vale [`DEBUFF_MULT`], al posto di tutti gli altri
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub debuff_until: i64,
+}
+
+/// Un blocco di concentrazione: inizio e fine previsti (secondi Unix), punti totali all'inizio e
+/// ultima volta che lo si è visto attivo.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct FocusBlock {
+    pub start: i64,
+    pub until: i64,
+    pub pts0: f64,
+    pub alive: i64,
+}
+
+/// Malus di una concentrazione rotta prima della fine: moltiplicatore e durata.
+pub const DEBUFF_MULT: f64 = 0.5;
+pub const DEBUFF_SECS: i64 = 30 * 60;
+
+/// Punti persi rompendo il blocco `b` all'istante `at` con `total` punti in tutto: i punti fatti
+/// nel blocco valgono fino alla metà, tanto meno quanto prima lo si rompe (rotto subito: metà;
+/// a un passo dalla fine: quasi niente).
+pub fn break_penalty(b: &FocusBlock, at: i64, total: f64) -> f64 {
+    let earned = (total - b.pts0).max(0.0);
+    let span = (b.until - b.start).max(1) as f64;
+    let left = ((b.until - at) as f64 / span).clamp(0.0, 1.0);
+    (earned * 0.5 * left).round()
 }
 
 /// Lo studio fatto su un dispositivo, come lo si passa agli altri propri dispositivi.
@@ -1857,6 +1889,9 @@ pub struct DevLog {
     /// su cosa (solo le ultime settimane)
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub what: BTreeMap<String, BTreeMap<String, u64>>,
+    /// malus in corso (vedi [`StudyLog::debuff_until`]): vale per tutti i propri dispositivi
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub debuff_until: i64,
 }
 
 fn monday(d: NaiveDate) -> NaiveDate {
@@ -1884,7 +1919,12 @@ impl StudyLog {
 
     /// Lo studio fatto su questo dispositivo, da passare agli altri propri dispositivi.
     pub fn own(&self) -> DevLog {
-        DevLog { days: self.days.clone(), pts: self.pts.clone(), what: self.what.clone() }
+        DevLog {
+            days: self.days.clone(),
+            pts: self.pts.clone(),
+            what: self.what.clone(),
+            debuff_until: self.debuff_until,
+        }
     }
 
     /// Registro arrivato dall'altro proprio dispositivo `dev` (sostituisce il precedente: è
@@ -1902,6 +1942,7 @@ impl StudyLog {
     pub fn combined(&self) -> StudyLog {
         let mut out = StudyLog { pits: self.pits.clone(), ..self.own().into() };
         for o in self.others.values() {
+            out.debuff_until = out.debuff_until.max(o.debuff_until);
             for (d, v) in &o.days {
                 *out.days.entry(d.clone()).or_default() += v;
             }
@@ -1994,6 +2035,46 @@ impl StudyLog {
             }
             cur = stop;
         }
+    }
+
+    /// Concentrazione avviata: blocco da `start` a `until`, con `total` punti in tutto.
+    pub fn focus_begin(&mut self, start: i64, until: i64, total: f64) {
+        self.focus = Some(FocusBlock { start, until, pts0: total, alive: start });
+    }
+
+    /// Il blocco è ancora attivo a `now`: lo si annota (al più ogni 30 s). `true` se è cambiato.
+    pub fn focus_alive(&mut self, now: i64) -> bool {
+        match &mut self.focus {
+            Some(b) if now - b.alive >= 30 => {
+                b.alive = now;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Il blocco è arrivato alla fine (o è finito con «Termina» dopo la scadenza): niente malus.
+    pub fn focus_done(&mut self) {
+        self.focus = None;
+    }
+
+    /// Il blocco non è più attivo prima della sua fine (app chiusa a forza, permessi tolti, dati
+    /// cancellati…): malus. I punti persi (vedi [`break_penalty`]) si tolgono da quelli del
+    /// giorno, e per [`DEBUFF_SECS`] il moltiplicatore vale [`DEBUFF_MULT`]. Si considera rotto
+    /// all'ultimo istante in cui lo si è visto attivo. Restituisce i punti tolti.
+    pub fn focus_break<Tz: TimeZone>(&mut self, now: i64, total: f64, tz: &Tz) -> f64 {
+        let Some(b) = self.focus.take() else { return 0.0 };
+        let at = b.alive.clamp(b.start, now);
+        if at >= b.until {
+            return 0.0;
+        }
+        let lost = break_penalty(&b, at, total);
+        let key = Clock::new(now, tz).today.format("%Y-%m-%d").to_string();
+        let p = self.pts.entry(key).or_default();
+        let lost = lost.min(*p);
+        *p -= lost;
+        self.debuff_until = self.debuff_until.max(now + DEBUFF_SECS);
+        lost
     }
 
     /// Punti di oggi, della settimana, del mese e in tutto (al giorno `day`).
@@ -3145,6 +3226,35 @@ mod tests {
         log.sub_span(t0, t0 + 10_000, 2.0, &tz);
         assert_eq!(log.day(day), 0);
         assert!(log.points(day)[0] >= 0.0);
+    }
+
+    #[test]
+    fn breaking_focus_early_costs_points_and_halves_the_multiplier() {
+        let tz = chrono::FixedOffset::east_opt(0).unwrap();
+        let t0 = midnight(&tz, NaiveDate::from_ymd_opt(2026, 12, 1).unwrap()) + 9 * 3600;
+        let mut log = StudyLog::default();
+        // blocco di 60 minuti, 1000 punti già fatti prima
+        log.pts.insert("2026-12-01".into(), 1000.0);
+        log.focus_begin(t0, t0 + 3600, 1000.0);
+        // 15 minuti dopo: 1100 punti fatti nel blocco (×1,1 ecc.)
+        log.pts.insert("2026-12-01".into(), 2100.0);
+        assert!(log.focus_alive(t0 + 900));
+        // rotto lì (rilevato più tardi): restano 3/4 del blocco → si perde 1100 × 0,5 × 0,75
+        let lost = log.focus_break(t0 + 2000, 2100.0, &tz);
+        assert_eq!(lost, 413.0);
+        assert_eq!(log.pts["2026-12-01"], 2100.0 - 413.0);
+        assert_eq!(log.debuff_until, t0 + 2000 + DEBUFF_SECS);
+        assert!(log.focus.is_none());
+        // il malus passa agli altri propri dispositivi
+        let mut other = StudyLog::default();
+        other.set_other("d1", log.own());
+        assert_eq!(other.combined().debuff_until, t0 + 2000 + DEBUFF_SECS);
+        // arrivato alla fine: niente malus
+        let mut ok = StudyLog::default();
+        ok.focus_begin(t0, t0 + 600, 0.0);
+        ok.focus_alive(t0 + 600);
+        assert_eq!(ok.focus_break(t0 + 700, 500.0, &tz), 0.0);
+        assert_eq!(ok.debuff_until, 0);
     }
 
     #[test]

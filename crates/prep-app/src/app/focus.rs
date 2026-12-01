@@ -156,6 +156,9 @@ impl Ctrl {
             st.set_focus_dock_open(false);
             st.set_sheet_open(false);
         }
+        // blocco registrato nel registro di studio: rotto prima della fine = malus
+        let warn = self.focus_watch(active, until, now_ms);
+        st.set_focus_break_warn(ss(warn));
         // bandiera gialla: concentrazione chiusa prima della fine prevista, mentre si studia;
         // dura fino a quella fine o finché la concentrazione non riparte
         if active {
@@ -448,6 +451,75 @@ impl Ctrl {
         }
     }
 
+    /// Il blocco nel registro di studio: annotato mentre è attivo, chiuso alla scadenza; se non
+    /// è più attivo prima della sua fine è stato rotto a forza (app chiusa a forza, permessi
+    /// tolti, dati cancellati…): malus (vedi `StudyLog::focus_break`) e avviso. Restituisce,
+    /// mentre è attivo, quanto costerebbe romperlo adesso.
+    pub(super) fn focus_watch(&mut self, active: bool, until_ms: i64, now_ms: i64) -> String {
+        let now = now_ms / 1000;
+        let until = until_ms / 1000;
+        let mut changed = false;
+        if active {
+            if self.study_log.focus.is_none() {
+                // blocco già in corso (avviato prima di questa versione, o riaperto): da qui
+                if until > now + 30 {
+                    let total = self.my_group_status(now, false).pts[3];
+                    self.study_log.focus_begin(now, until, total);
+                    changed = true;
+                }
+            } else if until <= now {
+                self.study_log.focus_done();
+                changed = true;
+            } else {
+                // allungata (+15′, o come sull'altro dispositivo)
+                if let Some(b) = self.study_log.focus.as_mut().filter(|b| until > b.until) {
+                    b.until = until;
+                    changed = true;
+                }
+                changed |= self.study_log.focus_alive(now);
+            }
+        } else if let Some(b) = self.study_log.focus.clone() {
+            if now < b.until - 30 {
+                let st = self.my_group_status(now, false);
+                let before = st.pts[0];
+                let lost = self.study_log.focus_break(now, st.pts[3], &chrono::Local);
+                let _ = self.study_log.save(&self.store.base);
+                self.group_send();
+                self.open_dialog(
+                    Dialog::Notice,
+                    "Concentrazione interrotta",
+                    &format!(
+                        "Il blocco è stato interrotto prima della fine.\n\nPunti di oggi: da {} a {} (−{}).\nPer 30 minuti il moltiplicatore è ×0,5.",
+                        super::group::fmt_pts(before),
+                        super::group::fmt_pts((before - lost).max(0.0)),
+                        super::group::fmt_pts(lost)
+                    ),
+                    "Ho capito",
+                );
+                return String::new();
+            }
+            // finito (scadenza passata): niente malus
+            self.study_log.focus_done();
+            changed = true;
+        }
+        if changed {
+            let _ = self.study_log.save(&self.store.base);
+        }
+        match self.study_log.focus.clone() {
+            Some(b) if active && until > now => {
+                let st = self.my_group_status(now, false);
+                let lost = prep_core::group::break_penalty(&b, now, st.pts[3]);
+                let today = st.pts[0];
+                format!(
+                    "Se la interrompi a forza adesso: oggi da {} a {} punti e ×0,5 per 30 minuti.",
+                    super::group::fmt_pts(today),
+                    super::group::fmt_pts((today - lost).max(0.0))
+                )
+            }
+            _ => String::new(),
+        }
+    }
+
     /// Si unisce alla concentrazione dell'altro proprio dispositivo: stessa fine, stessa sessione.
     pub(super) fn focus_join(&mut self) {
         let now = Self::now_secs();
@@ -483,21 +555,50 @@ impl Ctrl {
             Some(u) => ((u / 1000 - Self::now_secs()).max(60) as u32).div_ceil(60),
             None => self.focus_minutes(),
         };
-        let n = self.store.settings().focus_allowed.len();
-        self.open_dialog(
-            Dialog::FocusStart,
-            "Sei sicuro?",
-            &if cfg!(target_os = "android") || !crate::focus::desktop() {
-                format!(
-                    "La concentrazione blocca il telefono per {minutes} minuti: potrai usare solo questa app{}, il telefono per le chiamate e la sveglia. Le altre app ti riporteranno qui. Non si può annullare prima della scadenza; dopo, il telefono si libera solo con «Termina». Resta attiva anche se riavvii il telefono.",
-                    if n > 0 { format!(", le {n} app che hai scelto") } else { String::new() }
-                )
+        let set = self.store.settings();
+        let names: Vec<String> = set
+            .focus_allowed
+            .iter()
+            .map(|p| self.focus_apps.iter().find(|a| &a.0 == p).map(|a| a.1.clone()).unwrap_or_else(|| p.clone()))
+            .collect();
+        let end = chrono::Local::now() + chrono::Duration::minutes(minutes as i64);
+        let end = end.format("%H:%M").to_string();
+        let phone = cfg!(target_os = "android") || !crate::focus::desktop();
+        let apps = if names.is_empty() { "nessuna oltre a questa".to_string() } else { names.join(", ") };
+        let text = format!(
+            "Durata: {minutes} minuti, fino alle {end}.\n\nApp permesse: {apps}{}.\n\nAi box (pit stop): {}.\n\nFuori pista (al paddock, o dopo «Termina» prima della scadenza): il blocco resta fino alle {end}. Dopo la scadenza, con la sessione aperta, resta finché non premi «Termina».{}",
+            if phone { " (più telefono e sveglia)" } else { " (più file, impostazioni e terminale)" },
+            if set.focus_pit_free {
+                if phone {
+                    "le altre app sono libere, tranne Impostazioni e installer; in pista torna il blocco"
+                } else {
+                    "le altre app sono libere; in pista torna il blocco"
+                }
             } else {
-                format!(
-                    "Per {minutes} minuti sul computer restano aperte solo questa app{} (più file, impostazioni e terminale). Le altre vengono chiuse dopo un avviso di 10 secondi: salva prima il lavoro aperto. Non si può annullare prima della scadenza; dopo, si libera con «Termina».",
-                    if n > 0 { format!(" e le {n} app che hai scelto") } else { String::new() }
-                )
+                "le app restano bloccate come in pista"
             },
+            if phone {
+                ""
+            } else {
+                "\n\nLe app non permesse vengono chiuse dopo un avviso di 10 secondi: salva prima il lavoro aperto."
+            }
+        );
+        self.open_dialog(Dialog::FocusStart, "Sei sicuro?", &text, "Continua");
+    }
+
+    /// Seconda conferma: le conseguenze di una concentrazione interrotta a forza.
+    pub(super) fn focus_confirm_again(&mut self) {
+        let minutes = match self.focus_join_until {
+            Some(u) => ((u / 1000 - Self::now_secs()).max(60) as u32).div_ceil(60),
+            None => self.focus_minutes(),
+        };
+        let end = (chrono::Local::now() + chrono::Duration::minutes(minutes as i64)).format("%H:%M").to_string();
+        self.open_dialog(
+            Dialog::FocusStart2,
+            "SEI SICURO?",
+            &format!(
+                "Non si annulla prima delle {end}.\n\nSe la interrompi a forza (chiudendo l'app a forza, togliendo i permessi, cancellando i dati o disinstallandola):\n• per 30 minuti il moltiplicatore scende a ×0,5, al posto di tutti gli altri;\n• i punti fatti durante il blocco valgono fino alla metà: rotta subito perdi metà di quei punti, quasi alla fine quasi niente.\n\nNella plancia della concentrazione vedi in ogni momento quanti punti perderesti."
+            ),
             "Blocca e studia",
         );
     }
@@ -510,6 +611,10 @@ impl Ctrl {
         let minutes = ((until - Utc::now().timestamp_millis()).max(60_000) / 60_000).max(1);
         let allowed = self.store.settings().focus_allowed;
         crate::focus::start(&self.focus_json(until, &allowed));
+        let now = Self::now_secs();
+        let total = self.my_group_status(now, false).pts[3];
+        self.study_log.focus_begin(now, until / 1000, total);
+        let _ = self.study_log.save(&self.store.base);
         self.ui().global::<AppState>().set_focus_open(false);
         // sessione già aperta su un altro proprio dispositivo: la concentrazione si somma a quella
         if self.twin_active(Self::now_secs()) && self.study_state == prep_core::group::State::Idle {

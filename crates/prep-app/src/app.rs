@@ -289,8 +289,11 @@ enum Dialog {
     RemoveContent(String),
     /// più file dei contenuti scelti insieme
     RemoveContents(Vec<String>),
-    /// avviare la concentrazione (blocca il telefono)
+    /// avviare la concentrazione (blocca il telefono): riepilogo, poi le conseguenze
     FocusStart,
+    FocusStart2,
+    /// solo un avviso (un tasto)
+    Notice,
     /// invito ricevuto da link/intent: chiede conferma esplicita prima di entrare nel gruppo
     JoinInvite(String),
     /// file/pacchetto consegnato da un'altra app (o fallback Download): chiede conferma prima di importare
@@ -1120,7 +1123,9 @@ impl Ctrl {
             Some(Dialog::Crash) => self.crash_report(),
             Some(Dialog::RemoveContent(p)) => self.contents_remove(&p),
             Some(Dialog::RemoveContents(v)) => self.contents_remove_many(&v),
-            Some(Dialog::FocusStart) => self.focus_begin(),
+            Some(Dialog::FocusStart) => self.focus_confirm_again(),
+            Some(Dialog::FocusStart2) => self.focus_begin(),
+            Some(Dialog::Notice) => {}
             Some(Dialog::JoinInvite(inv)) => {
                 self.group_join(&inv);
                 self.go_tab(2);

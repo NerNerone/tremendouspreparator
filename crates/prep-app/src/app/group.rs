@@ -3234,6 +3234,12 @@ impl Ctrl {
         if self.pb_until > now_ms {
             s.fx |= prep_core::score::FX_PB;
         }
+        // concentrazione rotta a forza: ×0,5 al posto di tutto il resto (anche dagli altri
+        // propri dispositivi)
+        let debuff = self.study_log.others.values().map(|o| o.debuff_until).fold(self.study_log.debuff_until, i64::max);
+        if debuff > now {
+            s.mult = prep_core::group::DEBUFF_MULT;
+        }
         s
     }
 

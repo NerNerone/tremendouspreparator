@@ -23,6 +23,7 @@ public final class FocusPolicyTest {
         check(FocusPolicy.shouldBlock(now, before, true, FocusPolicy.PIT, insta, false, false, self, allowed, always), "tempo + pit stop");
         // con le app libere al pit stop: ai box si usa tutto, in pista no
         check(!FocusPolicy.shouldBlock(now, before, true, FocusPolicy.PIT, insta, false, false, self, allowed, always, true), "pit stop libero");
+        check(FocusPolicy.shouldBlock(now, before, true, FocusPolicy.PIT, "com.android.settings", false, false, self, allowed, always, true), "pit stop libero ma non Impostazioni");
         check(FocusPolicy.shouldBlock(now, before, true, FocusPolicy.STUDYING, insta, false, false, self, allowed, always, true), "pista con pit stop libero");
         // blocco a tempo attivo anche dopo «Termina»
         check(FocusPolicy.shouldBlock(now, before, false, FocusPolicy.IDLE, launcher, false, false, self, allowed, always), "tempo + terminata: anche la home");
