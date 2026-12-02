@@ -102,6 +102,14 @@ impl Ctrl {
         use prep_core::plan;
         self.refresh_review_goals();
         let today = Local::now().date_naive();
+        // il piano giorno per giorno dà gli obiettivi di oggi (una volta al giorno)
+        if self.plan_synced != Some(today) {
+            self.plan_synced = Some(today);
+            if self.sched.is_none() {
+                self.sched = prep_core::schedule::Schedule::latest(&self.store, &self.content, Utc::now());
+            }
+            self.plan_sync_today_pub();
+        }
         let ui = self.ui();
         let st = ui.global::<AppState>();
         if let Some(g) = self.today_goals() {

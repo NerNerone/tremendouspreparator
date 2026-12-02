@@ -45,6 +45,7 @@ mod group;
 mod modello;
 mod news;
 mod pdftools;
+mod planner;
 mod quiz;
 mod quiz_setup;
 mod report;
@@ -327,6 +328,21 @@ pub struct Ctrl {
     plan_sel: Vec<bool>,
     /// argomenti aggiunti a mano alla proposta (prima della conferma)
     plan_extra: Vec<String>,
+    /// piano giorno per giorno (Obiettivi · Settimana e Mese): applicato e proposta in attesa,
+    /// variante della proposta, settimana e mese mostrati, giorno aperto, modifiche da salvare,
+    /// e le scelte del foglio «Il tuo tempo» non ancora ricalcolate
+    sched: Option<prep_core::schedule::Schedule>,
+    sched_prop: Option<prep_core::schedule::Schedule>,
+    sched_variant: u32,
+    sched_week_off: i32,
+    sched_month_off: i32,
+    sched_day: Option<NaiveDate>,
+    sched_dirty: bool,
+    plan_minutes: Option<[u32; 7]>,
+    plan_sim: Option<u32>,
+    plan_auto: Option<bool>,
+    /// giorno in cui il piano ha già dato gli obiettivi di oggi (una volta al giorno)
+    plan_synced: Option<NaiveDate>,
     /// la pagina Feedback è stata aperta dalle Opzioni (il tasto indietro ci ritorna)
     feedback_from_settings: bool,
     /// tavola periodica inclusa (strumento costruito alla prima apertura)
@@ -1275,6 +1291,17 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         plan: None,
         plan_sel: vec![],
         plan_extra: vec![],
+        sched: None,
+        sched_prop: None,
+        sched_variant: 0,
+        sched_week_off: 0,
+        sched_month_off: 0,
+        sched_day: None,
+        sched_dirty: false,
+        plan_minutes: None,
+        plan_sim: None,
+        plan_auto: None,
+        plan_synced: None,
         feedback_from_settings: false,
         periodic: None,
         tool: None,
@@ -1595,6 +1622,21 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_side_study_open(|| with_ctrl(|c| c.side_study_open()));
     st.on_goals_play(|t, review| with_ctrl(|c| c.goals_play(t.to_string(), review)));
     st.on_gp_read(|i| with_ctrl(|c| c.gp_read(i)));
+    st.on_goals_set_view(|v| with_ctrl(|c| c.plan_view(v)));
+    st.on_pl_apply(|| with_ctrl(|c| c.plan_apply()));
+    st.on_pl_other(|| with_ctrl(|c| c.plan_other()));
+    st.on_pl_discard(|| with_ctrl(|c| c.plan_discard()));
+    st.on_pl_shift(|d| with_ctrl(|c| c.plan_shift(d)));
+    st.on_pl_open_day(|k| with_ctrl(|c| c.plan_open_day(&k)));
+    st.on_pl_close_day(|| with_ctrl(|c| c.plan_close_day()));
+    st.on_pl_move(|i, k| with_ctrl(|c| c.plan_move(i, &k)));
+    st.on_pl_remove(|i| with_ctrl(|c| c.plan_remove(i)));
+    st.on_pl_add(|t| with_ctrl(|c| c.plan_add(&t)));
+    st.on_pl_time(|| with_ctrl(|c| c.plan_time_open()));
+    st.on_pl_min(|i, d| with_ctrl(|c| c.plan_min(i, d)));
+    st.on_pl_set_auto(|on| with_ctrl(|c| c.plan_set_auto(on)));
+    st.on_pl_sim(|d| with_ctrl(|c| c.plan_sim(d)));
+    st.on_pl_recalc(|| with_ctrl(|c| c.plan_recalc()));
     // quiz appena aperto: nel riquadro accanto gli strumenti della materia (uno solo: subito quello)
     st.on_gp_quiz_tools(|| {
         with_ctrl(|c| {
@@ -1887,7 +1929,15 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_offer_branch_save(|n| with_ctrl(|c| c.offer_branch_save(&n)));
     st.on_rem_toggle(|i, on| with_ctrl(|c| c.rem_toggle(i.max(0) as usize, on)));
     st.on_rem_set_time(|i, t| with_ctrl(|c| c.rem_time(i.max(0) as usize, &t)));
-    st.on_open_goals(|| with_ctrl(|c| c.set_page(P_GOALS)));
+    st.on_open_goals(|| {
+        with_ctrl(|c| {
+            c.set_page(P_GOALS);
+            let v = c.ui().global::<AppState>().get_goals_view();
+            if v > 0 {
+                c.plan_view(v);
+            }
+        })
+    });
     st.on_bt_listen(|| crate::bt_cmd("btListen", None));
     st.on_bt_scan(|| {
         with_ctrl(|c| {

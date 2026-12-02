@@ -1,5 +1,64 @@
 // Stato condiviso tra UI e Rust.
 
+// piano degli obiettivi (Settimana e Mese): pastiglia di un giorno (sn = materia; −1 ripasso,
+// −2 simulazione, −3 riposo; n = argomenti, o domande di ripasso)
+export struct PlChipVM {
+    sn: int,
+    n: int,
+    label: string,
+}
+
+export struct PlDayVM {
+    key: string,
+    wd: string,
+    n: string,
+    chips: [PlChipVM],
+    time: string,
+    sub: string,
+    frac: float,
+    over: bool,
+    today: bool,
+    past: bool,
+    done: bool,
+    exam: bool,
+}
+
+export struct PlBarVM {
+    sn: int,
+    frac: float,
+}
+
+export struct PlCellVM {
+    key: string,
+    day: string,
+    bars: [PlBarVM],
+    inside: bool,
+    today: bool,
+    exam: bool,
+    past: bool,
+    done: bool,
+}
+
+export struct PlMileVM {
+    text: string,
+    value: string,
+    frac: float,
+}
+
+export struct PlItemVM {
+    topic: string,
+    name: string,
+    sn: int,
+    q: int,
+    why: string,
+}
+
+export struct PlMinVM {
+    label: string,
+    usual: string,
+    value: string,
+}
+
 export struct SubjectVM {
     id: string,
     // posizione nel pacchetto: sceglie il colore
@@ -1247,6 +1306,48 @@ export global AppState {
     in property <bool> gp-review;
     in property <string> gp-quiz-sub;
     in property <int> gp-cards;
+    // Obiettivi: vista (0 oggi, 1 settimana, 2 mese) e piano giorno per giorno
+    in-out property <int> goals-view: 0;
+    callback goals-set-view(int);
+    in property <bool> pl-has;
+    in property <bool> pl-prop;
+    in property <string> pl-prop-kicker;
+    in property <string> pl-prop-title;
+    in property <string> pl-prop-why;
+    in property <string> pl-week-title;
+    in property <string> pl-week-sub;
+    in property <[PlDayVM]> pl-days;
+    in property <string> pl-month-title;
+    in property <string> pl-month-sub;
+    in property <[PlCellVM]> pl-cells;
+    in property <string> pl-miles-title;
+    in property <[PlMileVM]> pl-miles;
+    in property <bool> pl-can-prev;
+    in-out property <bool> pl-day-open;
+    in property <string> pl-d-title;
+    in property <string> pl-d-sub;
+    in property <[PlItemVM]> pl-d-items;
+    in property <int> pl-d-review;
+    in property <[PlChipVM]> pl-move-labels;
+    in property <[string]> pl-move-keys;
+    in-out property <bool> pl-time-open;
+    in property <[PlMinVM]> pl-mins;
+    in property <bool> pl-auto;
+    in property <int> pl-sim-days;
+    callback pl-apply();
+    callback pl-other();
+    callback pl-discard();
+    callback pl-shift(int);
+    callback pl-open-day(string);
+    callback pl-close-day();
+    callback pl-move(int, string);
+    callback pl-remove(int);
+    callback pl-add(string);
+    callback pl-time();
+    callback pl-min(int, int);
+    callback pl-set-auto(bool);
+    callback pl-sim(int);
+    callback pl-recalc();
     // strumenti della materia dell'argomento (per «Quiz con gli strumenti accanto»)
     in property <int> gp-tools;
     callback gp-quiz-tools();

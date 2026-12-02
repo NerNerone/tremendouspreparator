@@ -1,0 +1,813 @@
+// Obiettivi · Settimana e Mese (mockup approvato): la proposta con il suo perché, una riga per
+// giorno con gli argomenti raggruppati per materia e il tempo previsto, il mese a colpo
+// d'occhio con i traguardi; il foglio di un giorno (sposta ⇄, togli, + Aggiungi) e il foglio
+// «Il tuo tempo». Le modifiche le fa anche l'AI che cura il repository (vale la versione più
+// recente del piano).
+import { M3, Icons, Type } from "../theme.slint";
+import { AppState, PlChipVM, PlDayVM, PlCellVM, PlItemVM } from "../state.slint";
+import { Icon, IconButton, M3Button, M3Switch, SubjectIcon } from "../components.slint";
+
+global PlColor {
+    // colore di una materia (indice in AppState.subjects); ripasso, simulazione, riposo a parte
+    public pure function of(sn: int) -> color {
+        if (sn == -1) {
+            return M3.on-surface-variant;
+        }
+        if (sn == -2) {
+            return M3.dark ? #FFB870 : #8B5000;
+        }
+        if (sn < 0 || sn >= AppState.subjects.length) {
+            return M3.outline;
+        }
+        return AppState.subjects[sn].own-color ? AppState.subjects[sn].color : M3.subject(AppState.subjects[sn].n);
+    }
+}
+
+// pastiglia di un giorno: icona della materia e quanti argomenti (o ripasso, simulazione)
+component PlChip inherits Rectangle {
+    in property <PlChipVM> c;
+    height: 22px;
+    width: cl.preferred-width + 14px;
+    border-radius: 11px;
+    background: root.c.sn == -1 || root.c.sn == -3 ? transparent : PlColor.of(root.c.sn).with-alpha(0.16);
+    border-width: root.c.sn == -1 || root.c.sn == -3 ? 1px : 0px;
+    border-color: M3.outline-variant;
+    cl := HorizontalLayout {
+        x: 7px;
+        spacing: 4px;
+        if root.c.sn >= 0 && root.c.sn < AppState.subjects.length: SubjectIcon {
+            width: 15px;
+            y: (parent.height - self.height) / 2;
+            s: AppState.subjects[root.c.sn];
+            background: transparent;
+        }
+        if root.c.sn == -1: Icon {
+            width: 13px;
+            height: 13px;
+            y: (parent.height - self.height) / 2;
+            source: Icons.history;
+            tint: M3.on-surface-variant;
+        }
+        Text {
+            text: root.c.sn == -2 ? "simulazione" : root.c.sn == -3 ? "riposo" : root.c.n;
+            font-size: 11.5px;
+            font-weight: 700;
+            color: PlColor.of(root.c.sn);
+            vertical-alignment: center;
+        }
+    }
+}
+
+// la proposta: perché e comandi
+component PlProposal inherits Rectangle {
+    border-radius: 24px;
+    background: M3.primary-container;
+    height: pl.preferred-height;
+    pl := VerticalLayout {
+        padding: 16px;
+        spacing: 4px;
+        Text {
+            text: "✦ " + AppState.pl-prop-kicker;
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: 0.6px;
+            color: M3.primary;
+            wrap: word-wrap;
+        }
+        Text {
+            text: AppState.pl-prop-title;
+            font-size: 17px;
+            font-weight: 800;
+            color: M3.on-primary-container;
+            wrap: word-wrap;
+        }
+        Text {
+            text: AppState.pl-prop-why;
+            font-size: 13px;
+            color: M3.on-primary-container;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            padding-top: 8px;
+            spacing: 8px;
+            alignment: start;
+            M3Button {
+                text: "Applica";
+                clicked => {
+                    AppState.pl-apply();
+                }
+            }
+            M3Button {
+                text: "Un'altra proposta";
+                kind: 1;
+                clicked => {
+                    AppState.pl-other();
+                }
+            }
+            if AppState.pl-has && false: M3Button {
+                text: "Annulla";
+                kind: 2;
+            }
+        }
+    }
+}
+
+// intestazione con frecce (settimana o mese)
+component PlNav inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> sub;
+    height: 40px;
+    spacing: 2px;
+    IconButton {
+        icon: Icons.chevron-left;
+        tint: AppState.pl-can-prev ? M3.primary : M3.outline-variant;
+        clicked => {
+            if (AppState.pl-can-prev) {
+                AppState.pl-shift(-1);
+            }
+        }
+    }
+    Text {
+        text: root.title;
+        font-size: 15px;
+        font-weight: 700;
+        color: M3.primary;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+        overflow: elide;
+    }
+    Text {
+        text: root.sub;
+        font-size: 12px;
+        font-weight: 600;
+        color: M3.on-surface-variant;
+        vertical-alignment: center;
+    }
+    IconButton {
+        icon: Icons.chevron;
+        tint: M3.primary;
+        clicked => {
+            AppState.pl-shift(1);
+        }
+    }
+}
+
+// una riga per giorno
+component PlDayRow inherits Rectangle {
+    in property <PlDayVM> d;
+    in property <bool> first;
+    in property <bool> last;
+    border-top-left-radius: root.first ? 20px : 6px;
+    border-top-right-radius: root.first ? 20px : 6px;
+    border-bottom-left-radius: root.last ? 20px : 6px;
+    border-bottom-right-radius: root.last ? 20px : 6px;
+    background: root.d.exam ? (M3.dark ? #4A3B12 : #FFF2CC) : root.d.today ? M3.primary-container : rta.pressed ? M3.surface-container-high : M3.surface-container;
+    opacity: root.d.past && !root.d.today ? 0.72 : 1;
+    min-height: 62px;
+    rta := TouchArea {
+        clicked => {
+            AppState.pl-open-day(root.d.key);
+        }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 14px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 10px;
+        VerticalLayout {
+            width: 40px;
+            alignment: center;
+            Text {
+                text: root.d.wd;
+                font-size: 11px;
+                font-weight: 700;
+                color: root.d.today ? M3.primary : M3.on-surface-variant;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: root.d.n;
+                font-size: 18px;
+                font-weight: 800;
+                color: root.d.today ? M3.primary : M3.on-surface;
+                horizontal-alignment: center;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 4px;
+                alignment: start;
+                for c in root.d.chips: PlChip {
+                    c: c;
+                }
+            }
+            if !root.d.exam: Rectangle {
+                height: 5px;
+                border-radius: 2.5px;
+                background: M3.surface;
+                Rectangle {
+                    x: 0px;
+                    width: parent.width * min(1, root.d.frac);
+                    border-radius: 2.5px;
+                    background: root.d.over ? #C4421A : root.d.done || (root.d.past && root.d.frac >= 1) ? M3.success : M3.primary;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            width: 64px;
+            Text {
+                text: root.d.time;
+                font-size: 13.5px;
+                font-weight: 800;
+                color: M3.on-surface;
+                horizontal-alignment: right;
+                overflow: elide;
+            }
+            Text {
+                text: root.d.done ? "✓ fatto" : root.d.sub;
+                font-size: 11.5px;
+                font-weight: root.d.done ? 800 : 400;
+                color: root.d.done ? M3.success : M3.on-surface-variant;
+                horizontal-alignment: right;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+export component PlWeek inherits VerticalLayout {
+    spacing: 3px;
+    if AppState.pl-prop: PlProposal { }
+    PlNav {
+        title: AppState.pl-week-title;
+        sub: AppState.pl-week-sub;
+    }
+    for d[i] in AppState.pl-days: PlDayRow {
+        d: d;
+        first: i == 0;
+        last: i == AppState.pl-days.length - 1;
+    }
+    Text {
+        text: AppState.pl-prop ? "Applica la proposta per cambiare i singoli giorni." : "Tocca un giorno per spostare, togliere o aggiungere argomenti.";
+        font-size: 12px;
+        color: M3.on-surface-variant;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+export component PlMonth inherits VerticalLayout {
+    spacing: 10px;
+    if AppState.pl-prop: PlProposal { }
+    PlNav {
+        title: AppState.pl-month-title;
+        sub: AppState.pl-month-sub;
+    }
+    cal := Rectangle {
+        property <length> gap: 4px;
+        property <length> cw: (self.width - 6 * self.gap) / 7;
+        property <length> ch: max(self.cw * 1.05, 44px);
+        height: 18px + ceil(AppState.pl-cells.length / 7) * (self.ch + self.gap);
+        for l[k] in ["L", "M", "M", "G", "V", "S", "D"]: Text {
+            x: k * (cal.cw + cal.gap);
+            width: cal.cw;
+            text: l;
+            font-size: 11px;
+            color: M3.on-surface-variant;
+            horizontal-alignment: center;
+        }
+        for c[k] in AppState.pl-cells: Rectangle {
+            x: mod(k, 7) * (cal.cw + cal.gap);
+            y: 18px + floor(k / 7) * (cal.ch + cal.gap);
+            width: cal.cw;
+            height: cal.ch;
+            border-radius: 10px;
+            background: !c.inside ? transparent : c.exam ? (M3.dark ? #4A3B12 : #FFF2CC) : M3.surface-container;
+            border-width: c.today ? 2px : 0px;
+            border-color: M3.primary;
+            opacity: c.past && !c.today ? 0.7 : 1;
+            Text {
+                x: 5px;
+                y: 3px;
+                text: c.day;
+                font-size: 12px;
+                font-weight: c.today ? 800 : 600;
+                color: c.today ? M3.primary : M3.on-surface;
+            }
+            if c.done: Text {
+                x: parent.width - self.width - 4px;
+                y: 3px;
+                text: "✓";
+                font-size: 11px;
+                font-weight: 900;
+                color: M3.success;
+            }
+            if c.exam: Text {
+                x: 5px;
+                y: 18px;
+                text: "appello";
+                font-size: 9px;
+                font-weight: 800;
+                color: M3.dark ? #FFB870 : #8B5000;
+            }
+            for b[j] in c.bars: Rectangle {
+                x: 5px;
+                y: parent.height - 6px - (c.bars.length - j) * 5px;
+                width: (parent.width - 10px) * b.frac;
+                height: 3px;
+                border-radius: 1.5px;
+                background: PlColor.of(b.sn);
+            }
+            TouchArea {
+                enabled: c.inside;
+                clicked => {
+                    AppState.pl-open-day(c.key);
+                }
+            }
+        }
+    }
+    // legenda
+    HorizontalLayout {
+        spacing: 12px;
+        alignment: center;
+        for s[i] in AppState.subjects: HorizontalLayout {
+            spacing: 4px;
+            Rectangle {
+                width: 10px;
+                height: 3px;
+                y: (parent.height - self.height) / 2;
+                background: PlColor.of(i);
+            }
+            Text {
+                text: s.short;
+                font-size: 11px;
+                color: M3.on-surface-variant;
+            }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            Rectangle {
+                width: 10px;
+                height: 3px;
+                y: (parent.height - self.height) / 2;
+                background: PlColor.of(-2);
+            }
+            Text {
+                text: "Simulazioni";
+                font-size: 11px;
+                color: M3.on-surface-variant;
+            }
+        }
+    }
+    if AppState.pl-miles.length > 0: Rectangle {
+        border-radius: 24px;
+        background: M3.surface-container;
+        height: ml.preferred-height;
+        ml := VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            Text {
+                text: AppState.pl-miles-title;
+                font-size: 15px;
+                font-weight: 800;
+                color: M3.on-surface;
+            }
+            for m in AppState.pl-miles: VerticalLayout {
+                spacing: 4px;
+                HorizontalLayout {
+                    Text {
+                        text: m.text;
+                        font-size: 13px;
+                        color: M3.on-surface;
+                        horizontal-stretch: 1;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: m.value;
+                        font-size: 12.5px;
+                        font-weight: 700;
+                        color: M3.on-surface;
+                    }
+                }
+                Rectangle {
+                    height: 5px;
+                    border-radius: 2.5px;
+                    background: M3.surface-container-highest;
+                    Rectangle {
+                        x: 0px;
+                        width: parent.width * m.frac;
+                        border-radius: 2.5px;
+                        background: m.frac >= 1 ? M3.success : M3.primary;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// foglio di un giorno: argomenti con il perché, ⇄ per spostarli, − per toglierli
+export component PlDaySheet inherits Rectangle {
+    callback add();
+    property <int> moving: -1;
+    property <float> k: AppState.pl-day-open ? 1 : 0;
+    animate k {
+        duration: 320ms;
+        easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+    }
+    if root.k > 0.01: Rectangle {
+        background: M3.scrim.with-alpha(0.5 * root.k);
+        TouchArea {
+            clicked => {
+                root.moving = -1;
+                AppState.pl-close-day();
+                AppState.sheet-open = false;
+            }
+        }
+        Rectangle {
+            width: min(parent.width, 640px);
+            x: (parent.width - self.width) / 2;
+            height: min(parent.height - 40px, sl.preferred-height);
+            y: parent.height - self.height * root.k;
+            border-top-left-radius: 28px;
+            border-top-right-radius: 28px;
+            background: M3.surface-container-low;
+            TouchArea { }
+            sl := VerticalLayout {
+                padding: 16px;
+                padding-top: 10px;
+                padding-bottom: 20px;
+                spacing: 3px;
+                HorizontalLayout {
+                    alignment: center;
+                    padding-bottom: 8px;
+                    Rectangle {
+                        width: 32px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: M3.outline-variant;
+                    }
+                }
+                Text {
+                    text: AppState.pl-d-title;
+                    font-size: 21px;
+                    font-weight: 800;
+                    color: M3.on-surface;
+                }
+                Text {
+                    text: AppState.pl-d-sub;
+                    font-size: 12.5px;
+                    color: M3.on-surface-variant;
+                    wrap: word-wrap;
+                }
+                Rectangle {
+                    height: 10px;
+                }
+                for it[i] in AppState.pl-d-items: Rectangle {
+                    border-top-left-radius: i == 0 ? 20px : 6px;
+                    border-top-right-radius: i == 0 ? 20px : 6px;
+                    border-bottom-left-radius: i == AppState.pl-d-items.length - 1 && AppState.pl-d-review == 0 ? 20px : 6px;
+                    border-bottom-right-radius: i == AppState.pl-d-items.length - 1 && AppState.pl-d-review == 0 ? 20px : 6px;
+                    background: M3.surface-container;
+                    height: ir.preferred-height;
+                    ir := VerticalLayout {
+                        padding: 10px;
+                        padding-left: 12px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            if it.sn >= 0 && it.sn < AppState.subjects.length: VerticalLayout {
+                                alignment: center;
+                                SubjectIcon {
+                                    width: 34px;
+                                    s: AppState.subjects[it.sn];
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Text {
+                                    text: it.name;
+                                    font-size: 14px;
+                                    font-weight: 700;
+                                    color: M3.on-surface;
+                                    wrap: word-wrap;
+                                }
+                                if it.why != "": Text {
+                                    text: it.why;
+                                    font-size: 11.5px;
+                                    color: M3.on-surface-variant;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            Text {
+                                text: it.q + " dom.";
+                                font-size: 12px;
+                                font-weight: 800;
+                                color: M3.on-surface;
+                                vertical-alignment: center;
+                            }
+                            IconButton {
+                                icon: Icons.swap;
+                                filled: root.moving == i;
+                                clicked => {
+                                    root.moving = root.moving == i ? -1 : i;
+                                }
+                            }
+                            IconButton {
+                                icon: Icons.remove;
+                                clicked => {
+                                    root.moving = -1;
+                                    AppState.pl-remove(i);
+                                }
+                            }
+                        }
+                        // spostalo su: i prossimi giorni
+                        if root.moving == i: HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            for m[j] in AppState.pl-move-labels: Rectangle {
+                                height: 30px;
+                                width: mt.preferred-width + 20px;
+                                border-radius: 15px;
+                                background: mta.pressed ? M3.primary : M3.secondary-container;
+                                mt := Text {
+                                    text: m.label;
+                                    font-size: 12.5px;
+                                    font-weight: 700;
+                                    color: M3.on-secondary-container;
+                                }
+                                mta := TouchArea {
+                                    clicked => {
+                                        AppState.pl-move(i, AppState.pl-move-keys[j]);
+                                        root.moving = -1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if AppState.pl-d-review > 0: Rectangle {
+                    border-top-left-radius: AppState.pl-d-items.length == 0 ? 20px : 6px;
+                    border-top-right-radius: AppState.pl-d-items.length == 0 ? 20px : 6px;
+                    border-bottom-left-radius: 20px;
+                    border-bottom-right-radius: 20px;
+                    background: M3.surface-container;
+                    height: 52px;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 16px;
+                        spacing: 10px;
+                        Icon {
+                            width: 22px;
+                            height: 22px;
+                            y: (parent.height - self.height) / 2;
+                            source: Icons.history;
+                            tint: M3.on-surface-variant;
+                        }
+                        Text {
+                            text: "Ripasso: sbagliate, insicure e ripetizione distanziata";
+                            font-size: 13px;
+                            color: M3.on-surface;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: AppState.pl-d-review + " dom.";
+                            font-size: 12px;
+                            font-weight: 800;
+                            color: M3.on-surface;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                if AppState.pl-d-items.length == 0 && AppState.pl-d-review == 0: Text {
+                    text: "Niente in programma: giorno libero.";
+                    color: M3.on-surface-variant;
+                }
+                HorizontalLayout {
+                    padding-top: 14px;
+                    spacing: 10px;
+                    M3Button {
+                        horizontal-stretch: 1;
+                        text: "+ Aggiungi";
+                        kind: 1;
+                        clicked => {
+                            root.moving = -1;
+                            root.add();
+                        }
+                    }
+                    M3Button {
+                        horizontal-stretch: 1;
+                        text: "Fatto";
+                        clicked => {
+                            root.moving = -1;
+                            AppState.pl-close-day();
+                            AppState.sheet-open = false;
+                        }
+                    }
+                }
+                Text {
+                    text: "⇄ sposta un argomento su un altro giorno; − lo toglie. Il tempo libero va agli argomenti dei giorni dopo.";
+                    font-size: 11.5px;
+                    color: M3.on-surface-variant;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
+// «Il tuo tempo»: minuti per giorno della settimana, ripianificazione, giorni di simulazione
+export component PlTimeSheet inherits Rectangle {
+    property <float> k: AppState.pl-time-open ? 1 : 0;
+    animate k {
+        duration: 320ms;
+        easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+    }
+    if root.k > 0.01: Rectangle {
+        background: M3.scrim.with-alpha(0.5 * root.k);
+        TouchArea {
+            clicked => {
+                AppState.pl-time-open = false;
+                AppState.sheet-open = false;
+            }
+        }
+        Rectangle {
+            width: min(parent.width, 640px);
+            x: (parent.width - self.width) / 2;
+            height: min(parent.height - 40px, tl.preferred-height);
+            y: parent.height - self.height * root.k;
+            border-top-left-radius: 28px;
+            border-top-right-radius: 28px;
+            background: M3.surface-container-low;
+            TouchArea { }
+            tl := VerticalLayout {
+                padding: 16px;
+                padding-top: 10px;
+                padding-bottom: 20px;
+                spacing: 3px;
+                HorizontalLayout {
+                    alignment: center;
+                    padding-bottom: 8px;
+                    Rectangle {
+                        width: 32px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: M3.outline-variant;
+                    }
+                }
+                Text {
+                    text: "Quanto tempo hai?";
+                    font-size: 21px;
+                    font-weight: 800;
+                    color: M3.on-surface;
+                }
+                Text {
+                    text: "Proposto dalle ultime 4 settimane di studio. «auto» = quello che serve per arrivare in fondo prima dell'appello. Cambialo se la settimana è diversa.";
+                    font-size: 12.5px;
+                    color: M3.on-surface-variant;
+                    wrap: word-wrap;
+                }
+                Rectangle {
+                    height: 10px;
+                }
+                for m[i] in AppState.pl-mins: Rectangle {
+                    border-top-left-radius: i == 0 ? 20px : 6px;
+                    border-top-right-radius: i == 0 ? 20px : 6px;
+                    border-bottom-left-radius: i == 6 ? 20px : 6px;
+                    border-bottom-right-radius: i == 6 ? 20px : 6px;
+                    background: M3.surface-container;
+                    height: 44px;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 6px;
+                        spacing: 8px;
+                        Text {
+                            text: m.label;
+                            width: 40px;
+                            font-size: 14px;
+                            font-weight: 700;
+                            color: M3.on-surface;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: m.usual;
+                            font-size: 12px;
+                            color: M3.on-surface-variant;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        IconButton {
+                            icon: Icons.remove;
+                            clicked => {
+                                AppState.pl-min(i, -15);
+                            }
+                        }
+                        Text {
+                            text: m.value;
+                            min-width: 64px;
+                            font-size: 13.5px;
+                            font-weight: 800;
+                            color: M3.on-surface;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        IconButton {
+                            icon: Icons.add;
+                            clicked => {
+                                AppState.pl-min(i, 15);
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    padding-top: 12px;
+                    spacing: 10px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text {
+                            text: "Ripianifica da solo";
+                            font-size: 14px;
+                            color: M3.on-surface;
+                        }
+                        Text {
+                            text: "se salti un giorno, il resto si distribuisce sui giorni dopo";
+                            font-size: 12px;
+                            color: M3.on-surface-variant;
+                            wrap: word-wrap;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        M3Switch {
+                            checked: AppState.pl-auto;
+                            toggled(v) => {
+                                AppState.pl-set-auto(v);
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    padding-top: 8px;
+                    spacing: 6px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text {
+                            text: "Giorni di simulazione prima dell'appello";
+                            font-size: 14px;
+                            color: M3.on-surface;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: "una prova completa al giorno, poi ripasso degli errori";
+                            font-size: 12px;
+                            color: M3.on-surface-variant;
+                            wrap: word-wrap;
+                        }
+                    }
+                    IconButton {
+                        icon: Icons.remove;
+                        clicked => {
+                            AppState.pl-sim(-1);
+                        }
+                    }
+                    Text {
+                        text: AppState.pl-sim-days;
+                        width: 24px;
+                        font-size: 15px;
+                        font-weight: 800;
+                        color: M3.on-surface;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    IconButton {
+                        icon: Icons.add;
+                        clicked => {
+                            AppState.pl-sim(1);
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    padding-top: 14px;
+                    M3Button {
+                        horizontal-stretch: 1;
+                        text: "Ricalcola il piano";
+                        clicked => {
+                            AppState.sheet-open = false;
+                            AppState.pl-recalc();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

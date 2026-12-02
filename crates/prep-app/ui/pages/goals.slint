@@ -5,6 +5,7 @@
 import { M3, Icons, Type } from "../theme.slint";
 import { AppState, GoalVM, GpBookVM } from "../state.slint";
 import { Page, Icon, IconButton, M3Button, M3Switch, RingProgress, Scroller, SubjectIcon, OutlinedField } from "../components.slint";
+import { PlWeek, PlMonth, PlDaySheet, PlTimeSheet } from "plan.slint";
 
 // una riga della lista: simbolo della materia, nome, dettaglio, avanzamento e un comando
 component GoalRow inherits Rectangle {
@@ -210,11 +211,14 @@ export component GoalsPage inherits Page {
             VerticalLayout {
                 alignment: center;
                 IconButton {
-                    icon: AppState.goals-confirmed ? Icons.edit : Icons.info;
+                    icon: AppState.goals-view > 0 ? Icons.tune : AppState.goals-confirmed ? Icons.edit : Icons.info;
                     tint: M3.on-surface;
-                    filled: root.info-open;
+                    filled: AppState.goals-view == 0 && root.info-open;
                     clicked => {
-                        if (AppState.goals-confirmed) {
+                        if (AppState.goals-view > 0) {
+                            AppState.sheet-open = true;
+                            AppState.pl-time();
+                        } else if (AppState.goals-confirmed) {
                             AppState.goals-edit();
                         } else {
                             root.info-open = !root.info-open;
@@ -224,7 +228,71 @@ export component GoalsPage inherits Page {
             }
         }
 
-        Rectangle {
+        // Oggi · Settimana · Mese
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: 10px;
+            Rectangle {
+                height: 38px;
+                border-radius: 19px;
+                border-width: 1px;
+                border-color: M3.outline;
+                clip: true;
+                HorizontalLayout {
+                    for v[i] in ["Oggi", "Settimana", "Mese"]: Rectangle {
+                        horizontal-stretch: 1;
+                        background: AppState.goals-view == i ? M3.secondary-container : vta.pressed ? M3.surface-container : transparent;
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 4px;
+                            if AppState.goals-view == i: Icon {
+                                width: 16px;
+                                height: 16px;
+                                y: (parent.height - self.height) / 2;
+                                source: Icons.check;
+                                tint: M3.on-secondary-container;
+                            }
+                            Text {
+                                text: v;
+                                font-size: 13.5px;
+                                font-weight: AppState.goals-view == i ? 800 : 600;
+                                color: AppState.goals-view == i ? M3.on-secondary-container : M3.on-surface;
+                                vertical-alignment: center;
+                            }
+                        }
+                        vta := TouchArea {
+                            clicked => {
+                                AppState.goals-set-view(i);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if AppState.goals-view == 1: Scroller {
+            vertical-stretch: 1;
+            align: start;
+            pad: 16px;
+            pad-top: 0px;
+            gap: 10px;
+            PlWeek { }
+            Rectangle {
+                height: 24px;
+            }
+        }
+        if AppState.goals-view == 2: Scroller {
+            vertical-stretch: 1;
+            align: start;
+            pad: 16px;
+            pad-top: 0px;
+            gap: 10px;
+            PlMonth { }
+            Rectangle {
+                height: 24px;
+            }
+        }
+        if AppState.goals-view == 0: Rectangle {
             vertical-stretch: 1;
             Scroller {
                 width: parent.width;
@@ -485,13 +553,21 @@ export component GoalsPage inherits Page {
         }
     }
 
+    // piano: foglio del giorno e «Il tuo tempo»
+    PlDaySheet {
+        add => {
+            root.add-open = true;
+        }
+    }
+    PlTimeSheet { }
+
     // «Aggiungi un argomento»: ricerca, materie come pulsanti uniti, argomenti con + / ✓
     if root.sheet > 0.01: Rectangle {
         background: M3.scrim.with-alpha(0.5 * root.sheet);
         TouchArea {
             clicked => {
                 root.add-open = false;
-                AppState.sheet-open = false;
+                AppState.sheet-open = AppState.pl-day-open;
             }
         }
         Rectangle {
@@ -566,7 +642,12 @@ export component GoalsPage inherits Page {
                         last: i == AppState.goal-topics.length - 1;
                         mode: 2;
                         act => {
-                            AppState.goals-add(t.topic);
+                            if (AppState.pl-day-open) {
+                                AppState.pl-add(t.topic);
+                                root.add-open = false;
+                            } else {
+                                AppState.goals-add(t.topic);
+                            }
                         }
                     }
                     if AppState.goal-topics.length == 0: Text {

@@ -5,6 +5,7 @@ l'aggiornamento che lo porta.
 
 ## 2 dicembre 2026
 
+- Obiettivi: oltre a «Oggi», le viste «Settimana» e «Mese» con il piano giorno per giorno fino all'appello. La proposta spiega perché mette ogni argomento in quel giorno; con «Applica» diventa il tuo piano, e il piano di oggi diventa gli obiettivi di oggi. Tocca un giorno per spostare (⇄), togliere o aggiungere argomenti; con ⚙ scegli quanto tempo hai ogni giorno e i giorni di simulazione. I giorni saltati si ridistribuiscono da soli. Il piano lo può cambiare anche l'AI che cura il tuo repository.
 - Tavola periodica come nel mockup Traguardo: tutta nello schermo, legenda delle famiglie sotto (un tocco le evidenzia) e, nella scheda dell'elemento, «Quiz» con le domande che lo nominano e «Nel libro» con la sezione che ne parla.
 - Concentrazione: prima di avviarla due conferme, con riepilogo (durata, app permesse, pit stop) e conseguenze.
 - Concentrazione rotta a forza (app chiusa a forza, permessi tolti, dati cancellati, disinstallata): per 30 minuti ×0,5 al posto di tutto e i punti fatti nel blocco valgono fino alla metà. In pista si apre il paracadute; nella plancia vedi sempre quanto costerebbe.

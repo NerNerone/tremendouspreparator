@@ -63,6 +63,11 @@ pub fn maybe_run(ui: &AppWindow) {
                 "unit" => st.invoke_open_unit(arg.into()),
                 "goals" => st.invoke_goals_confirm(),
                 "goalspage" => st.invoke_open_goals(),
+                // piano: plview:N (0 oggi, 1 settimana, 2 mese), plday:AAAA-MM-GG, pltime
+                "plview" => st.invoke_goals_set_view(arg.parse().unwrap_or(1)),
+                "plday" => st.invoke_pl_open_day(arg.into()),
+                "pltime" => st.invoke_pl_time(),
+                "plapply" => st.invoke_pl_apply(),
                 "gopen" => {
                     // gopen:N — espande l'N-esimo obiettivo
                     let i: usize = arg.parse().unwrap_or(0);
