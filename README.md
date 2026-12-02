@@ -10,10 +10,11 @@ L'app non contiene materiale di studio: domande, flashcard, libri e regole dell'
 solo un piccolo [esempio](examples/esempio).
 
 <p>
-<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="200" alt="Home">
+<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="200" alt="Oggi">
 <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="200" alt="Quiz">
-<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5.png" width="200" alt="Gruppo">
-<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/7.png" width="200" alt="Registro simulazioni">
+<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="200" alt="Obiettivi: piano della settimana">
+<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5.png" width="200" alt="Squadra">
+<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/7.png" width="200" alt="Simulazioni">
 </p>
 
 ## Funzioni
