@@ -318,6 +318,10 @@ pub fn start(json: &str) {
         } else {
             s.total += ((until - s.until) / 1000).max(0);
         }
+        // lo stato della sessione, se l'app lo manda (in pista o ai box: un «+15′» ai box resta ai box)
+        if let Some(v) = v["session"].as_i64() {
+            s.session = v as i32;
+        }
         s.armed = true;
         s.until = until;
         s.allowed = allowed;
@@ -684,6 +688,12 @@ mod tests {
         assert_eq!(j["until"], until);
         assert_eq!(j["session"], 2);
         assert!(!state().lock().unwrap().pit_free);
+        // «+15′» (o l'interruttore dei box cambiato) mentre si è ai box: si resta ai box
+        start(
+            &serde_json::json!({ "until": until + 900_000, "allowed": [], "pit_free": true, "session": 2 }).to_string(),
+        );
+        assert_eq!(state().lock().unwrap().session, 2);
+        assert!(state().lock().unwrap().pit_free);
         // scaduto: alla ripresa il file sparisce e il blocco non torna
         {
             let mut s = state().lock().unwrap();

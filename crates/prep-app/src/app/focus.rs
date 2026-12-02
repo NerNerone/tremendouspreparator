@@ -17,7 +17,26 @@ impl Ctrl {
     /// al pit stop le altre app sono libere.
     pub(super) fn focus_json(&self, until_ms: i64, allowed: &[String]) -> String {
         let pit_free = self.store.settings().focus_pit_free;
-        serde_json::json!({ "until": until_ms, "allowed": allowed, "pit_free": pit_free }).to_string()
+        serde_json::json!({ "until": until_ms, "allowed": allowed, "pit_free": pit_free, "session": self.focus_native_session() })
+            .to_string()
+    }
+
+    /// Stato della sessione per il blocco nativo: 1 in pista, 2 ai box. Senza una sessione qui
+    /// (concentrazione unita a quella di un altro proprio dispositivo) conta quella dell'altro;
+    /// se non c'è nemmeno quella, in pista (la sessione parte con il blocco).
+    fn focus_native_session(&self) -> i32 {
+        use prep_core::group::State;
+        let now = Self::now_secs();
+        let state = if self.study_state == State::Idle && self.twin_active(now) {
+            self.twin.as_ref().map(|t| t.1).unwrap_or(State::Studying)
+        } else {
+            self.study_state
+        };
+        if state == State::Pause {
+            2
+        } else {
+            1
+        }
     }
 
     /// Interruttore «Al pit stop le altre app sono libere»: si ricorda e vale subito.
@@ -430,7 +449,19 @@ impl Ctrl {
         };
         self.ui().global::<AppState>().set_focus_join_label(ss(label));
         if !self.focus_on {
+            self.focus_twin_session = -1;
             return;
+        }
+        // unita a quella di un altro proprio dispositivo (qui nessuna sessione): ai box di là,
+        // ai box anche qui, così con «app libere ai box» il telefono si sblocca
+        if self.study_state == prep_core::group::State::Idle && self.twin_active(now) {
+            let v = self.focus_native_session();
+            if v != self.focus_twin_session {
+                self.focus_twin_session = v;
+                crate::focus::session(v);
+            }
+        } else {
+            self.focus_twin_session = -1;
         }
         let Some(u) = twin else { return };
         let mine = self.local_focus_until();
@@ -450,6 +481,27 @@ impl Ctrl {
         let now = now_ms / 1000;
         let until = until_ms / 1000;
         let mut changed = false;
+        // rotta a forza sull'altro proprio dispositivo (unito a questo, o questo unito a quello):
+        // qui finisce anche il blocco, senza un secondo malus
+        if let Some(at) = self.study_log.focus_broken_elsewhere() {
+            self.study_log.focus_follow_break(at);
+            let _ = self.study_log.save(&self.store.base);
+            if active {
+                crate::focus::stop();
+            }
+            self.focus_on = false;
+            let ui = self.ui();
+            ui.global::<AppState>().set_focus_dock_open(false);
+            ui.global::<AppState>().set_sheet_open(false);
+            self.group_send();
+            self.open_dialog(
+                Dialog::Notice,
+                "Concentrazione interrotta",
+                "È stata interrotta a forza sull'altro tuo dispositivo: qui le app tornano libere.\n\nIl malus conta una volta sola: punti già tolti là e ×0,5 per 30 minuti su tutti i tuoi dispositivi.",
+                "Ho capito",
+            );
+            return String::new();
+        }
         if active {
             if self.study_log.focus.is_none() {
                 // blocco già in corso (avviato prima di questa versione, o riaperto): da qui
@@ -625,14 +677,21 @@ impl Ctrl {
             return;
         };
         let st = self.my_group_status(now, false);
-        let lost = prep_core::group::break_penalty(&b, now, st.pts[3]);
         let today = st.pts[0];
+        let lost = prep_core::group::break_penalty(&b, now, st.pts[3]).min(today.max(0.0));
         let left = ((b.until - now) as u32).div_ceil(60);
+        // concentrazione condivisa con un altro proprio dispositivo: finisce anche là
+        let shared = self.twin_focus_until(now).is_some() || self.twin_active(now);
+        let both = if shared {
+            "\n\nÈ la stessa concentrazione dell'altro tuo dispositivo: si interrompe anche lì, e il malus conta una volta sola."
+        } else {
+            ""
+        };
         self.open_dialog(
             Dialog::FocusBreak,
             "Interrompere la concentrazione?",
             &format!(
-                "Mancano {left} minuti alla fine del blocco.\n\nSe la interrompi adesso:\n• punti di oggi da {} a {} (−{});\n• per 30 minuti il moltiplicatore scende a ×0,5, al posto di tutti gli altri;\n• in gara apri il paracadute.\n\nLe app tornano libere subito.",
+                "Mancano {left} minuti alla fine del blocco.\n\nSe la interrompi adesso:\n• punti di oggi da {} a {} (−{});\n• per 30 minuti il moltiplicatore scende a ×0,5, al posto di tutti gli altri;\n• in gara apri il paracadute.\n\nLe app tornano libere subito.{both}",
                 super::group::fmt_pts(today),
                 super::group::fmt_pts((today - lost).max(0.0)),
                 super::group::fmt_pts(lost)

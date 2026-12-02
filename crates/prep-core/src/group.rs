@@ -1832,7 +1832,14 @@ pub fn parse_invite(text: &str) -> Option<(String, String)> {
 
 impl From<DevLog> for StudyLog {
     fn from(d: DevLog) -> StudyLog {
-        StudyLog { days: d.days, pts: d.pts, what: d.what, debuff_until: d.debuff_until, ..Default::default() }
+        StudyLog {
+            days: d.days,
+            pts: d.pts,
+            what: d.what,
+            debuff_until: d.debuff_until,
+            focus_broken: d.focus_broken,
+            ..Default::default()
+        }
     }
 }
 
@@ -1861,6 +1868,10 @@ pub struct StudyLog {
     /// vale [`DEBUFF_MULT`], al posto di tutti gli altri
     #[serde(default, skip_serializing_if = "is_zero")]
     pub debuff_until: i64,
+    /// ultima concentrazione rotta a forza (secondi Unix): qui, o su un altro proprio dispositivo
+    /// e già seguita qui (vedi [`StudyLog::focus_broken_elsewhere`])
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub focus_broken: i64,
 }
 
 /// Un blocco di concentrazione: inizio e fine previsti (secondi Unix), punti totali all'inizio e
@@ -1916,6 +1927,9 @@ pub struct DevLog {
     /// malus in corso (vedi [`StudyLog::debuff_until`]): vale per tutti i propri dispositivi
     #[serde(default, skip_serializing_if = "is_zero")]
     pub debuff_until: i64,
+    /// concentrazione rotta a forza su quel dispositivo (vedi [`StudyLog::focus_broken`])
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub focus_broken: i64,
 }
 
 fn monday(d: NaiveDate) -> NaiveDate {
@@ -1948,6 +1962,7 @@ impl StudyLog {
             pts: self.pts.clone(),
             what: self.what.clone(),
             debuff_until: self.debuff_until,
+            focus_broken: self.focus_broken,
         }
     }
 
@@ -1967,6 +1982,7 @@ impl StudyLog {
         let mut out = StudyLog { pits: self.pits.clone(), ..self.own().into() };
         for o in self.others.values() {
             out.debuff_until = out.debuff_until.max(o.debuff_until);
+            out.focus_broken = out.focus_broken.max(o.focus_broken);
             for (d, v) in &o.days {
                 *out.days.entry(d.clone()).or_default() += v;
             }
@@ -2126,11 +2142,30 @@ impl StudyLog {
         }
         let lost = break_penalty(&b, at, total);
         let key = Clock::new(now, tz).today.format("%Y-%m-%d").to_string();
-        let p = self.pts.entry(key).or_default();
-        let lost = lost.min(*p);
-        *p -= lost;
+        // i punti del blocco possono stare su un altro proprio dispositivo (concentrazione unita a
+        // quella di là): il tetto è il totale di oggi di tutti, e il taglio si scrive qui (anche
+        // sotto zero: sommato agli altri dispositivi torna giusto)
+        let today_all = self.combined().pts.get(&key).copied().unwrap_or(0.0).max(0.0);
+        let lost = lost.min(today_all);
+        *self.pts.entry(key).or_default() -= lost;
         self.debuff_until = self.debuff_until.max(now + DEBUFF_SECS);
+        self.focus_broken = now;
         lost
+    }
+
+    /// Concentrazione rotta a forza su un altro proprio dispositivo mentre qui c'è lo stesso
+    /// blocco (unito a quello, o quello unito a questo): quando. Il malus l'ha già messo lui.
+    pub fn focus_broken_elsewhere(&self) -> Option<i64> {
+        let at = self.others.values().map(|o| o.focus_broken).max().unwrap_or(0);
+        let b = self.focus.as_ref()?;
+        (at > self.focus_broken && at >= b.start - 60 && at < b.until).then_some(at)
+    }
+
+    /// Segue la rottura avvenuta su un altro proprio dispositivo: il blocco qui finisce senza
+    /// un secondo malus.
+    pub fn focus_follow_break(&mut self, at: i64) {
+        self.focus = None;
+        self.focus_broken = self.focus_broken.max(at);
     }
 
     /// Punti di oggi, della settimana, del mese e in tutto (al giorno `day`).
@@ -3282,6 +3317,32 @@ mod tests {
         log.sub_span(t0, t0 + 10_000, 2.0, &tz);
         assert_eq!(log.day(day), 0);
         assert!(log.points(day)[0] >= 0.0);
+    }
+
+    #[test]
+    fn breaking_a_joined_focus_counts_the_points_of_the_other_device_once() {
+        let tz = chrono::FixedOffset::east_opt(3600).unwrap();
+        let now = 1_790_000_000;
+        let key = Clock::new(now, &tz).today.format("%Y-%m-%d").to_string();
+        // B studia (i punti sono suoi); A si è unito alla sua concentrazione
+        let mut b = StudyLog::default();
+        b.pts.insert(key.clone(), 100.0);
+        b.focus_begin(now - 1800, now + 1800, 0.0);
+        let mut a = StudyLog::default();
+        a.set_other("b", b.own());
+        a.focus_begin(now - 1800, now + 1800, 0.0);
+        a.focus_alive(now);
+        let lost = a.focus_break(now, 100.0, &tz);
+        assert_eq!(lost, 25.0, "metà dei punti del blocco, a metà blocco");
+        assert_eq!(a.combined().pts[&key], 75.0, "tolti dal totale di tutti i dispositivi");
+        // B lo vede e chiude il suo blocco, senza un secondo malus
+        b.set_other("a", a.own());
+        let at = b.focus_broken_elsewhere().expect("rottura sull'altro dispositivo");
+        b.focus_follow_break(at);
+        assert!(b.focus.is_none());
+        assert_eq!(b.combined().pts[&key], 75.0);
+        assert_eq!(b.combined().debuff_until, now + DEBUFF_SECS);
+        assert!(b.focus_broken_elsewhere().is_none());
     }
 
     #[test]

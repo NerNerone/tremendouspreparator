@@ -399,6 +399,8 @@ pub struct Ctrl {
     /// foglio «Fonti della simulazione»: bozza e materia (vuota = tutte)
     sim_src_draft: Option<simsrc::SimSrcDraft>,
     sim_src_sid: String,
+    /// stato della sessione dell'altro proprio dispositivo già mandato al blocco nativo (-1 = nessuno)
+    focus_twin_session: i32,
     /// monoposto in gara: posizione e velocità mandate all'interfaccia e quando (secondi Unix
     /// con i millesimi), per correggere a poco a poco invece che a scatti
     car_track: std::collections::HashMap<String, (f64, f64, f64)>,
@@ -1344,6 +1346,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         session_return: None,
         sim_src_draft: None,
         sim_src_sid: String::new(),
+        focus_twin_session: -1,
         car_track: std::collections::HashMap::new(),
         pit_cache: None,
         photos: BTreeMap::new(),

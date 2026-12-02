@@ -372,7 +372,7 @@ public class MainActivity extends NativeActivity {
         return out.toString();
     }
 
-    /** Avvia la concentrazione: {"until":ms, "allowed":[…]} (la sessione di studio parte con essa). */
+    /** Avvia o aggiorna la concentrazione: {"until":ms, "allowed":[…], "pit_free":…, "session":n}. */
     public void focusStart(String json) {
         try {
             org.json.JSONObject j = new org.json.JSONObject(json);
@@ -383,7 +383,9 @@ public class MainActivity extends NativeActivity {
                 .putLong("until", j.optLong("until", 0))
                 .putBoolean("armed", true)
                 .putBoolean("used", true)
-                .putInt("session", FocusPolicy.STUDYING)
+                // lo stato vero della sessione (in pista o ai box) lo manda l'app: allungare il
+                // blocco o cambiare l'interruttore dei box non deve rimettere in pista chi è ai box
+                .putInt("session", j.optInt("session", FocusPolicy.STUDYING))
                 .putBoolean("pit_free", j.optBoolean("pit_free", true))
                 .putStringSet("allowed", allowed)
                 .apply();

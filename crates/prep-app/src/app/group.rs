@@ -716,7 +716,15 @@ impl Ctrl {
                 r
             })
             .collect();
-        let sig = serde_json::to_string(&(refs, &self.groups.left, self.study_log.total())).unwrap_or_default();
+        // anche malus e concentrazione rotta: gli altri propri dispositivi devono saperlo subito
+        let sig = serde_json::to_string(&(
+            refs,
+            &self.groups.left,
+            self.study_log.total(),
+            self.study_log.debuff_until,
+            self.study_log.focus_broken,
+        ))
+        .unwrap_or_default();
         if sig != self.groups_sig {
             let first = self.groups_sig.is_empty();
             self.groups_sig = sig;
