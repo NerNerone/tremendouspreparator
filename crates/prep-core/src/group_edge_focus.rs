@@ -117,7 +117,6 @@ fn focus_alive_threshold_is_30_seconds() {
 }
 
 #[test]
-#[ignore = "BUG: clamp con min > max va in panico"]
 fn break_detected_before_block_start_does_not_panic() {
     // now < start (orologio tornato indietro o blocco con inizio nel futuro): clamp(start, now)
     // con min > max va in panico
@@ -217,7 +216,6 @@ fn penalty_is_capped_at_points_of_today_across_devices_and_combined_never_negati
 // ---------- mezzanotte ----------
 
 #[test]
-#[ignore = "BUG: taglio limitato ai punti del giorno di `now`"]
 fn break_across_midnight_cuts_points_earned_before_midnight() {
     // blocco 23:00 → 00:30; 3000 punti fatti prima di mezzanotte (giorno 1), 100 dopo (giorno 2)
     let tz = utc();
@@ -235,7 +233,6 @@ fn break_across_midnight_cuts_points_earned_before_midnight() {
 }
 
 #[test]
-#[ignore = "BUG: bonus del giorno prima"]
 fn yellow_flag_across_midnight_removes_bonus_earned_the_day_before() {
     let tz = utc();
     let start = midnight(&tz, day(2026, 12, 2)) - 3600;
@@ -350,7 +347,6 @@ fn done_cannot_remove_more_than_todays_points() {
 }
 
 #[test]
-#[ignore = "BUG: punti persi negativi"]
 fn done_with_negative_day_points_does_not_add_points() {
     // dopo una rottura unita il giorno può stare sotto zero su questo dispositivo
     let mut log = StudyLog::default();
@@ -426,7 +422,6 @@ fn broken_elsewhere_window_and_ordering() {
 }
 
 #[test]
-#[ignore = "BUG: tolleranza di 60 s"]
 fn old_broken_of_previous_block_close_to_new_start_must_not_close_new_block() {
     // B ha rotto il suo blocco precedente 30 s prima che qui parta un blocco nuovo
     let mut log = StudyLog::default();
@@ -460,7 +455,6 @@ fn local_break_then_new_block_ignores_other_devices_older_break() {
 }
 
 #[test]
-#[ignore = "BUG: doppio taglio"]
 fn near_simultaneous_breaks_on_two_devices_penalise_the_block_once() {
     // A e B nello stesso blocco (A unito a B); rompono quasi insieme, prima di sincronizzarsi
     let now = t0() + 1800;
@@ -475,12 +469,13 @@ fn near_simultaneous_breaks_on_two_devices_penalise_the_block_once() {
     b.focus_alive(now);
     let la = a.focus_break(now, 100.0, &utc());
     let lb = b.focus_break(now + 1, 100.0, &utc());
-    // ora si sincronizzano
+    // ora si sincronizzano: B ha rotto per secondo e restituisce il suo taglio
     a.set_other("b", b.own());
     b.set_other("a", a.own());
-    assert_eq!(la, 25.0);
-    assert_eq!(a.combined().pts[K1], 100.0 - la - lb);
-    assert_eq!(la + lb, 25.0, "il blocco è uno: il taglio deve contare una volta sola");
+    a.set_other("b", b.own());
+    assert_eq!((la, lb), (25.0, 25.0), "prima di sentirsi ognuno taglia");
+    assert_eq!(a.combined().pts[K1], 75.0, "il blocco è uno: il taglio conta una volta sola");
+    assert_eq!(b.combined().pts[K1], 75.0);
 }
 
 // ---------- compatibilità JSON ----------

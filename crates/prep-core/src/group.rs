@@ -1872,6 +1872,12 @@ pub struct StudyLog {
     /// e già seguita qui (vedi [`StudyLog::focus_broken_elsewhere`])
     #[serde(default, skip_serializing_if = "is_zero")]
     pub focus_broken: i64,
+    /// taglio fatto qui all'ultima rottura (giorno → punti) e inizio di quel blocco: se si scopre
+    /// che un altro proprio dispositivo aveva rotto lo stesso blocco prima, lo si restituisce
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub focus_cut: BTreeMap<String, f64>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub focus_cut_start: i64,
 }
 
 /// Un blocco di concentrazione: inizio e fine previsti (secondi Unix), punti totali all'inizio e
@@ -1891,6 +1897,10 @@ pub struct FocusBlock {
     /// rientrato in pista dopo la bandiera gialla, prima della fine del blocco
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub resumed: bool,
+    /// rotture già viste sugli altri propri dispositivi quando il blocco è partito: quelle non lo
+    /// chiudono (erano di un blocco precedente)
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub seen: i64,
 }
 
 impl FocusBlock {
@@ -1973,6 +1983,7 @@ impl StudyLog {
             return false;
         }
         self.others.insert(dev.to_string(), log);
+        self.settle_double_break();
         true
     }
 
@@ -2079,7 +2090,8 @@ impl StudyLog {
 
     /// Concentrazione avviata: blocco da `start` a `until`, con `total` punti in tutto.
     pub fn focus_begin(&mut self, start: i64, until: i64, total: f64) {
-        self.focus = Some(FocusBlock { start, until, pts0: total, alive: start, ..Default::default() });
+        let seen = self.others.values().map(|o| o.focus_broken).max().unwrap_or(0).max(self.focus_broken);
+        self.focus = Some(FocusBlock { start, until, pts0: total, alive: start, seen, ..Default::default() });
     }
 
     /// Punti del bonus della concentrazione appena aggiunti (finché non c'è la bandiera gialla).
@@ -2123,11 +2135,51 @@ impl StudyLog {
         let span = (b.until - b.start).max(1) as f64;
         let done = ((b.stop - b.start) as f64 / span).clamp(0.0, 1.0);
         let lost = (b.bonus * (1.0 - done)).round();
-        let key = Clock::new(now, tz).today.format("%Y-%m-%d").to_string();
-        let p = self.pts.entry(key).or_default();
-        let lost = lost.min(*p);
-        *p -= lost;
-        lost
+        self.take_points(lost, b.start, now, tz).values().sum()
+    }
+
+    /// Toglie fino a `lost` punti dai giorni da quello di `from` a quello di `now` (prima il più
+    /// recente), ognuno al più fino al totale di quel giorno di tutti i propri dispositivi; li
+    /// scrive su questo (anche sotto zero: sommati agli altri tornano giusti). Quanto per giorno.
+    fn take_points<Tz: TimeZone>(&mut self, lost: f64, from: i64, now: i64, tz: &Tz) -> BTreeMap<String, f64> {
+        let mut out = BTreeMap::new();
+        if lost.is_nan() || lost <= 0.0 {
+            return out;
+        }
+        let all = self.combined().pts;
+        let first = Clock::new(from.min(now), tz).today;
+        let mut day = Clock::new(now, tz).today;
+        let mut left = lost;
+        for _ in 0..8 {
+            let key = day.format("%Y-%m-%d").to_string();
+            let take = left.min(all.get(&key).copied().unwrap_or(0.0).max(0.0));
+            if take > 0.0 {
+                *self.pts.entry(key.clone()).or_default() -= take;
+                out.insert(key, take);
+                left -= take;
+            }
+            if left <= 0.0 || day <= first {
+                break;
+            }
+            day = day.pred_opt().unwrap_or(day);
+        }
+        out
+    }
+
+    /// Lo stesso blocco rotto su due propri dispositivi prima che si sentissero: il taglio vale
+    /// una volta sola. Restituisce il suo chi ha rotto per secondo (qui, se un altro aveva rotto
+    /// prima, dentro lo stesso blocco).
+    fn settle_double_break(&mut self) {
+        if self.focus_cut.is_empty() {
+            return;
+        }
+        let mine = self.focus_broken;
+        let start = self.focus_cut_start;
+        if self.others.values().any(|o| o.focus_broken >= start && o.focus_broken < mine) {
+            for (d, v) in std::mem::take(&mut self.focus_cut) {
+                *self.pts.entry(d).or_default() += v;
+            }
+        }
     }
 
     /// Il blocco non è più attivo prima della sua fine (app chiusa a forza, permessi tolti, dati
@@ -2136,18 +2188,18 @@ impl StudyLog {
     /// all'ultimo istante in cui lo si è visto attivo. Restituisce i punti tolti.
     pub fn focus_break<Tz: TimeZone>(&mut self, now: i64, total: f64, tz: &Tz) -> f64 {
         let Some(b) = self.focus.take() else { return 0.0 };
-        let at = b.alive.clamp(b.start, now);
+        // (con l'orologio tornato indietro `now` può essere prima dell'inizio: niente clamp che va in panico)
+        let at = b.alive.max(b.start).min(now);
         if at >= b.until {
             return 0.0;
         }
         let lost = break_penalty(&b, at, total);
-        let key = Clock::new(now, tz).today.format("%Y-%m-%d").to_string();
         // i punti del blocco possono stare su un altro proprio dispositivo (concentrazione unita a
-        // quella di là): il tetto è il totale di oggi di tutti, e il taglio si scrive qui (anche
-        // sotto zero: sommato agli altri dispositivi torna giusto)
-        let today_all = self.combined().pts.get(&key).copied().unwrap_or(0.0).max(0.0);
-        let lost = lost.min(today_all);
-        *self.pts.entry(key).or_default() -= lost;
+        // quella di là) e su ieri (blocco a cavallo della mezzanotte): vedi `take_points`
+        let cut = self.take_points(lost, b.start, now, tz);
+        let lost = cut.values().sum();
+        self.focus_cut = cut;
+        self.focus_cut_start = b.start;
         self.debuff_until = self.debuff_until.max(now + DEBUFF_SECS);
         self.focus_broken = now;
         lost
@@ -2158,7 +2210,8 @@ impl StudyLog {
     pub fn focus_broken_elsewhere(&self) -> Option<i64> {
         let at = self.others.values().map(|o| o.focus_broken).max().unwrap_or(0);
         let b = self.focus.as_ref()?;
-        (at > self.focus_broken && at >= b.start - 60 && at < b.until).then_some(at)
+        // un minuto di tolleranza per gli orologi sfasati, ma mai una rottura già vista all'avvio
+        (at > self.focus_broken && at > b.seen && at >= b.start - 60 && at < b.until).then_some(at)
     }
 
     /// Segue la rottura avvenuta su un altro proprio dispositivo: il blocco qui finisce senza

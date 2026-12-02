@@ -140,7 +140,6 @@ fn gomme_scadono_esattamente_a_tyres_until() {
 fn dimezzamento_con_acc_dispari_arrotonda_per_difetto() {
     let r = run_con_pit(STEP_SECS * 2 + 1, 20 * MIN);
     assert_eq!(r.acc, STEP_SECS);
-    assert_eq!(r.acc % 1, 0);
 }
 
 #[test]
