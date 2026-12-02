@@ -126,6 +126,39 @@ per argomento. Una versione con `topics` vuoto vuol dire «obiettivi tolti».
 Nella revisione servono a capire cosa si era deciso di studiare e quanto è stato fatto (le sessioni
 dello stesso giorno sugli stessi argomenti).
 
+## Piano giorno per giorno — `progress/plan/<stamp>-<chi>.json` (app o AI)
+
+Il piano fino all'appello (Obiettivi · Settimana e Mese). Ogni modifica è un file **nuovo**
+(`AAAAMMGGThhmmssZ-app.json` dall'app, `…-ai.json` dall'AI): vale quello con `updated_at` più
+recente (quelli con la data oltre 10 minuti nel futuro non contano). Il piano di oggi diventa gli
+obiettivi di oggi.
+
+```json
+{ "schema": 1, "updated_at": "2026-12-02T08:00:00Z", "by": "Claude (chat)",
+  "title": "Prima Chimica, poi le simulazioni",
+  "why": "Una-tre frasi: perché questo ordine e questo carico.",
+  "week_minutes": [0, 0, 0, 0, 40, 0, 0],
+  "plan_minutes": [135, 135, 135, 135, 40, 135, 135],
+  "sim_days": 3, "auto": true, "rolled_until": "2026-12-01",
+  "days": {
+    "2026-12-02": { "topics": [ { "topic": "chi-u2-t3", "questions": 30, "why": "padronanza 22% · 3 CFU" } ],
+                    "review": 15 },
+    "2026-12-07": { "sim": true },
+    "2026-12-06": { "rest": true, "note": "riposo" } },
+  "milestones": [ { "kind": "subject", "subject": "chi", "target": 0.65, "by": "2026-12-10",
+                    "text": "Chimica oltre il 65%" } ] }
+```
+
+- `week_minutes`: minuti scelti dall'utente per lunedì..domenica (0 = automatico, 5 = riposo);
+  `plan_minutes`: quelli su cui è calcolato il piano.
+- `days`: per giorno (AAAA-MM-GG) gli argomenti (id del syllabus) con le domande previste e il
+  perché, le domande di `review` (ripasso), `sim` (simulazione), `rest`, `note`.
+- `auto`: i giorni saltati si ridistribuiscono sui giorni dopo (`rolled_until` = fin dove).
+- `milestones`: `kind` `subject` (padronanza di una materia, `target` 0..1), `coverage` (ogni
+  argomento visto `target` volte), `sims` (simulazioni complete).
+- `prep -- plan .` mostra il piano in vigore; `prep -- plan . --propose` stampa la proposta
+  dell'app in JSON, da cui partire.
+
 ## Valutazione esterna — `progress/assessment.json` (facoltativa)
 
 ```json

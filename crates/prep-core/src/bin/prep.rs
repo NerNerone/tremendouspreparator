@@ -234,6 +234,33 @@ fn main() {
                     }
                 }
             }
+            // piano giorno per giorno (progress/plan/): ogni versione si legge, con argomenti e
+            // giorni validi (l'app li scarterebbe in silenzio)
+            if let Ok(rd) = fs::read_dir(root.join(prep_core::schedule::PLAN_DIR)) {
+                for e in rd.flatten() {
+                    let name = e.file_name().to_string_lossy().to_string();
+                    if !name.ends_with(".json") {
+                        continue;
+                    }
+                    let Ok(txt) = fs::read_to_string(e.path()) else { continue };
+                    match serde_json::from_str::<prep_core::schedule::Schedule>(&txt) {
+                        Err(err) => warnings.push(format!("piano {name}: formato non valido ({err})")),
+                        Ok(p) => {
+                            for (day, d) in &p.days {
+                                if chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").is_err() {
+                                    warnings.push(format!("piano {name}: giorno non valido '{day}'"));
+                                }
+                                for i in &d.topics {
+                                    if content.topic(&i.topic).is_none() {
+                                        warnings
+                                            .push(format!("piano {name}, {day}: argomento sconosciuto '{}'", i.topic));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             // strumenti e scorciatoie delle materie
             for s in &content.syllabus().subjects {
                 for t in s.tools.iter().filter(|t| *t != prep_core::model::TOOL_PERIODIC_TABLE) {

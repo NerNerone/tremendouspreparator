@@ -30,6 +30,7 @@ const COMMON: &[(&str, &[u8])] = &[
     ("books/.gitkeep", b""),
     ("progress/sessions/.gitkeep", b""),
     ("progress/goals/.gitkeep", b""),
+    ("progress/plan/.gitkeep", b""),
     ("progress/groups/.gitkeep", b""),
     ("progress/feedback/.gitkeep", b""),
 ];
