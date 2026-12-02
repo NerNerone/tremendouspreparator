@@ -207,7 +207,7 @@ component PlDayRow inherits Rectangle {
             if !root.d.exam: Rectangle {
                 height: 5px;
                 border-radius: 2.5px;
-                background: M3.surface;
+                background: root.d.today ? M3.on-primary-container.with-alpha(0.18) : M3.surface-container-highest;
                 Rectangle {
                     x: 0px;
                     width: parent.width * min(1, root.d.frac);
@@ -436,7 +436,11 @@ export component PlDaySheet inherits Rectangle {
             border-top-right-radius: 28px;
             background: M3.surface-container-low;
             TouchArea { }
+            // tanti argomenti: il foglio scorre (i pulsanti restano in fondo al contenuto)
+            Flickable {
+                viewport-height: sl.preferred-height;
             sl := VerticalLayout {
+                width: parent.width;
                 padding: 16px;
                 padding-top: 10px;
                 padding-bottom: 20px;
@@ -618,6 +622,7 @@ export component PlDaySheet inherits Rectangle {
                     color: M3.on-surface-variant;
                     wrap: word-wrap;
                 }
+            }
             }
         }
     }

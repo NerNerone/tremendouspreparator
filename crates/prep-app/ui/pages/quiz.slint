@@ -630,7 +630,8 @@ export component ResultsPage inherits Page {
                         thickness: 18px;
                         value: AppState.r-frac;
                         fill: AppState.r-is-exam && !AppState.r-passed ? M3.error : M3.success;
-                        track: AppState.r-is-exam && !AppState.r-passed ? M3.error-container : M3.success-container;
+                        // traccia neutra: con 0 giuste l'anello non sembra pieno e verde
+                        track: AppState.r-is-exam && !AppState.r-passed ? M3.error-container : M3.surface-container-highest;
                     }
                     VerticalLayout {
                         alignment: center;

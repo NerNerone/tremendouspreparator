@@ -486,7 +486,7 @@ impl Ctrl {
                     p.open[i] = false;
                 }
                 if !why.is_empty() {
-                    p.notice = format!("{}: {why}", p.relays.get(i).cloned().unwrap_or_default());
+                    p.notice = relay_closed_notice(&p.relays.get(i).cloned().unwrap_or_default(), &why);
                 }
                 self.refresh_sessions();
             }
@@ -781,4 +781,22 @@ impl Ctrl {
             self.bt.found.iter().map(|(n, a)| BtDevVM { name: ss(n), address: ss(a) }).collect::<Vec<_>>(),
         ));
     }
+}
+
+/// Relay chiuso: in italiano e breve (l'errore di rete grezzo, in inglese, non serve a chi legge).
+fn relay_closed_notice(relay: &str, why: &str) -> String {
+    let host = relay.trim_start_matches("wss://").trim_start_matches("ws://").trim_end_matches('/');
+    let w = why.to_lowercase();
+    let reason = if w.contains("lookup") || w.contains("name or service") || w.contains("dns") {
+        "nessuna rete o indirizzo sconosciuto"
+    } else if w.contains("timed out") || w.contains("timeout") {
+        "non risponde"
+    } else if w.contains("refused") {
+        "connessione rifiutata"
+    } else if w.contains("certificate") || w.contains("tls") {
+        "certificato non valido"
+    } else {
+        "connessione interrotta"
+    };
+    format!("Relay {host} non raggiungibile: {reason}")
 }

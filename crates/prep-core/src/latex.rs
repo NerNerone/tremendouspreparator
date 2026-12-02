@@ -364,7 +364,13 @@ fn script(s: &str, up: bool) -> String {
 /// Converte un frammento LaTeX (senza i `$`).
 pub fn convert(tex: &str) -> String {
     let chars: Vec<char> = tex.chars().collect();
-    convert_slice(&chars, 0)
+    let out = convert_slice(&chars, 0);
+    // righe di matrice: niente spazio in testa
+    if out.contains('\n') {
+        out.split('\n').map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
+    } else {
+        out
+    }
 }
 
 fn convert_slice(chars: &[char], depth: usize) -> String {
@@ -377,6 +383,11 @@ fn convert_slice(chars: &[char], depth: usize) -> String {
         match ch {
             '\\' => {
                 p.i += 1;
+                // «\\comando» (barra raddoppiata per errore nei testi): vale come «\comando»;
+                // «\\» da solo resta l'a capo
+                if p.peek() == Some('\\') && p.c.get(p.i + 1).is_some_and(|c| c.is_ascii_alphabetic()) {
+                    p.i += 1;
+                }
                 let start = p.i;
                 while p.peek().is_some_and(|c| c.is_ascii_alphabetic()) {
                     p.i += 1;
@@ -452,7 +463,22 @@ fn convert_slice(chars: &[char], depth: usize) -> String {
                         out.push_str(&a);
                     }
                     "begin" | "end" => {
-                        let _ = p.raw_arg();
+                        // matrici affiancate (\end{matrix}\qquad\begin{matrix}): una sotto l'altra
+                        if p.raw_arg().contains("matrix") && !out.trim_end().is_empty() {
+                            while out.ends_with(' ') || out.ends_with('\u{2003}') {
+                                out.pop();
+                            }
+                            if !out.ends_with('\n') {
+                                out.push('\n');
+                            }
+                        }
+                    }
+                    // a capo (righe di matrix/align)
+                    "\\" => {
+                        while out.ends_with(' ') {
+                            out.pop();
+                        }
+                        out.push('\n');
                     }
                     other => match symbol(other) {
                         Some(s) => {
@@ -575,6 +601,9 @@ mod tests {
         assert_eq!(convert(r"\Delta x"), "Δ x");
         assert_eq!(convert(r"\vec{F}"), "F\u{20D7}");
         assert_eq!(convert(r"x_{1/2} = \frac{\ln 2}{\mu}"), "x_(1/2) = (ln 2)/μ");
+        // barra raddoppiata davanti a un comando; righe di una matrice
+        assert_eq!(convert(r"A \\rightleftharpoons B"), "A ⇌ B");
+        assert_eq!(convert(r"\begin{matrix} \text{H} \\ | \\ \text{R}-\text{C} \end{matrix}").trim(), "H\n|\nR−C");
         assert_eq!(convert(r"\sqrt{2gh}"), "√2gh");
         assert_eq!(convert(r"\sqrt{a+b}"), "√(a+b)");
         assert_eq!(convert(r"0{,}18\text{ W/m}^2"), "0,18 W/m²");

@@ -32,6 +32,27 @@ fn cell_terms(c: &prep_core::tools::Cell) -> (String, String) {
 }
 
 /// `w` compare in `hay` come parola intera (né lettere né cifre attaccate).
+/// Quante volte `w` compare come parola intera in `hay`.
+fn word_count(hay: &str, w: &str) -> usize {
+    if w.is_empty() {
+        return 0;
+    }
+    let ok = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+    let (mut from, mut n) = (0, 0);
+    while let Some(k) = hay[from..].find(w) {
+        let at = from + k;
+        let end = at + w.len();
+        if ok(hay[..at].chars().next_back()) && ok(hay[end..].chars().next()) {
+            n += 1;
+        }
+        from = at + w.len().max(1);
+        while !hay.is_char_boundary(from) {
+            from += 1;
+        }
+    }
+    n
+}
+
 fn word_in(hay: &str, w: &str) -> bool {
     if w.is_empty() {
         return false;
@@ -344,7 +365,8 @@ impl Ctrl {
     /// «Nel libro»: la prima sezione dei libri che ne parla (prima quelle che la hanno nel titolo).
     pub(super) fn tl_book(&mut self) {
         let Some((name, _)) = self.tl_terms() else { return };
-        let mut in_text: Option<BookRef> = None;
+        // nel testo: la sezione che lo nomina più volte (non la prima che lo cita di passaggio)
+        let mut in_text: Option<(usize, BookRef)> = None;
         let mut found: Option<BookRef> = None;
         'books: for b in &self.content.books {
             for ch in &b.chapters {
@@ -364,15 +386,17 @@ impl Ctrl {
                         found = Some(r);
                         break 'books;
                     }
-                    if in_text.is_none()
-                        && blocks[sec.start..sec.end].iter().any(|bl| word_in(&block_text(bl).to_lowercase(), &name))
-                    {
-                        in_text = Some(r);
+                    let n: usize = blocks[sec.start..sec.end]
+                        .iter()
+                        .map(|bl| word_count(&block_text(bl).to_lowercase(), &name))
+                        .sum();
+                    if n > 0 && in_text.as_ref().is_none_or(|(m, _)| n > *m) {
+                        in_text = Some((n, r));
                     }
                 }
             }
         }
-        match found.or(in_text) {
+        match found.or(in_text.map(|(_, r)| r)) {
             Some(r) => {
                 self.ui().global::<AppState>().set_tl_sel(-1);
                 self.open_ref(Some(r));

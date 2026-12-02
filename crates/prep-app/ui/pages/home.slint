@@ -556,7 +556,7 @@ export component HomePage inherits Page {
                                 Rectangle {
                                     height: max(i <= AppState.week-today ? 6px : 3px, 70px * v);
                                     border-radius: 12px;
-                                    background: i == AppState.week-today ? M3.primary : i < AppState.week-today ? M3.primary-container : M3.surface-container-highest;
+                                    background: i == AppState.week-today ? M3.primary : i < AppState.week-today ? M3.primary.with-alpha(0.45) : M3.surface-container-highest;
                                 }
                                 Text {
                                     horizontal-alignment: center;

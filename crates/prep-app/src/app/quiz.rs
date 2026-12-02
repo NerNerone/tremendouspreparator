@@ -384,7 +384,8 @@ impl Ctrl {
         } else {
             prep_core::model::remap_explanation(&question.explanation, perm, &question.options)
         }));
-        st.set_q_source(ss(&question.source));
+        // «libro:percorso#sezione» è già nel riquadro «Se vuoi approfondire»: il percorso grezzo no
+        st.set_q_source(ss(if question.source.starts_with("libro:") { "" } else { question.source.as_str() }));
         st.set_q_ref(ss(self
             .content
             .resolve_ref(question.book_ref.as_ref(), &question.topic)
@@ -515,7 +516,10 @@ impl Ctrl {
             omitted,
             unsure
         );
-        self.open_dialog(Dialog::SubmitExam, "Consegnare la prova?", &text, "Consegna");
+        // «prova» e «Consegna» solo per la simulazione; il quiz di pratica si finisce
+        let (title, ok) =
+            if q.is_exam() { ("Consegnare la prova?", "Consegna") } else { ("Finire il quiz?", "Finisci") };
+        self.open_dialog(Dialog::SubmitExam, title, &text, ok);
     }
 
     pub(super) fn finish_quiz(&mut self) {

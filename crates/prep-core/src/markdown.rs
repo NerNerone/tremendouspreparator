@@ -199,7 +199,11 @@ pub fn parse(md: &str) -> Vec<Block> {
     for raw in md.lines() {
         let line = raw.trim_end();
         if let Some(m) = math.as_mut() {
-            if line.trim() == "$$" {
+            // chiusa da «$$» da solo o in fondo all'ultima riga («\end{matrix}$$»)
+            if let Some(last) = line.trim().strip_suffix("$$") {
+                if !last.trim().is_empty() {
+                    m.push(last.trim().to_string());
+                }
                 blocks.push(Block::Math(m.join(" ").trim().to_string()));
                 math = None;
             } else {
@@ -243,11 +247,12 @@ pub fn parse(md: &str) -> Vec<Block> {
                 continue;
             }
         }
-        if t == "$$" {
-            // formula su più righe
+        if t == "$$" || (t.starts_with("$$") && !t[2..].contains("$$")) {
+            // formula su più righe (anche con la prima riga attaccata: «$$\begin{matrix}»)
             flush_para(&mut para, &mut blocks);
             mono = None;
-            math = Some(Vec::new());
+            let first = t[2..].trim();
+            math = Some(if first.is_empty() { Vec::new() } else { vec![first.to_string()] });
             continue;
         }
         if t.starts_with("```") {
@@ -404,6 +409,9 @@ mod tests {
         assert_eq!(b[0], Block::Para("Testo v = s/t ok".into()));
         assert_eq!(b[1], Block::Math("\\frac{1}{p} + \\frac{1}{q} = \\frac{1}{f}".into()));
         assert_eq!(b[2], Block::Math("E = mc^2".into()));
+        let m = parse("$$\\begin{matrix}\nH \\\\\nR-C-OH\n\\end{matrix}$$\n\ndopo\n");
+        assert_eq!(m[0], Block::Math("\\begin{matrix} H \\\\ R-C-OH \\end{matrix}".into()));
+        assert_eq!(m[1], Block::Para("dopo".into()));
     }
 
     #[test]

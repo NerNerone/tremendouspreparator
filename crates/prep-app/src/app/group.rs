@@ -1721,7 +1721,7 @@ impl Ctrl {
         });
         let sc = self.score_now(now);
         st.set_study_today(ss(if self.study_state == State::Studying {
-            format!("Oggi {} · {} punti · ×{:.1}", fmt_secs(t), fmt_pts(my_pts[0]), sc.mult)
+            format!("Oggi {} · {} punti · ×{}", fmt_secs(t), fmt_pts(my_pts[0]), fmt_mult(sc.mult))
         } else {
             format!("Oggi {} · {} punti", fmt_secs(t), fmt_pts(my_pts[0]))
         }));
@@ -1859,6 +1859,7 @@ impl Ctrl {
             let secs = prep_core::group::live_pts(s, &ck)[0] + if racing { frac * m } else { 0.0 };
             let (f, v) = self.smooth_car(id, secs / LAP_PTS, if racing { m / LAP_PTS } else { 0.0 }, racing, now_f);
             cars.push(CarVM {
+                initial: ss(s.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()),
                 chute: s.chute_until > now,
                 zap: s.short_until > now,
                 id: ss(id),
@@ -2265,7 +2266,7 @@ impl Ctrl {
                         .iter()
                         .find(|c| c.id.as_str() == id.as_str())
                         .filter(|c| (c.mult - 1.0).abs() > 0.04)
-                        .map(|c| format!("×{:.1}", c.mult))
+                        .map(|c| format!("×{}", fmt_mult(c.mult)))
                         .unwrap_or_default()),
                     zap: s.short_until > now,
                     malus: ss(malus_label(s, now)),
@@ -2871,14 +2872,14 @@ impl Ctrl {
                     let me = *id == me_id;
                     let what = s.hist.as_ref().map(|h| h.what_on(today, i as usize)).unwrap_or_default();
                     let on: Vec<String> =
-                        what.iter().take(2).map(|(k, v)| format!("{k} {}", fmt_secs(*v as u64))).collect();
+                        what.iter().take(2).map(|(k, v)| format!("{k} {}", fmt_tile(*v as u64))).collect();
                     RankVM {
                         pos: k as i32 + 1,
                         id: ss(*id),
                         name: ss(if me { format!("{} (tu)", s.name) } else { s.name.clone() }),
                         color: slint::Color::from_argb_encoded(s.color),
                         value: ss(format!("{} pt", fmt_pts(*pts))),
-                        time: ss(fmt_secs(*secs)),
+                        time: ss(fmt_tile(*secs)),
                         status: ss(on.join(", ")),
                         me,
                         has_photo: photo.is_some(),
@@ -3076,7 +3077,7 @@ fn fx_text(c: &CarVM) -> String {
     if names.is_empty() && (c.mult - 1.0).abs() < 0.04 {
         return String::new();
     }
-    let mut t = format!("Moltiplicatore ×{:.1}", c.mult);
+    let mut t = format!("Moltiplicatore ×{}", fmt_mult(c.mult));
     if !names.is_empty() {
         t.push_str(&format!(" · {}", names.join(", ")));
     }
@@ -3223,7 +3224,7 @@ impl Ctrl {
             let streak = self.run.streak(now);
             let sc = self.score_now(now);
             (
-                format!("In pista ×{:.1} · oggi {}", sc.mult, fmt_secs(today)),
+                format!("In pista ×{} · oggi {}", fmt_mult(sc.mult), fmt_secs(today)),
                 now - streak,
                 (streak / 60).min(200),
                 200,
@@ -3303,6 +3304,11 @@ impl Ctrl {
     pub(super) fn twin_focus(&self, now: i64) -> u32 {
         self.own_devs.values().filter(|(s, at)| s.focus && now - at < 35).count() as u32
     }
+}
+
+/// Moltiplicatore all'italiana: una cifra decimale con la virgola (×0,5, ×2,2).
+fn fmt_mult(m: impl Into<f64>) -> String {
+    format!("{:.1}", m.into()).replace('.', ",")
 }
 
 /// Tempo nei riquadri stretti della scheda della monoposto: senza secondi oltre il minuto.

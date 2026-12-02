@@ -1306,11 +1306,14 @@ export component FocusSheet inherits Rectangle {
                     horizontal-stretch: 1;
                     vertical-alignment: center;
                 }
-                M3Button {
-                    text: "Info app";
-                    kind: 2;
-                    clicked => {
-                        AppState.focus-perm("appinfo");
+                VerticalLayout {
+                    alignment: center;
+                    M3Button {
+                        text: "Info app";
+                        kind: 2;
+                        clicked => {
+                            AppState.focus-perm("appinfo");
+                        }
                     }
                 }
             }
@@ -1518,6 +1521,22 @@ export component FocusSheet inherits Rectangle {
                                     width: 32px;
                                     height: 32px;
                                     source: a.icon;
+                                }
+                                // senza icona (computer): segnaposto, così il testo non resta sospeso
+                                if !a.has-icon: Rectangle {
+                                    y: 8px;
+                                    width: 32px;
+                                    height: 32px;
+                                    border-radius: 9px;
+                                    background: M3.surface-container-highest;
+                                    Icon {
+                                        x: 7px;
+                                        y: 7px;
+                                        width: 18px;
+                                        height: 18px;
+                                        source: Icons.apps;
+                                        tint: M3.on-surface-variant;
+                                    }
                                 }
                             }
                             Text {
@@ -1823,17 +1842,15 @@ component Paddock inherits Rectangle {
                     width: 32px;
                     height: 32px;
                     border-radius: 16px;
-                    background: c.color.with-alpha(0.22);
-                    border-width: 2px;
-                    border-color: c.color;
-                    Car {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        car: c;
-                        road: M3.surface-container-highest;
-                        phase: 0;
-                        transform-scale-x: 0.55;
-                        transform-scale-y: 0.55;
+                    // pieno nel colore della monoposto, con l'iniziale: chi è si legge a colpo d'occhio
+                    background: c.offline ? c.color.with-alpha(0.55) : c.color;
+                    Text {
+                        text: c.initial;
+                        font-size: 14px;
+                        font-weight: 800;
+                        color: white;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
                     }
                 }
                 TouchArea {

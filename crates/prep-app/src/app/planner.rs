@@ -377,24 +377,10 @@ impl Ctrl {
         let shown = self.shown_plan().cloned();
         // secondi per domanda come li ha usati il piano (minuti del giorno / domande), così i
         // minuti mostrati tornano con quelli della proposta
-        let secs = {
-            let mut r: Vec<f64> = shown
-                .as_ref()
-                .map(|s| {
-                    s.days
-                        .iter()
-                        .filter_map(|(k, p)| {
-                            let d = parse(k)?;
-                            let q = p.topics.iter().map(|i| i.questions).sum::<u32>() + p.review;
-                            let m = s.plan_minutes[d.weekday().num_days_from_monday() as usize];
-                            (d >= today && !p.sim && q > 0 && m > 0).then(|| m as f64 * 60.0 / q as f64)
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            r.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-            r.get(r.len() / 2).copied().unwrap_or_else(|| self.secs_q()).clamp(20.0, 300.0)
-        };
+        // secondi per domanda: il ritmo vero (media delle risposte cronometrate, altrimenti 90 s).
+        // Ricavarli dal piano (minuti del giorno / domande) falsava tutto: i giorni leggeri
+        // (es. due argomenti di fisica) alzavano la mediana fino a 5 minuti a domanda
+        let secs = self.secs_q();
         let has = shown.is_some();
         st.set_pl_has(has);
         // proposta in attesa
@@ -625,10 +611,12 @@ impl Ctrl {
             let mins = minutes_of(&p);
             let q: u32 = p.topics.iter().map(|i| i.questions).sum::<u32>() + p.review;
             st.set_pl_d_title(ss(format!("{} {} {}", schedule::WEEKDAYS[wdk], d.day(), MONTHS[d.month0() as usize])));
+            // lo stesso tempo a disposizione delle righe della settimana («di 7 h»)
+            let avail = Some(s.plan_minutes[wdk]).filter(|m| *m > 0).unwrap_or(usual[wdk]);
             st.set_pl_d_sub(ss(format!(
                 "{} previste{} · {q} domande{}",
                 hm(mins),
-                if usual[wdk] > 0 { format!(" (di solito {})", hm(usual[wdk])) } else { String::new() },
+                if avail > 0 { format!(" su {}", hm(avail)) } else { String::new() },
                 if p.sim { " · simulazione" } else { "" }
             )));
             let items: Vec<PlItemVM> = p

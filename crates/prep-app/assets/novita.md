@@ -13,6 +13,10 @@ l'aggiornamento che lo porta.
 - Il fumo del bloccaggio esce dallo scarico.
 - «Interrompi la concentrazione» nella plancia: prima ti dice quanti punti perdi adesso, poi sblocca subito le app (con il malus: ×0,5 per 30 minuti e paracadute in pista).
 - «Leggi» nella pagina di un'unità apre il libro alla sezione che tratta quell'unità, non dalla prima pagina.
+- Squadra: «Segui» chiude la scheda e la telecamera resta sulla monoposto scelta; «Segui Nome ✕» sul circuito per smettere. Nel paddock i cerchi hanno l'iniziale di ognuno; moltiplicatori con la virgola (×0,5).
+- Piano: i tempi previsti usano il tuo ritmo vero per domanda (non più 13 h per giorno); il foglio del giorno scorre quando gli argomenti sono tanti.
+- Lettore: le formule su più righe (gruppi funzionali, matrici) non escono più come codice; «Nel libro» della tavola periodica porta alla sezione che parla davvero dell'elemento.
+- Ritocchi grafici: tema scuro più leggibile (piano di oggi, settimana in Home, risposte giuste e sbagliate), quiz di pratica che si «finisce» invece di «consegnare», anello dei risultati neutro, errori di rete in italiano.
 - Quiz e flashcard finiti (o in pausa) riportano alla pagina da cui sono partiti: piano di oggi, obiettivi, unità, libro.
 
 ## 1 dicembre 2026

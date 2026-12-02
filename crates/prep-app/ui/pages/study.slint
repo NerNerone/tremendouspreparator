@@ -129,7 +129,7 @@ export component StudyPage inherits Page {
                 handle-swipe-left: true;
                 handle-swipe-right: true;
                 property <length> dx: self.swiping ? self.current-position.x - self.pressed-position.x : 0px;
-                height: content-end.y + 16px;
+                height: content-end.y + 88px;
                 swiped => {
                     if (self.current-position.x - self.pressed-position.x < -60px) {
                         AppState.step-subject(1);
