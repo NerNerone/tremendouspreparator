@@ -249,3 +249,7 @@ mod tests {
         assert_eq!(big.score_plan(4 * 3600, 1, 9, 0, 1.0).mult, CAP);
     }
 }
+
+#[cfg(test)]
+#[path = "score_edge.rs"]
+mod edge;
