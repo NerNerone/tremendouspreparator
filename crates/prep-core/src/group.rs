@@ -3908,3 +3908,7 @@ mod tests {
         assert!(gs.left["ZZZZ-2222-3333-4444"] <= now + MAX_INFO_SKEW);
     }
 }
+
+#[cfg(test)]
+#[path = "group_edge_focus.rs"]
+mod edge_focus;
