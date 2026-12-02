@@ -16,6 +16,60 @@ fn builtin_head(id: &str) -> Option<(&'static str, &'static str, i32)> {
     (id == TOOL_PERIODIC_TABLE).then_some(("Tavola periodica", "Elementi, famiglie e proprietà", 0))
 }
 
+/// Parole italiane che sono anche simboli di elementi: cercarle darebbe falsi risultati.
+const AMBIGUOUS: [&str; 12] = ["In", "Al", "Se", "Si", "La", "Ne", "Ce", "Po", "Es", "Ho", "No", "Re"];
+
+/// Nome (in minuscolo) e simbolo (vuoto se corto o ambiguo) di una casella.
+fn cell_terms(c: &prep_core::tools::Cell) -> (String, String) {
+    let name = if c.title.is_empty() { c.label.clone() } else { c.title.clone() };
+    let sym = c.label.trim();
+    let sym = if sym.chars().count() >= 2 && sym != name && !AMBIGUOUS.contains(&sym) {
+        sym.to_string()
+    } else {
+        String::new()
+    };
+    (name.trim().to_lowercase(), sym)
+}
+
+/// `w` compare in `hay` come parola intera (né lettere né cifre attaccate).
+fn word_in(hay: &str, w: &str) -> bool {
+    if w.is_empty() {
+        return false;
+    }
+    let ok = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+    let mut from = 0;
+    while let Some(k) = hay[from..].find(w) {
+        let at = from + k;
+        let end = at + w.len();
+        if ok(hay[..at].chars().next_back()) && ok(hay[end..].chars().next()) {
+            return true;
+        }
+        from = at + w.len().max(1);
+        while !hay.is_char_boundary(from) {
+            from += 1;
+        }
+    }
+    false
+}
+
+/// Testo semplice di un blocco del libro (per la ricerca).
+fn block_text(b: &markdown::Block) -> String {
+    use markdown::Block::*;
+    match b {
+        Heading { text, .. } | Para(text) | Bullet { text, .. } | Numbered { text, .. } | Quote(text) | Mono(text) => {
+            text.clone()
+        }
+        Table(rows) => rows.iter().flatten().cloned().collect::<Vec<_>>().join(" "),
+        _ => String::new(),
+    }
+}
+
+/// La domanda nomina la casella: il nome (senza maiuscole) o il simbolo (esatto).
+fn question_mentions(q: &prep_core::model::Question, terms: &(String, String)) -> bool {
+    let all = format!("{} {} {}", q.text, q.options.join(" "), q.explanation);
+    word_in(&all.to_lowercase(), &terms.0) || (!terms.1.is_empty() && word_in(&all, &terms.1))
+}
+
 fn capitalize(s: &str) -> String {
     let mut c = s.chars();
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
@@ -258,7 +312,73 @@ impl Ctrl {
         st.set_tl_d_fields(model(
             c.details.iter().map(|f| ToolFieldVM { label: ss(&f.label), value: ss(&f.value) }).collect(),
         ));
+        let terms = cell_terms(c);
+        let n = self.content.questions.iter().filter(|q| question_mentions(q, &terms)).count();
+        st.set_tl_d_quiz_n(n as i32);
         st.set_tl_sel(i);
+    }
+
+    /// Le parole della casella scelta (nome e, se non ambiguo, simbolo).
+    fn tl_terms(&self) -> Option<(String, String)> {
+        let Some(Tool { body: ToolBody::Grid(g), .. }) = &self.tool else {
+            return None;
+        };
+        let i = self.ui().global::<AppState>().get_tl_sel();
+        let shown: Vec<&prep_core::tools::Cell> =
+            g.cells.iter().filter(|c| c.x >= 1 && c.y >= 1 && c.x <= g.columns && c.y <= g.rows).collect();
+        usize::try_from(i).ok().and_then(|i| shown.get(i)).map(|c| cell_terms(c))
+    }
+
+    /// «Quiz» dalla scheda della casella: le domande che la nominano.
+    pub(super) fn tl_quiz(&mut self) {
+        let Some(terms) = self.tl_terms() else { return };
+        let ids = select::practice_where(&self.content, &self.history, |q| question_mentions(q, &terms), PRACTICE_N);
+        if ids.is_empty() {
+            self.toast("Nessuna domanda su questa voce");
+            return;
+        }
+        self.ui().global::<AppState>().set_tl_sel(-1);
+        self.start_quiz(SessionKind::Practice, ids, capitalize(&terms.0), None, None);
+    }
+
+    /// «Nel libro»: la prima sezione dei libri che ne parla (prima quelle che la hanno nel titolo).
+    pub(super) fn tl_book(&mut self) {
+        let Some((name, _)) = self.tl_terms() else { return };
+        let mut in_text: Option<BookRef> = None;
+        let mut found: Option<BookRef> = None;
+        'books: for b in &self.content.books {
+            for ch in &b.chapters {
+                let Some(text) = self.read_book_file(&ch.file) else { continue };
+                if !word_in(&text.to_lowercase(), &name) {
+                    continue;
+                }
+                let blocks = markdown::parse(&text);
+                for sec in markdown::sections(&blocks) {
+                    let r = BookRef {
+                        book: b.id.clone(),
+                        file: ch.file.clone(),
+                        section: sec.title.clone(),
+                        page: sec.page,
+                    };
+                    if word_in(&sec.title.to_lowercase(), &name) {
+                        found = Some(r);
+                        break 'books;
+                    }
+                    if in_text.is_none()
+                        && blocks[sec.start..sec.end].iter().any(|bl| word_in(&block_text(bl).to_lowercase(), &name))
+                    {
+                        in_text = Some(r);
+                    }
+                }
+            }
+        }
+        match found.or(in_text) {
+            Some(r) => {
+                self.ui().global::<AppState>().set_tl_sel(-1);
+                self.open_ref(Some(r));
+            }
+            None => self.toast("Nei libri del pacchetto non se ne parla"),
+        }
     }
 
     pub(super) fn tl_search(&mut self, q: &str) {

@@ -1640,6 +1640,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_open_book(|id| with_ctrl(|c| c.open_book(&id)));
     st.on_open_tool(|id| with_ctrl(|c| c.open_tool(&id)));
     st.on_tl_select(|i| with_ctrl(|c| c.tl_select(i)));
+    st.on_tl_quiz(|| with_ctrl(|c| c.tl_quiz()));
+    st.on_tl_book(|| with_ctrl(|c| c.tl_book()));
     st.on_tl_search(|q| with_ctrl(|c| c.tl_search(&q)));
     st.on_tl_input(|i, t| with_ctrl(|c| c.tl_input(i, &t)));
     st.on_tl_reset(|| with_ctrl(|c| c.tl_reset()));

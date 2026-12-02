@@ -5,6 +5,7 @@ l'aggiornamento che lo porta.
 
 ## 2 dicembre 2026
 
+- Tavola periodica come nel mockup Traguardo: tutta nello schermo, legenda delle famiglie sotto (un tocco le evidenzia) e, nella scheda dell'elemento, «Quiz» con le domande che lo nominano e «Nel libro» con la sezione che ne parla.
 - Concentrazione: prima di avviarla due conferme, con riepilogo (durata, app permesse, pit stop) e conseguenze.
 - Concentrazione rotta a forza (app chiusa a forza, permessi tolti, dati cancellati, disinstallata): per 30 minuti ×0,5 al posto di tutto e i punti fatti nel blocco valgono fino alla metà. In pista si apre il paracadute; nella plancia vedi sempre quanto costerebbe.
 - Bandiera gialla: «Termina» con il blocco ancora attivo sospende il bonus della concentrazione fino alla fine del blocco (cortocircuito sulla monoposto, nel paddock e in classifica). Se non rientri in pista, il bonus dei punti del blocco vale solo per la parte fatta.

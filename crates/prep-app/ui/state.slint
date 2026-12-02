@@ -1286,6 +1286,10 @@ export global AppState {
     in property <[ToolOutVM]> tl-outputs;
     callback open-tool(string);
     callback tl-select(int);
+    // scheda della casella: domande che la nominano, quiz e libro
+    in property <int> tl-d-quiz-n;
+    callback tl-quiz();
+    callback tl-book();
     callback tl-search(string);
     callback tl-input(int, string);
     callback tl-reset();

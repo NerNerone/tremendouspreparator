@@ -51,14 +51,16 @@ component TlCell inherits Rectangle {
     in property <float> k;
     in property <bool> sel;
     in property <bool> dim;
+    // casella piccola (tavola intera sul telefono): solo il simbolo
+    property <bool> tiny: root.width < 36px;
     property <int> n: root.c.label.character-count;
-    border-radius: root.sel ? 12px : 7px;
+    border-radius: root.tiny ? 5px : root.sel ? 12px : 7px;
     background: TlColor.bg(root.c.cat);
     border-width: root.sel ? 2px : 0px;
     border-color: TlColor.ac(root.c.cat);
     opacity: root.dim ? 0.22 : 1;
     animate opacity, border-radius { duration: 160ms; }
-    if root.c.top != "": Text {
+    if root.c.top != "" && !root.tiny: Text {
         x: 3px;
         y: 1px;
         width: parent.width - 6px;
@@ -70,15 +72,15 @@ component TlCell inherits Rectangle {
     Text {
         x: 2px;
         width: parent.width - 4px;
-        y: root.c.top != "" ? 9px * root.k : (parent.height - self.height) / 2 - (root.c.bottom != "" ? 4px * root.k : 0px);
+        y: root.tiny ? (parent.height - self.height) / 2 : root.c.top != "" ? 9px * root.k : (parent.height - self.height) / 2 - (root.c.bottom != "" ? 4px * root.k : 0px);
         text: root.c.label;
         horizontal-alignment: center;
         overflow: elide;
-        font-size: (root.n <= 2 ? 16px : root.n == 3 ? 13px : root.n <= 5 ? 10px : 8px) * root.k;
+        font-size: root.tiny ? (root.n <= 1 ? 10px : 9px) * max(1, root.width / 20px) : (root.n <= 2 ? 16px : root.n == 3 ? 13px : root.n <= 5 ? 10px : 8px) * root.k;
         font-weight: 800;
         color: TlColor.ac(root.c.cat);
     }
-    if root.c.bottom != "": Text {
+    if root.c.bottom != "" && !root.tiny: Text {
         x: 2px;
         y: parent.height - self.height - 2px;
         width: parent.width - 4px;
@@ -90,17 +92,65 @@ component TlCell inherits Rectangle {
     }
 }
 
+// legenda delle famiglie sotto la tavola compatta: pallino e nome, a due (o più) colonne; un
+// tocco evidenzia la famiglia
+component GridLegend inherits Rectangle {
+    property <int> cols: root.width > 560px ? 4 : 2;
+    property <length> cw: (root.width - 24px) / root.cols;
+    height: ceil(AppState.tl-cats.length / root.cols) * 30px + 8px;
+    for c[i] in AppState.tl-cats: Rectangle {
+        x: 12px + mod(i, root.cols) * root.cw;
+        y: 4px + floor(i / root.cols) * 30px;
+        width: root.cw - 6px;
+        height: 28px;
+        border-radius: 14px;
+        background: AppState.tl-filter == i ? TlColor.bg(i) : transparent;
+        animate background { duration: 160ms; }
+        Rectangle {
+            x: 8px;
+            y: (parent.height - self.height) / 2;
+            width: 12px;
+            height: 12px;
+            border-radius: 4px;
+            background: TlColor.bg(i);
+            border-width: 1px;
+            border-color: TlColor.ac(i).with-alpha(0.5);
+        }
+        Text {
+            x: 28px;
+            width: parent.width - 32px;
+            height: parent.height;
+            text: c.name;
+            font-size: 12.5px;
+            font-weight: AppState.tl-filter == i ? 700 : 400;
+            color: M3.on-surface;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        TouchArea {
+            clicked => {
+                AppState.tl-filter = AppState.tl-filter == i ? -1 : i;
+            }
+        }
+    }
+}
+
 // griglia: legenda delle famiglie (tocca per evidenziarne una) e caselle; l'unica area che
 // scorre, in orizzontale e in verticale
 component GridView inherits VerticalLayout {
-    property <length> gap: 3px;
-    property <length> lab: AppState.tl-row-labels.length > 0 ? AppState.tl-lab-w * 1px : 0px;
-    property <length> head: AppState.tl-col-labels.length > 0 ? 24px : 4px;
-    property <length> cell: max(46px, min(AppState.tl-cols <= 8 ? 96px : 68px, (root.width - root.lab - 16px) / AppState.tl-cols - root.gap));
+    // tavola intera nello schermo (Traguardo): se le caselle normali non ci stanno si
+    // rimpiccioliscono fino a mostrare solo il simbolo, senza numeri di riga e di colonna
+    property <length> full-cell: (root.width - (AppState.tl-row-labels.length > 0 ? AppState.tl-lab-w * 1px : 0px) - 16px) / AppState.tl-cols - 3px;
+    property <bool> compact: root.full-cell < 46px;
+    property <length> gap: root.compact ? 2px : 3px;
+    property <length> lab: root.compact ? 0px : AppState.tl-row-labels.length > 0 ? AppState.tl-lab-w * 1px : 0px;
+    property <length> head: root.compact ? 2px : AppState.tl-col-labels.length > 0 ? 24px : 4px;
+    property <length> cell: root.compact ? max(16px, (root.width - 16px) / AppState.tl-cols - root.gap) : min(AppState.tl-cols <= 8 ? 96px : 68px, root.full-cell);
+    property <length> cell-h: root.compact ? root.cell * 1.2 : root.cell;
     property <float> k: root.cell / 46px;
     property <length> table-w: root.lab + AppState.tl-cols * (root.cell + root.gap) + 16px;
-    property <length> table-h: root.head + AppState.tl-rows-h * (root.cell + root.gap) + 16px;
-    if AppState.tl-cats.length > 0: Flickable {
+    property <length> table-h: root.head + AppState.tl-rows-h * (root.cell-h + root.gap) + 16px;
+    if AppState.tl-cats.length > 0 && !root.compact: Flickable {
         height: 48px;
         interactive: true;
         content-width: max(self.width, legend.preferred-width);
@@ -136,8 +186,9 @@ component GridView inherits VerticalLayout {
         }
     }
     Flickable {
-        vertical-stretch: 1;
-        interactive: true;
+        vertical-stretch: root.compact ? 0 : 1;
+        height: root.compact ? root.table-h : self.preferred-height;
+        interactive: !root.compact;
         content-width: max(self.width, root.table-w);
         content-height: max(self.height, root.table-h);
         Rectangle {
@@ -147,7 +198,7 @@ component GridView inherits VerticalLayout {
             height: root.table-h;
             // disegnata una volta come immagine e poi solo spostata (centinaia di caselle)
             cache-rendering-hint: true;
-            for t[g] in AppState.tl-col-labels: Text {
+            for t[g] in (root.compact ? [] : AppState.tl-col-labels): Text {
                 x: 8px + root.lab + g * (root.cell + root.gap);
                 y: 2px;
                 width: root.cell;
@@ -161,23 +212,24 @@ component GridView inherits VerticalLayout {
                 color: M3.on-surface-variant;
             }
             for r in AppState.tl-row-labels: Text {
+                visible: !root.compact || r.span > 0;
                 x: 4px;
-                y: root.head + r.pos * (root.cell + root.gap);
-                width: root.lab + r.span * (root.cell + root.gap);
-                height: root.cell;
+                y: root.head + r.pos * (root.cell-h + root.gap);
+                width: root.lab + r.span * (root.cell + root.gap) - (root.compact ? 6px : 0px);
+                height: root.cell-h;
                 text: r.text;
                 horizontal-alignment: r.span > 0 ? right : center;
                 vertical-alignment: center;
                 overflow: elide;
-                font-size: r.span > 0 ? 10px : Type.label;
+                font-size: r.span > 0 ? (root.compact ? 9px : 10px) : Type.label;
                 font-weight: r.span > 0 ? 400 : 700;
                 color: M3.on-surface-variant;
             }
             for c[i] in AppState.tl-cells: TlCell {
                 x: 8px + root.lab + (c.x - 1) * (root.cell + root.gap);
-                y: root.head + AppState.tl-row-pos[c.y - 1] * (root.cell + root.gap);
+                y: root.head + AppState.tl-row-pos[c.y - 1] * (root.cell-h + root.gap);
                 width: root.cell;
-                height: root.cell;
+                height: root.cell-h;
                 c: c;
                 k: root.k;
                 sel: AppState.tl-sel == i;
@@ -189,6 +241,16 @@ component GridView inherits VerticalLayout {
                 }
             }
         }
+    }
+    if root.compact && AppState.tl-cats.length > 0: GridLegend { }
+    if root.compact: Text {
+        text: "Tocca un elemento per la scheda, il quiz e il libro.";
+        font-size: 12px;
+        color: M3.on-surface-variant;
+        horizontal-alignment: center;
+    }
+    if root.compact: Rectangle {
+        vertical-stretch: 1;
     }
 }
 
@@ -416,7 +478,7 @@ export component ToolPage inherits Page {
         visible: root.sheet > 0.01;
         width: min(root.width, 640px);
         x: (root.width - self.width) / 2;
-        height: min(root.height * 0.82, 640px);
+        height: min(root.height * (AppState.tl-sel == -2 ? 0.6 : 0.72), 640px);
         y: root.height - self.height * root.sheet;
         border-top-left-radius: 28px;
         border-top-right-radius: 28px;
@@ -531,6 +593,24 @@ export component ToolPage inherits Page {
                         font-size: Type.label;
                         color: M3.on-surface-variant;
                         wrap: word-wrap;
+                    }
+                }
+            }
+            // quiz e libro su questa voce (non nel riquadro accanto a un quiz già in corso)
+            if !root.beside: HorizontalLayout {
+                spacing: 8px;
+                padding-bottom: 6px;
+                if AppState.tl-d-quiz-n > 0: M3Button {
+                    text: "Quiz · " + (AppState.tl-d-quiz-n > 99 ? "99+" : AppState.tl-d-quiz-n) + (AppState.tl-d-quiz-n == 1 ? " domanda" : " domande");
+                    clicked => {
+                        AppState.tl-quiz();
+                    }
+                }
+                M3Button {
+                    text: "Nel libro";
+                    kind: 1;
+                    clicked => {
+                        AppState.tl-book();
                     }
                 }
             }
