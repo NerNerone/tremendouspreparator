@@ -138,7 +138,10 @@ component Car inherits Rectangle {
     // (36 × 20), quindi in pixel prima dello zoom
     property <bool> fx-flame: root.car.racing && mod(root.car.fx, 2) == 1;
     property <bool> fx-tyres: root.car.racing && mod(floor(root.car.fx / 2), 2) == 1;
-    property <bool> fx-flag: !root.car.parked && mod(floor(root.car.fx / 32), 2) == 1;
+    // bandiera gialla («Termina» col blocco attivo): cortocircuito, anche nel paddock
+    property <bool> fx-flag: root.car.zap || (!root.car.parked && mod(floor(root.car.fx / 32), 2) == 1);
+    // concentrazione rotta a forza: paracadute frenante
+    property <bool> fx-chute: root.car.chute && !root.car.parked;
     property <bool> fx-focus: root.car.racing && mod(floor(root.car.fx / 4), 2) == 1;
     property <bool> fx-smoke: !root.car.parked && mod(floor(root.car.fx / 8), 2) == 1;
     property <bool> fx-draft: root.car.racing && mod(floor(root.car.fx / 16), 2) == 1;
@@ -153,7 +156,11 @@ component Car inherits Rectangle {
     // primo in classifica: alettoni d'oro con il bordo scuro (si vedono anche su una macchina gialla)
     property <color> wing: root.fx-lead ? #f5c542 : root.c;
     // orologio (ms) per i movimenti continui: solo se c'è qualcosa da muovere
-    property <bool> live: root.car.racing || root.fx-flag || root.fx-smoke || root.fx-up || root.fx-down;
+    property <bool> live: root.car.racing || root.fx-flag || root.fx-chute || root.fx-smoke || root.fx-up || root.fx-down;
+    // cortocircuito: la livrea sfarfalla
+    property <float> zap-o: !root.fx-flag ? 1 : mod(root.ms, 1300) < 100 || (mod(root.ms, 1300) > 550 && mod(root.ms, 1300) < 580) || (mod(root.ms, 1300) > 920 && mod(root.ms, 1300) < 950) ? 0.35 : 1;
+    // paracadute: si gonfia e ondeggia
+    property <float> cq: sin(mod(root.ms, 1100) / 1100 * 360deg);
     property <float> ms: root.live ? animation-tick() / 1ms : 0;
     property <float> tk: mod(root.ms, 1200) / 1200;
     // gradini del ritmo: una fiamma per livello (gialla, arancio, rossa)
@@ -315,6 +322,55 @@ component Car inherits Rectangle {
             commands: "M0 6.8 C-3.15 6.2 -6.75 9 -9 10 C-6.75 11 -3.15 13.8 0 13.2 Z";
         }
     }
+    // paracadute frenante: corde dal retro e calotta a strisce che si gonfia e ondeggia
+    if root.fx-chute: Rectangle {
+        x: -40px;
+        y: -6px;
+        width: 40px;
+        height: 32px;
+        transform-origin: { x: 40px, y: 16px };
+        transform-rotation: 4deg * root.cq;
+        Path {
+            width: 40px;
+            height: 32px;
+            viewbox-x: -40;
+            viewbox-y: -6;
+            viewbox-width: 40;
+            viewbox-height: 32;
+            stroke: #cfd3da;
+            stroke-width: 0.45px;
+            commands: "M0 5 L-24 -3.4 M0 15 L-24 23.4 M0 8 L-25 4 M0 12 L-25 16";
+        }
+        Rectangle {
+            width: 40px;
+            height: 32px;
+            transform-origin: { x: 16px, y: 16px };
+            transform-scale-x: 1 + 0.06 * root.cq;
+            transform-scale-y: 1 - 0.05 * root.cq;
+            Path {
+                width: 40px;
+                height: 32px;
+                viewbox-x: -40;
+                viewbox-y: -6;
+                viewbox-width: 40;
+                viewbox-height: 32;
+                fill: #e53935;
+                stroke: #7a1010;
+                stroke-width: 0.6px;
+                commands: "M-23 -4 C-33 -4 -37 4 -37 10 C-37 16 -33 24 -23 24 C-26 18 -26 2 -23 -4 Z";
+            }
+            Path {
+                width: 40px;
+                height: 32px;
+                viewbox-x: -40;
+                viewbox-y: -6;
+                viewbox-width: 40;
+                viewbox-height: 32;
+                fill: #ffffff;
+                commands: "M-25.3 0.7 L-33 0.7 L-36.4 5.4 L-25.5 5.4 Z M-25.5 10.1 L-36.9 10.1 L-36.6 14.8 L-25.4 14.8 Z M-24.8 19.5 L-34 19.5 L-24 23.6 Z";
+            }
+        }
+    }
     // bloccaggio: sbuffi grigi da dietro il motore (dallo scarico)
     for i in (root.fx-smoke ? 6 : 0): Rectangle {
         property <float> p: mod(root.ms / 1400 + i / 6, 1);
@@ -360,6 +416,7 @@ component Car inherits Rectangle {
     }
     // la monoposto (trema appena con il bloccaggio); nel paddock solo il contorno
     Rectangle {
+        opacity: root.zap-o;
         x: 0.35px * root.sh;
         y: -0.3px * root.sh;
         width: 36px;
@@ -434,23 +491,26 @@ component Car inherits Rectangle {
         transform-rotation: (mod(i, 2) == 1 ? 1 : -1) * (240 + i * 20) * 1deg * self.e;
         opacity: root.cf < 0.06 ? root.cf / 0.06 : root.cf > 0.7 ? (1 - root.cf) / 0.3 : 1;
     }
-    // bandiera gialla: pannello giallo con «!» che lampeggia sopra la macchina
-    if root.fx-flag: Rectangle { x: 17.6px; y: -5px; width: 0.8px; height: 3.4px; background: #d0d4da; }
-    if root.fx-flag && mod(root.ms, 700) < 350: Rectangle {
-        x: 13px;
-        y: -12px;
-        width: 10px;
-        height: 7px;
-        border-radius: 1.4px;
-        background: #ffd400;
-        Text {
-            text: "!";
-            font-size: 5px;
-            font-weight: 900;
-            color: #2a2300;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
+    // bandiera gialla: cortocircuito, archi elettrici azzurri che saltano sulla carrozzeria
+    for k in (root.fx-flag ? 4 : 0): Path {
+        width: 36px;
+        height: 20px;
+        viewbox-width: 36;
+        viewbox-height: 20;
+        stroke: #9fe6ff;
+        stroke-width: 0.7px;
+        opacity: mod(root.ms + k * 170, 700 + k * 130) < 0.3 * (700 + k * 130) ? 1 : 0;
+        commands: k == 0 ? "M6 3 L9 1 L11 4 L14 1.5 L17 4 L20 2" : k == 1 ? "M8 17 L11 19 L13 16 L16 18.5 L19 16 L22 18" : k == 2 ? "M21 7 L24 5 L26 8.5 L29 6 L31 9" : "M2 7 L4 9.5 L1.5 11 L4 13";
+    }
+    for k in (root.fx-flag ? 6 : 0): Rectangle {
+        property <float> p: mod(root.ms / 350 + k / 6, 1);
+        x: 10px + k * 3.5px + (mod(k, 2) == 1 ? 3px : -3px) * self.p;
+        y: (mod(k, 2) == 1 ? 18px : 2px) + (mod(k, 2) == 1 ? 3px : -3px) * self.p;
+        width: 0.9px;
+        height: 0.9px;
+        border-radius: 0.45px;
+        background: #e8fbff;
+        opacity: 1 - self.p;
     }
     // record: medaglia «PB» che scende sopra la macchina
     if root.fx-pb && root.pb-p < 1: Rectangle {
@@ -1651,6 +1711,36 @@ component EditBadge inherits Rectangle {
     }
 }
 
+// cortocircuito attorno a un cerchio (avatar in classifica): quattro archi elettrici azzurri
+// che saltano a turno e qualche scintilla; `flick` fa sfarfallare il cerchio sotto
+component ZapRing inherits Rectangle {
+    in property <bool> on;
+    property <float> ms: root.on ? animation-tick() / 1ms : 0;
+    out property <float> flick: mod(root.ms, 1300) < 100 || (mod(root.ms, 1300) > 550 && mod(root.ms, 1300) < 580) ? 0.4 : 1;
+    for k in (root.on ? 4 : 0): Path {
+        width: root.width;
+        height: root.height;
+        viewbox-x: -32;
+        viewbox-y: -32;
+        viewbox-width: 64;
+        viewbox-height: 64;
+        stroke: #9fe6ff;
+        stroke-width: 1.6px;
+        opacity: mod(root.ms + k * 200, 760 + k * 90) < 0.5 * (760 + k * 90) ? 1 : 0;
+        commands: k == 0 ? "M-20 -14 L-14 -18 L-12 -12 L-6 -20" : k == 1 ? "M14 -18 L19 -12 L15 -10 L21 -4" : k == 2 ? "M20 10 L15 15 L19 18 L12 22" : "M-12 20 L-18 15 L-14 12 L-21 7";
+    }
+    for k in (root.on ? 2 : 0): Rectangle {
+        property <float> p: mod(root.ms / 400 + k / 2, 1);
+        x: root.width / 2 + (k == 0 ? -22px : 22px) * (1 + 0.25 * self.p) - 1px;
+        y: root.height / 2 + (k == 0 ? -6px : 6px) * (1 + 0.6 * self.p) - 1px;
+        width: 2px;
+        height: 2px;
+        border-radius: 1px;
+        background: #e8fbff;
+        opacity: 1 - self.p;
+    }
+}
+
 // Paddock (Traguardo, proposta A): ultima riga del piede della gara. Chi non è in gara ha un
 // cerchio nel colore della sua monoposto; si tocca per vederne la scheda.
 component Paddock inherits Rectangle {
@@ -2440,20 +2530,33 @@ export component GroupPage inherits Page {
                         }
                         VerticalLayout {
                             alignment: center;
-                            Avatar {
+                            Rectangle {
                                 width: 40px;
-                                photo: r.photo;
-                                has-photo: r.has-photo;
-                                initial: r.initial;
-                                ring: r.color;
-                                TouchArea {
-                                    enabled: r.has-photo;
-                                    clicked => {
-                                        AppState.photo-view-img = r.photo;
-                                        AppState.photo-view-title = r.name;
-                                        AppState.photo-view-group = false;
-                                        AppState.photo-view = true;
+                                height: 40px;
+                                Avatar {
+                                    width: 40px;
+                                    // cortocircuito (bandiera gialla): il cerchio sfarfalla
+                                    opacity: r.zap ? zr.flick : 1;
+                                    photo: r.photo;
+                                    has-photo: r.has-photo;
+                                    initial: r.initial;
+                                    ring: r.color;
+                                    TouchArea {
+                                        enabled: r.has-photo;
+                                        clicked => {
+                                            AppState.photo-view-img = r.photo;
+                                            AppState.photo-view-title = r.name;
+                                            AppState.photo-view-group = false;
+                                            AppState.photo-view = true;
+                                        }
                                     }
+                                }
+                                zr := ZapRing {
+                                    on: r.zap;
+                                    x: -10px;
+                                    y: -10px;
+                                    width: 60px;
+                                    height: 60px;
                                 }
                             }
                         }
@@ -2471,6 +2574,14 @@ export component GroupPage inherits Page {
                                 text: r.status + " · " + r.time + (r.admin ? " · admin" : "");
                                 font-size: Type.label;
                                 color: M3.on-surface-variant;
+                                overflow: elide;
+                            }
+                            // malus in corso: bandiera gialla (azzurro) o ×0,5 (rosso)
+                            if r.malus != "": Text {
+                                text: r.malus;
+                                font-size: Type.label;
+                                font-weight: 700;
+                                color: r.zap ? #3fa9c9 : #e0574b;
                                 overflow: elide;
                             }
                         }
@@ -3137,14 +3248,15 @@ export component GroupPage inherits Page {
                         { c: #9FE6FF, t: "Raffiche · scia dei compagni", d: "+0,1 per ogni compagno in pista, fino a ×1,4: il loro vento si infrange sull'alettone." },
                         { c: #2FD27A, t: "Coriandoli · piano del giorno", d: "Fino a +0,5 al ritmo in proporzione agli obiettivi di oggi fatti (tutti: +0,5), con più coriandoli man mano." },
                         { c: #F5C542, t: "Alettoni d'oro · primo in classifica", d: "Chi è in testa oggi. Solo da vedere: il punteggio non cambia." },
-                        { c: #FFD400, t: "Pannello giallo · bandiera gialla", d: "Uscito dalla concentrazione prima del tempo: bonus sospeso e DRS chiuso fino alla fine prevista o al rientro." },
+                        { c: #9FE6FF, t: "Cortocircuito · bandiera gialla", d: "«Termina» con il blocco della concentrazione ancora attivo: bonus sospeso fino alla fine del blocco (si vede anche nel paddock e in classifica). Se non rientri in pista, il bonus dei punti del blocco vale solo per la parte fatta." },
+                        { c: #E53935, t: "Paracadute · concentrazione rotta ×0,5", d: "Blocco interrotto a forza (app chiusa a forza, permessi tolti, dati cancellati, disinstallata): ×0,5 al posto di tutto per 30 minuti e i punti del blocco valgono fino alla metà." },
                         { c: #A3A8B1, t: "Fumo dallo scarico · bloccaggio ×0,8", d: "Più di 2 pause in 30 minuti, per 15 minuti: la macchina trema." },
                         { c: #A259FF, t: "Raggiera e «PB» · record", d: "Hai superato il tuo miglior giorno. Poi la bandierina a ogni giro e «+1»/«−1» a ogni sorpasso." },
                     ]: Rectangle {
                         border-top-left-radius: i == 0 ? 24px : 6px;
                         border-top-right-radius: i == 0 ? 24px : 6px;
-                        border-bottom-left-radius: i == 8 ? 24px : 6px;
-                        border-bottom-right-radius: i == 8 ? 24px : 6px;
+                        border-bottom-left-radius: i == 9 ? 24px : 6px;
+                        border-bottom-right-radius: i == 9 ? 24px : 6px;
                         background: M3.surface-container;
                         min-height: er.preferred-height;
                         er := HorizontalLayout {

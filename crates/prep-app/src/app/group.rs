@@ -136,6 +136,10 @@ impl Ctrl {
         s.dev = self.device_id();
         s.since = if self.study_state == prep_core::group::State::Idle { 0 } else { self.session_start };
         s.focus = self.focus_on;
+        // malus visibili agli altri: paracadute (×0,5) e cortocircuito (bandiera gialla)
+        let debuff = self.study_log.others.values().map(|o| o.debuff_until).fold(self.study_log.debuff_until, i64::max);
+        s.chute_until = if debuff > now { debuff } else { 0 };
+        s.short_until = self.study_log.focus.as_ref().filter(|b| b.yellow(now)).map(|b| b.until).unwrap_or(0);
         let set = self.store.settings();
         s.photo = set.photo;
         s.prev = set.prev_ids;
@@ -279,6 +283,9 @@ impl Ctrl {
                 let score = self.score_now(now);
                 self.study_log.add_span(start, now, &what, &Local);
                 self.study_log.add_points(start, now, score.mult, &Local);
+                // la parte dovuta al bonus della concentrazione (per la bandiera gialla)
+                let plain = self.score_with(now, 0).mult;
+                self.study_log.focus_bonus((score.mult - plain).max(0.0) * (now - start) as f64);
                 let _ = self.study_log.save(&self.store.base);
             }
             self.study_since = if self.study_state == prep_core::group::State::Studying { Some(now) } else { None };
@@ -671,6 +678,11 @@ impl Ctrl {
             (State::Studying, State::Pause) => self.run.pause(now),
             (_, State::Idle) => self.run = Default::default(),
             _ => {}
+        }
+        // bandiera gialla: «Termina» col blocco di concentrazione ancora attivo (e rientro)
+        if state == State::Idle || (state == State::Studying && self.study_state == State::Idle) {
+            self.study_log.focus_session(now, state == State::Studying);
+            let _ = self.study_log.save(&self.store.base);
         }
         self.study_state = state;
         self.study_since = (state == State::Studying).then_some(now);
@@ -1840,6 +1852,8 @@ impl Ctrl {
             let secs = prep_core::group::live_pts(s, &ck)[0] + if racing { frac * m } else { 0.0 };
             let (f, v) = self.smooth_car(id, secs / LAP_PTS, if racing { m / LAP_PTS } else { 0.0 }, racing, now_f);
             cars.push(CarVM {
+                chute: s.chute_until > now,
+                zap: s.short_until > now,
                 id: ss(id),
                 crew,
                 f: f as f32,
@@ -2237,6 +2251,8 @@ impl Ctrl {
                         .filter(|c| (c.mult - 1.0).abs() > 0.04)
                         .map(|c| format!("×{:.1}", c.mult))
                         .unwrap_or_default()),
+                    zap: s.short_until > now,
+                    malus: ss(malus_label(s, now)),
                 }
             })
             .collect();
@@ -2875,6 +2891,21 @@ impl Ctrl {
     }
 }
 
+/// Etichetta del malus in corso di un membro (in classifica): bandiera gialla col blocco ancora
+/// attivo, o il ×0,5 della concentrazione rotta con i minuti che mancano.
+fn malus_label(s: &prep_core::group::Status, now: i64) -> String {
+    if s.short_until > now {
+        let t = chrono::DateTime::from_timestamp(s.short_until, 0)
+            .map(|d| d.with_timezone(&Local).format("%H:%M").to_string())
+            .unwrap_or_default();
+        format!("⚡ bonus sospeso · fino alle {t}")
+    } else if s.chute_until > now {
+        format!("×0,5 · {}′", (s.chute_until - now + 59) / 60)
+    } else {
+        String::new()
+    }
+}
+
 /// Un passo della correzione graduale di [`Ctrl::smooth_car`]: dalla posizione mostrata `f0`
 /// con velocità `v0` di `dt` secondi fa, verso `target` con velocità vera `vt`.
 fn smooth_step(f0: f64, v0: f64, dt: f64, target: f64, vt: f64, racing: bool) -> (f64, f64) {
@@ -3219,18 +3250,26 @@ pub(super) fn fmt_pts(p: f64) -> String {
 impl Ctrl {
     /// Moltiplicatore dei punti adesso (vedi prep_core::score).
     pub(super) fn score_now(&self, now: i64) -> prep_core::score::Score {
+        // bandiera gialla: il bonus della concentrazione è sospeso fino alla fine del blocco
+        let yellow = self.study_log.focus.as_ref().is_some_and(|b| b.yellow(now));
+        let focus = if yellow { 0 } else { u32::from(self.focus_on) + self.twin_focus(now) };
+        let mut s = self.score_with(now, focus);
+        if yellow && self.study_state == prep_core::group::State::Studying {
+            s.fx |= prep_core::score::FX_YELLOW;
+        }
+        s
+    }
+
+    /// Punteggio adesso con `focus` concentrazioni attive (0: senza il loro bonus).
+    pub(super) fn score_with(&self, now: i64, focus: u32) -> prep_core::score::Score {
         use prep_core::group::State;
         if self.study_state != State::Studying {
             return prep_core::score::Score::ONE;
         }
         let today = self.study_log.combined().day(Local::now().date_naive())
             + self.study_since.map(|t| (now - t).max(0) as u64).unwrap_or(0);
-        let focus = u32::from(self.focus_on) + self.twin_focus(now);
         let mut s = self.run.score_plan(now, focus, self.racing_others, today, self.plan_frac);
         let now_ms = Utc::now().timestamp_millis();
-        if self.yellow_until > now_ms && !self.focus_on {
-            s.fx |= prep_core::score::FX_YELLOW;
-        }
         if self.pb_until > now_ms {
             s.fx |= prep_core::score::FX_PB;
         }

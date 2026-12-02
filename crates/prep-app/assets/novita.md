@@ -3,6 +3,14 @@
 Le novità più recenti in alto. Ogni punto compare una volta sola, alla prima apertura dopo
 l'aggiornamento che lo porta.
 
+## 2 dicembre 2026
+
+- Concentrazione: prima di avviarla due conferme, con riepilogo (durata, app permesse, pit stop) e conseguenze.
+- Concentrazione rotta a forza (app chiusa a forza, permessi tolti, dati cancellati, disinstallata): per 30 minuti ×0,5 al posto di tutto e i punti fatti nel blocco valgono fino alla metà. In pista si apre il paracadute; nella plancia vedi sempre quanto costerebbe.
+- Bandiera gialla: «Termina» con il blocco ancora attivo sospende il bonus della concentrazione fino alla fine del blocco (cortocircuito sulla monoposto, nel paddock e in classifica). Se non rientri in pista, il bonus dei punti del blocco vale solo per la parte fatta.
+- Il fumo del bloccaggio esce dallo scarico.
+- Quiz e flashcard finiti (o in pausa) riportano alla pagina da cui sono partiti: piano di oggi, obiettivi, unità, libro.
+
 ## 1 dicembre 2026
 
 - Calendario della squadra: tocca un giorno (in «Tu», in un membro o in «Gruppo») e sotto compare la classifica di quel giorno, con punti, tempo e su cosa ha studiato ognuno.

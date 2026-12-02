@@ -476,10 +476,6 @@ pub struct Ctrl {
     racing_others: usize,
     /// parte degli obiettivi di oggi fatti, 0..1 (piano: fino a +0,5 al ritmo e coriandoli)
     plan_frac: f64,
-    /// fine prevista della concentrazione in corso (ms) e bandiera gialla fino a (ms): uscita
-    /// dalla concentrazione prima del tempo
-    focus_planned: i64,
-    yellow_until: i64,
     /// record personale: medaglia fino a (ms) e giorno in cui è già stata mostrata
     pb_until: i64,
     pb_day: Option<NaiveDate>,
@@ -1359,8 +1355,6 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         focus_join_until: None,
         racing_others: 0,
         plan_frac: 0.0,
-        focus_planned: 0,
-        yellow_until: 0,
         pb_until: 0,
         pb_day: None,
         pass_until: 0,

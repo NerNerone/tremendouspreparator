@@ -125,6 +125,12 @@ pub struct Status {
     /// aperti l'amministratore la registra, così chiudendo il gruppo può dare la chiave a tutti
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub gpk: String,
+    /// malus visibili agli altri, fino a quando (secondi Unix): paracadute (concentrazione rotta
+    /// a forza, ×0,5) e cortocircuito (bandiera gialla: «Termina» col blocco attivo)
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub chute_until: i64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub short_until: i64,
 }
 
 /// Numeri del profilo per l'esame su cui si studia; a zero le funzioni non usate (che il
@@ -450,6 +456,8 @@ pub fn combine(devs: &[(Status, bool)], c: &Clock) -> (Status, bool) {
     out.plan = plan;
     out.day = today.format("%Y-%m-%d").to_string();
     out.at = now;
+    out.chute_until = devs.iter().map(|(s, _)| s.chute_until).max().unwrap_or(0);
+    out.short_until = devs.iter().map(|(s, _)| s.short_until).max().unwrap_or(0);
     out.hist =
         any_hist.then(|| Hist { day: out.day.clone(), secs: hist, what: what.iter().map(top).collect(), pts: phist });
     // profilo: quello del dispositivo sentito più di recente che lo ha mandato (i progressi
@@ -1863,6 +1871,22 @@ pub struct FocusBlock {
     pub until: i64,
     pub pts0: f64,
     pub alive: i64,
+    /// punti dovuti al bonus della concentrazione fatti nel blocco (fino a «Termina»)
+    #[serde(default)]
+    pub bonus: f64,
+    /// bandiera gialla: «Termina» premuto a quest'istante col blocco ancora attivo (0 = no)
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub stop: i64,
+    /// rientrato in pista dopo la bandiera gialla, prima della fine del blocco
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resumed: bool,
+}
+
+impl FocusBlock {
+    /// Bandiera gialla in corso a `now`: «Termina» col blocco attivo, fino alla sua fine.
+    pub fn yellow(&self, now: i64) -> bool {
+        self.stop > 0 && now < self.until
+    }
 }
 
 /// Malus di una concentrazione rotta prima della fine: moltiplicatore e durata.
@@ -2039,7 +2063,25 @@ impl StudyLog {
 
     /// Concentrazione avviata: blocco da `start` a `until`, con `total` punti in tutto.
     pub fn focus_begin(&mut self, start: i64, until: i64, total: f64) {
-        self.focus = Some(FocusBlock { start, until, pts0: total, alive: start });
+        self.focus = Some(FocusBlock { start, until, pts0: total, alive: start, ..Default::default() });
+    }
+
+    /// Punti del bonus della concentrazione appena aggiunti (finché non c'è la bandiera gialla).
+    pub fn focus_bonus(&mut self, pts: f64) {
+        if let Some(b) = self.focus.as_mut().filter(|b| b.stop == 0) {
+            b.bonus += pts.max(0.0);
+        }
+    }
+
+    /// «Termina» (`studying` falso) o rientro in pista con il blocco attivo: bandiera gialla e
+    /// rientro.
+    pub fn focus_session(&mut self, now: i64, studying: bool) {
+        let Some(b) = self.focus.as_mut().filter(|b| now < b.until) else { return };
+        if !studying && b.stop == 0 {
+            b.stop = now;
+        } else if studying && b.stop > 0 {
+            b.resumed = true;
+        }
     }
 
     /// Il blocco è ancora attivo a `now`: lo si annota (al più ogni 30 s). `true` se è cambiato.
@@ -2053,9 +2095,23 @@ impl StudyLog {
         }
     }
 
-    /// Il blocco è arrivato alla fine (o è finito con «Termina» dopo la scadenza): niente malus.
-    pub fn focus_done(&mut self) {
-        self.focus = None;
+    /// Il blocco è arrivato alla fine (o è finito con «Termina» dopo la scadenza). Con la
+    /// bandiera gialla e senza rientro in pista, il bonus dei punti fatti nel blocco vale solo
+    /// per la parte di blocco fatta (un terzo del blocco: un terzo del bonus); i punti tolti
+    /// (restituiti) escono dal giorno `now`.
+    pub fn focus_done<Tz: TimeZone>(&mut self, now: i64, tz: &Tz) -> f64 {
+        let Some(b) = self.focus.take() else { return 0.0 };
+        if b.stop == 0 || b.resumed {
+            return 0.0;
+        }
+        let span = (b.until - b.start).max(1) as f64;
+        let done = ((b.stop - b.start) as f64 / span).clamp(0.0, 1.0);
+        let lost = (b.bonus * (1.0 - done)).round();
+        let key = Clock::new(now, tz).today.format("%Y-%m-%d").to_string();
+        let p = self.pts.entry(key).or_default();
+        let lost = lost.min(*p);
+        *p -= lost;
+        lost
     }
 
     /// Il blocco non è più attivo prima della sua fine (app chiusa a forza, permessi tolti, dati
@@ -3255,6 +3311,30 @@ mod tests {
         ok.focus_alive(t0 + 600);
         assert_eq!(ok.focus_break(t0 + 700, 500.0, &tz), 0.0);
         assert_eq!(ok.debuff_until, 0);
+    }
+
+    #[test]
+    fn yellow_flag_scales_the_focus_bonus_by_the_part_of_the_block_done() {
+        let tz = chrono::FixedOffset::east_opt(0).unwrap();
+        let t0 = midnight(&tz, NaiveDate::from_ymd_opt(2026, 12, 1).unwrap()) + 9 * 3600;
+        let mut log = StudyLog::default();
+        log.pts.insert("2026-12-01".into(), 2400.0);
+        log.focus_begin(t0, t0 + 3600, 0.0);
+        log.focus_bonus(1200.0);
+        // «Termina» dopo 20 minuti di 60: un terzo del blocco
+        log.focus_session(t0 + 1200, false);
+        assert!(log.focus.as_ref().unwrap().yellow(t0 + 1300));
+        log.focus_bonus(500.0); // dopo la bandiera gialla il bonus non conta più
+        assert_eq!(log.focus_done(t0 + 3600, &tz), 800.0);
+        assert_eq!(log.pts["2026-12-01"], 1600.0);
+        // rientrato in pista prima della fine: niente ricalcolo
+        let mut back = StudyLog::default();
+        back.pts.insert("2026-12-01".into(), 2400.0);
+        back.focus_begin(t0, t0 + 3600, 0.0);
+        back.focus_bonus(1200.0);
+        back.focus_session(t0 + 1200, false);
+        back.focus_session(t0 + 1500, true);
+        assert_eq!(back.focus_done(t0 + 3600, &tz), 0.0);
     }
 
     #[test]

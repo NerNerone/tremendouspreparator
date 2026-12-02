@@ -302,6 +302,10 @@ export struct CarVM {
     run: float,
     px: float,
     py: float,
+    // malus: paracadute (concentrazione rotta a forza) e cortocircuito (bandiera gialla, anche
+    // fuori pista)
+    chute: bool,
+    zap: bool,
     // effetti in corso (bit): 1 ritmo (fiamme), 2 gomme soft (ruote rosse), 4 concentrazione
     // (DRS e nastri blu), 8 bloccaggio (fumo dallo scarico), 16 scia dei compagni (raffiche),
     // 32 bandiera gialla, 64 piano fatto (coriandoli), 128 record (raggiera e «PB»);
@@ -383,6 +387,10 @@ export struct RankVM {
     time: string,
     // in pista adesso (si può seguire)
     racing: bool,
+    // malus in corso: etichetta («⚡ bonus sospeso · fino alle 22:44», «×0,5 · 27′») e
+    // cortocircuito sull'avatar
+    malus: string,
+    zap: bool,
 }
 
 export struct ExamDateVM {

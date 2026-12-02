@@ -159,15 +159,6 @@ impl Ctrl {
         // blocco registrato nel registro di studio: rotto prima della fine = malus
         let warn = self.focus_watch(active, until, now_ms);
         st.set_focus_break_warn(ss(warn));
-        // bandiera gialla: concentrazione chiusa prima della fine prevista, mentre si studia;
-        // dura fino a quella fine o finché la concentrazione non riparte
-        if active {
-            self.focus_planned = until;
-            self.yellow_until = 0;
-        } else if self.focus_on && self.focus_planned > now_ms {
-            self.yellow_until = self.focus_planned;
-            self.focus_planned = 0;
-        }
         self.focus_on = active;
         st.set_focus_status(ss(status));
         // conto alla rovescia del blocco a tempo
@@ -468,7 +459,7 @@ impl Ctrl {
                     changed = true;
                 }
             } else if until <= now {
-                self.study_log.focus_done();
+                self.focus_end(now);
                 changed = true;
             } else {
                 // allungata (+15′, o come sull'altro dispositivo)
@@ -498,8 +489,8 @@ impl Ctrl {
                 );
                 return String::new();
             }
-            // finito (scadenza passata): niente malus
-            self.study_log.focus_done();
+            // finito (scadenza passata): niente malus, al più il bonus ricalcolato
+            self.focus_end(now);
             changed = true;
         }
         if changed {
@@ -517,6 +508,28 @@ impl Ctrl {
                 )
             }
             _ => String::new(),
+        }
+    }
+
+    /// Fine del blocco: con la bandiera gialla e senza rientro in pista il bonus del blocco si
+    /// ricalcola sulla parte fatta, e lo si dice.
+    fn focus_end(&mut self, now: i64) {
+        let before = self.my_group_status(now, false).pts[0];
+        let lost = self.study_log.focus_done(now, &chrono::Local);
+        let _ = self.study_log.save(&self.store.base);
+        if lost > 0.0 {
+            self.group_send();
+            self.open_dialog(
+                Dialog::Notice,
+                "Bandiera gialla",
+                &format!(
+                    "Avevi terminato la sessione con il blocco ancora attivo e non sei rientrato in pista: il bonus della concentrazione vale solo per la parte di blocco fatta.\n\nPunti di oggi: da {} a {} (−{}).",
+                    super::group::fmt_pts(before),
+                    super::group::fmt_pts((before - lost).max(0.0)),
+                    super::group::fmt_pts(lost)
+                ),
+                "Ho capito",
+            );
         }
     }
 
