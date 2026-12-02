@@ -2293,8 +2293,10 @@ fn advance(s: &Status, to: i64, c: &Clock) -> (u64, u64, u64, u64) {
 
 /// Moltiplicatore di uno stato (le versioni senza punteggio contano ×1).
 fn mult_of(s: &Status) -> f64 {
-    if s.mult > 0.0 {
-        s.mult as f64
+    // lo stato viene da un altro dispositivo: mai oltre il tetto (né infinito o NaN)
+    let m = s.mult as f64;
+    if m.is_finite() && m > 0.0 {
+        m.min(crate::score::CAP)
     } else {
         1.0
     }

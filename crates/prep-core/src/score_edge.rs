@@ -275,7 +275,6 @@ fn piano_proporzionale_e_fuori_intervallo() {
 }
 
 #[test]
-#[ignore = "BUG: plan NaN passa clamp e NaN.min(CAP) vale CAP: mult ×5 senza effetti"]
 fn piano_nan_non_da_il_tetto() {
     // BUG-ish: f64::clamp lascia passare NaN e NaN.min(CAP) vale CAP
     let s = Run::default().score_plan(0, 0, 0, 0, f64::NAN);
@@ -402,7 +401,6 @@ fn live_pts_mult_negativo_o_nan_vale_uno() {
 }
 
 #[test]
-#[ignore = "BUG: mult_of non limita il mult di un compagno al tetto CAP"]
 fn live_pts_mult_enorme_di_un_compagno_e_limitato_al_tetto() {
     // un compagno (o una versione sbagliata) che manda ×1000 non deve valere più del tetto
     let c = clock(NOW);
@@ -412,7 +410,6 @@ fn live_pts_mult_enorme_di_un_compagno_e_limitato_al_tetto() {
 }
 
 #[test]
-#[ignore = "BUG: mult infinito di un compagno rende infiniti i punti (mult_of senza clamp)"]
 fn live_pts_mult_infinito_resta_finito() {
     let c = clock(NOW);
     let s = studying(&c, NOW - 100, f32::INFINITY);

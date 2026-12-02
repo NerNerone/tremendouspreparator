@@ -137,7 +137,8 @@ impl Run {
         if today >= DAILY_CAP_SECS {
             return Score::ONE;
         }
-        let plan = plan.clamp(0.0, 1.0);
+        // NaN passerebbe il clamp e porterebbe il moltiplicatore al tetto
+        let plan = if plan.is_nan() { 0.0 } else { plan.clamp(0.0, 1.0) };
         let ritmo = self.ritmo(now);
         let mut fx = 0;
         let mut m = ritmo + if focus > 0 { FOCUS + FOCUS_EXTRA * (focus - 1) as f64 } else { 0.0 } + PLAN_MAX * plan;
