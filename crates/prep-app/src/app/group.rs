@@ -892,7 +892,7 @@ impl Ctrl {
     /// dopo 24 ore): chi apre l'app quando questo dispositivo è spento la trova lo stesso.
     /// Subito a ogni cambio di stato (fine sessione compresa: i totali di fine giornata restano
     /// giusti anche per chi apre l'app dopo), ogni 2 minuti in pista o ai box, ogni 10 da fermi.
-    fn group_store_card(&mut self, now: i64) {
+    pub(super) fn group_store_card(&mut self, now: i64) {
         if !self.group.as_ref().is_some_and(|p| p.started) {
             return;
         }
@@ -1395,6 +1395,13 @@ impl Ctrl {
     /// «Segui» / «Tutto il circuito»: la vista scelta a mano vale finché non cambia lo stato
     pub(super) fn race_view_toggle(&mut self) {
         let now = self.ui().global::<AppState>().get_race_overview();
+        // seguendo un altro, «Tutto il circuito» smette di seguirlo
+        if self.cam_follow.take().is_some() {
+            self.race_view = Some((self.study_state, true));
+            self.ui().global::<AppState>().set_race_overview(true);
+            self.refresh_group();
+            return;
+        }
         self.race_view = Some((self.study_state, !now));
         self.ui().global::<AppState>().set_race_overview(!now);
     }
@@ -1999,6 +2006,15 @@ impl Ctrl {
             st.set_cam_stack(c.stack);
             st.set_cam_run(c.run);
         }
+        // etichetta sul circuito: chi stai seguendo (con la ✕ per smettere)
+        let (fname, fcolor) = self
+            .cam_follow
+            .as_deref()
+            .and_then(|fid| all.iter().find(|(id, _, _, _)| id.as_str() == fid))
+            .map(|(_, s, _, _)| (s.name.clone(), s.color))
+            .unwrap_or_default();
+        st.set_cam_follow_name(ss(fname));
+        st.set_cam_follow_color(slint::Color::from_argb_encoded(fcolor));
         let fx_of = |id: &str| cars.iter().find(|c| c.id.as_str() == id).map(fx_text).unwrap_or_default();
         // scheda della macchina toccata
         match all.iter().find(|(id, _, _, _)| *id == self.car_sel) {
@@ -2062,9 +2078,9 @@ impl Ctrl {
                     (true, State::Pause) => "Pit stop",
                     (true, State::Idle) => "Al paddock",
                 }));
-                st.set_car_info_today(ss(fmt_secs(t_day)));
-                st.set_car_info_week(ss(fmt_secs(t_week)));
-                st.set_car_info_month(ss(fmt_secs(t_month)));
+                st.set_car_info_today(ss(fmt_tile(t_day)));
+                st.set_car_info_week(ss(fmt_tile(t_week)));
+                st.set_car_info_month(ss(fmt_tile(t_month)));
                 // dettagli: tutto tranne i tempi, già nei riquadri
                 // (lo stato è già nell'etichetta: resta il giro)
                 let details: Vec<slint::SharedString> = lines
@@ -3286,6 +3302,18 @@ impl Ctrl {
     /// aperta qui (la prima concentrazione vale +1,0, ognuna in più +0,1).
     pub(super) fn twin_focus(&self, now: i64) -> u32 {
         self.own_devs.values().filter(|(s, at)| s.focus && now - at < 35).count() as u32
+    }
+}
+
+/// Tempo nei riquadri stretti della scheda della monoposto: senza secondi oltre il minuto.
+fn fmt_tile(s: u64) -> String {
+    let (h, m) = (s / 3600, (s % 3600) / 60);
+    if h > 0 {
+        format!("{h} h {m:02}′")
+    } else if m > 0 {
+        format!("{m} min")
+    } else {
+        format!("{s} s")
     }
 }
 

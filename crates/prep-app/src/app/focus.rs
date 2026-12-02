@@ -471,6 +471,7 @@ impl Ctrl {
             }
         } else if let Some(b) = self.study_log.focus.clone() {
             if now < b.until - 30 {
+                self.study_flush(now);
                 let st = self.my_group_status(now, false);
                 let before = st.pts[0];
                 let lost = self.study_log.focus_break(now, st.pts[3], &chrono::Local);
@@ -610,10 +611,60 @@ impl Ctrl {
             Dialog::FocusStart2,
             "SEI SICURO?",
             &format!(
-                "Non si annulla prima delle {end}.\n\nSe la interrompi a forza (chiudendo l'app a forza, togliendo i permessi, cancellando i dati o disinstallandola):\n• per 30 minuti il moltiplicatore scende a ×0,5, al posto di tutti gli altri;\n• i punti fatti durante il blocco valgono fino alla metà: rotta subito perdi metà di quei punti, quasi alla fine quasi niente.\n\nNella plancia della concentrazione vedi in ogni momento quanti punti perderesti."
+                "Dura fino alle {end}.\n\nSe la interrompi prima (con «Interrompi» nella plancia, chiudendo l'app a forza, togliendo i permessi, cancellando i dati o disinstallandola):\n• per 30 minuti il moltiplicatore scende a ×0,5, al posto di tutti gli altri;\n• i punti fatti durante il blocco valgono fino alla metà: rotta subito perdi metà di quei punti, quasi alla fine quasi niente.\n\nNella plancia della concentrazione vedi in ogni momento quanti punti perderesti."
             ),
             "Blocca e studia",
         );
+    }
+
+    /// «Interrompi la concentrazione»: prima dice quanto costa, adesso.
+    pub(super) fn focus_break_ask(&mut self) {
+        let now = Self::now_secs();
+        let Some(b) = self.study_log.focus.clone().filter(|b| now < b.until) else {
+            self.toast("Nessun blocco di concentrazione da interrompere");
+            return;
+        };
+        let st = self.my_group_status(now, false);
+        let lost = prep_core::group::break_penalty(&b, now, st.pts[3]);
+        let today = st.pts[0];
+        let left = ((b.until - now) as u32).div_ceil(60);
+        self.open_dialog(
+            Dialog::FocusBreak,
+            "Interrompere la concentrazione?",
+            &format!(
+                "Mancano {left} minuti alla fine del blocco.\n\nSe la interrompi adesso:\n• punti di oggi da {} a {} (−{});\n• per 30 minuti il moltiplicatore scende a ×0,5, al posto di tutti gli altri;\n• in gara apri il paracadute.\n\nLe app tornano libere subito.",
+                super::group::fmt_pts(today),
+                super::group::fmt_pts((today - lost).max(0.0)),
+                super::group::fmt_pts(lost)
+            ),
+            "Interrompi",
+        );
+    }
+
+    /// Interruzione confermata: il malus prima (così `focus_watch` non lo conta due volte), poi
+    /// il blocco nativo finisce.
+    pub(super) fn focus_force_break(&mut self) {
+        let now = Self::now_secs();
+        if self.study_log.focus.as_ref().is_none_or(|b| now >= b.until) {
+            return;
+        }
+        // i punti della sessione in corso nel registro, prima di toglierne una parte
+        self.study_flush(now);
+        let Some(b) = self.study_log.focus.as_mut() else { return };
+        b.alive = now;
+        let st = self.my_group_status(now, false);
+        let lost = self.study_log.focus_break(now, st.pts[3], &chrono::Local);
+        let _ = self.study_log.save(&self.store.base);
+        crate::focus::stop();
+        let ui = self.ui();
+        ui.global::<AppState>().set_focus_dock_open(false);
+        ui.global::<AppState>().set_sheet_open(false);
+        self.focus_on = false;
+        self.group_send();
+        self.group_store_card(now);
+        self.refresh_focus();
+        self.refresh_group();
+        self.toast(format!("Concentrazione interrotta: −{} punti, ×0,5 per 30 minuti", super::group::fmt_pts(lost)));
     }
 
     /// Conferma data: blocco e sessione di studio partono.

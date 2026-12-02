@@ -407,6 +407,12 @@ public class MainActivity extends NativeActivity {
         FocusService.ensure(this);
     }
 
+    /** Interruzione forzata dall'app (il malus lo applica Rust): fine del blocco, telefono libero. */
+    public void focusBreak() {
+        FocusService.prefs(this).edit().putLong("until", 0).putBoolean("armed", false).apply();
+        FocusService.ensure(this);
+    }
+
     /** Apre le impostazioni di un permesso: "usage", "overlay" o "appinfo" (impostazioni limitate). */
     public void focusPermission(String kind) {
         runOnUiThread(() -> {

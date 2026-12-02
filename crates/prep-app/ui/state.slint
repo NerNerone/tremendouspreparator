@@ -841,6 +841,10 @@ export global AppState {
     in property <string> car-info-month;
     in property <[string]> car-info-lines;
     in property <bool> car-info-following;
+    // monoposto seguita dalla telecamera anche a scheda chiusa (vuoto: nessuna)
+    in property <string> cam-follow-name;
+    in property <color> cam-follow-color;
+    callback car-unfollow();
     in property <bool> car-info-me;
     in property <bool> car-info-racing;
     callback car-close();
@@ -965,6 +969,8 @@ export global AppState {
     callback focus-set-minutes(int);
     // durante il blocco: allunga di N minuti
     callback focus-extend(int);
+    // interruzione forzata del blocco (chiede conferma mostrando il malus)
+    callback focus-break();
     // «blocco fino alle 22:41» (attivo) o l'ora di fine se partisse adesso (foglio)
     in property <string> focus-until-label;
     callback focus-start();
@@ -1239,6 +1245,8 @@ export global AppState {
     callback open-ref-result(int);
     callback open-ref-card();
     callback open-book(string);
+    // «Leggi» nell'unità: il libro alla sezione dell'unità
+    callback unit-read();
     callback reader-prev();
     callback reader-next();
     callback reader-goto(int);

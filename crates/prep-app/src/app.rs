@@ -293,6 +293,8 @@ enum Dialog {
     /// avviare la concentrazione (blocca il telefono): riepilogo, poi le conseguenze
     FocusStart,
     FocusStart2,
+    /// interrompere a forza il blocco di concentrazione (con il malus)
+    FocusBreak,
     /// solo un avviso (un tasto)
     Notice,
     /// invito ricevuto da link/intent: chiede conferma esplicita prima di entrare nel gruppo
@@ -1137,6 +1139,7 @@ impl Ctrl {
             Some(Dialog::RemoveContents(v)) => self.contents_remove_many(&v),
             Some(Dialog::FocusStart) => self.focus_confirm_again(),
             Some(Dialog::FocusStart2) => self.focus_begin(),
+            Some(Dialog::FocusBreak) => self.focus_force_break(),
             Some(Dialog::Notice) => {}
             Some(Dialog::JoinInvite(inv)) => {
                 self.group_join(&inv);
@@ -1680,6 +1683,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         })
     });
     st.on_open_book(|id| with_ctrl(|c| c.open_book(&id)));
+    st.on_unit_read(|| with_ctrl(|c| c.unit_read()));
     st.on_open_tool(|id| with_ctrl(|c| c.open_tool(&id)));
     st.on_tl_select(|i| with_ctrl(|c| c.tl_select(i)));
     st.on_tl_quiz(|| with_ctrl(|c| c.tl_quiz()));
@@ -1845,17 +1849,30 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
             c.refresh_group();
         })
     });
-    // scheda della monoposto: chiusa davvero (anche la telecamera smette di seguire)
+    // scheda della monoposto chiusa: la telecamera continua a seguire chi si è scelto di seguire
     st.on_car_close(|| {
         with_ctrl(|c| {
             c.car_sel.clear();
-            c.cam_follow = None;
             c.refresh_group();
         })
     });
+    // «Segui»: la scheda si chiude e la telecamera segue la monoposto sul circuito (finché è in
+    // pista, o fino a «Tutto il circuito» o alla ✕ dell'etichetta)
     st.on_car_follow(|id| {
         with_ctrl(|c| {
-            c.cam_follow = if c.cam_follow.as_deref() == Some(id.as_str()) { None } else { Some(id.to_string()) };
+            if c.cam_follow.as_deref() == Some(id.as_str()) {
+                c.cam_follow = None;
+            } else {
+                c.cam_follow = Some(id.to_string());
+                c.car_sel.clear();
+                c.race_view = None;
+            }
+            c.refresh_group();
+        })
+    });
+    st.on_car_unfollow(|| {
+        with_ctrl(|c| {
+            c.cam_follow = None;
             c.refresh_group();
         })
     });
@@ -1869,8 +1886,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_show_in_circuit(|id| {
         with_ctrl(|c| {
             c.profile_sel = None;
-            c.car_sel = id.to_string();
-            c.ui().global::<AppState>().set_car_sel(id.clone());
+            c.car_sel.clear();
+            c.race_view = None;
             c.cam_follow = Some(id.to_string());
             c.refresh_group();
         })
@@ -1919,6 +1936,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_theme_color(|v| with_ctrl(|c| c.set_theme_color(v as u32)));
     st.on_theme_set_mode(|v| with_ctrl(|c| c.set_theme_mode(v)));
     st.on_focus_extend(|m| with_ctrl(|c| c.focus_extend(m as i64)));
+    st.on_focus_break(|| with_ctrl(|c| c.focus_break_ask()));
     st.on_group_set_circuit(|i| with_ctrl(|c| c.group_set_circuit(i)));
     st.on_race_view_toggle(|| with_ctrl(|c| c.race_view_toggle()));
     st.set_circuit_names(model(
@@ -1986,7 +2004,6 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         with_ctrl(|c| {
             if c.car_sel == id.as_str() {
                 c.car_sel.clear();
-                c.cam_follow = None;
             } else {
                 c.car_sel = id.to_string();
             }

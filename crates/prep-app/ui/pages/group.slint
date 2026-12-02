@@ -649,6 +649,8 @@ component RaceView inherits Rectangle {
     in property <float> pad-w: 0.2;
     // Traguardo: il paddock sta in un riquadro flottante fuori dalla pista, non sotto il circuito
     in property <bool> paddock-float: true;
+    // altezza del piede della gara sovrapposto in basso: la vista d'insieme si centra sopra
+    in property <length> foot-h: 0px;
     // la strada: un solo colore, dal tema; la mezzeria nel colore dello sfondo
     property <color> road: M3.surface-container-highest;
     property <color> bg: M3.surface;
@@ -659,7 +661,7 @@ component RaceView inherits Rectangle {
         root.flip = false;
     }
     // altezza della pista: grande da vicino (cresce con i membri), oppure tutta nella vista
-    property <length> fit-th: min((root.width - 110px) / root.aspect, (root.height - 40px) / 1.78);
+    property <length> fit-th: min((root.width - 110px) / root.aspect, (root.height - root.foot-h - 40px) / (root.paddock-float ? 1.2 : 1.78));
     property <float> zoom: root.wide ? 0 : 1;
     animate zoom {
         duration: 700ms;
@@ -738,7 +740,7 @@ component RaceView inherits Rectangle {
     property <length> cam-px: road-path.x + root.cp.x - sin(root.ca) * root.coff;
     property <length> cam-py: road-path.y + root.cp.y + cos(root.ca) * root.coff;
     property <length> mid-x: root.P + root.TW / 2;
-    property <length> mid-y: root.P + root.TH * (0.5 + 0.2 * (1 - root.zoom));
+    property <length> mid-y: root.P + root.TH * (0.5 + (root.paddock-float ? 0 : 0.2) * (1 - root.zoom));
     Timer {
         interval: 120ms;
         running: true;
@@ -749,7 +751,7 @@ component RaceView inherits Rectangle {
     clip: true;
     world := Rectangle {
         x: root.width / 2 - (root.mid-x + (root.cam-px - root.mid-x) * root.zoom);
-        y: root.height / 2 + 12px * (1 - root.zoom) - (root.mid-y + (root.cam-py - root.mid-y) * root.zoom);
+        y: (root.height - root.foot-h) / 2 + 12px * (1 - root.zoom) - (root.mid-y + (root.cam-py - root.mid-y) * root.zoom);
         width: root.TW + 2 * root.P;
         height: root.TH + 2 * root.P;
         // paddock sotto il circuito, fuori pista: corsia box, muretto e garage; chi ha
@@ -957,8 +959,54 @@ component RaceView inherits Rectangle {
         commands: root.commands;
         aspect: root.aspect;
     }
-    // mentre studi: vista d'insieme o telecamera sulla tua macchina
-    if AppState.study-state != 0: Rectangle {
+    // chi stai seguendo (anche a scheda chiusa): un tocco sulla ✕ smette
+    if AppState.cam-follow-name != "": Rectangle {
+        x: 12px;
+        y: 10px;
+        width: min(fl.preferred-width + 20px, root.width - (root.wide ? 24px : 156px));
+        height: 32px;
+        border-radius: 16px;
+        background: M3.surface-container-high.with-alpha(0.94);
+        fl := HorizontalLayout {
+            x: 10px;
+            width: parent.width - 20px;
+            spacing: 6px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 10px;
+                    height: 10px;
+                    border-radius: 5px;
+                    background: AppState.cam-follow-color;
+                }
+            }
+            Text {
+                text: "Segui " + AppState.cam-follow-name;
+                color: M3.on-surface;
+                font-size: Type.label;
+                font-weight: 700;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    width: 16px;
+                    height: 16px;
+                    source: Icons.close;
+                    tint: M3.on-surface-variant;
+                }
+            }
+        }
+        TouchArea {
+            clicked => {
+                AppState.car-unfollow();
+            }
+        }
+    }
+    // mentre studi: vista d'insieme o telecamera sulla tua macchina (con il piede della gara
+    // c'è già il pulsante in alto)
+    if AppState.study-state != 0 && root.foot-h == 0: Rectangle {
         x: 12px;
         y: root.height - self.height - 12px;
         width: vt.preferred-width + 24px;
@@ -2245,7 +2293,7 @@ export component GroupPage inherits Page {
                                         }
                                     }
                                     Text {
-                                        text: AppState.race-overview ? "Segui" : "Tutto il circuito";
+                                        text: AppState.race-overview ? "Segui" : "Circuito";
                                         font-size: 12px;
                                         font-weight: 800;
                                         color: M3.on-surface;
@@ -2332,12 +2380,14 @@ export component GroupPage inherits Page {
                         pad-w: AppState.pad-w;
                         hud: "";
                         flash: AppState.lap-flash;
+                        foot-h: foot-box.visible ? foot-box.height + 10px : 0px;
                     }
                 }
                 // piede della gara (Traguardo, proposta A): tempo, punti e giro; in pista il moltiplicatore e
                 // chi ti precede. La concentrazione sta nella plancia in basso (proposta B), con i
                 // comandi della gara
-                if AppState.car-sel == "": Rectangle {
+                foot-box := Rectangle {
+                    visible: AppState.car-sel == "";
                     x: 10px;
                     width: parent.width - 20px;
                     height: foot.preferred-height;
@@ -2614,6 +2664,7 @@ export component GroupPage inherits Page {
                         alignment: end;
                         M3Button {
                             text: "Profilo";
+                            small: true;
                             clicked => {
                                 AppState.open-profile(r.id);
                             }
@@ -2621,6 +2672,7 @@ export component GroupPage inherits Page {
                         // la telecamera segue la sua monoposto (finché è in pista)
                         if !r.me && r.racing: M3Button {
                             text: "Segui";
+                            small: true;
                             kind: 1;
                             clicked => {
                                 AppState.show-in-circuit(r.id);
@@ -2628,6 +2680,7 @@ export component GroupPage inherits Page {
                         }
                         if !r.me: M3Button {
                             text: "Avvisa";
+                            small: true;
                             kind: 1;
                             clicked => {
                                 AppState.group-ping(r.id);
@@ -2635,6 +2688,7 @@ export component GroupPage inherits Page {
                         }
                         if AppState.group-admin && !r.admin && !r.me: M3Button {
                             text: "Rimuovi";
+                            small: true;
                             kind: 3;
                             clicked => {
                                 AppState.group-kick(r.id);
@@ -3406,7 +3460,7 @@ export component GroupPage inherits Page {
                             Text {
                                 text: st.value;
                                 font-weight: 900;
-                                font-size: 17px;
+                                font-size: 16px;
                                 color: M3.on-surface;
                                 horizontal-alignment: center;
                                 overflow: elide;
@@ -3442,17 +3496,20 @@ export component GroupPage inherits Page {
                 }
                 if !AppState.car-info-me: HorizontalLayout {
                     spacing: 8px;
-                    alignment: start;
                     if AppState.car-info-racing: M3Button {
+                        horizontal-stretch: 1;
+                        compact: true;
                         kind: AppState.car-info-following ? 2 : 1;
                         has-icon: true;
                         icon: Icons.focus;
-                        text: AppState.car-info-following ? "Non seguire" : "Segui";
+                        text: AppState.car-info-following ? "Smetti" : "Segui";
                         clicked => {
                             AppState.car-follow(AppState.car-sel);
                         }
                     }
                     M3Button {
+                        horizontal-stretch: 1;
+                        compact: true;
                         kind: 2;
                         has-icon: true;
                         icon: Icons.feedback;
@@ -3462,6 +3519,8 @@ export component GroupPage inherits Page {
                         }
                     }
                     M3Button {
+                        horizontal-stretch: 1;
+                        compact: true;
                         kind: 3;
                         text: "Profilo";
                         clicked => {

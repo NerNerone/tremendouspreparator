@@ -198,6 +198,30 @@ impl Ctrl {
         out
     }
 
+    /// «Leggi» nella pagina dell'unità: il libro alla sezione che tratta il primo argomento
+    /// dell'unità (prima i rimandi sezione per sezione, poi l'inizio del capitolo), non dalla
+    /// prima pagina del libro.
+    pub(super) fn unit_read(&mut self) {
+        let topics: Vec<String> = self
+            .content
+            .unit(&self.unit_id)
+            .map(|u| u.topics.iter().map(|t| t.id.clone()).collect())
+            .unwrap_or_default();
+        let refs: Vec<BookRef> = topics.iter().flat_map(|t| self.topic_refs(t)).map(|(r, _)| r).collect();
+        let best = refs.iter().find(|r| !r.section.is_empty()).or(refs.first()).cloned();
+        match best {
+            Some(r) => self.open_ref(Some(r)),
+            None => {
+                // nessun capitolo registrato per l'unità: il primo libro della materia
+                let sid = topics.first().and_then(|t| self.content.subject_of_topic(t)).map(|s| s.id.clone());
+                match self.content.books.iter().find(|b| Some(&b.subject) == sid.as_ref()).map(|b| b.id.clone()) {
+                    Some(id) => self.open_book(&id),
+                    None => self.toast("Nessun libro per questa unità"),
+                }
+            }
+        }
+    }
+
     pub(super) fn open_book(&mut self, id: &str) {
         match self.build_reader(id) {
             Some(r) => {

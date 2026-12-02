@@ -11,6 +11,8 @@ l'aggiornamento che lo porta.
 - Concentrazione rotta a forza (app chiusa a forza, permessi tolti, dati cancellati, disinstallata): per 30 minuti ×0,5 al posto di tutto e i punti fatti nel blocco valgono fino alla metà. In pista si apre il paracadute; nella plancia vedi sempre quanto costerebbe.
 - Bandiera gialla: «Termina» con il blocco ancora attivo sospende il bonus della concentrazione fino alla fine del blocco (cortocircuito sulla monoposto, nel paddock e in classifica). Se non rientri in pista, il bonus dei punti del blocco vale solo per la parte fatta.
 - Il fumo del bloccaggio esce dallo scarico.
+- «Interrompi la concentrazione» nella plancia: prima ti dice quanti punti perdi adesso, poi sblocca subito le app (con il malus: ×0,5 per 30 minuti e paracadute in pista).
+- «Leggi» nella pagina di un'unità apre il libro alla sezione che tratta quell'unità, non dalla prima pagina.
 - Quiz e flashcard finiti (o in pausa) riportano alla pagina da cui sono partiti: piano di oggi, obiettivi, unità, libro.
 
 ## 1 dicembre 2026

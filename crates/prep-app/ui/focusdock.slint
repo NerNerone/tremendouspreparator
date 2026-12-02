@@ -372,6 +372,19 @@ export component FocusDockSheet inherits Rectangle {
                         }
                     }
                 }
+                // interruzione forzata del blocco, con il malus scritto sopra
+                if AppState.focus-break-warn != "": HorizontalLayout {
+                    padding-top: 5px;
+                    M3Button {
+                        horizontal-stretch: 1;
+                        text: "Interrompi la concentrazione";
+                        kind: 4;
+                        clicked => {
+                            root.close();
+                            AppState.focus-break();
+                        }
+                    }
+                }
             }
         }
     }

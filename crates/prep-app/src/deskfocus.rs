@@ -334,6 +334,23 @@ pub fn start(json: &str) {
     guard(until);
 }
 
+/// Interruzione forzata dall'app (con il malus già applicato): il blocco finisce subito,
+/// senza guardia né avvio automatico.
+pub fn stop() {
+    {
+        let mut s = state().lock().unwrap();
+        s.armed = false;
+        s.until = 0;
+        s.seen.clear();
+        s.warn.clear();
+        persist(&s);
+    }
+    set_autostart(false);
+    if !testing() {
+        let _ = host(&["pkill", "-f", "tp-focus-guard"]);
+    }
+}
+
 /// Stato della sessione di studio: 0 ferma, 1 in pista, 2 pit stop (finito il tempo del
 /// blocco, la concentrazione dura finché la sessione è aperta, come su Android).
 pub fn session(v: i32) {

@@ -369,6 +369,15 @@ pub(crate) mod focus {
         call("focusSession", Some(&state.to_string()));
     }
 
+    /// Interruzione forzata (il malus lo applica l'app): il telefono o il computer si sbloccano.
+    pub fn stop() {
+        #[cfg(target_os = "linux")]
+        if fake().is_none() {
+            super::deskfocus::stop();
+        }
+        call("focusBreak", None);
+    }
+
     /// Apre le impostazioni di un permesso: "usage", "overlay", "appinfo".
     pub fn permission(kind: &str) {
         call("focusPermission", Some(kind));
