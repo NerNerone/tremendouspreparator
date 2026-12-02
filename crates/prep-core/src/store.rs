@@ -122,6 +122,16 @@ pub struct Settings {
     pub news_seen: Vec<String>,
     #[serde(default)]
     pub news_init: bool,
+    /// simulazioni: gruppi di fonti spenti (`None` = mai scelto: spente le prove ufficiali, tenute
+    /// da parte per le prove intere, e le domande scritte dall'AI)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sim_off_sources: Option<Vec<String>>,
+    /// simulazioni: prima le domande mai viste
+    #[serde(default = "d_true")]
+    pub sim_unseen_first: bool,
+    /// simulazioni: se le fonti accese non bastano, completa con le altre (falso: prova più corta)
+    #[serde(default = "d_true")]
+    pub sim_fill_others: bool,
 }
 
 fn d_times() -> Vec<String> {
@@ -186,6 +196,9 @@ impl Default for Settings {
             legal_accepted: 0,
             news_seen: vec![],
             news_init: false,
+            sim_off_sources: None,
+            sim_unseen_first: true,
+            sim_fill_others: true,
         }
     }
 }

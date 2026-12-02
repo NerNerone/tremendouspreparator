@@ -1,0 +1,319 @@
+//! Fonti delle simulazioni: quali gruppi di domande (Testbusters, EdiSES, prove ufficiali…)
+//! entrano in «Nuova simulazione», prima le mai viste, e cosa fare se non bastano. La scelta è
+//! salvata nelle impostazioni; il foglio lavora su una bozza («Annulla» la scarta).
+
+use super::*;
+
+/// Bozza del foglio «Fonti della simulazione».
+#[derive(Clone, Default)]
+pub(super) struct SimSrcDraft {
+    pub off: Vec<String>,
+    pub unseen: bool,
+    pub fill: bool,
+}
+
+/// Preset del foglio.
+const P_ALL: i32 = 0;
+const P_BOOKS: i32 = 1;
+const P_OFFICIAL: i32 = 2;
+
+impl Ctrl {
+    /// Gruppi di fonti dell'esame, in ordine di grandezza, con «prova ufficiale» e «scritte
+    /// dall'AI» (per i preset).
+    fn sim_groups(&self) -> Vec<(String, bool, bool)> {
+        let mut n: BTreeMap<String, (usize, bool)> = BTreeMap::new();
+        for q in &self.content.questions {
+            let e = n.entry(q.source_group()).or_default();
+            e.0 += 1;
+            e.1 |= prep_core::model::source_group(&q.source) == "Prove d'esame";
+        }
+        let mut v: Vec<(String, usize, bool)> = n.into_iter().map(|(g, (c, o))| (g, c, o)).collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        v.into_iter()
+            .map(|(g, _, official)| {
+                let ai = g.to_lowercase().starts_with("claude") || g.to_lowercase().contains(" ai");
+                (g, official, ai)
+            })
+            .collect()
+    }
+
+    /// Fonti spente in vigore: quelle scelte, o quelle del preset «Eserciziari».
+    fn sim_off_now(&self) -> Vec<String> {
+        match self.store.settings().sim_off_sources {
+            Some(v) => v,
+            // di base «Eserciziari»: prove ufficiali da parte e niente domande scritte dall'AI
+            None => self.sim_groups().into_iter().filter(|g| g.1 || g.2).map(|g| g.0).collect(),
+        }
+    }
+
+    /// Le domande di una simulazione con le fonti scelte.
+    pub(super) fn sim_pick(&self, subject: &str) -> Vec<String> {
+        let set = self.store.settings();
+        let off = self.sim_off_now();
+        let rules = self.content.syllabus().exam.clone();
+        let allowed = |q: &Question| !off.contains(&q.source_group());
+        let seen = |id: &str| self.history.questions.contains_key(id);
+        let pick = select::SimPick {
+            allowed: &allowed,
+            seen: &seen,
+            prefer_unseen: set.sim_unseen_first,
+            fill_others: set.sim_fill_others,
+        };
+        select::exam_from(&self.content, subject, &rules, &pick)
+    }
+
+    /// Materie della simulazione: una, o tutte se `sid` è vuoto.
+    fn sim_subjects(&self, sid: &str) -> Vec<String> {
+        if sid.is_empty() {
+            self.content.syllabus().subjects.iter().map(|s| s.id.clone()).collect()
+        } else {
+            vec![sid.to_string()]
+        }
+    }
+
+    pub(super) fn sim_src_show(&mut self, sid: &str) {
+        let set = self.store.settings();
+        self.sim_src_sid = sid.to_string();
+        self.sim_src_draft =
+            Some(SimSrcDraft { off: self.sim_off_now(), unseen: set.sim_unseen_first, fill: set.sim_fill_others });
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_sim_src_open(true);
+        st.set_sheet_open(true);
+        self.refresh_sim_src();
+    }
+
+    pub(super) fn sim_src_close(&mut self, apply: bool) {
+        if let Some(d) = self.sim_src_draft.take().filter(|_| apply) {
+            let mut s = self.store.settings();
+            s.sim_off_sources = Some(d.off);
+            s.sim_unseen_first = d.unseen;
+            s.sim_fill_others = d.fill;
+            let _ = self.store.save_settings(&s);
+        }
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_sim_src_open(false);
+        st.set_sheet_open(false);
+        self.refresh_sim_src();
+    }
+
+    pub(super) fn sim_src_toggle(&mut self, g: &str) {
+        if let Some(d) = self.sim_src_draft.as_mut() {
+            match d.off.iter().position(|x| x == g) {
+                Some(i) => {
+                    d.off.remove(i);
+                }
+                None => d.off.push(g.to_string()),
+            }
+        }
+        self.refresh_sim_src();
+    }
+
+    pub(super) fn sim_src_preset(&mut self, p: i32) {
+        let groups = self.sim_groups();
+        if let Some(d) = self.sim_src_draft.as_mut() {
+            d.off = groups
+                .iter()
+                .filter(|(_, official, ai)| match p {
+                    P_ALL => false,
+                    P_BOOKS => *official || *ai,
+                    _ => !*official,
+                })
+                .map(|g| g.0.clone())
+                .collect();
+        }
+        self.refresh_sim_src();
+    }
+
+    pub(super) fn sim_src_flags(&mut self, unseen: Option<bool>, fill: Option<bool>) {
+        if let Some(d) = self.sim_src_draft.as_mut() {
+            if let Some(u) = unseen {
+                d.unseen = u;
+            }
+            if let Some(f) = fill {
+                d.fill = f;
+            }
+        }
+        self.refresh_sim_src();
+    }
+
+    /// Riga «Fonti» della card e, se aperto, il foglio.
+    pub(super) fn refresh_sim_src(&mut self) {
+        let groups = self.sim_groups();
+        let draft = self.sim_src_draft.clone();
+        let off = draft.as_ref().map(|d| d.off.clone()).unwrap_or_else(|| self.sim_off_now());
+        let on: Vec<&String> = groups.iter().map(|g| &g.0).filter(|g| !off.contains(g)).collect();
+        let label = if on.len() == groups.len() {
+            "Fonti: tutte".to_string()
+        } else if on.is_empty() {
+            "Fonti: nessuna".to_string()
+        } else if on.len() <= 2 {
+            format!("Fonti: {}", on.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "))
+        } else {
+            format!("Fonti: {}, {} e altre {}", on[0], on[1], on.len() - 2)
+        };
+        let official_off = groups.iter().any(|g| g.1) && groups.iter().filter(|g| g.1).all(|g| off.contains(&g.0));
+        let sub = format!(
+            "{} di {}{}",
+            on.len(),
+            groups.len(),
+            if official_off { " · prove ufficiali tenute da parte" } else { "" }
+        );
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_sim_src_label(ss(label));
+        st.set_sim_src_sub(ss(sub));
+        let Some(d) = draft else { return };
+        // conteggi per le materie scelte: risposta multipla, completamento, già viste
+        let subjects = self.sim_subjects(&self.sim_src_sid);
+        let in_scope = |q: &Question| {
+            self.content.unit_of_topic(&q.topic).is_some_and(|u| {
+                subjects.iter().any(|s| self.content.subject(s).is_some_and(|x| x.units.iter().any(|y| y.id == u.id)))
+            })
+        };
+        let mut count: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
+        for q in self.content.questions.iter().filter(|q| in_scope(q)) {
+            let e = count.entry(q.source_group()).or_default();
+            match q.kind {
+                QKind::Mcq => e.0 += 1,
+                QKind::Fill => e.1 += 1,
+            }
+            if self.history.questions.contains_key(&q.id) {
+                e.2 += 1;
+            }
+        }
+        let rows: Vec<SimSrcVM> = groups
+            .iter()
+            .filter(|g| count.contains_key(&g.0))
+            .map(|(g, official, ai)| {
+                let (m, f, seen) = count[g];
+                let tot = (m + f).max(1);
+                let parts = format!("{} a risposta multipla · {} completamenti", it_num(m), it_num(f));
+                let sub = if *official {
+                    format!("{parts} · usale intere nelle «Prove ufficiali»")
+                } else if *ai {
+                    format!("{parts} · scritte dall'AI sui libri")
+                } else if seen > 0 {
+                    format!("{parts} · {}% già viste", (seen * 100).div_ceil(tot))
+                } else {
+                    parts
+                };
+                SimSrcVM {
+                    id: ss(g),
+                    name: ss(g),
+                    sub: ss(sub),
+                    seen: seen as f32 / tot as f32,
+                    on: !d.off.contains(g),
+                    aside: *official && d.off.contains(g),
+                }
+            })
+            .collect();
+        // preset in vigore
+        let is = |p: i32| {
+            groups.iter().all(|(g, official, ai)| {
+                let want_off = match p {
+                    P_ALL => false,
+                    P_BOOKS => *official || *ai,
+                    _ => !*official,
+                };
+                want_off == d.off.contains(g)
+            })
+        };
+        let preset = [P_ALL, P_BOOKS, P_OFFICIAL].into_iter().find(|p| is(*p)).unwrap_or(-1);
+        // bastano?
+        let rules = self.content.syllabus().exam.clone();
+        let mut short: Vec<String> = Vec::new();
+        let mut stale: Vec<String> = Vec::new();
+        for s in &subjects {
+            let Some(sub) = self.content.subject(s) else { continue };
+            let name = if sub.short.is_empty() { sub.name.clone() } else { sub.short.clone() };
+            for (kind, need, what) in
+                [(QKind::Mcq, rules.mcq, "a risposta multipla"), (QKind::Fill, rules.fill, "completamenti")]
+            {
+                if need == 0 {
+                    continue;
+                }
+                let pool: Vec<&Question> = sub
+                    .units
+                    .iter()
+                    .flat_map(|u| self.content.questions_in_unit(u))
+                    .filter(|q| q.kind == kind && !d.off.contains(&q.source_group()))
+                    .collect();
+                let fresh = pool.iter().filter(|q| !self.history.questions.contains_key(&q.id)).count();
+                if pool.len() < need {
+                    short.push(format!("{name}: {} di {need} {what}", pool.len()));
+                } else if d.unseen && fresh < need {
+                    stale.push(format!("{name}: mai viste {fresh} di {need} {what}"));
+                }
+            }
+        }
+        let scope = if subjects.len() == 1 {
+            format!(
+                "Solo {}. Le {} domande escono solo dalle fonti accese.",
+                self.content.subject(&subjects[0]).map(|s| s.name.clone()).unwrap_or_default(),
+                rules.questions
+            )
+        } else {
+            format!("Le {} domande a materia escono solo dalle fonti accese.", rules.questions)
+        };
+        let (ok, warn, ra, rb) = if !short.is_empty() {
+            (
+                String::new(),
+                format!("Non bastano. {}.", short.join("; ")),
+                "Completa con le altre fonti",
+                "Fai una prova più corta (punteggio in proporzione)",
+            )
+        } else if !stale.is_empty() {
+            (
+                String::new(),
+                format!("Bastano, ma molte già viste. {}.", stale.join("; ")),
+                "Completa con domande mai viste di altre fonti",
+                "Va bene così (anche già viste)",
+            )
+        } else {
+            let per = if subjects.len() == 1 { "" } else { " per ogni materia" };
+            (
+                format!("Bastano: {} a risposta multipla + {} completamenti{per}.", rules.mcq, rules.fill),
+                String::new(),
+                "",
+                "",
+            )
+        };
+        st.set_sim_src_scope(ss(scope));
+        st.set_sim_src_rows(model(rows));
+        st.set_sim_src_preset(preset);
+        st.set_sim_src_unseen(d.unseen);
+        st.set_sim_src_fill(d.fill);
+        st.set_sim_src_ok(ss(ok));
+        st.set_sim_src_warn(ss(warn));
+        st.set_sim_src_ra(ss(ra));
+        st.set_sim_src_rb(ss(rb));
+    }
+
+    /// «Testbusters 14 · EdiSES 17»: da dove venivano le domande di una simulazione.
+    pub(super) fn sim_sources_of(&self, s: &Session) -> String {
+        let mut n: BTreeMap<String, usize> = BTreeMap::new();
+        for it in &s.items {
+            if let Some(q) = self.content.question(&it.id) {
+                *n.entry(q.source_group()).or_default() += 1;
+            }
+        }
+        let mut v: Vec<(String, usize)> = n.into_iter().collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        v.into_iter().map(|(g, c)| format!("{g} {c}")).collect::<Vec<_>>().join(" · ")
+    }
+}
+
+/// 4959 → «4.959».
+fn it_num(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push('.');
+        }
+        out.push(c);
+    }
+    out
+}

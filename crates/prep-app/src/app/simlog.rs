@@ -87,6 +87,7 @@ impl Ctrl {
                     frac: (sc.points / sc.max.max(1.0)).clamp(0.0, 1.0) as f32,
                     has_pass: sc.passed.is_some(),
                     passed: sc.passed == Some(true),
+                    sources: ss(self.sim_sources_of(s)),
                     detail: ss(format!(
                         "{} corrette · {} errate · {} omesse · {}",
                         sc.correct,
@@ -119,6 +120,7 @@ impl Ctrl {
         st.set_sim_rows(model(rows));
         st.set_sim_bars(model(bars));
         st.set_sim_pass_frac(if same_max { pass_frac } else { 0.0 });
+        self.refresh_sim_src();
     }
 
     /// Riapre una simulazione del registro nella pagina dei risultati.

@@ -4,7 +4,7 @@ use crate::periodic;
 use crate::{
     AppState, AppWindow, BlockVM, BookVM, BtDevVM, CarVM, CrewVM, ExamDateVM, ExamSectionVM, ExamVM, FeedbackVM,
     FlagVM, FocusAppVM, GoalVM, GpBookVM, GroupVM, JoinReqVM, NavCellVM, NavRowVM, NewsVM, OfferVM, OptionVM, PeerVM,
-    QzOptVM, RankVM, RemVM, ResultItemVM, SimRowVM, SubjectVM, SwatchVM, TocVM, ToolVM, TopicVM, UnitVM,
+    QzOptVM, RankVM, RemVM, ResultItemVM, SimRowVM, SimSrcVM, SubjectVM, SwatchVM, TocVM, ToolVM, TopicVM, UnitVM,
 };
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 use prep_core::answer::{is_correct, Given};
@@ -50,6 +50,7 @@ mod quiz;
 mod quiz_setup;
 mod report;
 mod simlog;
+mod simsrc;
 mod tools;
 mod updates;
 
@@ -395,6 +396,9 @@ pub struct Ctrl {
     crews: BTreeMap<(String, i64), ModelRc<CrewVM>>,
     /// pagina da cui è partito il quiz (o il mazzo di flashcard) in corso: ci si torna alla fine
     session_return: Option<i32>,
+    /// foglio «Fonti della simulazione»: bozza e materia (vuota = tutte)
+    sim_src_draft: Option<simsrc::SimSrcDraft>,
+    sim_src_sid: String,
     /// monoposto in gara: posizione e velocità mandate all'interfaccia e quando (secondi Unix
     /// con i millesimi), per correggere a poco a poco invece che a scatti
     car_track: std::collections::HashMap<String, (f64, f64, f64)>,
@@ -988,6 +992,10 @@ impl Ctrl {
             self.crop_cancel();
             return true;
         }
+        if st.get_sim_src_open() {
+            self.sim_src_close(false);
+            return true;
+        }
         // impostazioni della concentrazione aperte (anche senza averla attivata): si chiudono
         if st.get_focus_open() {
             self.focus_setup(false);
@@ -1334,6 +1342,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         cars_model: Rc::new(VecModel::default()),
         crews: BTreeMap::new(),
         session_return: None,
+        sim_src_draft: None,
+        sim_src_sid: String::new(),
         car_track: std::collections::HashMap::new(),
         pit_cache: None,
         photos: BTreeMap::new(),
@@ -1591,6 +1601,12 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         })
     });
     st.on_start_sim(|sid, timed| with_ctrl(|c| c.start_sim(&sid, timed)));
+    st.on_sim_src_show(|sid| with_ctrl(|c| c.sim_src_show(&sid)));
+    st.on_sim_src_close(|apply| with_ctrl(|c| c.sim_src_close(apply)));
+    st.on_sim_src_toggle(|g| with_ctrl(|c| c.sim_src_toggle(&g)));
+    st.on_sim_src_set_preset(|p| with_ctrl(|c| c.sim_src_preset(p)));
+    st.on_sim_src_set_unseen(|v| with_ctrl(|c| c.sim_src_flags(Some(v), None)));
+    st.on_sim_src_set_fill(|v| with_ctrl(|c| c.sim_src_flags(None, Some(v))));
     st.on_start_review(|sid| {
         with_ctrl(|c| {
             let scope = if sid.is_empty() { Scope::All } else { Scope::Subject(sid.to_string()) };

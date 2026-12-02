@@ -116,7 +116,7 @@ fn apportion(weights: &[f64], total: usize) -> Vec<usize> {
     base
 }
 
-fn pick_kind(content: &Content, subject: &str, rules_n: usize, kind: QKind) -> Vec<String> {
+fn pick_kind(content: &Content, subject: &str, rules_n: usize, kind: QKind, p: &SimPick) -> Vec<String> {
     let Some(sub) = content.subject(subject) else {
         return vec![];
     };
@@ -125,18 +125,50 @@ fn pick_kind(content: &Content, subject: &str, rules_n: usize, kind: QKind) -> V
     let mut chosen: Vec<String> = Vec::new();
     let mut leftovers: Vec<String> = Vec::new();
     for (unit, quota) in sub.units.iter().zip(quotas) {
-        let mut pool: Vec<String> =
-            content.questions_in_unit(unit).filter(|q| q.kind == kind).map(|q| q.id.clone()).collect();
-        fastrand::shuffle(&mut pool);
+        let mut pool: Vec<String> = content
+            .questions_in_unit(unit)
+            .filter(|q| q.kind == kind && (p.allowed)(q))
+            .map(|q| q.id.clone())
+            .collect();
+        order_pool(&mut pool, p);
         let take = quota.min(pool.len());
         chosen.extend(pool.drain(..take));
         leftovers.extend(pool);
     }
-    fastrand::shuffle(&mut leftovers);
+    order_pool(&mut leftovers, p);
+    leftovers.reverse();
     while chosen.len() < rules_n {
         match leftovers.pop() {
             Some(x) => chosen.push(x),
             None => break,
+        }
+    }
+    if p.fill_others {
+        // dalle altre fonti: prima le mai viste. Con `prefer_unseen` sostituiscono anche le già
+        // viste scelte sopra, finché ce ne sono
+        let mut others: Vec<String> = sub
+            .units
+            .iter()
+            .flat_map(|u| content.questions_in_unit(u))
+            .filter(|q| q.kind == kind && !(p.allowed)(q))
+            .map(|q| q.id.clone())
+            .collect();
+        fastrand::shuffle(&mut others);
+        others.sort_by_key(|id| (p.seen)(id));
+        others.reverse();
+        if p.prefer_unseen {
+            for slot in chosen.iter_mut().filter(|id| (p.seen)(id)) {
+                match others.last() {
+                    Some(o) if !(p.seen)(o) => *slot = others.pop().unwrap_or_default(),
+                    _ => break,
+                }
+            }
+        }
+        while chosen.len() < rules_n {
+            match others.pop() {
+                Some(x) => chosen.push(x),
+                None => break,
+            }
         }
     }
     // ordine del syllabus (unità crescente), come in un compito reale
@@ -148,9 +180,41 @@ fn pick_kind(content: &Content, subject: &str, rules_n: usize, kind: QKind) -> V
 
 /// Simulazione: 21 risposta multipla + 10 completamento, ripartite per CFU.
 pub fn exam(content: &Content, subject: &str, rules: &ExamRules) -> Vec<String> {
-    let mut v = pick_kind(content, subject, rules.mcq, QKind::Mcq);
-    v.extend(pick_kind(content, subject, rules.fill, QKind::Fill));
+    let all = |_: &Question| true;
+    let never = |_: &str| false;
+    exam_from(
+        content,
+        subject,
+        rules,
+        &SimPick { allowed: &all, seen: &never, prefer_unseen: false, fill_others: false },
+    )
+}
+
+/// Da dove pesca una simulazione: le fonti accese, le domande già viste, e cosa fare se con
+/// quelle fonti non bastano.
+pub struct SimPick<'a> {
+    pub allowed: &'a dyn Fn(&Question) -> bool,
+    pub seen: &'a dyn Fn(&str) -> bool,
+    /// prima le domande mai viste (dentro le fonti accese)
+    pub prefer_unseen: bool,
+    /// se le fonti accese non bastano (o con `prefer_unseen` ne restano solo di già viste):
+    /// completa con le altre fonti, prima le mai viste; altrimenti la prova è più corta
+    pub fill_others: bool,
+}
+
+/// Simulazione con le fonti scelte (vedi [`SimPick`]).
+pub fn exam_from(content: &Content, subject: &str, rules: &ExamRules, p: &SimPick) -> Vec<String> {
+    let mut v = pick_kind(content, subject, rules.mcq, QKind::Mcq, p);
+    v.extend(pick_kind(content, subject, rules.fill, QKind::Fill, p));
     v
+}
+
+/// Mescola e, con `prefer_unseen`, mette prima le mai viste.
+fn order_pool(pool: &mut [String], p: &SimPick) {
+    fastrand::shuffle(pool);
+    if p.prefer_unseen {
+        pool.sort_by_key(|id| (p.seen)(id));
+    }
 }
 
 /// Flashcard: prima quelle scadute (le più in ritardo), poi nuove.
@@ -212,6 +276,40 @@ pub fn count_due(content: &Content, h: &History, scope: &Scope, now: DateTime<Ut
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn exam_from_uses_only_allowed_sources_and_fills_from_others_when_asked() {
+        use super::{exam_from, ExamRules, SimPick};
+        let syl = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/esempio/content/syllabus.json"
+        ))
+        .unwrap();
+        let mut qs = Vec::new();
+        for i in 0..6 {
+            let src = if i < 2 { "Rossi" } else { "Bianchi" };
+            qs.push(format!(
+                r#"{{"id":"q{i}","topic":"mat-u1-t1","type":"mcq","text":"?","options":["x","y"],"answer":0,"source":"{src}"}}"#
+            ));
+        }
+        let file = format!(r#"{{"schema":1,"questions":[{}]}}"#, qs.join(","));
+        let c = crate::content::Content::from_files([
+            ("content/syllabus.json", syl.as_str()),
+            ("content/questions/t.json", file.as_str()),
+        ]);
+        let sid = c.syllabus().subjects[0].id.clone();
+        let rules = ExamRules { mcq: 4, fill: 0, ..c.syllabus().exam.clone() };
+        let rossi = |q: &crate::model::Question| q.source_group() == "Rossi";
+        let seen = |id: &str| id == "q0";
+        let only = SimPick { allowed: &rossi, seen: &seen, prefer_unseen: true, fill_others: false };
+        let v = exam_from(&c, &sid, &rules, &only);
+        assert_eq!(v.len(), 2, "solo le 2 di Rossi: prova più corta");
+        assert!(v.iter().all(|id| id == "q0" || id == "q1"));
+        let fill = SimPick { allowed: &rossi, seen: &seen, prefer_unseen: true, fill_others: true };
+        let v = exam_from(&c, &sid, &rules, &fill);
+        assert_eq!(v.len(), 4);
+        assert!(!v.contains(&"q0".to_string()), "la già vista lascia il posto a una mai vista di un'altra fonte");
+    }
+
     use super::apportion;
 
     #[test]

@@ -5,6 +5,7 @@ l'aggiornamento che lo porta.
 
 ## 2 dicembre 2026
 
+- Simulazioni: scegli le fonti. Nella card «Nuova simulazione» la riga «Fonti» apre un foglio con un interruttore per fonte (quante domande, quante già viste), i preset «Tutte», «Eserciziari» e «Solo prove ufficiali», «Prima le domande mai viste» e un avviso se le fonti non bastano (completa con le altre o prova più corta). Di base le prove ufficiali restano da parte per farle intere; nel registro ogni simulazione dice da quali fonti venivano le domande.
 - Obiettivi: oltre a «Oggi», le viste «Settimana» e «Mese» con il piano giorno per giorno fino all'appello. La proposta spiega perché mette ogni argomento in quel giorno; con «Applica» diventa il tuo piano, e il piano di oggi diventa gli obiettivi di oggi. Tocca un giorno per spostare (⇄), togliere o aggiungere argomenti; con ⚙ scegli quanto tempo hai ogni giorno e i giorni di simulazione. I giorni saltati si ridistribuiscono da soli. Il piano lo può cambiare anche l'AI che cura il tuo repository.
 - Tavola periodica come nel mockup Traguardo: tutta nello schermo, legenda delle famiglie sotto (un tocco le evidenzia) e, nella scheda dell'elemento, «Quiz» con le domande che lo nominano e «Nel libro» con la sezione che ne parla.
 - Concentrazione: prima di avviarla due conferme, con riepilogo (durata, app permesse, pit stop) e conseguenze.

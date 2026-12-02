@@ -193,12 +193,17 @@ impl Ctrl {
         let mut ids: Vec<String> = Vec::new();
         let mut short = false;
         for s in &subjects {
-            let v = select::exam(&self.content, s, &rules);
+            // solo dalle fonti scelte nel foglio «Fonti» (vedi simsrc.rs)
+            let v = self.sim_pick(s);
             short |= v.len() < rules.questions;
             ids.extend(v);
         }
         if short {
-            self.toast("Banca domande ancora piccola: la simulazione ha meno quesiti della prova vera");
+            self.toast(format!(
+                "Con le fonti scelte la prova è più corta: {} domande invece di {}",
+                ids.len(),
+                rules.questions * subjects.len()
+            ));
         }
         let title = if sid.is_empty() {
             "Simulazione completa".to_string()

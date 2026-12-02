@@ -198,6 +198,10 @@ pub fn maybe_run(ui: &AppWindow) {
                     st.set_update_phase("Scarico la nuova versione… 18,4 di 41,2 MB".into());
                 }
                 "rmexam" => st.invoke_remove_exam(arg.into()),
+                // fonti delle simulazioni: simsrc[:materia], simsrcpreset:i, simsrctoggle:gruppo
+                "simsrc" => st.invoke_sim_src_show(arg.into()),
+                "simsrcpreset" => st.invoke_sim_src_set_preset(arg.parse().unwrap_or(0)),
+                "simsrctoggle" => st.invoke_sim_src_toggle(arg.into()),
                 "simopen" => {
                     if let Some(r) = slint::Model::row_data(&st.get_sim_rows(), arg.parse().unwrap_or(0)) {
                         st.invoke_simlog_open(r.id);

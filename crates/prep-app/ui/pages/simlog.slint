@@ -1,5 +1,5 @@
 import { M3, Icons, Type } from "../theme.slint";
-import { AppState, SimRowVM } from "../state.slint";
+import { AppState, SimRowVM, SimSrcVM } from "../state.slint";
 import { Page, Icon, M3Button, Scroller, Card, BigHeader, GroupLabel, GRow, M3Switch } from "../components.slint";
 
 // una riga del registro: data, punteggio con barra, esito; si tocca per rivederla
@@ -67,6 +67,84 @@ component SimRow inherits Rectangle {
             font-size: Type.label;
             color: M3.on-surface-variant;
             wrap: word-wrap;
+        }
+        // da dove venivano le domande
+        if root.r.sources != "": Text {
+            text: "Fonti: " + root.r.sources;
+            font-size: Type.label;
+            color: M3.on-surface-variant;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// interruttore compatto del foglio delle fonti
+component SrcRow inherits Rectangle {
+    in property <SimSrcVM> r;
+    in property <bool> first;
+    in property <bool> last;
+    border-top-left-radius: root.first ? 18px : 4px;
+    border-top-right-radius: root.first ? 18px : 4px;
+    border-bottom-left-radius: root.last ? 18px : 4px;
+    border-bottom-right-radius: root.last ? 18px : 4px;
+    background: M3.surface-container;
+    min-height: rl.preferred-height;
+    rl := HorizontalLayout {
+        padding: 12px;
+        spacing: 10px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            opacity: root.r.on ? 1 : 0.6;
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: root.r.name;
+                    font-size: 14px;
+                    font-weight: 700;
+                    color: M3.on-surface;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                if root.r.aside: Rectangle {
+                    width: at.preferred-width + 10px;
+                    height: 18px;
+                    border-radius: 6px;
+                    background: M3.surface-container-highest;
+                    at := Text {
+                        text: "DA PARTE";
+                        font-size: 10px;
+                        font-weight: 800;
+                        color: M3.on-surface-variant;
+                    }
+                }
+            }
+            Text {
+                text: root.r.sub;
+                font-size: 12px;
+                color: M3.on-surface-variant;
+                wrap: word-wrap;
+            }
+            if root.r.on && root.r.seen > 0: Rectangle {
+                height: 4px;
+                border-radius: 2px;
+                background: M3.surface-container-highest;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * root.r.seen;
+                    border-radius: 2px;
+                    background: M3.primary;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            M3Switch {
+                checked: root.r.on;
+                toggled(v) => {
+                    AppState.sim-src-toggle(root.r.id);
+                }
+            }
         }
     }
 }
@@ -159,6 +237,65 @@ export component SimLogPage inherits Page {
                             TouchArea {
                                 clicked => {
                                     root.sel = i + 1;
+                                }
+                            }
+                        }
+                    }
+                    // fonti: da quali gruppi di domande pesca (foglio con gli interruttori)
+                    Rectangle {
+                        border-radius: 16px;
+                        background: sra.pressed ? M3.surface.with-alpha(0.85) : M3.surface.with-alpha(0.6);
+                        min-height: srl.preferred-height;
+                        sra := TouchArea {
+                            clicked => {
+                                AppState.sim-src-show(root.sid);
+                            }
+                        }
+                        srl := HorizontalLayout {
+                            padding: 10px;
+                            padding-left: 12px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 32px;
+                                    height: 32px;
+                                    border-radius: 10px;
+                                    background: M3.primary;
+                                    Icon {
+                                        x: 7px;
+                                        y: 7px;
+                                        width: 18px;
+                                        height: 18px;
+                                        source: Icons.tune;
+                                        tint: M3.on-primary;
+                                    }
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Text {
+                                    text: AppState.sim-src-label;
+                                    font-size: 14px;
+                                    font-weight: 700;
+                                    color: M3.on-surface;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: AppState.sim-src-sub;
+                                    font-size: 12px;
+                                    color: M3.on-surface-variant;
+                                    overflow: elide;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Icon {
+                                    width: 18px;
+                                    height: 18px;
+                                    source: Icons.chevron;
+                                    tint: M3.on-surface-variant;
                                 }
                             }
                         }
@@ -303,6 +440,185 @@ export component SimLogPage inherits Page {
             }
             for r in AppState.sim-rows: SimRow {
                 r: r;
+            }
+        }
+    }
+
+    // «Fonti della simulazione»: interruttori, preset, mai viste, bastano/mancano
+    if AppState.sim-src-open: Rectangle {
+        background: M3.scrim.with-alpha(0.5);
+        TouchArea {
+            clicked => {
+                AppState.sim-src-close(false);
+            }
+        }
+        Rectangle {
+            width: min(parent.width, 640px);
+            x: (parent.width - self.width) / 2;
+            height: min(parent.height - 40px, sh.preferred-height);
+            y: parent.height - self.height;
+            border-top-left-radius: 28px;
+            border-top-right-radius: 28px;
+            background: M3.surface-container-low;
+            TouchArea { }
+            Flickable {
+                viewport-height: sh.preferred-height;
+            sh := VerticalLayout {
+                width: parent.width;
+                padding: 16px;
+                padding-top: 10px;
+                spacing: 8px;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 32px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: M3.outline;
+                    }
+                }
+                Text {
+                    text: "Fonti della simulazione";
+                    font-size: 20px;
+                    font-weight: 800;
+                    color: M3.on-surface;
+                }
+                Text {
+                    text: AppState.sim-src-scope;
+                    font-size: 13px;
+                    color: M3.on-surface-variant;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    for lab[i] in ["Tutte", "Eserciziari", "Solo prove ufficiali"]: Rectangle {
+                        property <bool> on: AppState.sim-src-preset == i;
+                        height: 32px;
+                        width: pl.preferred-width + 20px;
+                        border-radius: 8px;
+                        border-width: self.on ? 0px : 1px;
+                        border-color: M3.outline;
+                        background: self.on ? M3.secondary-container : transparent;
+                        pl := Text {
+                            text: (on ? "✓ " : "") + lab;
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: on ? M3.on-secondary-container : M3.on-surface;
+                        }
+                        TouchArea {
+                            clicked => {
+                                AppState.sim-src-set-preset(i);
+                            }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 3px;
+                    for r[i] in AppState.sim-src-rows: SrcRow {
+                        r: r;
+                        first: i == 0;
+                        last: i == AppState.sim-src-rows.length - 1;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text {
+                        text: "Prima le domande mai viste";
+                        font-size: 14px;
+                        color: M3.on-surface;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    M3Switch {
+                        checked: AppState.sim-src-unseen;
+                        toggled(v) => {
+                            AppState.sim-src-set-unseen(v);
+                        }
+                    }
+                }
+                if AppState.sim-src-ok != "": Rectangle {
+                    border-radius: 16px;
+                    background: M3.success-container;
+                    min-height: okt.preferred-height + 20px;
+                    okt := Text {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        text: "✓ " + AppState.sim-src-ok;
+                        font-size: 13px;
+                        color: M3.on-success-container;
+                        wrap: word-wrap;
+                    }
+                }
+                if AppState.sim-src-warn != "": Rectangle {
+                    border-radius: 16px;
+                    background: M3.dark ? #4A3B12 : #FFE08A;
+                    min-height: wl.preferred-height;
+                    wl := VerticalLayout {
+                        padding: 12px;
+                        spacing: 6px;
+                        Text {
+                            text: AppState.sim-src-warn;
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: M3.dark ? #FFE08A : #3A2A00;
+                            wrap: word-wrap;
+                        }
+                        for o[k] in [AppState.sim-src-ra, AppState.sim-src-rb]: HorizontalLayout {
+                            property <bool> on: (k == 0) == AppState.sim-src-fill;
+                            spacing: 8px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 18px;
+                                    height: 18px;
+                                    border-radius: 9px;
+                                    border-width: 2px;
+                                    border-color: M3.dark ? #FFE08A : #3A2A00;
+                                    Rectangle {
+                                        width: 8px;
+                                        height: 8px;
+                                        border-radius: 4px;
+                                        background: on ? (M3.dark ? #FFE08A : #3A2A00) : transparent;
+                                    }
+                                }
+                            }
+                            Text {
+                                text: o;
+                                font-size: 13px;
+                                color: M3.dark ? #FFE08A : #3A2A00;
+                                wrap: word-wrap;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                            }
+                            TouchArea {
+                                clicked => {
+                                    AppState.sim-src-set-fill(k == 0);
+                                }
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    padding-top: 4px;
+                    spacing: 8px;
+                    M3Button {
+                        horizontal-stretch: 1;
+                        text: "Annulla";
+                        kind: 1;
+                        clicked => {
+                            AppState.sim-src-close(false);
+                        }
+                    }
+                    M3Button {
+                        horizontal-stretch: 1;
+                        text: "Usa queste";
+                        clicked => {
+                            AppState.sim-src-close(true);
+                        }
+                    }
+                }
+            }
             }
         }
     }

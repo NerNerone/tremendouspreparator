@@ -244,6 +244,20 @@ export struct SimRowVM {
     has-pass: bool,
     passed: bool,
     detail: string,
+    // «Testbusters 14 · EdiSES 17»
+    sources: string,
+}
+
+// una fonte nel foglio «Fonti della simulazione»
+export struct SimSrcVM {
+    id: string,
+    name: string,
+    sub: string,
+    // già viste (0..1)
+    seen: float,
+    on: bool,
+    // prova ufficiale tenuta da parte
+    aside: bool,
 }
 
 export struct ExamVM {
@@ -1213,6 +1227,25 @@ export global AppState {
     in property <string> sim-hero;
     in property <string> sim-timed-label;
     in property <[QzOptVM]> sim-officials;
+    // fonti delle simulazioni: riga della card e foglio
+    in property <string> sim-src-label;
+    in property <string> sim-src-sub;
+    in-out property <bool> sim-src-open;
+    in property <string> sim-src-scope;
+    in property <[SimSrcVM]> sim-src-rows;
+    in property <int> sim-src-preset: -1;
+    in property <bool> sim-src-unseen;
+    in property <bool> sim-src-fill;
+    in property <string> sim-src-ok;
+    in property <string> sim-src-warn;
+    in property <string> sim-src-ra;
+    in property <string> sim-src-rb;
+    callback sim-src-show(string);
+    callback sim-src-close(bool);
+    callback sim-src-toggle(string);
+    callback sim-src-set-preset(int);
+    callback sim-src-set-unseen(bool);
+    callback sim-src-set-fill(bool);
     callback start-review(string);
     callback qz-toggle(string, string);
     callback qz-set-n(int);
