@@ -165,6 +165,10 @@ pub struct Hist {
     /// punti per giorno, allineati a `secs` (vuoto nelle versioni precedenti: un punto al secondo)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pts: Vec<u32>,
+    /// punti sotto zero per giorno, allineati a `secs` (su questo dispositivo dopo una
+    /// concentrazione unita e interrotta qui: i punti erano sull'altro). Si tolgono nella somma
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub neg: Vec<u32>,
 }
 
 impl Hist {
@@ -188,6 +192,23 @@ impl Hist {
         (0..HIST_DAYS as i64)
             .map(|i| if i - off < 0 { 0 } else { self.pts.get((i - off) as usize).copied().unwrap_or(0) })
             .collect()
+    }
+
+    /// Punti per giorno con il segno (vedi [`Hist::neg`]), riallineati come [`Hist::pts_on`].
+    pub fn pts_signed(&self, today: NaiveDate) -> Vec<i64> {
+        let mut v: Vec<i64> = self.pts_on(today).into_iter().map(i64::from).collect();
+        if !self.neg.is_empty() {
+            if let Ok(d) = NaiveDate::parse_from_str(&self.day, "%Y-%m-%d") {
+                let off = (today - d).num_days();
+                for (i, x) in v.iter_mut().enumerate() {
+                    let k = i as i64 - off;
+                    if k >= 0 {
+                        *x -= i64::from(self.neg.get(k as usize).copied().unwrap_or(0));
+                    }
+                }
+            }
+        }
+        v
     }
 
     /// Su cosa si è studiato `i` giorni prima di `today`.
@@ -367,6 +388,10 @@ pub fn frozen(s: &Status, last_seen: i64, c: &Clock) -> (Status, bool) {
     f.week = w;
     f.month = m;
     f.total = tot;
+    // i pit stop sono del giorno dello stato: di ieri non valgono per oggi
+    if f.day != c.today.format("%Y-%m-%d").to_string() {
+        f.pits.clear();
+    }
     f.day = c.today.format("%Y-%m-%d").to_string();
     f.at = to;
     f.state = State::Idle;
@@ -385,7 +410,7 @@ pub fn combine(devs: &[(Status, bool)], c: &Clock) -> (Status, bool) {
     let mut pts = [0.0f64; 4];
     let (mut mult, mut fx, mut level, mut plan) = (0.0f32, 0u8, 0.0f32, 0.0f32);
     let mut hist = vec![0u32; HIST_DAYS];
-    let mut phist = vec![0u32; HIST_DAYS];
+    let mut phist = vec![0i64; HIST_DAYS];
     let mut what: Vec<BTreeMap<String, u64>> = vec![BTreeMap::new(); WHAT_DAYS];
     let mut any_hist = false;
     let mut pits = Vec::new();
@@ -409,21 +434,22 @@ pub fn combine(devs: &[(Status, bool)], c: &Clock) -> (Status, bool) {
             level = s.level;
             plan = s.plan;
         }
-        t += a;
-        w += b;
-        m += mm;
-        tot += d;
+        t = u64::saturating_add(t, a);
+        w = u64::saturating_add(w, b);
+        m = u64::saturating_add(m, mm);
+        tot = u64::saturating_add(tot, d);
         if let Some(h) = &s.hist {
             any_hist = true;
             for (x, y) in hist.iter_mut().zip(h.on(today)) {
-                *x += y;
+                *x = x.saturating_add(y);
             }
-            for (x, y) in phist.iter_mut().zip(h.pts_on(today)) {
+            for (x, y) in phist.iter_mut().zip(h.pts_signed(today)) {
                 *x = x.saturating_add(y);
             }
             for (i, w) in what.iter_mut().enumerate() {
                 for (k, v) in h.what_on(today, i) {
-                    *w.entry(k).or_default() += v as u64;
+                    let e = w.entry(k).or_default();
+                    *e = e.saturating_add(v as u64);
                 }
             }
         }
@@ -458,8 +484,14 @@ pub fn combine(devs: &[(Status, bool)], c: &Clock) -> (Status, bool) {
     out.at = now;
     out.chute_until = devs.iter().map(|(s, _)| s.chute_until).max().unwrap_or(0);
     out.short_until = devs.iter().map(|(s, _)| s.short_until).max().unwrap_or(0);
-    out.hist =
-        any_hist.then(|| Hist { day: out.day.clone(), secs: hist, what: what.iter().map(top).collect(), pts: phist });
+    out.hist = any_hist.then(|| Hist {
+        day: out.day.clone(),
+        secs: hist,
+        what: what.iter().map(top).collect(),
+        // somma di tutti i dispositivi: sotto zero non si va
+        pts: phist.iter().map(|x| (*x).clamp(0, u32::MAX as i64) as u32).collect(),
+        neg: vec![],
+    });
     // profilo: quello del dispositivo sentito più di recente che lo ha mandato (i progressi
     // sono sincronizzati tra i propri dispositivi, quindi i numeri coincidono)
     out.prof =
@@ -2076,12 +2108,18 @@ impl StudyLog {
                 *v = v.saturating_sub(secs);
             }
             if let Some(p) = self.pts.get_mut(&key) {
-                *p = (*p - secs as f64 * mult).max(0.0);
+                // non oltre lo zero, ma un giorno già negativo (taglio di una concentrazione
+                // interrotta qui, punti sull'altro dispositivo) continua a scendere
+                *p = if *p >= 0.0 { (*p - secs as f64 * mult).max(0.0) } else { *p - secs as f64 * mult };
             }
             if let Some(m) = self.what.get_mut(&key) {
                 // dall'attività più lunga del giorno (dove è finito il tratto in corso)
                 if let Some((_, v)) = m.iter_mut().max_by_key(|(_, v)| **v) {
                     *v = v.saturating_sub(secs);
+                }
+                m.retain(|_, v| *v > 0);
+                if m.is_empty() {
+                    self.what.remove(&key);
                 }
             }
             cur = stop;
@@ -2306,11 +2344,16 @@ pub fn my_status(
             h[0] = t.min(u32::MAX as u64) as u32;
             let what = (0..WHAT_DAYS as i64).map(|i| log.what(today - Duration::days(i))).collect();
             let day_pts = |d: NaiveDate| log.pts.get(&d.format("%Y-%m-%d").to_string()).copied().unwrap_or(0.0);
-            let mut p: Vec<u32> = (0..HIST_DAYS as i64)
-                .map(|i| day_pts(today - Duration::days(i)).round().clamp(0.0, u32::MAX as f64) as u32)
-                .collect();
-            p[0] = pts[0].round().clamp(0.0, u32::MAX as f64) as u32;
-            Hist { day: today.format("%Y-%m-%d").to_string(), secs: h, what, pts: p }
+            let mut raw: Vec<f64> = (0..HIST_DAYS as i64).map(|i| day_pts(today - Duration::days(i)).round()).collect();
+            raw[0] = pts[0].round();
+            let p: Vec<u32> = raw.iter().map(|x| x.clamp(0.0, u32::MAX as f64) as u32).collect();
+            // giorni sotto zero (taglio scritto qui, punti sull'altro dispositivo): a parte
+            let neg: Vec<u32> = if raw.iter().any(|x| *x < 0.0) {
+                raw.iter().map(|x| (-x).clamp(0.0, u32::MAX as f64) as u32).collect()
+            } else {
+                vec![]
+            };
+            Hist { day: today.format("%Y-%m-%d").to_string(), secs: h, what, pts: p, neg }
         }),
         ..Default::default()
     }
@@ -2336,11 +2379,12 @@ fn advance(s: &Status, to: i64, c: &Clock) -> (u64, u64, u64, u64) {
     let bt = if day == Some(c.today) { s.today } else { 0 };
     let bw = if day.map(monday) == Some(monday(c.today)) { s.week } else { 0 };
     let bm = if day.is_some_and(|d| same_month(d, c.today)) { s.month } else { 0 };
+    // numeri da un altro dispositivo: mai un overflow
     (
-        bt + part(start, to, c.day0),
-        bw + part(start, to, c.week0),
-        bm + part(start, to, c.month0),
-        s.total + extra as u64,
+        bt.saturating_add(part(start, to, c.day0)),
+        bw.saturating_add(part(start, to, c.week0)),
+        bm.saturating_add(part(start, to, c.month0)),
+        s.total.saturating_add(extra as u64),
     )
 }
 
@@ -2436,7 +2480,7 @@ pub fn day_standings<'a>(
             }
             let h = s.hist.as_ref()?;
             let secs = h.on(c.today).get(i).copied().unwrap_or(0) as u64;
-            let pts = h.pts_on(c.today).get(i).copied().unwrap_or(0) as f64;
+            let pts = h.pts_signed(c.today).get(i).copied().unwrap_or(0).max(0) as f64;
             Some((id, s, pts, secs))
         })
         .collect();
@@ -3965,3 +4009,7 @@ mod tests {
 #[cfg(test)]
 #[path = "group_edge_focus.rs"]
 mod edge_focus;
+
+#[cfg(test)]
+#[path = "group_edge_log.rs"]
+mod edge_log;
