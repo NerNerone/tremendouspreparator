@@ -17,26 +17,43 @@ impl Ctrl {
     /// al pit stop le altre app sono libere.
     pub(super) fn focus_json(&self, until_ms: i64, allowed: &[String]) -> String {
         let pit_free = self.store.settings().focus_pit_free;
-        serde_json::json!({ "until": until_ms, "allowed": allowed, "pit_free": pit_free, "session": self.focus_native_session() })
+        let (session, armed) = self.focus_native();
+        serde_json::json!({ "until": until_ms, "allowed": allowed, "pit_free": pit_free, "session": session, "armed": armed })
             .to_string()
     }
 
-    /// Stato della sessione per il blocco nativo: 1 in pista, 2 ai box. Senza una sessione qui
-    /// (concentrazione unita a quella di un altro proprio dispositivo) conta quella dell'altro;
-    /// se non c'è nemmeno quella, in pista (la sessione parte con il blocco).
-    fn focus_native_session(&self) -> i32 {
+    /// Punti di oggi e in tutto di TUTTI i propri dispositivi (qui anche quelli della sessione in
+    /// corso): il malus di una concentrazione unita si misura su quelli, anche se la sessione è
+    /// sull'altro dispositivo.
+    pub(super) fn focus_points(&mut self, now: i64) -> (f64, f64) {
+        let st = self.my_group_status(now, false);
+        let day = chrono::Local::now().date_naive();
+        let all = self.study_log.combined().points(day);
+        let own = self.study_log.points(day);
+        (st.pts[0] + all[0] - own[0], st.pts[3] + all[3] - own[3])
+    }
+
+    /// Stato della sessione per il blocco nativo (0 ferma, 1 in pista, 2 ai box) e se resta armato
+    /// dopo la scadenza. Con una sessione qui, la sua; senza (concentrazione unita a quella di un
+    /// altro proprio dispositivo) quella dell'altro; senza nessuna sessione ma con il blocco già
+    /// in corso (dopo «Termina» qui o di là) quello che c'è: «+15′» o l'interruttore dei box non
+    /// devono riarmarlo. Solo un blocco nuovo parte in pista.
+    fn focus_native(&self) -> (i32, bool) {
         use prep_core::group::State;
-        let now = Self::now_secs();
-        let state = if self.study_state == State::Idle && self.twin_active(now) {
-            self.twin.as_ref().map(|t| t.1).unwrap_or(State::Studying)
-        } else {
-            self.study_state
-        };
-        if state == State::Pause {
-            2
-        } else {
-            1
+        let code = |s: State| if s == State::Pause { 2 } else { 1 };
+        if self.study_state != State::Idle {
+            return (code(self.study_state), true);
         }
+        let now = Self::now_secs();
+        if self.twin_active(now) {
+            return (self.twin.as_ref().map(|t| code(t.1)).unwrap_or(1), true);
+        }
+        if self.focus_on {
+            if let Some(j) = crate::focus::state().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) {
+                return (j["session"].as_i64().unwrap_or(0) as i32, j["armed"].as_bool().unwrap_or(false));
+            }
+        }
+        (1, true)
     }
 
     /// Interruttore «Al pit stop le altre app sono libere»: si ricorda e vale subito.
@@ -455,12 +472,20 @@ impl Ctrl {
         // unita a quella di un altro proprio dispositivo (qui nessuna sessione): ai box di là,
         // ai box anche qui, così con «app libere ai box» il telefono si sblocca
         if self.study_state == prep_core::group::State::Idle && self.twin_active(now) {
-            let v = self.focus_native_session();
+            let v = self.focus_native().0;
             if v != self.focus_twin_session {
                 self.focus_twin_session = v;
                 crate::focus::session(v);
             }
-        } else {
+        } else if self.study_state == prep_core::group::State::Idle
+            && self.focus_twin_session > 0
+            && self.twin.as_ref().is_some_and(|t| t.1 == prep_core::group::State::Idle && now - t.3 < 35)
+        {
+            // «Termina» sull'altro dispositivo: anche qui la sessione è finita (blocco fino alla
+            // scadenza, poi libero), come là
+            self.focus_twin_session = 0;
+            crate::focus::session(0);
+        } else if self.study_state != prep_core::group::State::Idle {
             self.focus_twin_session = -1;
         }
         let Some(u) = twin else { return };
@@ -506,7 +531,7 @@ impl Ctrl {
             if self.study_log.focus.is_none() {
                 // blocco già in corso (avviato prima di questa versione, o riaperto): da qui
                 if until > now + 30 {
-                    let total = self.my_group_status(now, false).pts[3];
+                    let total = self.focus_points(now).1;
                     self.study_log.focus_begin(now, until, total);
                     changed = true;
                 }
@@ -524,9 +549,8 @@ impl Ctrl {
         } else if let Some(b) = self.study_log.focus.clone() {
             if now < b.until - 30 {
                 self.study_flush(now);
-                let st = self.my_group_status(now, false);
-                let before = st.pts[0];
-                let lost = self.study_log.focus_break(now, st.pts[3], &chrono::Local);
+                let (before, total) = self.focus_points(now);
+                let lost = self.study_log.focus_break(now, total, &chrono::Local);
                 let _ = self.study_log.save(&self.store.base);
                 self.group_send();
                 self.open_dialog(
@@ -551,9 +575,8 @@ impl Ctrl {
         }
         match self.study_log.focus.clone() {
             Some(b) if active && until > now => {
-                let st = self.my_group_status(now, false);
-                let lost = prep_core::group::break_penalty(&b, now, st.pts[3]);
-                let today = st.pts[0];
+                let (today, total) = self.focus_points(now);
+                let lost = prep_core::group::break_penalty(&b, now, total).min(today.max(0.0));
                 format!(
                     "Se la interrompi a forza adesso: oggi da {} a {} punti e ×0,5 per 30 minuti.",
                     super::group::fmt_pts(today),
@@ -676,9 +699,8 @@ impl Ctrl {
             self.toast("Nessun blocco di concentrazione da interrompere");
             return;
         };
-        let st = self.my_group_status(now, false);
-        let today = st.pts[0];
-        let lost = prep_core::group::break_penalty(&b, now, st.pts[3]).min(today.max(0.0));
+        let (today, total) = self.focus_points(now);
+        let lost = prep_core::group::break_penalty(&b, now, total).min(today.max(0.0));
         let left = ((b.until - now) as u32).div_ceil(60);
         // concentrazione condivisa con un altro proprio dispositivo: finisce anche là
         let shared = self.twin_focus_until(now).is_some() || self.twin_active(now);
@@ -711,8 +733,8 @@ impl Ctrl {
         self.study_flush(now);
         let Some(b) = self.study_log.focus.as_mut() else { return };
         b.alive = now;
-        let st = self.my_group_status(now, false);
-        let lost = self.study_log.focus_break(now, st.pts[3], &chrono::Local);
+        let total = self.focus_points(now).1;
+        let lost = self.study_log.focus_break(now, total, &chrono::Local);
         let _ = self.study_log.save(&self.store.base);
         crate::focus::stop();
         let ui = self.ui();
@@ -735,7 +757,7 @@ impl Ctrl {
         let allowed = self.store.settings().focus_allowed;
         crate::focus::start(&self.focus_json(until, &allowed));
         let now = Self::now_secs();
-        let total = self.my_group_status(now, false).pts[3];
+        let total = self.focus_points(now).1;
         self.study_log.focus_begin(now, until / 1000, total);
         let _ = self.study_log.save(&self.store.base);
         self.ui().global::<AppState>().set_focus_open(false);

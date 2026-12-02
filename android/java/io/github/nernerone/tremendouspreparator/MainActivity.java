@@ -381,7 +381,8 @@ public class MainActivity extends NativeActivity {
             if (a != null) for (int i = 0; i < a.length(); i++) allowed.add(a.getString(i));
             FocusService.prefs(this).edit()
                 .putLong("until", j.optLong("until", 0))
-                .putBoolean("armed", true)
+                // armato di base; non dopo «Termina» (l'app lo dice: «+15′» non deve riarmare)
+                .putBoolean("armed", j.optBoolean("armed", true))
                 .putBoolean("used", true)
                 // lo stato vero della sessione (in pista o ai box) lo manda l'app: allungare il
                 // blocco o cambiare l'interruttore dei box non deve rimettere in pista chi è ai box

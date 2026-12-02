@@ -487,7 +487,15 @@ impl Ctrl {
         // (mai fidarsi di un `uid` auto-dichiarato arrivato da altri membri su Sess::Group)
         if sess == Sess::Sync {
             if !status.uid.is_empty() && status.uid == self.user_id() && from != self.device_id() {
-                self.twin = Some((from.clone(), status.state, status.since, now));
+                // il «gemello» è il dispositivo con la sessione: un terzo dispositivo fermo non lo
+                // sostituisce finché quello si fa sentire
+                let keep = self
+                    .twin
+                    .as_ref()
+                    .is_some_and(|(d, st, _, at)| *d != from && *st != prep_core::group::State::Idle && now - at < 35);
+                if status.state != prep_core::group::State::Idle || !keep {
+                    self.twin = Some((from.clone(), status.state, status.since, now));
+                }
                 if self.own_devs.len() >= 32 && !self.own_devs.contains_key(&from) {
                     self.own_devs.clear();
                 }
@@ -3048,6 +3056,12 @@ impl Ctrl {
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
+        // nessuna sessione salvata qui: era la concentrazione unita a quella di un altro proprio
+        // dispositivo (lo stato nativo copiava il suo). Niente sessione propria (che poi cederebbe
+        // con una bandiera gialla finta): lo stato nativo resta com'è, lo riallinea l'altro
+        if saved.since == 0 {
+            return true;
+        }
         let since = if saved.since > 0 && now - saved.since < 6 * 3600 { saved.since } else { now };
         if session == 2 {
             self.study_state = State::Pause;

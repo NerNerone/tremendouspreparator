@@ -1,3 +1,4 @@
+#![allow(clippy::assertions_on_constants, clippy::field_reassign_with_default, clippy::identity_op)]
 //! Casi limite del punteggio (score.rs) e dei punti di gruppo (group.rs).
 use super::*;
 use crate::group::{break_penalty, combine, frozen, live_pts, Clock, FocusBlock, State, Status, DEBUFF_MULT};

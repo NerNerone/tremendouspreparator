@@ -5,6 +5,7 @@ l'aggiornamento che lo porta.
 
 ## 2 dicembre 2026
 
+- Concentrazione su più dispositivi, casi limite: «Termina» sull'altro dispositivo chiude la sessione anche su quello unito; «+15 minuti» o l'interruttore dei box dopo «Termina» non riarmano più il blocco; riavviare il dispositivo unito non crea una sessione finta (né una bandiera gialla); con tre dispositivi conta quello che ha la sessione. Il malus si calcola sui punti di tutti i tuoi dispositivi, anche a cavallo della mezzanotte, e una sola volta se interrompi su due dispositivi insieme.
 - Concentrazione: con «Al pit stop le altre app sono libere» ai box le app si sbloccano davvero, anche dopo «+15 minuti», cambiando l'interruttore durante la sessione o con la concentrazione unita a quella di un altro tuo dispositivo (ai box di là, liberi anche qui).
 - Concentrazione unita a quella di un altro tuo dispositivo: «Interrompi» la ferma su entrambi, con un solo malus calcolato su tutti i tuoi punti di oggi (prima, dal dispositivo senza sessione, il taglio finiva a zero); l'altro dispositivo si sblocca e te lo dice.
 - Simulazioni: scegli le fonti. Nella card «Nuova simulazione» la riga «Fonti» apre un foglio con un interruttore per fonte (quante domande, quante già viste), i preset «Tutte», «Eserciziari» e «Solo prove ufficiali», «Prima le domande mai viste» e un avviso se le fonti non bastano (completa con le altre o prova più corta). Di base le prove ufficiali restano da parte per farle intere; nel registro ogni simulazione dice da quali fonti venivano le domande.

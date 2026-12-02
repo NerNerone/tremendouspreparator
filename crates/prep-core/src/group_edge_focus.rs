@@ -1,3 +1,4 @@
+#![allow(clippy::assertions_on_constants, clippy::field_reassign_with_default, clippy::identity_op)]
 //! Casi limite del blocco di concentrazione, della bandiera gialla e del malus.
 use super::*;
 

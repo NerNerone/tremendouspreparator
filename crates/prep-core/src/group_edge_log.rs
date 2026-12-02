@@ -1,3 +1,4 @@
+#![allow(clippy::assertions_on_constants, clippy::field_reassign_with_default, clippy::identity_op)]
 //! Casi limite del registro di studio tra più dispositivi (StudyLog, DevLog, Status, combine).
 use super::*;
 use chrono::offset::LocalResult;
