@@ -1874,7 +1874,11 @@ impl Ctrl {
             let m = if s.mult > 0.0 { s.mult as f64 } else { 1.0 };
             let secs = prep_core::group::live_pts(s, &ck)[0] + if racing { frac * m } else { 0.0 };
             let (f, v) = self.smooth_car(id, secs / LAP_PTS, if racing { m / LAP_PTS } else { 0.0 }, racing, now_f);
+            // foto profilo per i cerchi del paddock (solo chi è fuori gara)
+            let photo = if parked && !s.photo.is_empty() { self.photo_image(&s.photo.clone()) } else { None };
             cars.push(CarVM {
+                has_photo: photo.is_some(),
+                photo: photo.unwrap_or_default(),
                 initial: ss(s.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()),
                 chute: s.chute_until > now,
                 zap: s.short_until > now,

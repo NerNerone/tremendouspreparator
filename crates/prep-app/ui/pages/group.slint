@@ -1198,7 +1198,9 @@ export component FocusSheet inherits Rectangle {
                 }
             }
             // concentrazione già attiva su un altro proprio dispositivo: ci si unisce con la stessa fine
-            if AppState.focus-join-label != "" && !AppState.focus-active: Rectangle {
+            // con la ricerca delle app aperta resta solo l'elenco: la tastiera accorcia il foglio e
+            // le parti fisse (permessi, durata, pit stop) lascerebbero la lista alta zero
+            if !root.app-search && (AppState.focus-join-label != "" && !AppState.focus-active): Rectangle {
                 background: M3.primary-container;
                 border-radius: 16px;
                 height: jl.preferred-height;
@@ -1230,7 +1232,7 @@ export component FocusSheet inherits Rectangle {
                     }
                 }
             }
-            Text {
+            if !root.app-search: Text {
                 text: AppState.on-android
                     ? "Per il tempo scelto il telefono resta su Tremendous e sulle app spuntate qui sotto; dopo, finché non termini la sessione (anche al pit stop). Se apri altro, torni qui con un avviso. Chiamate, numeri d'emergenza e sveglia restano sempre possibili. Il blocco non si annulla prima della scadenza."
                     : "Per il tempo scelto sul computer restano aperte Tremendous e le app spuntate qui sotto (file, impostazioni e terminale sempre). Se apri un'altra app ti avviso e dopo 10 secondi la chiudo. Il tempo e le app permesse restano in una pillola in basso a destra dello schermo. Il blocco non si annulla prima della scadenza, nemmeno chiudendo l'app (si riapre da sola) o riavviando il computer (riparte all'accesso).";
@@ -1238,7 +1240,7 @@ export component FocusSheet inherits Rectangle {
                 color: M3.on-surface-variant;
                 wrap: word-wrap;
             }
-            if AppState.on-android: PermRow {
+            if !root.app-search && (AppState.on-android): PermRow {
                 ok: AppState.focus-usage-ok;
                 title: "Accesso all'utilizzo";
                 detail: "Per sapere quale app è aperta (resta sul telefono)";
@@ -1246,7 +1248,7 @@ export component FocusSheet inherits Rectangle {
                     AppState.focus-perm("usage");
                 }
             }
-            if AppState.on-android: PermRow {
+            if !root.app-search && (AppState.on-android): PermRow {
                 ok: AppState.focus-overlay-ok;
                 title: "Mostra sopra altre app";
                 detail: "Per l'avviso «Rimani nell'app!» e per riportarti qui";
@@ -1255,7 +1257,7 @@ export component FocusSheet inherits Rectangle {
                 }
             }
             // Android blocca l'accesso all'utilizzo per le app installate da un file: i passaggi
-            if AppState.focus-restricted: Rectangle {
+            if !root.app-search && (AppState.focus-restricted): Rectangle {
                 background: M3.secondary-container;
                 border-radius: 16px;
                 VerticalLayout {
@@ -1296,7 +1298,7 @@ export component FocusSheet inherits Rectangle {
                     }
                 }
             }
-            if !AppState.focus-restricted && (!AppState.focus-usage-ok || !AppState.focus-overlay-ok): HorizontalLayout {
+            if !root.app-search && (!AppState.focus-restricted && (!AppState.focus-usage-ok || !AppState.focus-overlay-ok)): HorizontalLayout {
                 spacing: 8px;
                 Text {
                     text: "Interruttore grigio? Provalo una volta (esce «accesso negato»), poi Info app › ⋮ › «Consenti impostazioni con limitazioni» e riprova.";
@@ -1317,14 +1319,14 @@ export component FocusSheet inherits Rectangle {
                     }
                 }
             }
-            Text {
+            if !root.app-search: Text {
                 text: "Durata del blocco";
                 font-size: 14px;
                 font-weight: 800;
                 color: M3.primary;
             }
             // durate rapide a pulsanti uniti; «Altro» mostra il cursore a passi di 5 minuti
-            HorizontalLayout {
+            if !root.app-search: HorizontalLayout {
                 spacing: 3px;
                 for d[i] in [
                     { m: 25, t: "25′" },
@@ -1360,7 +1362,7 @@ export component FocusSheet inherits Rectangle {
                 }
             }
             // tempo scelto, con − e + per regolarlo di precisione (5′ sotto l'ora, 15′ sopra)
-            HorizontalLayout {
+            if !root.app-search: HorizontalLayout {
                 alignment: center;
                 spacing: 14px;
                 IconButton {
@@ -1386,14 +1388,14 @@ export component FocusSheet inherits Rectangle {
                     }
                 }
             }
-            Text {
+            if !root.app-search: Text {
                 text: AppState.focus-until-label + " · poi continui senza blocco finché non termini";
                 font-size: 12px;
                 color: M3.on-surface-variant;
                 horizontal-alignment: center;
                 wrap: word-wrap;
             }
-            if root.custom || (AppState.focus-minutes != 25 && AppState.focus-minutes != 50 && AppState.focus-minutes != 90 && AppState.focus-minutes != 120): Rectangle {
+            if !root.app-search && (root.custom || (AppState.focus-minutes != 25 && AppState.focus-minutes != 50 && AppState.focus-minutes != 90 && AppState.focus-minutes != 120)): Rectangle {
                 height: 44px;
                 // cursore (Material 3): traccia attiva, maniglia, traccia inattiva; da 5 minuti a
                 // 12 ore su una scala quadratica (fine sulle durate brevi), a passi di 5
@@ -1448,7 +1450,7 @@ export component FocusSheet inherits Rectangle {
                 }
             }
             // al pit stop le altre app: libere (di default) o bloccate come in pista; si ricorda
-            HorizontalLayout {
+            if !root.app-search: HorizontalLayout {
                 spacing: 12px;
                 VerticalLayout {
                     alignment: center;
@@ -1493,7 +1495,12 @@ export component FocusSheet inherits Rectangle {
                 }
             }
             if root.app-search: LineEdit {
+                // con pochi risultati lo spazio va all'elenco, non al campo
+                vertical-stretch: 0;
                 placeholder-text: "Cerca un'app per nome";
+                init => {
+                    self.focus();
+                }
                 edited(t) => {
                     AppState.focus-search(t);
                 }
@@ -1595,6 +1602,7 @@ export component FocusSheet inherits Rectangle {
                 horizontal-alignment: center;
             }
             M3Button {
+                vertical-stretch: 0;
                 text: AppState.focus-confirm ? AppState.focus-confirm-text : AppState.study-elsewhere ? "Unisciti alla concentrazione" : "Scendi in pista con la concentrazione";
                 enabled: AppState.focus-usage-ok && AppState.focus-overlay-ok && (!AppState.study-elsewhere || AppState.focus-join-label != "");
                 clicked => {
@@ -1842,15 +1850,28 @@ component Paddock inherits Rectangle {
                     width: 32px;
                     height: 32px;
                     border-radius: 16px;
-                    // pieno nel colore della monoposto, con l'iniziale: chi è si legge a colpo d'occhio
-                    background: c.offline ? c.color.with-alpha(0.55) : c.color;
-                    Text {
-                        text: c.initial;
-                        font-size: 14px;
-                        font-weight: 800;
-                        color: white;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+                    // foto profilo se c'è, altrimenti la sua monoposto (a colori pieni, anche se
+                    // non collegato: sbiadita non si riconosceva) su un fondo tenue del suo colore
+                    background: c.color.with-alpha(0.22);
+                    border-width: 2px;
+                    border-color: c.color;
+                    clip: true;
+                    if c.has-photo: Image {
+                        x: 2px;
+                        y: 2px;
+                        width: parent.width - 4px;
+                        height: parent.height - 4px;
+                        source: c.photo;
+                        image-fit: cover;
+                    }
+                    if !c.has-photo: Car {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        car: { color: c.color, me: c.me, initial: c.initial };
+                        road: M3.surface-container-highest;
+                        phase: 0;
+                        transform-scale-x: 0.55;
+                        transform-scale-y: 0.55;
                     }
                 }
                 TouchArea {

@@ -3,6 +3,11 @@
 Le novità più recenti in alto. Ogni punto compare una volta sola, alla prima apertura dopo
 l'aggiornamento che lo porta.
 
+## 3 dicembre 2026
+
+- Concentrazione: la ricerca delle app da permettere funziona anche con la tastiera aperta (prima la tastiera schiacciava l'elenco a zero). Aprendo la ricerca restano solo il campo e i risultati.
+- Paddock: nei cerchi la foto profilo di ognuno, o la sua monoposto a colori pieni.
+
 ## 2 dicembre 2026
 
 - Concentrazione su più dispositivi, casi limite: «Termina» sull'altro dispositivo chiude la sessione anche su quello unito; «+15 minuti» o l'interruttore dei box dopo «Termina» non riarmano più il blocco; riavviare il dispositivo unito non crea una sessione finta (né una bandiera gialla); con tre dispositivi conta quello che ha la sessione. Il malus si calcola sui punti di tutti i tuoi dispositivi, anche a cavallo della mezzanotte, e una sola volta se interrompi su due dispositivi insieme.

@@ -391,8 +391,10 @@ export struct CarVM {
     // moltiplicatore dei punti (velocità) e intensità del ritmo (0..1)
     mult: float,
     level: float,
-    // iniziale del nome (cerchi del paddock)
+    // iniziale del nome e foto profilo (cerchi del paddock)
     initial: string,
+    has-photo: bool,
+    photo: image,
 }
 
 // un giorno del calendario del gruppo: numero del giorno, giorni fa (-1 = fuori dal periodo),
