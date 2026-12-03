@@ -64,3 +64,6 @@ jobs:
         run: |
           javac --release 17 -d "$RUNNER_TEMP/upd" android/java/io/github/nernerone/tremendouspreparator/UpdatePolicy.java android/test/UpdatePolicyTest.java
           java -cp "$RUNNER_TEMP/upd" io.github.nernerone.tremendouspreparator.UpdatePolicyTest
+
+      - name: Manifest Android (patch_manifest.py)
+        run: python3 -I android/test/test_patch_manifest.py

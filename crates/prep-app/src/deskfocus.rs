@@ -62,7 +62,7 @@ fn persist(s: &State) {
     let j = serde_json::json!({
         "until": s.until, "total": s.total, "session": s.session, "allowed": allowed, "pit_free": s.pit_free,
     });
-    let _ = std::fs::write(f, j.to_string());
+    let _ = prep_core::vfs::write(f, j.to_string().as_bytes());
 }
 
 /// All'avvio dell'app (computer): se c'era un blocco non ancora scaduto riprende da solo.

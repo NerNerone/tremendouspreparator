@@ -16,8 +16,25 @@ mod imp {
     pub fn read(p: &Path) -> io::Result<Vec<u8>> {
         fs::read(p)
     }
+    /// Scrittura atomica: prima un file temporaneo accanto, poi lo si rinomina sopra. Se l'app
+    /// viene chiusa a forza o il telefono si spegne a metà, resta il file vecchio intero (mai
+    /// un JSON troncato che al riavvio farebbe perdere registro di studio, esami o sessione).
     pub fn write(p: &Path, bytes: &[u8]) -> io::Result<()> {
-        fs::write(p, bytes)
+        use std::io::Write;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static N: AtomicU64 = AtomicU64::new(0);
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+        let tmp = p.with_file_name(format!(".{name}.{}-{}.tmp", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        let res = (|| {
+            let mut f = fs::File::create(&tmp)?;
+            f.write_all(bytes)?;
+            f.sync_all()?;
+            fs::rename(&tmp, p)
+        })();
+        if res.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+        res
     }
     pub fn create_dir_all(p: &Path) -> io::Result<()> {
         fs::create_dir_all(p)
@@ -152,4 +169,26 @@ pub fn walk_files(dir: &Path) -> Vec<PathBuf> {
         }
     }
     out
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_is_atomic_and_leaves_no_temp_files() {
+        let dir = std::env::temp_dir().join(format!("vfs-atomic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("study_log.json");
+        write(&p, b"{\"a\":1}").unwrap();
+        write(&p, b"{\"a\":2}").unwrap();
+        assert_eq!(read(&p).unwrap(), b"{\"a\":2}");
+        let names: Vec<String> =
+            std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        assert_eq!(names, vec!["study_log.json".to_string()], "nessun file temporaneo rimasto");
+        // cartella che non esiste: errore, niente file temporanei
+        assert!(write(&dir.join("manca/x.json"), b"1").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

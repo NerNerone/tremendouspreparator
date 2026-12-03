@@ -71,11 +71,21 @@ FOCUS_SERVICE = (
     "</service>"
 )
 
+
+
+def need(cond, msg):
+    """Controllo che vale anche con `python3 -O` (gli assert lì spariscono)."""
+    if not cond:
+        sys.exit(f"patch_manifest: {msg}")
+
+
+if len(sys.argv) != 3:
+    sys.exit("uso: patch_manifest.py <in.xml> <out.xml>")
 src, dst = sys.argv[1:3]
 xml = open(src, encoding="utf-8").read()
-for need in ('android:hasCode="true"', 'io.github.nernerone.tremendouspreparator.MainActivity', "POST_NOTIFICATIONS"):
-    if need not in xml:
-        sys.exit(f"manifest inatteso: manca {need}")
+for n in ('android:hasCode="true"', 'io.github.nernerone.tremendouspreparator.MainActivity', "POST_NOTIFICATIONS"):
+    need(n in xml, f"manifest inatteso: manca {n}")
+need(xml.count("<application") == 1 and xml.count("</application>") == 1, "serve una sola <application>")
 if "android:allowBackup" in xml:
     xml = re.sub(r'android:allowBackup="[^"]*"', 'android:allowBackup="false"', xml, count=1)
 else:
@@ -85,7 +95,6 @@ if "android:usesCleartextTraffic" in xml:
 else:
     xml = re.sub(r"<application\b", '<application android:usesCleartextTraffic="false"', xml, count=1)
 if "BLUETOOTH_CONNECT" not in xml:
-    assert xml.count("<application") == 1
     xml = xml.replace("<application", BT_PERMS + "<application", 1)
 # aggiornamenti dall'app: solo negli APK pubblicati su GitHub (la CI imposta TP_UPDATES=github;
 # le build di F-Droid ne restano senza, e senza permesso)
@@ -106,19 +115,23 @@ if "PACKAGE_USAGE_STATS" not in xml:
 if "FocusService" not in xml:
     xml = xml.replace("</application>", FOCUS_SERVICE + "</application>", 1)
 if "ReminderReceiver" not in xml:
-    assert xml.count("</application>") == 1
     xml = xml.replace("</application>", RECEIVER + "</application>")
 if "android.intent.action.SEND" not in xml:
     m = re.search(r'<activity\b[^>]*io\.github\.nernerone\.tremendouspreparator\.MainActivity[^>]*>', xml)
-    assert m, "activity principale non trovata"
+    need(m, "activity principale non trovata")
     tag = m.group(0)
+    closed = tag.endswith("/>")
     # una sola istanza: un file aperto da un'altra app arriva a quella già aperta (onNewIntent)
+    tag2 = tag[:-2].rstrip() if closed else tag[:-1]
     if "launchMode" not in tag:
-        tag2 = tag[:-1].rstrip("/") + ' android:launchMode="singleTask">'
-        xml = xml.replace(m.group(0), tag2, 1)
-    end = xml.index("</activity>", xml.index("io.github.nernerone.tremendouspreparator.MainActivity"))
+        tag2 += ' android:launchMode="singleTask"'
+    # un'attività senza figli (<activity …/>) diventa <activity …></activity> per accogliere i filtri
+    tag2 += "></activity>" if closed else ">"
+    xml = xml.replace(tag, tag2, 1)
+    start = xml.index(tag2)
+    end = xml.index("</activity>", start)
     xml = xml[:end] + PACK_FILTERS + INVITE_FILTER + xml[end:]
-for need in (
+for n in (
     "<queries>",
     'android:allowBackup="false"',
     'android:usesCleartextTraffic="false"',
@@ -126,7 +139,7 @@ for need in (
     "PROPERTY_SPECIAL_USE_FGS_SUBTYPE",
     "SYSTEM_ALERT_WINDOW",
 ):
-    assert need in xml, f"manifest: manca {need}"
-assert xml.index("<queries>") < xml.index("<application"), "<queries> va prima di <application>"
+    need(n in xml, f"manifest: manca {n}")
+need(xml.index("<queries>") < xml.index("<application"), "<queries> va prima di <application>")
 open(dst, "w", encoding="utf-8").write(xml)
 print(xml)
