@@ -304,12 +304,12 @@ impl DevStatus {
     pub fn local(&self) -> Status {
         let mut s = self.status.clone();
         if self.skew != 0 {
-            s.at += self.skew;
+            s.at = s.at.saturating_add(self.skew);
             if s.pit_since > 0 {
-                s.pit_since += self.skew;
+                s.pit_since = s.pit_since.saturating_add(self.skew);
             }
             if s.since > 0 {
-                s.since += self.skew;
+                s.since = s.since.saturating_add(self.skew);
             }
         }
         s
@@ -791,7 +791,22 @@ fn valid_hex_len(s: &str, len: usize) -> bool {
     s.len() == len && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+/// Ultimo istante plausibile in uno stato (anno 2100): oltre, o sotto zero, è un dato rotto.
+const MAX_TIME: i64 = 4_102_444_800;
+
 fn sanitize_status(s: &mut Status) {
+    for t in [&mut s.at, &mut s.since, &mut s.pit_since, &mut s.chute_until, &mut s.short_until, &mut s.focus_until] {
+        *t = (*t).clamp(0, MAX_TIME);
+    }
+    // numeri non finiti o enormi: NaN e infiniti renderebbero la classifica inservibile
+    for p in &mut s.pts {
+        *p = if p.is_finite() { p.clamp(-1e12, 1e12) } else { 0.0 };
+    }
+    if !s.mult.is_finite() || s.mult < 0.0 {
+        s.mult = 0.0;
+    }
+    s.level = if s.level.is_finite() { s.level.clamp(0.0, 1.0) } else { 0.0 };
+    s.plan = if s.plan.is_finite() { s.plan.clamp(0.0, 1.0) } else { 0.0 };
     if s.name.chars().count() > 60 {
         s.name = s.name.chars().take(60).collect();
     }
@@ -814,6 +829,9 @@ fn sanitize_status(s: &mut Status) {
         if h.what.len() > WHAT_DAYS {
             h.what.truncate(WHAT_DAYS);
         }
+        // punti e punti sotto zero: al più un valore per giorno, come i secondi
+        h.pts.truncate(HIST_DAYS);
+        h.neg.truncate(HIST_DAYS);
         for day in &mut h.what {
             if day.len() > WHAT_TOP {
                 day.truncate(WHAT_TOP);
@@ -2485,6 +2503,10 @@ pub fn day_standings<'a>(
         })
         .collect();
     v.sort_by(|a, b| b.2.total_cmp(&a.2).then(b.3.cmp(&a.3)).then(a.1.name.cmp(&b.1.name)));
+    // l'ordine viene dai punti veri; mostrati, sotto zero non si va
+    for x in &mut v {
+        x.2 = x.2.max(0.0);
+    }
     v
 }
 
@@ -4003,6 +4025,92 @@ mod tests {
         assert!(gs.merge_from_repo(&[new_ref], &bad_left, now));
         assert!(gs.groups.iter().find(|g| g.code == "EEEE-FFFF-2222-3333").unwrap().admin_sk.is_empty());
         assert!(gs.left["ZZZZ-2222-3333-4444"] <= now + MAX_INFO_SKEW);
+    }
+}
+
+#[cfg(test)]
+mod fuzz {
+    use super::*;
+
+    /// Stati di gruppo da membri ostili o versioni future: valori estremi, NaN, liste enormi,
+    /// date assurde. Dalla ricezione fino a classifica, calendario e combinazione tra
+    /// dispositivi: mai un panico, mai punti infiniti o NaN in classifica.
+    #[test]
+    fn hostile_group_statuses_never_panic_or_make_nan_points() {
+        let mut rng = fastrand::Rng::with_seed(11);
+        let now = 1_800_000_000i64;
+        let tz = chrono::Utc;
+        let c = Clock::new(now, &tz);
+        let f32s = [0.0f32, -1.0, 1.0, 5.0, 1e30, f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX];
+        let i64s = [0i64, -1, 1, now, now + 1, now - 86_400, i64::MIN, i64::MAX, now + 1_000_000];
+        let u64s = [0u64, 1, 3600, u64::MAX, u64::MAX / 2];
+        let days = ["", "2026-12-02", "2027-01-15", "1970-01-01", "9999-12-31", "non-una-data", "2026-02-30"];
+        let mut g = Group::default();
+        for k in 0..3000u32 {
+            let pick = |rng: &mut fastrand::Rng, n: usize| rng.usize(0..n);
+            let mut st = Status {
+                name: "x".repeat(pick(&mut rng, 200)),
+                uid: format!("u{}", rng.u32(0..40)),
+                day: days[pick(&mut rng, days.len())].into(),
+                at: i64s[pick(&mut rng, i64s.len())],
+                today: u64s[pick(&mut rng, u64s.len())],
+                week: u64s[pick(&mut rng, u64s.len())],
+                month: u64s[pick(&mut rng, u64s.len())],
+                total: u64s[pick(&mut rng, u64s.len())],
+                mult: f32s[pick(&mut rng, f32s.len())],
+                level: f32s[pick(&mut rng, f32s.len())],
+                plan: f32s[pick(&mut rng, f32s.len())],
+                since: i64s[pick(&mut rng, i64s.len())],
+                pit_since: i64s[pick(&mut rng, i64s.len())],
+                chute_until: i64s[pick(&mut rng, i64s.len())],
+                short_until: i64s[pick(&mut rng, i64s.len())],
+                focus_until: i64s[pick(&mut rng, i64s.len())],
+                pits: (0..pick(&mut rng, 300)).map(|_| rng.u64(..)).collect(),
+                ..Default::default()
+            };
+            st.state = [State::Idle, State::Studying, State::Pause][pick(&mut rng, 3)];
+            st.pts = [0.0; 4]
+                .map(|_| [f64::NAN, f64::INFINITY, -1e300, 1e300, 0.0, 10.0, f64::NEG_INFINITY][rng.usize(0..7)]);
+            if rng.bool() {
+                let n = pick(&mut rng, 200);
+                st.hist = Some(Hist {
+                    day: days[pick(&mut rng, days.len())].into(),
+                    secs: (0..n).map(|_| [0, u32::MAX, rng.u32(..)][rng.usize(0..3)]).collect(),
+                    what: (0..pick(&mut rng, 60))
+                        .map(|_| {
+                            (0..pick(&mut rng, 40)).map(|_| ("y".repeat(pick(&mut rng, 300)), rng.u32(..))).collect()
+                        })
+                        .collect(),
+                    pts: (0..pick(&mut rng, 200)).map(|_| rng.u32(..)).collect(),
+                    neg: (0..pick(&mut rng, 200)).map(|_| rng.u32(..)).collect(),
+                });
+            }
+            g.status_in(&format!("d{}", k % 50), st, now);
+            if k % 50 == 0 {
+                let views: Vec<(String, Status)> =
+                    g.members.iter().map(|(id, m)| (id.clone(), combine(&m.device_list(&c), &c).0)).collect();
+                for p in [Period::Today, Period::Week, Period::Month, Period::Total] {
+                    let v = standings(views.iter().map(|(id, s)| (id.as_str(), s)), &c, p);
+                    for (_, s) in &v {
+                        let x = points(s, &c, p);
+                        assert!(!x.is_nan(), "punti NaN in classifica");
+                    }
+                }
+                for i in 0..HIST_DAYS {
+                    for (_, _, pts, _) in day_standings(views.iter().map(|(id, s)| (id.as_str(), s)), &c, i) {
+                        assert!(pts.is_finite() && pts >= 0.0);
+                    }
+                }
+                for (_, s) in &views {
+                    let _ = live_pts(s, &c);
+                    let _ = frozen(s, now - 100, &c);
+                    if let Some(h) = &s.hist {
+                        assert!(h.secs.len() <= HIST_DAYS && h.pts.len() <= HIST_DAYS);
+                    }
+                }
+            }
+        }
+        assert!(g.members.len() <= MAX_GROUP_MEMBERS);
     }
 }
 

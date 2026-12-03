@@ -932,8 +932,8 @@ fn day_standings_today_uses_live_points_and_handles_negative() {
     neg.pts = [-25.0, 0.0, 0.0, 0.0];
     let zero = Status { name: "Zero".into(), day: "2026-11-12".into(), at: now, mult: 1.0, ..Default::default() };
     let v = day_standings([("n", &neg), ("z", &zero)].into_iter(), &c, 0);
-    assert_eq!(v[0].0, "z");
-    assert_eq!(v[1].2, -25.0);
+    assert_eq!(v[0].0, "z", "chi è sotto zero resta dietro");
+    assert_eq!(v[1].2, 0.0, "ma mostrato a 0, non negativo");
 }
 
 #[test]

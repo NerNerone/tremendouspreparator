@@ -1241,6 +1241,95 @@ mod tests {
         }
     }
 
+    /// Messaggi malformati o con valori estremi (da un peer ostile o da un relay che altera i
+    /// dati): il motore e i parser non vanno mai in panico e non crescono senza limite.
+    #[test]
+    fn fuzz_malformed_and_extreme_messages_never_panic() {
+        let mut rng = fastrand::Rng::with_seed(7);
+        let mut eng = (Engine::new("B", "Computer", "linux"), Mem::default());
+        eng.1.exams.push(offer("esame"));
+        let room = Room::derive("utente", "segreta");
+        let now = 1_800_000_000i64;
+        let rand_str = |rng: &mut fastrand::Rng| -> String {
+            let n = rng.usize(0..40);
+            (0..n).map(|_| char::from_u32(rng.u32(0..0x2FFF)).unwrap_or('?')).collect()
+        };
+        // 1) byte e testo a caso verso tutti i parser
+        for _ in 0..3000 {
+            let n = rng.usize(0..300);
+            let bytes: Vec<u8> = (0..n).map(|_| rng.u8(..)).collect();
+            let text = String::from_utf8_lossy(&bytes).to_string();
+            let _ = decode(&bytes);
+            let _ = parse_relay(&text);
+            let _ = parse_client_event(&text);
+            let _ = relay_notice(&text);
+            let _ = room.open(&text);
+            let _ = Room::decode_seed(&text);
+            let _ = eng.0.receive(&mut eng.1, &format!("r{}", rng.u64(..)), &bytes, now);
+        }
+        // 2) intestazione con lunghezza enorme o sbagliata
+        for len in [0u32, 1, 3, u32::MAX, u32::MAX - 3, 1 << 31] {
+            let mut b = len.to_be_bytes().to_vec();
+            b.extend_from_slice(br#"{"v":1}"#);
+            let _ = decode(&b);
+            let _ = eng.0.receive(&mut eng.1, &format!("h{len}"), &b, now);
+        }
+        // 3) messaggi ben formati con valori estremi, da un peer presentato
+        let hello = Msg::Hello {
+            name: "A".into(),
+            platform: "x".into(),
+            exams: vec![offer("esame")],
+            reply: false,
+            profile: None,
+            again: false,
+        };
+        let env =
+            |msg: Msg, seq: u64, ts: i64| Envelope { v: 1, from: "A".into(), to: None, ts, seq, stored: false, msg };
+        let _ = eng.0.receive(&mut eng.1, "hello", &encode(&env(hello, 1, now), &[]), now);
+        let big = |rng: &mut fastrand::Rng| [0u32, 1, 2, u32::MAX, u32::MAX - 1, rng.u32(..)][rng.usize(0..6)];
+        for k in 0..5000u64 {
+            let msg = match rng.usize(0..8) {
+                0 => Msg::File { exam: "esame".into(), path: rand_str(&mut rng), i: big(&mut rng), n: big(&mut rng) },
+                1 => Msg::File {
+                    exam: "esame".into(),
+                    path: format!("progress/sessions/{}.json", rng.u8(..)),
+                    i: rng.u32(0..4),
+                    n: rng.u32(0..4),
+                },
+                2 => Msg::PackPart {
+                    exam: "esame".into(),
+                    sha: rand_str(&mut rng),
+                    size: [0, 1, u64::MAX, rng.u64(..)][rng.usize(0..4)],
+                    i: big(&mut rng),
+                    n: big(&mut rng),
+                },
+                3 => Msg::PackGet { exam: "esame".into(), from: big(&mut rng), count: big(&mut rng) },
+                4 => Msg::Get {
+                    exam: "esame".into(),
+                    paths: (0..rng.usize(0..50)).map(|_| rand_str(&mut rng)).collect(),
+                },
+                5 => Msg::Inv {
+                    exam: "esame".into(),
+                    files: (0..rng.usize(0..50)).map(|_| (rand_str(&mut rng), rand_str(&mut rng))).collect(),
+                },
+                6 => Msg::PackErr { exam: rand_str(&mut rng), error: rand_str(&mut rng) },
+                _ => Msg::Rtc { kind: rand_str(&mut rng), sdp: rand_str(&mut rng) },
+            };
+            let payload: Vec<u8> = (0..rng.usize(0..2000)).map(|_| rng.u8(..)).collect();
+            let ts = [now, now - 1, now + 10_000_000, i64::MIN, i64::MAX, 0][rng.usize(0..6)];
+            let seq = [k + 2, 0, u64::MAX, rng.u64(..)][rng.usize(0..4)];
+            let _ = eng.0.receive(&mut eng.1, &format!("m{k}"), &encode(&env(msg, seq, ts), &payload), now);
+            if k % 97 == 0 {
+                let _ = eng.0.tick(&mut eng.1, now + k as i64);
+            }
+        }
+        // limiti: niente crescita senza fine dei file a pezzi e dei peer
+        assert!(eng.0.partial.len() <= MAX_PARTIAL_FILES);
+        assert!(eng.0.peers.len() <= MAX_TRACKED_PEERS);
+        // nessun file scritto fuori da progress/
+        assert!(eng.1.files.keys().all(|(_, p)| shareable_path(p)));
+    }
+
     #[test]
     fn room_crypto() {
         let r1 = Room::derive("Giulia", "segreta-123");
