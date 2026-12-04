@@ -3,6 +3,12 @@
 Le novità più recenti in alto. Ogni punto compare una volta sola, alla prima apertura dopo
 l'aggiornamento che lo porta.
 
+## 4 dicembre 2026
+
+- Unendoti alla concentrazione di un altro tuo dispositivo scegli qui le app permesse e se ai box le altre app sono libere (la fine resta quella di là): nel menu «Unisciti scegliendo le app…», e la proposta di unirti apre il foglio.
+- Ricerca delle app: campo e pulsante non si allungano più con pochi risultati.
+- Concentrazione accodata a quella di un altro tuo dispositivo: se la sessione là è finita mentre qui l'app era chiusa, alla riapertura il blocco non riparte più senza fine. Finito il tempo, e senza una sessione aperta là, si chiude da solo.
+
 ## 3 dicembre 2026
 
 - Concentrazione: la ricerca delle app da permettere funziona anche con la tastiera aperta (prima la tastiera schiacciava l'elenco a zero). Aprendo la ricerca restano solo il campo e i risultati.

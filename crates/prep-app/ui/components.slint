@@ -1260,6 +1260,19 @@ export component FabMenu inherits Rectangle {
                 }
             }
         }
+        // unirsi scegliendo le app permesse e l'interruttore dei box (la fine resta quella di là)
+        if AppState.fab-open && AppState.focus-available && !AppState.focus-active && AppState.focus-join-label != "": HorizontalLayout {
+            alignment: end;
+            FabMenuItem {
+                icon: Icons.tune;
+                title: "Unisciti scegliendo le app…";
+                sub: "app permesse e pit stop qui";
+                clicked => {
+                    AppState.fab-open = false;
+                    AppState.focus-setup(true);
+                }
+            }
+        }
         if AppState.fab-open && root.race && AppState.focus-available && !AppState.focus-active && !AppState.study-elsewhere: HorizontalLayout {
             alignment: end;
             FabMenuItem {

@@ -554,9 +554,10 @@ impl Ctrl {
             }
             self.study_set(State::Idle);
             self.toast("La sessione è già aperta su un altro tuo dispositivo: ti accodi a quella (il tempo in comune conta una volta)");
-            // con la concentrazione attiva là: subito la proposta di unirsi (stessa fine)
+            // con la concentrazione attiva là: subito il foglio per unirsi (stessa fine, app e
+            // pit stop scelti qui)
             if !self.focus_on && self.twin_focus_until(now).is_some() {
-                self.focus_join();
+                self.focus_setup(true);
             }
         }
     }

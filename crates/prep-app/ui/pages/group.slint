@@ -1150,6 +1150,8 @@ export component FocusSheet inherits Rectangle {
     property <bool> custom: false;
     // campo di ricerca delle app aperto
     property <bool> app-search: false;
+    // ci si unisce alla concentrazione di un altro proprio dispositivo: la fine è quella di là
+    property <bool> joining: AppState.focus-join-label != "" && !AppState.focus-active;
     background: #0007;
     TouchArea {
         clicked => {
@@ -1326,7 +1328,7 @@ export component FocusSheet inherits Rectangle {
                 color: M3.primary;
             }
             // durate rapide a pulsanti uniti; «Altro» mostra il cursore a passi di 5 minuti
-            if !root.app-search: HorizontalLayout {
+            if !root.app-search && !root.joining: HorizontalLayout {
                 spacing: 3px;
                 for d[i] in [
                     { m: 25, t: "25′" },
@@ -1362,7 +1364,7 @@ export component FocusSheet inherits Rectangle {
                 }
             }
             // tempo scelto, con − e + per regolarlo di precisione (5′ sotto l'ora, 15′ sopra)
-            if !root.app-search: HorizontalLayout {
+            if !root.app-search && !root.joining: HorizontalLayout {
                 alignment: center;
                 spacing: 14px;
                 IconButton {
@@ -1388,14 +1390,21 @@ export component FocusSheet inherits Rectangle {
                     }
                 }
             }
-            if !root.app-search: Text {
+            // accodandosi la durata non si sceglie: è quella dell'altro dispositivo
+            if !root.app-search && root.joining: Text {
+                text: "Come sull'altro tuo dispositivo: " + AppState.focus-join-label;
+                font-size: 15px;
+                color: M3.on-surface;
+                wrap: word-wrap;
+            }
+            if !root.app-search && !root.joining: Text {
                 text: AppState.focus-until-label + " · poi continui senza blocco finché non termini";
                 font-size: 12px;
                 color: M3.on-surface-variant;
                 horizontal-alignment: center;
                 wrap: word-wrap;
             }
-            if !root.app-search && (root.custom || (AppState.focus-minutes != 25 && AppState.focus-minutes != 50 && AppState.focus-minutes != 90 && AppState.focus-minutes != 120)): Rectangle {
+            if !root.app-search && !root.joining && (root.custom || (AppState.focus-minutes != 25 && AppState.focus-minutes != 50 && AppState.focus-minutes != 90 && AppState.focus-minutes != 120)): Rectangle {
                 height: 44px;
                 // cursore (Material 3): traccia attiva, maniglia, traccia inattiva; da 5 minuti a
                 // 12 ore su una scala quadratica (fine sulle durate brevi), a passi di 5
@@ -1497,6 +1506,7 @@ export component FocusSheet inherits Rectangle {
             if root.app-search: LineEdit {
                 // con pochi risultati lo spazio va all'elenco, non al campo
                 vertical-stretch: 0;
+                max-height: 56px;
                 placeholder-text: "Cerca un'app per nome";
                 init => {
                     self.focus();
@@ -1505,8 +1515,14 @@ export component FocusSheet inherits Rectangle {
                     AppState.focus-search(t);
                 }
             }
-            Flickable {
+            // l'elenco prende tutto lo spazio libero (con poche app restava corto e il vuoto finiva
+            // sparso tra i testi sopra); il pulsante resta in fondo
+            Rectangle {
                 vertical-stretch: 1;
+                min-height: 48px;
+            Flickable {
+                width: parent.width;
+                height: parent.height;
                 interactive: true;
                 content-height: app-list.preferred-height;
                 app-list := VerticalLayout {
@@ -1592,6 +1608,7 @@ export component FocusSheet inherits Rectangle {
                     }
                 }
             }
+            }
             // sessione aperta su un altro proprio dispositivo: qui non si scende in pista; ci si
             // può solo unire alla sua concentrazione (banner in cima), se è attiva
             if AppState.study-elsewhere && AppState.focus-join-label == "": Text {
@@ -1603,10 +1620,16 @@ export component FocusSheet inherits Rectangle {
             }
             M3Button {
                 vertical-stretch: 0;
-                text: AppState.focus-confirm ? AppState.focus-confirm-text : AppState.study-elsewhere ? "Unisciti alla concentrazione" : "Scendi in pista con la concentrazione";
+                max-height: 56px;
+                text: AppState.focus-confirm ? AppState.focus-confirm-text : AppState.study-elsewhere || root.joining ? "Unisciti alla concentrazione" : "Scendi in pista con la concentrazione";
                 enabled: AppState.focus-usage-ok && AppState.focus-overlay-ok && (!AppState.study-elsewhere || AppState.focus-join-label != "");
                 clicked => {
-                    AppState.focus-start();
+                    // accodandosi: stessa fine dell'altro dispositivo, con app e pit stop scelti qui
+                    if (root.joining) {
+                        AppState.focus-join();
+                    } else {
+                        AppState.focus-start();
+                    }
                 }
             }
         }

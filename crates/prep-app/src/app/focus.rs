@@ -478,22 +478,51 @@ impl Ctrl {
                 crate::focus::session(v);
             }
         } else if self.study_state == prep_core::group::State::Idle
-            && self.focus_twin_session > 0
+            && self.focus_twin_session != 0
             && self.twin.as_ref().is_some_and(|t| t.1 == prep_core::group::State::Idle && now - t.3 < 35)
+            && self.focus_native().0 != 0
         {
-            // «Termina» sull'altro dispositivo: anche qui la sessione è finita (blocco fino alla
-            // scadenza, poi libero), come là
+            // «Termina» sull'altro dispositivo (anche mentre qui l'app era chiusa): anche qui la
+            // sessione è finita (blocco fino alla scadenza, poi libero), come là
             self.focus_twin_session = 0;
             crate::focus::session(0);
         } else if self.study_state != prep_core::group::State::Idle {
             self.focus_twin_session = -1;
         }
+        self.focus_clear_orphan(now);
         let Some(u) = twin else { return };
         let mine = self.local_focus_until();
         if mine > 0 && u > mine + 30 && u - now <= Self::FOCUS_MAX_MIN as i64 * 60 {
             let allowed = self.store.settings().focus_allowed;
             crate::focus::start(&self.focus_json(u * 1000, &allowed));
             self.toast("Concentrazione allungata come sull'altro tuo dispositivo");
+            self.refresh_focus();
+        }
+    }
+
+    /// Concentrazione accodata a una sessione di un altro proprio dispositivo che è finita mentre
+    /// qui l'app era chiusa (o di cui non si sa più nulla): il blocco nativo terrebbe la sessione
+    /// «in pista» copiata da là e, scaduto il tempo, il telefono resterebbe bloccato senza fine.
+    /// Senza una sessione qui, con il blocco scaduto e senza sentire l'altro dispositivo in pista
+    /// per 40 secondi (il tempo di sentirlo, se c'è), la sessione nativa si azzera.
+    fn focus_clear_orphan(&mut self, now: i64) {
+        use prep_core::group::State;
+        let orphan = self.study_state == State::Idle
+            && !self.twin_active(now)
+            && crate::focus::state().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).is_some_and(
+                |j| j["session"].as_i64().unwrap_or(0) != 0 && j["until"].as_i64().unwrap_or(0) / 1000 <= now,
+            );
+        if !orphan {
+            self.focus_orphan_since = 0;
+            return;
+        }
+        if self.focus_orphan_since == 0 {
+            self.focus_orphan_since = now;
+        } else if now - self.focus_orphan_since >= 40 {
+            self.focus_orphan_since = 0;
+            self.focus_twin_session = 0;
+            crate::focus::session(0);
+            self.toast("Concentrazione finita: la sessione a cui eri accodato è chiusa");
             self.refresh_focus();
         }
     }
