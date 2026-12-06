@@ -312,6 +312,24 @@ export component QuizPage inherits Page {
                             font-weight: 600;
                             color: AppState.q-correct ? M3.on-success-container : M3.on-error-container;
                         }
+                        if AppState.q-contested: Text {
+                            text: "Accettata dopo la tua contestazione";
+                            font-size: 12px;
+                            color: M3.on-success-container;
+                        }
+                        if AppState.q-can-contest: HorizontalLayout {
+                            alignment: start;
+                            M3Button {
+                                kind: 1;
+                                small: true;
+                                text: "La mia risposta era giusta";
+                                has-icon: true;
+                                icon: Icons.gavel;
+                                clicked => {
+                                    AppState.contest-quiz();
+                                }
+                            }
+                        }
 
                         if AppState.q-explanation != "": Text {
                             text: AppState.q-explanation;
@@ -471,6 +489,7 @@ component ResultTile inherits Rectangle {
     callback toggle-flag;
     callback open-ref;
     callback report;
+    callback contest;
     property <bool> expanded: false;
     background: rta.pressed ? M3.surface-container-high : M3.surface-container;
     height: rcol.preferred-height;
@@ -514,7 +533,7 @@ component ResultTile inherits Rectangle {
                     height: root.expanded ? self.preferred-height : min(self.preferred-height, 40px);
                 }
                 Text {
-                    text: (root.item.status == 3 ? "" : "tua: " + (root.item.given == "" ? "—" : root.item.given) + " · ") + "giusta: " + root.item.correct-text + (root.item.secs != "" ? " · " + root.item.secs : "");
+                    text: (root.item.status == 3 ? "" : "tua: " + (root.item.given == "" ? "—" : root.item.given) + " · ") + "giusta: " + root.item.correct-text + (root.item.contested ? " · contestata" : "") + (root.item.secs != "" ? " · " + root.item.secs : "");
                     color: root.item.slow ? M3.error : M3.on-surface-variant;
                     font-size: 12px;
                     wrap: word-wrap;
@@ -544,9 +563,19 @@ component ResultTile inherits Rectangle {
                 root.open-ref();
             }
         }
-        if root.expanded && AppState.sync-configured: HorizontalLayout {
+        if root.expanded && (AppState.sync-configured || root.item.can-contest): HorizontalLayout {
             alignment: end;
-            M3Button {
+            spacing: 8px;
+            if root.item.can-contest: M3Button {
+                kind: 1;
+                text: "Era giusta";
+                has-icon: true;
+                icon: Icons.gavel;
+                clicked => {
+                    root.contest();
+                }
+            }
+            if AppState.sync-configured: M3Button {
                 kind: 3;
                 text: "Segnala";
                 has-icon: true;
@@ -785,6 +814,9 @@ export component ResultsPage inherits Page {
                         }
                         report => {
                             AppState.report-result(i);
+                        }
+                        contest => {
+                            AppState.contest-result(i);
                         }
                     }
                 }

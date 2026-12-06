@@ -10,7 +10,8 @@ pub struct Feedback {
     pub schema: u32,
     pub id: String,
     pub created_at: DateTime<Utc>,
-    /// "session" (fine quiz/simulazione), "general" (scheda Feedback), "question" (segnalazione su una domanda)
+    /// "session" (fine quiz/simulazione), "general" (scheda Feedback), "question" (segnalazione su una domanda),
+    /// "contest" (completamento contestato: `item` + `given`, vedi `contest.rs`)
     pub kind: String,
     /// contenuti | domanda | app | altro
     #[serde(default)]
@@ -24,6 +25,9 @@ pub struct Feedback {
     /// domanda/flashcard segnalata
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<String>,
+    /// "contest": la risposta data che l'utente chiede di accettare
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given: Option<String>,
     /// gradimento 1..5
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rating: Option<u8>,

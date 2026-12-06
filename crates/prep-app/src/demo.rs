@@ -335,6 +335,8 @@ pub fn maybe_run(ui: &AppWindow) {
                 "flip" => st.invoke_card_flip(),
                 "grade" => st.invoke_card_grade(arg.parse().unwrap_or(2)),
                 "flagres" => st.invoke_result_toggle_flag(arg.parse().unwrap_or(0)),
+                "contestq" => st.invoke_contest_quiz(),
+                "contestres" => st.invoke_contest_result(arg.parse().unwrap_or(0)),
                 "close" => st.invoke_results_close(),
                 "openref" => st.invoke_open_ref_quiz(),
                 "pause" => st.invoke_pause_quiz(),

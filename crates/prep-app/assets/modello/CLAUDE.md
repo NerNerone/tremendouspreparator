@@ -116,13 +116,26 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
    `mastery` 0..1 solo dove hai evidenza (le risposte insicure ma giuste valgono poco, una
    simulazione pesa più di un allenamento), `summary` di 2–3 frasi, 3–6 `priorities`, un `plan`
    concreto per i prossimi giorni rispetto alla data d'esame.
-5. Riassumi all'utente cosa va, cosa no e cosa fare; commit `progress: revisione AI <data>` e push.
+5. **Piano giorno per giorno** (`progress/plan/`, formato in `docs/FORMATI.md`): se serve
+   cambiarlo, parti da `prep -- plan .` (il piano in vigore) o da `prep -- plan . --propose` (la
+   proposta dell'app), e scrivi un file **nuovo** `progress/plan/<AAAAMMGGThhmmssZ>-ai.json` con
+   `updated_at` adesso e `by` = "Claude (chat)". Rispetta le modifiche fatte a mano dall'utente
+   (argomenti spostati o aggiunti nei giorni futuri, `week_minutes`), lascia gli ultimi giorni
+   prima dell'appello alle simulazioni, metti in `why` di ogni argomento il motivo breve
+   («padronanza 22%», «mai affrontato», «lento: 2′10″») e in `title`/`why` del piano il perché
+   dell'ordine. Non toccare i giorni passati. `prep -- validate .` controlla gli argomenti.
+6. Riassumi all'utente cosa va, cosa no e cosa fare; commit `progress: revisione AI <data>` e push.
 
 ## «Leggi i feedback»
 
 1. `git pull`, poi `prep -- feedback .` (solo quelli senza risposta).
 2. Per ognuno correggi testo, risposta o spiegazione della domanda segnalata (stesso id se il
    senso non cambia), o aggiungi i contenuti richiesti.
+   - **Completamenti contestati** (`kind: "contest"`, «CONTESTATA» nell'elenco): l'utente chiede
+     di accettare la risposta `given` per la domanda `item`, e l'app la conta già giusta. Se è
+     davvero giusta (sinonimo, termine tecnico equivalente, grafia diversa) aggiungila ad
+     `answers` e rispondi `integrato`; se è sbagliata rispondi `non applicabile` spiegando
+     perché: la risposta torna sbagliata nei progressi.
 3. Aggiorna `progress/feedback_status.json` con `status` e una `reply` breve; commit e push.
 
 ## Aggiornare dal modello

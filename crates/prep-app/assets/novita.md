@@ -3,6 +3,10 @@
 Le novità più recenti in alto. Ogni punto compare una volta sola, alla prima apertura dopo
 l'aggiornamento che lo porta.
 
+## 6 dicembre 2026
+
+- Completamenti: se la correzione ti dà torto ma la tua risposta era giusta (un sinonimo, «test cross» per «incrocio»), tocca «La mia risposta era giusta» sotto la risposta o «Era giusta» nei risultati. Conta giusta subito, anche nelle sessioni già salvate, viene accettata d'ora in poi su tutti i tuoi dispositivi e arriva alla revisione per aggiungerla al pacchetto; se viene respinta torna sbagliata.
+
 ## 4 dicembre 2026
 
 - Unendoti alla concentrazione di un altro tuo dispositivo scegli qui le app permesse e se ai box le altre app sono libere (la fine resta quella di là): nel menu «Unisciti scegliendo le app…», e la proposta di unirti apre il foglio.

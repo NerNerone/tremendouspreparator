@@ -188,6 +188,10 @@ impl Content {
         self.q_index.get(id).map(|&i| &self.questions[i])
     }
 
+    pub fn question_mut(&mut self, id: &str) -> Option<&mut Question> {
+        self.q_index.get(id).copied().map(move |i| &mut self.questions[i])
+    }
+
     pub fn card(&self, id: &str) -> Option<&Flashcard> {
         self.c_index.get(id).map(|&i| &self.cards[i])
     }

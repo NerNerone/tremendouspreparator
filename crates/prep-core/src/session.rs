@@ -42,6 +42,9 @@ pub struct Item {
     pub flag: Option<bool>,
     #[serde(default)]
     pub secs: u32,
+    /// completamento contestato dall'utente durante il quiz ("la mia risposta era giusta")
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub contested: bool,
     /// flashcard: spiegazione scritta a parole prima di girare la carta
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,

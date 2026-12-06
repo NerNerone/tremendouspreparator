@@ -472,6 +472,11 @@ impl Store {
         read_json(&self.root.join("mirror/progress/feedback_status.json"))
     }
 
+    /// Completamenti contestati e non respinti (vedi `contest.rs`).
+    pub fn accepted(&self) -> crate::contest::Accepted {
+        crate::contest::Accepted::from_feedback(&self.feedbacks(), &self.feedback_status())
+    }
+
     pub fn is_pending(&self, repo_path: &str) -> bool {
         self.outbox().iter().any(|(_, e)| e.path == repo_path)
     }

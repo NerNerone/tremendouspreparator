@@ -4,6 +4,7 @@
 pub mod answer;
 pub mod content;
 pub mod contents;
+pub mod contest;
 pub mod creator;
 pub mod docs;
 pub mod exams;

@@ -34,6 +34,7 @@ use web_time::Instant;
 mod books;
 mod cards;
 mod contents;
+mod contest;
 mod creator;
 mod devices;
 mod exams;
@@ -302,6 +303,12 @@ enum Dialog {
     JoinInvite(String),
     /// file/pacchetto consegnato da un'altra app (o fallback Download): chiede conferma prima di importare
     ImportIntent(PathBuf),
+    /// completamento contestato: «la mia risposta era giusta» (sessione già salvata, se c'è)
+    Contest {
+        id: String,
+        given: String,
+        session: Option<String>,
+    },
 }
 
 pub struct Ctrl {
@@ -492,6 +499,10 @@ pub struct Ctrl {
     groups_sig: String,
     /// risultati aperti dal registro delle simulazioni (si torna lì)
     results_from_log: bool,
+    /// titolo dei risultati mostrati (per ricalcolarli dopo una contestazione)
+    results_title: String,
+    /// completamenti contestati e non respinti
+    accepted: prep_core::contest::Accepted,
     /// tratto di studio in corso e suoi effetti (punteggio, vedi prep_core::score)
     run: prep_core::score::Run,
     /// concentrazione attiva (scia blu) e altri membri in pista (scia di gruppo)
@@ -871,10 +882,16 @@ impl Ctrl {
             // nessun esame: la Home invita a importare un pacchetto
             self.content.syllabus = Some(prep_core::model::Syllabus::empty());
         }
+        // completamenti contestati: le risposte accettate valgono come quelle del pacchetto
+        self.store.accepted().apply_to_content(&mut self.content);
     }
 
     fn reload_progress(&mut self) {
-        let (sessions, _errs) = self.store.sessions();
+        let (mut sessions, _errs) = self.store.sessions();
+        // contestazioni arrivate da un altro dispositivo o appena fatte: valgono subito
+        self.accepted = self.store.accepted();
+        self.accepted.apply_to_content(&mut self.content);
+        self.accepted.apply_to_sessions(&mut sessions, &self.content, &self.content.syllabus().exam.clone());
         self.sessions = sessions;
         self.assessment = self.store.assessment();
         self.history = build_history(&self.sessions);
@@ -1158,6 +1175,7 @@ impl Ctrl {
                 self.go_tab(2);
             }
             Some(Dialog::ImportIntent(p)) => self.import_staged_file(p),
+            Some(Dialog::Contest { id, given, session }) => self.contest_confirm(id, given, session),
             None => {}
         }
     }
@@ -1389,6 +1407,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         setting_from_tu: false,
         ocr_stop: Default::default(),
         results_from_log: false,
+        results_title: String::new(),
+        accepted: Default::default(),
         groups_sig: String::new(),
         session_start: 0,
         twin: None,
@@ -1741,6 +1761,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         })
     });
     st.on_report_result(|k| with_ctrl(|c| c.report_result(k.max(0) as usize)));
+    st.on_contest_result(|k| with_ctrl(|c| c.contest_result_ask(k.max(0) as usize)));
+    st.on_contest_quiz(|| with_ctrl(|c| c.contest_quiz_ask()));
     st.on_clear_fb_item(|| {
         with_ctrl(|c| {
             c.fb_item = None;

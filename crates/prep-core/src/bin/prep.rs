@@ -43,7 +43,8 @@ fn load_content(root: &Path) -> Content {
     Content::from_files(texts.iter().map(|(a, b)| (a.as_str(), b.as_str())))
 }
 
-fn load_sessions(root: &Path) -> Vec<Session> {
+/// Sessioni salvate, con i completamenti contestati (e non respinti) contati giusti.
+fn load_sessions(root: &Path, content: &Content) -> Vec<Session> {
     let mut files = Vec::new();
     walk(&root.join("progress/sessions"), &mut files);
     let mut v = Vec::new();
@@ -54,7 +55,26 @@ fn load_sessions(root: &Path) -> Vec<Session> {
         }
     }
     v.sort_by_key(|s| s.ended_at);
+    let (fb, status) = load_feedback(root);
+    prep_core::contest::Accepted::from_feedback(&fb, &status).apply_to_sessions(
+        &mut v,
+        content,
+        &content.syllabus().exam,
+    );
     v
+}
+
+fn load_feedback(root: &Path) -> (Vec<prep_core::feedback::Feedback>, prep_core::feedback::FeedbackStatus) {
+    let status: prep_core::feedback::FeedbackStatus = fs::read_to_string(root.join("progress/feedback_status.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    let mut files = Vec::new();
+    walk(&root.join("progress/feedback"), &mut files);
+    let mut list: Vec<prep_core::feedback::Feedback> =
+        files.iter().filter_map(|p| fs::read_to_string(p).ok().and_then(|t| serde_json::from_str(&t).ok())).collect();
+    list.sort_by_key(|f| f.created_at);
+    (list, status)
 }
 
 fn mmss(s: f64) -> String {
@@ -344,7 +364,7 @@ fn main() {
             // piano in vigore (progress/plan/) e, con --propose, la proposta dell'app in JSON: l'AI
             // parte da qui, conserva le modifiche a mano e scrive una versione nuova
             use prep_core::schedule::{propose, Inputs, Schedule};
-            let sessions = load_sessions(&root);
+            let sessions = load_sessions(&root, &content);
             let assessment: Option<Assessment> = fs::read_to_string(root.join("progress/assessment.json"))
                 .ok()
                 .and_then(|t| serde_json::from_str(&t).ok());
@@ -422,18 +442,7 @@ fn main() {
         "feedback" => {
             // feedback ancora senza risposta (o tutti con --all)
             let all = args.iter().any(|a| a == "--all");
-            let status: prep_core::feedback::FeedbackStatus =
-                fs::read_to_string(root.join("progress/feedback_status.json"))
-                    .ok()
-                    .and_then(|t| serde_json::from_str(&t).ok())
-                    .unwrap_or_default();
-            let mut files = Vec::new();
-            walk(&root.join("progress/feedback"), &mut files);
-            let mut list: Vec<prep_core::feedback::Feedback> = files
-                .iter()
-                .filter_map(|p| fs::read_to_string(p).ok().and_then(|t| serde_json::from_str(&t).ok()))
-                .collect();
-            list.sort_by_key(|f| f.created_at);
+            let (list, status) = load_feedback(&root);
             let mut n = 0;
             for f in list {
                 let st = status.items.get(&f.id);
@@ -459,6 +468,16 @@ fn main() {
                         Some(q) => println!("domanda {i}: {}", q.text),
                         None => println!("elemento: {i}"),
                     }
+                }
+                if f.kind == prep_core::contest::KIND {
+                    let answers = f.item.as_deref().and_then(|i| content.question(i)).map(|q| q.answers.join(" | "));
+                    println!(
+                        "CONTESTATA: l'utente chiede di accettare «{}» (risposte nel pacchetto: {}).\n\
+                         Se è giusta aggiungila ad `answers` e rispondi «integrato»; se no «non applicabile» \
+                         con il motivo (la risposta torna sbagliata nei progressi).",
+                        f.given.as_deref().unwrap_or(""),
+                        answers.unwrap_or_else(|| "domanda non trovata".into())
+                    );
                 }
                 println!("\n{}\n", if f.text.is_empty() { "(nessun testo)" } else { &f.text });
                 if let Some(st) = st {
@@ -487,7 +506,7 @@ fn main() {
             }
         }
         _ => {
-            let sessions = load_sessions(&root);
+            let sessions = load_sessions(&root, &content);
             let assessment: Option<Assessment> = fs::read_to_string(root.join("progress/assessment.json"))
                 .ok()
                 .and_then(|t| serde_json::from_str(&t).ok());

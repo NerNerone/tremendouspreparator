@@ -470,6 +470,7 @@ mod tests {
                     flag: None,
                     secs: 0,
                     note: None,
+                    contested: false,
                 })
                 .collect(),
             score: None,

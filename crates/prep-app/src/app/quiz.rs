@@ -372,6 +372,14 @@ impl Ctrl {
         st.set_q_unsure(q.unsure[i]);
         st.set_q_answered(answered);
         st.set_q_correct(correct);
+        let typed = match &q.given[i] {
+            Given::Text(t) => t.trim(),
+            _ => "",
+        };
+        st.set_q_can_contest(
+            answered && !correct && prep_core::contest::can_contest(&self.content, &question.id, typed),
+        );
+        st.set_q_contested(answered && correct && self.accepted.accepts(&question.id, typed));
         let correct_text = match (question.kind, question.answer) {
             (QKind::Mcq, Some(a)) => match perm.iter().position(|&k| k == a) {
                 Some(d) => format!(
@@ -548,6 +556,8 @@ impl Ctrl {
                 topic: question.topic.clone(),
                 kind: "q".into(),
                 correct: Some(given.is_some() && is_correct(question, &q.given[k])),
+                contested: matches!(&q.given[k], Given::Text(t) if is_correct(question, &q.given[k])
+                    && self.accepted.accepts(&question.id, t.trim())),
                 given,
                 unsure: q.unsure[k],
                 grade: None,
@@ -592,6 +602,27 @@ impl Ctrl {
     }
 
     pub(super) fn show_results(&mut self, s: &Session, title: &str) {
+        self.results_title = title.to_string();
+        self.results_score(s, title);
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_r_rating(0);
+        st.set_r_feedback(ss(""));
+        st.set_r_feedback_sent(false);
+        self.results = Some(s.clone());
+        self.render_results();
+        self.set_page(P_RESULTS);
+    }
+
+    /// Risultati ricalcolati (es. dopo una contestazione): il feedback scritto resta.
+    pub(super) fn refresh_results(&mut self, s: Session) {
+        let title = self.results_title.clone();
+        self.results_score(&s, &title);
+        self.results = Some(s);
+        self.render_results();
+    }
+
+    fn results_score(&mut self, s: &Session, title: &str) {
         let ui = self.ui();
         let st = ui.global::<AppState>();
         let sc = s.score.clone().unwrap_or_default();
@@ -637,12 +668,6 @@ impl Ctrl {
             st.set_r_big_sub(ss(format!("giuste su {total}")));
             st.set_r_frac(if total > 0 { sc.correct as f32 / total as f32 } else { 0.0 });
         }
-        st.set_r_rating(0);
-        st.set_r_feedback(ss(""));
-        st.set_r_feedback_sent(false);
-        self.results = Some(s.clone());
-        self.render_results();
-        self.set_page(P_RESULTS);
     }
 
     /// "C) testo" con la lettera mostrata nel quiz (le opzioni erano mescolate) per una
@@ -682,6 +707,12 @@ impl Ctrl {
                         _ => 1,
                     },
                     unsure: self.history.flagged.contains(&it.id),
+                    can_contest: it.correct != Some(true)
+                        && it
+                            .given
+                            .as_deref()
+                            .is_some_and(|g| prep_core::contest::can_contest(&self.content, &it.id, g.trim())),
+                    contested: it.contested,
                     given: tx(&self.shown_answer(q, it.given.as_deref())),
                     correct_text: tx(&q
                         .map(|q| match q.answer {
@@ -797,6 +828,7 @@ impl Ctrl {
                     flag: Some(on),
                     secs: 0,
                     note: None,
+                    contested: false,
                 }
             })
             .collect();

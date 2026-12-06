@@ -151,6 +151,8 @@ export struct ResultItemVM {
     ref-label: string,
     secs: string,
     slow: bool,
+    can-contest: bool, // completamento sbagliato che si può contestare
+    contested: bool, // giusta perché contestata
 }
 
 export struct BlockVM {
@@ -728,6 +730,8 @@ export global AppState {
     in property <bool> q-unsure;
     in property <bool> q-answered;
     in property <bool> q-correct;
+    in property <bool> q-can-contest;
+    in property <bool> q-contested;
     in property <string> q-correct-text;
     in property <string> q-explanation;
     // testo di provenienza della domanda (libro, eserciziario, prova ufficiale)
@@ -1276,6 +1280,8 @@ export global AppState {
     callback send-session-feedback();
     callback send-feedback();
     callback report-result(int);
+    callback contest-result(int);
+    callback contest-quiz();
     callback clear-fb-item();
 
     callback open-ref-quiz();

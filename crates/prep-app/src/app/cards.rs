@@ -131,6 +131,7 @@ impl Ctrl {
             grade: Some(g.clamp(0, 3) as u8),
             flag: None,
             secs,
+            contested: false,
             note: {
                 let ui = self.ui.upgrade().expect("finestra");
                 let st = ui.global::<AppState>();
