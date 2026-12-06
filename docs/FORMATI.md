@@ -111,6 +111,28 @@ pacchetti e si condividono uno alla volta.
 ```
 
 `kind`: `practice` · `exam` · `review` · `flashcards` (item con `grade` 0–3) · `flags` (item con `flag` true/false).
+`contested: true` su un item: completamento giusto grazie a una contestazione (vedi sotto).
+
+## Feedback — `progress/feedback/AAAA-MM/<id>.json` (scritti dall'app) e `progress/feedback_status.json`
+
+```json
+{ "schema": 1, "id": "20261206T140450Z-fb-b751", "created_at": "…", "kind": "question",
+  "category": "domanda", "session": "…", "context": "…", "item": "bio-ed04-f018", "text": "…" }
+```
+
+`kind`: `session` (fine quiz, con `rating` 1–5) · `general` · `question` (domanda segnalata) ·
+`contest` (completamento contestato, con `given` = risposta data). Una contestazione vale subito:
+la risposta `given` è accettata per la domanda `item` e le sessioni che la contengono la contano
+giusta (punteggio ricalcolato alla lettura, i file restano immutabili). Le risposte stanno in
+`feedback_status.json`:
+
+```json
+{ "schema": 1, "items": { "20261206T140450Z-fb-b751": { "status": "integrato", "reply": "…" } } }
+```
+
+`status`: `letto` · `in lavorazione` · `integrato` · `non applicabile`. Una contestazione con
+`non applicabile` (o `respinto`) è respinta: la risposta torna sbagliata ovunque. Se è giusta,
+aggiungila ad `answers` della domanda e rispondi `integrato`.
 
 ## Obiettivi del giorno — `progress/goals/AAAA-MM-GG/<id>.json` (scritti dall'app)
 
