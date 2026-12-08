@@ -196,6 +196,7 @@ pub fn maybe_run(ui: &AppWindow) {
                 }
                 "ginvsheet" => st.set_inv_open(true),
                 "ginvite" => {
+                    st.invoke_group_invite();
                     let _ = std::fs::write(arg, st.get_group_link().as_str());
                 }
                 "fxdemo" => crate::app::demo_fx(),
@@ -277,6 +278,26 @@ pub fn maybe_run(ui: &AppWindow) {
                 "dock" => {
                     st.set_focus_dock_open(true);
                     st.set_sheet_open(true);
+                }
+                // gdump: chi si vede in classifica (prove a più istanze)
+                "gdump" => {
+                    let r = st.get_ranking();
+                    let v: Vec<String> = (0..slint::Model::row_count(&r))
+                        .filter_map(|i| slint::Model::row_data(&r, i))
+                        .map(|m| format!("{}{}", m.name, if m.me { "*" } else { "" }))
+                        .collect();
+                    eprintln!("MEMBRI {}", v.join(","));
+                }
+                // gkickname:Nome — toglie il membro con quel nome (due tocchi: conferma)
+                "gkickname" => {
+                    let r = st.get_ranking();
+                    if let Some(m) = (0..slint::Model::row_count(&r))
+                        .filter_map(|i| slint::Model::row_data(&r, i))
+                        .find(|m| !m.me && m.name == arg)
+                    {
+                        st.invoke_group_kick(m.id.clone());
+                        st.invoke_group_kick(m.id);
+                    }
                 }
                 "gkickother" => {
                     // rimuove il primo membro che non sia io (due tocchi: conferma)

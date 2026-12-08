@@ -32,6 +32,12 @@ struct Dev {
     name: String,
     gs: Groups,
     join_sent: i64,
+    /// ultima ripetizione delle schede di chi non c'è (`cards_sent`, al più ogni 20 s)
+    cards_sent: i64,
+    /// ultimo invio del proprio stato in risposta a chi arriva (`group_last_send`, ogni 3 s)
+    status_sent: i64,
+    /// da ricollegare (chiave appena ricevuta)
+    reconnect: bool,
     online: bool,
     /// messaggi ricevuti già visti (i relay ripetono quelli conservati a ogni collegamento)
     toasts: Vec<String>,
@@ -45,6 +51,9 @@ impl Dev {
             name: name.into(),
             gs: Groups::default(),
             join_sent: 0,
+            cards_sent: 0,
+            status_sent: 0,
+            reconnect: false,
             online: true,
             toasts: vec![],
         }
@@ -132,6 +141,85 @@ impl Dev {
             v.push(out(i, false));
         }
         v.extend(self.tick(now));
+        v.extend(self.send_cards(now));
+        v
+    }
+
+    /// `group_send_cards`: le schede di chi ora non è collegato, al più ogni 20 s.
+    fn send_cards(&mut self, now: i64) -> Vec<Out> {
+        if now - self.cards_sent < 20 {
+            return vec![];
+        }
+        let dev = self.dev.clone();
+        let Some(g) = self.gs.active() else { return vec![] };
+        let cards = g.cards(now, &dev);
+        if cards.is_empty() {
+            return vec![];
+        }
+        self.cards_sent = now;
+        let m = GroupMsg::Cards { cards };
+        if g.closed() {
+            g.seal(&Inner::Msg { msg: m }).map(|s| vec![out(s, false)]).unwrap_or_default()
+        } else {
+            vec![out(m, false)]
+        }
+    }
+
+    /// `group_send_cards_to_new`: a chi è appena arrivato le schede di tutti (al più ogni 2 s).
+    fn send_cards_all(&mut self, now: i64) -> Vec<Out> {
+        if now - self.cards_sent < 2 {
+            return vec![];
+        }
+        let dev = self.dev.clone();
+        let Some(g) = self.gs.active() else { return vec![] };
+        let cards = g.cards_all(now, &dev);
+        if cards.is_empty() {
+            return vec![];
+        }
+        self.cards_sent = now;
+        let m = GroupMsg::Cards { cards };
+        if g.closed() {
+            g.seal(&Inner::Msg { msg: m }).map(|s| vec![out(s, false)]).unwrap_or_default()
+        } else {
+            vec![out(m, false)]
+        }
+    }
+
+    /// `group_store_card`: la propria scheda conservata sui relay (sigillata se il gruppo è chiuso).
+    fn store_card(&mut self, now: i64) -> Vec<Out> {
+        let m = GroupMsg::Cards { cards: vec![self.card(now)] };
+        let g = self.g();
+        if g.closed() {
+            g.seal(&Inner::Msg { msg: m }).map(|s| vec![out(s, true)]).unwrap_or_default()
+        } else {
+            vec![out(m, true)]
+        }
+    }
+
+    /// `group_status_in`: stato di un membro; a chi non si era mai sentito si ripetono
+    /// impostazioni, schede e il proprio stato.
+    fn status_in(&mut self, from: &str, st: Status, now: i64) -> Vec<Out> {
+        let uid = if st.uid.is_empty() { from.to_string() } else { st.uid.clone() };
+        let g = self.gm();
+        let fresh = g.members.get(&uid).is_none_or(|m| !m.devices.contains_key(from) || now - m.last_seen > 60);
+        let new_member = !g.members.contains_key(&uid);
+        g.note_member_key(&uid, &st.gpk);
+        g.status_in(from, st, now);
+        let new = new_member && self.g().members.contains_key(&uid);
+        let mut v = vec![];
+        if fresh {
+            if let Some(i) = self.g().info_msg() {
+                v.push(out(i, false));
+            }
+            // membro mai sentito (entrato ora o riammesso): le schede di tutti
+            v.extend(if new { self.send_cards_all(now) } else { self.send_cards(now) });
+            if now - self.status_sent >= 3 {
+                self.status_sent = now;
+                v.extend(
+                    self.tick(now).into_iter().filter(|o| !matches!(&o.wire, Wire::Msg(GroupMsg::JoinReq { .. }))),
+                );
+            }
+        }
         v
     }
 
@@ -143,11 +231,7 @@ impl Dev {
                 if g.closed() {
                     return vec![];
                 }
-                let uid = st.uid.clone();
-                let g = self.gm();
-                g.note_member_key(&uid, &st.gpk);
-                g.status_in(from, st.clone(), now);
-                vec![]
+                self.status_in(from, st.clone(), now)
             }
             Wire::Msg(m) => {
                 let me = self.uid.clone();
@@ -167,15 +251,15 @@ impl Dev {
                     Reaction::Request { name } => self.toasts.push(format!("richiesta {name}")),
                     Reaction::Send(m) => v.push(out(m, false)),
                     Reaction::Joined { .. } => {
+                        // `group_connect`: ci si ricollega e i relay ripetono quello che
+                        // conservano (arrivato prima della chiave)
                         self.join_sent = 0;
+                        self.reconnect = true;
                         v.extend(self.on_joined(now));
                     }
                     Reaction::AskKey => v.extend(self.tick(now)),
                     Reaction::Open(inner) => match inner {
-                        Inner::Status { status } => {
-                            let g = self.gm();
-                            g.status_in(from, status, now);
-                        }
+                        Inner::Status { status } => v.extend(self.status_in(from, status, now)),
                         Inner::Msg { msg: GroupMsg::Cards { cards } } => {
                             let g = self.gm();
                             for c in cards {
@@ -286,6 +370,11 @@ impl Net {
                 let me = d.dev.clone();
                 q.extend(replies.into_iter().map(|r| (me.clone(), code.clone(), r)));
             }
+        }
+        let again: Vec<String> = self.devs.iter().filter(|d| d.reconnect && d.online).map(|d| d.dev.clone()).collect();
+        for d in again {
+            self.d(&d).reconnect = false;
+            self.connect(&d, now);
         }
     }
     /// Un dispositivo si collega (o entra nella stanza): riceve i messaggi conservati, poi chi
@@ -694,4 +783,173 @@ fn bogus_sealed_asks_once() {
     assert!(reqs <= 5, "al più una richiesta per sigillato ricevuto, non una al minuto per sempre: {reqs}");
     let outs = net.d("dc").tick(T0 + 1000);
     assert!(!outs.iter().any(|o| matches!(o.wire, Wire::Msg(GroupMsg::JoinReq { .. }))), "poi smette");
+}
+
+/// Bug (prova dal vivo): chi è stato tolto e rientra, accettato subito, vede solo sé e
+/// l'amministratore. Le schede conservate degli altri gli arrivano prima della chiave e si
+/// perdevano; l'amministratore le aveva appena ripetute (al suo arrivo, senza chiave) e il limite
+/// di 20 s gli impediva di ripeterle quando ha la chiave.
+#[test]
+fn readmitted_member_sees_everyone() {
+    let (mut net, code) = closed_group();
+    let mut d = Dev::new("ud", "dd", "Dario");
+    d.online = false;
+    net.devs.push(d);
+    let link = net.dv("da").invite();
+    net.d("dd").join(&link, T0 + 40);
+    net.connect("dd", T0 + 40);
+    let outs = net.d("da").accept("ud", T0 + 45);
+    net.send("da", outs, T0 + 45);
+    net.tick_all(T0 + 50);
+    let outs = net.d("da").kick("ub", T0 + 100);
+    net.send("da", outs, T0 + 100);
+    assert!(!net.dv("db").has(&code));
+    // C e D lasciano la propria scheda sui relay e chiudono l'app
+    for x in ["dc", "dd"] {
+        let outs = net.d(x).store_card(T0 + 110);
+        net.send(x, outs, T0 + 110);
+        net.d(x).online = false;
+    }
+    // B rientra con l'invito; l'amministratore accetta pochi secondi dopo
+    net.d("db").join(&link, T0 + 200);
+    net.connect("db", T0 + 200);
+    let outs = net.d("da").accept("ub", T0 + 205);
+    net.send("da", outs, T0 + 205);
+    assert!(net.dv("db").reads());
+    net.tick_all(T0 + 215);
+    for u in ["ua", "uc", "ud"] {
+        assert!(net.dv("db").sees(u), "B rientrato vede {u}");
+    }
+    assert!(net.dv("da").sees("uc") && net.dv("da").sees("ud") && net.dv("da").sees("ub"));
+}
+
+/// Come sopra, ma l'amministratore chiude l'app appena accettato: chiave e schede degli altri
+/// arrivano a B solo dai relay, in qualunque ordine.
+#[test]
+fn readmitted_member_sees_everyone_from_relays() {
+    let (mut net, code) = closed_group();
+    let outs = net.d("da").kick("ub", T0 + 100);
+    net.send("da", outs, T0 + 100);
+    let outs = net.d("dc").store_card(T0 + 110);
+    net.send("dc", outs, T0 + 110);
+    net.d("dc").online = false;
+    let link = net.dv("da").invite();
+    net.d("db").join(&link, T0 + 200);
+    net.connect("db", T0 + 200);
+    net.d("db").online = false;
+    let outs = net.d("da").accept("ub", T0 + 300);
+    net.send("da", outs, T0 + 300);
+    let outs = net.d("da").store_card(T0 + 300);
+    net.send("da", outs, T0 + 300);
+    net.d("da").online = false;
+    // i relay restituiscono prima i più recenti
+    net.stored.reverse();
+    net.connect("db", T0 + 400);
+    assert!(net.dv("db").has(&code) && net.dv("db").reads());
+    assert!(net.dv("db").sees("uc") && net.dv("db").sees("ua"), "B vede C e A dalle schede conservate");
+}
+
+/// Nessuna scheda conservata (scadute): gli altri li conosce solo l'amministratore, che le
+/// ripete appena compare un membro nuovo anche se le aveva ripetute pochi secondi prima.
+#[test]
+fn admin_repeats_cards_to_readmitted_member() {
+    let (mut net, _code) = closed_group();
+    let outs = net.d("da").kick("ub", T0 + 100);
+    net.send("da", outs, T0 + 100);
+    net.d("dc").online = false;
+    net.stored.clear();
+    // l'amministratore ha appena ripetuto le schede per un altro motivo
+    net.d("da").cards_sent = T0 + 195;
+    let link = net.dv("da").invite();
+    net.d("db").join(&link, T0 + 200);
+    net.connect("db", T0 + 200);
+    let outs = net.d("da").accept("ub", T0 + 205);
+    net.send("da", outs, T0 + 205);
+    assert!(net.dv("db").sees("uc"), "B vede C dalle schede dell'amministratore");
+}
+
+/// Chi era offline durante rimozione e riammissione: tornando trova sui relay la scheda di B
+/// (più recente, arriva per prima) e poi le impostazioni che lo riammettono; deve vederlo.
+#[test]
+fn offline_member_sees_readmitted_member_on_return() {
+    let (mut net, _code) = closed_group();
+    net.d("dc").online = false;
+    let outs = net.d("da").kick("ub", T0 + 100);
+    net.send("da", outs, T0 + 100);
+    let link = net.dv("da").invite();
+    net.d("db").join(&link, T0 + 200);
+    net.connect("db", T0 + 200);
+    let outs = net.d("da").accept("ub", T0 + 205);
+    net.send("da", outs, T0 + 205);
+    let outs = net.d("db").store_card(T0 + 210);
+    net.send("db", outs, T0 + 210);
+    net.d("db").online = false;
+    net.d("da").online = false;
+    net.stored.reverse();
+    net.connect("dc", T0 + 300);
+    assert!(net.dv("dc").reads(), "C ha la chiave nuova");
+    assert!(net.dv("dc").sees("ub"), "C vede B riammesso");
+}
+
+/// Come sopra, ma C aveva già la chiave nuova (era collegato alla rimozione): la scheda di B si
+/// apre subito, prima delle impostazioni che lo riammettono.
+#[test]
+fn member_with_key_sees_readmitted_member_on_return() {
+    let (mut net, _code) = closed_group();
+    let outs = net.d("da").kick("ub", T0 + 100);
+    net.send("da", outs, T0 + 100);
+    net.d("dc").online = false;
+    let link = net.dv("da").invite();
+    net.d("db").join(&link, T0 + 200);
+    net.connect("db", T0 + 200);
+    let outs = net.d("da").accept("ub", T0 + 205);
+    net.send("da", outs, T0 + 205);
+    let outs = net.d("db").store_card(T0 + 210);
+    net.send("db", outs, T0 + 210);
+    net.d("db").online = false;
+    net.d("da").online = false;
+    net.stored.reverse();
+    net.connect("dc", T0 + 300);
+    assert!(net.dv("dc").sees("ub"), "C vede B riammesso");
+}
+
+/// La prova dal vivo come probabilmente è andata: gli altri hanno l'app chiusa da prima della
+/// rimozione, B aspetta più di un minuto prima di essere accettato.
+#[test]
+fn readmitted_member_sees_offline_members_plain_timeline() {
+    let (mut net, _code) = closed_group();
+    let outs = net.d("dc").store_card(T0 + 40);
+    net.send("dc", outs, T0 + 40);
+    net.d("dc").online = false;
+    let outs = net.d("da").kick("ub", T0 + 100);
+    net.send("da", outs, T0 + 100);
+    let link = net.dv("da").invite();
+    net.d("db").join(&link, T0 + 200);
+    net.connect("db", T0 + 200);
+    for t in [230, 260, 290] {
+        net.tick_all(T0 + t);
+    }
+    let outs = net.d("da").accept("ub", T0 + 300);
+    net.send("da", outs, T0 + 300);
+    net.tick_all(T0 + 310);
+    assert!(net.dv("db").sees("uc"), "B vede C");
+}
+
+/// La prova dal vivo (riprodotta anche con tre istanze dell'app su un relay locale): C chiude
+/// l'app poco prima che B venga riaccettato. Per l'amministratore C è ancora «collegato» (meno
+/// di `ONLINE_SECS`), quindi non ne ripeteva la scheda, e C non c'è più per mandarla da sé.
+#[test]
+fn readmitted_member_sees_who_just_left() {
+    let (mut net, _code) = closed_group();
+    let outs = net.d("da").kick("ub", T0 + 100);
+    net.send("da", outs, T0 + 100);
+    let link = net.dv("da").invite();
+    net.d("db").join(&link, T0 + 120);
+    net.connect("db", T0 + 120);
+    net.tick_all(T0 + 150);
+    net.d("dc").online = false;
+    let outs = net.d("da").accept("ub", T0 + 170);
+    net.send("da", outs, T0 + 170);
+    net.tick_all(T0 + 180);
+    assert!(net.dv("db").sees("uc"), "B vede C, uscito da poco");
 }

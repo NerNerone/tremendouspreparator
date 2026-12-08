@@ -477,6 +477,7 @@ impl Ctrl {
         }
         let now = Self::now_secs();
         let mut fresh = false;
+        let mut new = false;
         if !status.photo.is_empty() && crate::photo::valid_hash(&status.photo) {
             if self.photo_src.len() >= 256 && !self.photo_src.contains_key(&status.photo) {
                 self.photo_src.clear();
@@ -509,15 +510,23 @@ impl Ctrl {
             let uid = if status.uid.is_empty() { from.clone() } else { status.uid.clone() };
             // dispositivo mai sentito (nuovo membro o riavvio): gli si ripetono subito le cose
             fresh = g.members.get(&uid).is_none_or(|m| !m.devices.contains_key(&from) || now - m.last_seen > 60);
+            let new_member = !g.members.contains_key(&uid);
             g.note_member_key(&uid, &status.gpk);
             g.status_in(&from, status, now);
+            new = new_member && g.members.contains_key(&uid);
             self.groups_dirty = true;
         }
         if fresh {
             // l'amministratore manda le impostazioni del gruppo; tutti il proprio stato e le
-            // schede di chi ora non c'è
+            // schede di chi ora non c'è. A un membro mai sentito (appena entrato o riammesso)
+            // subito quelle di tutti, anche di chi è uscito da poco e di chi si è appena
+            // ripetuto per qualcun altro
             self.group_send_info_as(true);
-            self.group_send_cards();
+            if new {
+                self.group_send_cards_to_new();
+            } else {
+                self.group_send_cards();
+            }
             if now - self.group_last_send >= 3 {
                 self.group_send();
             }
@@ -867,12 +876,29 @@ impl Ctrl {
     /// mappa di calore): così le ha anche chi non l'ha mai incontrato. Al massimo ogni 20 s.
     pub(super) fn group_send_cards(&mut self) {
         let now = Self::now_secs();
-        if self.group.is_none() || now - self.cards_sent < 20 {
+        if now - self.cards_sent < 20 {
+            return;
+        }
+        self.group_send_cards_of(false);
+    }
+
+    /// A chi è appena arrivato: le schede di tutti, subito (al più ogni 2 s: vanno a tutta la
+    /// stanza, servono anche a chi arriva insieme).
+    fn group_send_cards_to_new(&mut self) {
+        if Self::now_secs() - self.cards_sent < 2 {
+            return;
+        }
+        self.group_send_cards_of(true);
+    }
+
+    fn group_send_cards_of(&mut self, all: bool) {
+        let now = Self::now_secs();
+        if self.group.is_none() {
             return;
         }
         let me = self.device_id();
         let Some(g) = self.groups.active() else { return };
-        let cards = g.cards(now, &me);
+        let cards = if all { g.cards_all(now, &me) } else { g.cards(now, &me) };
         if cards.is_empty() {
             return;
         }
@@ -952,6 +978,10 @@ impl Ctrl {
                     crate::notify_now(&format!("Studio di gruppo · {gname}\nSei entrato nel gruppo"));
                     self.toast(format!("Sei entrato in «{gname}»"));
                 }
+                // ci si ricollega: i relay ripetono quello che conservano (schede degli altri,
+                // avvisi), arrivato prima della chiave e scartato perché non si poteva aprire.
+                // Riprendere la stessa consegna non fa niente: niente giri
+                self.group_connect();
                 self.group_joined_closed();
                 self.refresh_group();
             }

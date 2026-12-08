@@ -5,6 +5,7 @@ l'aggiornamento che lo porta.
 
 ## 8 dicembre 2026
 
+- Gruppi: chi entra o viene riaccettato vede subito tutti i membri, anche chi ha chiuso l'app da poco (prima vedeva solo l'amministratore e chi era collegato); chi torna dopo una riammissione rivede chi è rientrato.
 - Squadra: l'icona condividi apre il foglio «Invita» con il codice del gruppo bene in vista, a blocchi da dettare o copiare con un tocco; il link resta a un pulsante. Si apre anche appena crei un gruppo.
 - Concentrazione su Android: «Ai box le altre app sono libere» ora vale sempre, anche quando il pit stop parte mentre l'app non è davanti (o dalla sessione su un altro tuo dispositivo); l'avviso rimasto aperto si chiude appena sei ai box.
 - Esporta il pacchetto: si apre un foglio dove scegli cosa mettere nel file (fonti delle domande, libri, flashcard, strumenti). I tuoi progressi non entrano mai; per esportare confermi di avere il diritto di condividere il materiale.

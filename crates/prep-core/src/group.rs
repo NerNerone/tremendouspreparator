@@ -927,7 +927,14 @@ pub struct Group {
     /// chiavi a cui si è appena ripetuta una consegna (per non farlo a ogni richiesta)
     #[serde(skip)]
     pub replayed: BTreeMap<String, i64>,
+    /// schede (gruppo su approvazione) di chi risultava tolto: se le impostazioni che lo
+    /// riammettono arrivano dopo, valgono di nuovo
+    #[serde(skip)]
+    pub parked: Vec<Card>,
 }
+
+/// Schede di chi risultava tolto tenute da parte (vedi [`Group::parked`]).
+const MAX_PARKED: usize = 32;
 
 /// Una consegna di chiavi firmata dall'amministratore (vedi [`GroupMsg::Keys`]).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -1409,13 +1416,25 @@ impl Group {
     /// Schede da ripetere agli altri: i dispositivi dei membri che ora non sono collegati (chi
     /// è collegato manda da sé il proprio stato), dal più recente, tranne `skip`.
     pub fn cards(&self, now: i64, skip: &str) -> Vec<Card> {
+        self.cards_quiet(now, skip, ONLINE_SECS)
+    }
+
+    /// Schede per chi è appena arrivato (entrato, riammesso): di tutti i membri, anche di chi
+    /// si è fatto sentire da poco. Chi è ancora collegato le sostituisce col proprio stato;
+    /// chi ha appena chiuso l'app (o l'ha sospesa) non lo farebbe. Una scheda non fa mai
+    /// sembrare collegato nessuno.
+    pub fn cards_all(&self, now: i64, skip: &str) -> Vec<Card> {
+        self.cards_quiet(now, skip, 0)
+    }
+
+    fn cards_quiet(&self, now: i64, skip: &str, quiet: i64) -> Vec<Card> {
         let mut v: Vec<Card> = self
             .members
             .iter()
             .filter(|(uid, _)| !self.removed.contains(uid))
             .flat_map(|(_, m)| m.devices.iter())
             .filter(|(dev, d)| {
-                dev.as_str() != skip && now - d.last_seen >= ONLINE_SECS && now - d.last_seen < CARDS_DAYS * 86400
+                dev.as_str() != skip && now - d.last_seen >= quiet && now - d.last_seen < CARDS_DAYS * 86400
             })
             .map(|(dev, d)| Card { dev: dev.clone(), seen: d.last_seen, status: d.status.clone() })
             .collect();
@@ -1430,12 +1449,17 @@ impl Group {
     pub fn card_in(&mut self, card: Card, now: i64) -> bool {
         let Card { dev, seen, mut status } = card;
         let uid = if status.uid.is_empty() { dev.clone() } else { status.uid.clone() };
-        if dev.is_empty()
-            || uid.is_empty()
-            || dev.len() > 64
-            || uid.len() > 64
-            || self.blocked(&uid, &dev, &status.prev)
-        {
+        if dev.is_empty() || uid.is_empty() || dev.len() > 64 || uid.len() > 64 {
+            return false;
+        }
+        if self.blocked(&uid, &dev, &status.prev) {
+            if self.closed() {
+                self.parked.retain(|c| c.dev != dev);
+                if self.parked.len() >= MAX_PARKED {
+                    self.parked.remove(0);
+                }
+                self.parked.push(Card { dev, seen, status });
+            }
             return false;
         }
         if now > 0 && status.at > now + MAX_INFO_SKEW {
@@ -1601,6 +1625,12 @@ impl Group {
                 m.devices.remove(r);
                 !had || !m.devices.is_empty()
             });
+        }
+        // schede di chi ora non è più tra i rimossi (arrivate prima di queste impostazioni)
+        if !self.parked.is_empty() {
+            for c in std::mem::take(&mut self.parked) {
+                self.card_in(c, now);
+            }
         }
         if removes_me {
             InfoResult::Removed
