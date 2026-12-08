@@ -194,6 +194,7 @@ pub fn maybe_run(ui: &AppWindow) {
                         st.invoke_group_request(r.pk, true);
                     }
                 }
+                "ginvsheet" => st.set_inv_open(true),
                 "ginvite" => {
                     let _ = std::fs::write(arg, st.get_group_link().as_str());
                 }

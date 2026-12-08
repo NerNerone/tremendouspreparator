@@ -597,7 +597,8 @@ impl Ctrl {
         let _ = self.groups.save(&self.store.base);
         self.group_connect();
         self.group_send_info_stored();
-        self.group_invite();
+        // il foglio «Invita»: codice ben visibile, da copiare o condividere col link
+        self.ui().global::<AppState>().set_inv_open(true);
     }
 
     pub(super) fn group_join(&mut self, text: &str) {
@@ -644,8 +645,10 @@ impl Ctrl {
             "Studiamo insieme su Tremendous Preparator! Entra nel gruppo «{}» con il codice {}\n(oppure apri {link})",
             g.name, g.code
         );
-        if !crate::share_text(&text) {
-            self.toast("Tocca il codice per copiarlo e mandalo a chi vuoi invitare");
+        if crate::share_text(&text) {
+            self.ui().global::<AppState>().set_inv_open(false);
+        } else {
+            self.toast("Condivisione non disponibile qui: copia il codice e mandalo a chi vuoi invitare");
         }
     }
 
@@ -2219,6 +2222,12 @@ impl Ctrl {
             all.iter().find(|(i, _, _, _)| *i == group_admin).map(|(_, s, _, _)| s.name.clone()).unwrap_or_default()
         }));
         st.set_group_code(ss(&group_code));
+        // il codice a blocchi per il foglio «Invita» (si legge e si detta a pezzi)
+        let parts: Vec<slint::SharedString> = group_code.split('-').filter(|p| !p.is_empty()).map(ss).collect();
+        st.set_group_code_parts(model(parts));
+        if group_code.is_empty() {
+            st.set_inv_open(false);
+        }
         // gruppo su approvazione: attesa (chi ha chiesto) e richieste (amministratore)
         {
             let g = self.groups.active();

@@ -2039,6 +2039,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_group_select(|code| with_ctrl(|c| c.group_select(&code)));
     st.on_group_leave(|code| with_ctrl(|c| c.group_leave(&code)));
     st.on_group_invite(|| with_ctrl(|c| c.group_invite()));
+    st.on_group_code_copied(|| with_ctrl(|c| c.toast("Codice copiato: incollalo a chi vuoi invitare")));
     st.on_pick_photo(|k| with_ctrl(|c| c.pick_photo(&k)));
     st.on_remove_photo(|k| with_ctrl(|c| c.remove_photo(&k)));
     st.on_group_kick(|u| with_ctrl(|c| c.group_kick(&u)));

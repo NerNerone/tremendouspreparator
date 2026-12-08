@@ -1027,6 +1027,10 @@ export global AppState {
     callback group-select(string);
     callback group-leave(string);
     callback group-invite();
+    // foglio «Invita»: il codice del gruppo da copiare o dettare, e il link da condividere
+    in-out property <bool> inv-open;
+    in property <[string]> group-code-parts;
+    callback group-code-copied();
     callback group-set-period(int);
     // codice del gruppo (accesso principale), amministratore, foto, avvisi
     in property <string> group-code;

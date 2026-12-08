@@ -1,0 +1,161 @@
+import { M3, Icons } from "theme.slint";
+import { AppState } from "state.slint";
+import { Icon, M3Button } from "components.slint";
+
+// Un blocco di 4 caratteri del codice (si legge e si detta a pezzi).
+component CodeBlock inherits Rectangle {
+    in property <string> text;
+    height: 52px;
+    border-radius: 12px;
+    background: M3.surface;
+    Text {
+        text: root.text;
+        font-size: 24px;
+        font-weight: 800;
+        letter-spacing: 1.5px;
+        color: M3.on-surface;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// Foglio «Invita»: dall'icona condividi della scheda Squadra (proposta B approvata).
+export component InviteSheet inherits Rectangle {
+    background: M3.scrim.with-alpha(0.5);
+    TouchArea {
+        clicked => {
+            AppState.inv-open = false;
+        }
+    }
+    buf := TextInput {
+        width: 0px;
+        height: 0px;
+        text: AppState.group-code;
+        read-only: true;
+        opacity: 0;
+    }
+    Rectangle {
+        width: min(parent.width, 640px);
+        x: (parent.width - self.width) / 2;
+        height: min(parent.height - 40px, sh.preferred-height);
+        y: parent.height - self.height;
+        border-top-left-radius: 28px;
+        border-top-right-radius: 28px;
+        background: M3.surface-container-low;
+        TouchArea { }
+        Flickable {
+            viewport-height: sh.preferred-height;
+            sh := VerticalLayout {
+                width: parent.width;
+                padding: 24px;
+                padding-top: 10px;
+                spacing: 10px;
+                HorizontalLayout {
+                    alignment: center;
+                    padding-bottom: 6px;
+                    Rectangle {
+                        width: 32px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: M3.outline;
+                    }
+                }
+                Text {
+                    text: "Invita in «" + AppState.group-name + "»";
+                    font-size: 22px;
+                    font-weight: 800;
+                    color: M3.on-surface;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: "Dai il codice a chi vuoi: lo scrive in Squadra › «Entra con un codice». Chi entra aspetta che "
+                        + (AppState.group-admin ? "tu lo accetti." : "l'amministratore lo accetti.");
+                    font-size: 14px;
+                    color: M3.on-surface-variant;
+                    wrap: word-wrap;
+                }
+                Rectangle {
+                    height: 84px;
+                    border-radius: 24px;
+                    background: M3.secondary-container;
+                    // il codice in 4 blocchi «XXXX-XXXX-XXXX-XXXX»
+                    HorizontalLayout {
+                        padding: 16px;
+                        spacing: 8px;
+                        for part in AppState.group-code-parts: CodeBlock {
+                            horizontal-stretch: 1;
+                            text: part;
+                        }
+                    }
+                    TouchArea {
+                        clicked => {
+                            buf.select-all();
+                            buf.copy();
+                            buf.clear-selection();
+                            AppState.group-code-copied();
+                        }
+                    }
+                }
+                Text {
+                    text: "Niente lettere che si confondono (O e 0, I e 1): si può anche dettare";
+                    font-size: 12px;
+                    color: M3.on-surface-variant;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    padding-top: 6px;
+                    M3Button {
+                        horizontal-stretch: 1;
+                        text: "Copia codice";
+                        icon: Icons.content-copy;
+                        has-icon: true;
+                        kind: 0;
+                        clicked => {
+                            buf.select-all();
+                            buf.copy();
+                            buf.clear-selection();
+                            AppState.group-code-copied();
+                        }
+                    }
+                    M3Button {
+                        horizontal-stretch: 1;
+                        text: "Condividi link";
+                        icon: Icons.share;
+                        has-icon: true;
+                        kind: 1;
+                        clicked => {
+                            AppState.group-invite();
+                        }
+                    }
+                }
+                Rectangle {
+                    border-radius: 16px;
+                    background: M3.surface;
+                    height: nl.preferred-height;
+                    nl := HorizontalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: start;
+                            Icon {
+                                source: Icons.key;
+                                tint: M3.on-surface-variant;
+                                width: 20px;
+                                height: 20px;
+                            }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Il link fa entrare con un tocco e porta la firma dell'amministratore: chi lo usa è sicuro di entrare nel gruppo giusto. Il codice da solo funziona uguale.";
+                            font-size: 13px;
+                            color: M3.on-surface-variant;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

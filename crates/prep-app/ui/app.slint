@@ -14,6 +14,7 @@ import { FocusPill } from "focuspill.slint";
 import { FocusDock, FocusDockSheet } from "focusdock.slint";
 import { StudyChoiceSheet } from "choice.slint";
 import { FileSheet } from "filesheet.slint";
+import { InviteSheet } from "invitesheet.slint";
 import { HomePage, StudyPage, UnitPage, QuizPage, ResultsPage, CardsPage, DecksPage, QuizHubPage, SettingsPage, ReaderPage, FeedbackPage, GoalsPage, ToolPage, GroupPage, ContentsPage, PdfToolsPage, CreatorPage, SimLogPage, TuPage, BesideMaterial, FocusSheet } from "pages.slint";
 
 export { AppState, M3, FocusPill }
@@ -36,7 +37,7 @@ export component AppWindow inherits Window {
         || (root.width >= 840px && (AppState.page == 9 || AppState.page == 12));
     // «Studia ora»: esteso in Oggi, solo simbolo nelle altre schede principali
     // durante lo studio di gruppo i comandi della sessione stanno in basso: niente pulsante
-    property <bool> show-fab: root.show-nav && AppState.page != 18 && AppState.page != 11 && AppState.page != 9 && AppState.page != 12 && AppState.car-sel == "" && !AppState.sheet-open && !AppState.profile-open && !AppState.focus-open;
+    property <bool> show-fab: root.show-nav && AppState.page != 18 && AppState.page != 11 && AppState.page != 9 && AppState.page != 12 && AppState.car-sel == "" && !AppState.sheet-open && !AppState.inv-open && !AppState.profile-open && !AppState.focus-open;
     property <bool> show-bar: root.show-nav && AppState.paused-title != "";
     // cambiando scheda il foglio della plancia si chiude
     function close-dock() {
@@ -608,6 +609,8 @@ export component AppWindow inherits Window {
     // novità dopo un aggiornamento
     // esporta il pacchetto, crea un backup, ripristina dal backup
     if AppState.fs-open: FileSheet { }
+    // invito nel gruppo: codice da copiare o dettare, link da condividere
+    if AppState.inv-open: InviteSheet { }
 
     // pacchetto importato: salvarlo in un ramo nuovo del repository dei progressi?
     if AppState.offer-branch: Rectangle {
