@@ -67,6 +67,13 @@ public class FocusService extends Service {
     private long lastBounce = 0;
     private View overlay;
     private Set<String> always = new HashSet<>();
+    /** Già in primo piano (un nuovo avvio non deve rifare startForeground, che da sfondo fallisce). */
+    private boolean inForeground = false;
+    /** Ultimo stato letto dal file condiviso con l'app (vedi {@link #publish}). */
+    private String lastShared = "";
+    private long lastSharedRead = 0;
+    /** Nome del file con lo stato scritto dall'app e letto dal servizio. */
+    static final String SHARED_FILE = "focus_state.json";
 
     // ---------- stato (scritto dall'app, letto dal servizio) ----------
 
@@ -83,11 +90,79 @@ public class FocusService extends Service {
         return enforcing(prefs(c));
     }
 
+    /**
+     * Scrive lo stato anche in un file che il servizio rilegge da sé ogni secondo: l'avvio del
+     * servizio con l'intent (sotto) può essere rifiutato da Android quando l'app non è davanti
+     * (Android 12+), e allora il servizio restava con lo stato vecchio (es. «in pista» mentre
+     * si è ai box con le app libere, o ancora armato dopo «Termina»).
+     */
+    static void publish(Context c, SharedPreferences p) {
+        try {
+            org.json.JSONObject j = new org.json.JSONObject();
+            j.put("until", p.getLong("until", 0));
+            j.put("armed", p.getBoolean("armed", false));
+            j.put("session", p.getInt("session", 0));
+            j.put("pit_free", p.getBoolean("pit_free", true));
+            org.json.JSONArray a = new org.json.JSONArray();
+            for (String s : p.getStringSet("allowed", new HashSet<>())) a.put(s);
+            j.put("allowed", a);
+            java.io.File dir = c.getFilesDir();
+            java.io.File tmp = new java.io.File(dir, SHARED_FILE + ".tmp");
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+                out.write(j.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                out.getFD().sync();
+            }
+            if (!tmp.renameTo(new java.io.File(dir, SHARED_FILE))) tmp.delete();
+        } catch (Exception e) {
+            // resta l'intent
+        }
+    }
+
+    /** Servizio: rilegge lo stato scritto dall'app (al più una volta al secondo). */
+    private void readShared() {
+        long now = System.currentTimeMillis();
+        if (now - lastSharedRead < 1000) return;
+        lastSharedRead = now;
+        java.io.File f = new java.io.File(getFilesDir(), SHARED_FILE);
+        if (!f.exists()) return;
+        String text;
+        try {
+            java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+            try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+                byte[] chunk = new byte[4096];
+                int n;
+                while ((n = in.read(chunk)) > 0 && buf.size() < 256 * 1024) buf.write(chunk, 0, n);
+            }
+            text = new String(buf.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return;
+        }
+        if (text.equals(lastShared)) return;
+        lastShared = text;
+        try {
+            org.json.JSONObject j = new org.json.JSONObject(text);
+            Set<String> allowed = new HashSet<>();
+            org.json.JSONArray a = j.optJSONArray("allowed");
+            if (a != null) for (int i = 0; i < a.length(); i++) allowed.add(a.getString(i));
+            svc().edit()
+                .putLong("until", j.optLong("until", 0))
+                .putBoolean("armed", j.optBoolean("armed", false))
+                .putInt("session", j.optInt("session", 0))
+                .putBoolean("pit_free", j.optBoolean("pit_free", true))
+                .putStringSet("allowed", allowed)
+                .commit();
+        } catch (Exception e) {
+            // file a metà: si riprova al prossimo giro
+            lastShared = "";
+        }
+    }
+
     /** Manda lo stato dell'app al servizio: lo avvia se il blocco è attivo, altrimenti lo ferma. */
     static void ensure(Context c) {
         SharedPreferences p = prefs(c);
         // chi non ha mai avviato la concentrazione non deve far partire nessun processo
         if (!p.getBoolean("used", false)) return;
+        publish(c, p);
         Intent i = new Intent(c, FocusService.class)
             .putExtra("until", p.getLong("until", 0))
             .putExtra("armed", p.getBoolean("armed", false))
@@ -102,7 +177,14 @@ public class FocusService extends Service {
                 c.startService(i);
             }
         } catch (Exception e) {
-            // avvio non permesso in questo momento (es. app in background): riprova all'apertura
+            // avvio in primo piano non permesso ora (app non davanti): se il servizio gira già
+            // (allora l'app conta come in primo piano) basta un avvio normale; se no, lo stato
+            // nel file lo legge al prossimo avvio e si riprova all'apertura dell'app
+            try {
+                c.startService(i);
+            } catch (Exception e2) {
+                // niente
+            }
         }
     }
 
@@ -213,11 +295,14 @@ public class FocusService extends Service {
         }
         always = alwaysAllowed(this);
         try {
-            if (android.os.Build.VERSION.SDK_INT >= 34) {
+            if (inForeground) {
+                // già in primo piano: solo lo stato nuovo (rifarlo da sfondo può fallire)
+            } else if (android.os.Build.VERSION.SDK_INT >= 34) {
                 startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             } else {
                 startForeground(NOTIFICATION_ID, notification());
             }
+            inForeground = true;
         } catch (Exception e) {
             // riavvio dal sistema non permesso ora: riparte all'apertura dell'app (onResume)
             stopSelf();
@@ -258,7 +343,9 @@ public class FocusService extends Service {
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
+            readShared();
             if (!enforcing(svc())) {
+                inForeground = false;
                 stopForeground(STOP_FOREGROUND_REMOVE);
                 stopSelf();
                 return;
@@ -312,7 +399,11 @@ public class FocusService extends Service {
         boolean block = FocusPolicy.shouldBlock(System.currentTimeMillis(), p.getLong("until", 0),
             p.getBoolean("armed", false), p.getInt("session", 0), foreground, locked, inCall,
             getPackageName(), allowed, always, p.getBoolean("pit_free", true));
-        if (!block) return;
+        if (!block) {
+            // ai box con le app libere (o fine del blocco): l'avviso rimasto aperto si chiude
+            if (overlay != null) hideOverlay();
+            return;
+        }
         long now = System.currentTimeMillis();
         if (now - lastBounce < 600) return;
         lastBounce = now;

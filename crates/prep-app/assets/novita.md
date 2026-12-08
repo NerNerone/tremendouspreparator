@@ -5,6 +5,7 @@ l'aggiornamento che lo porta.
 
 ## 8 dicembre 2026
 
+- Concentrazione su Android: «Ai box le altre app sono libere» ora vale sempre, anche quando il pit stop parte mentre l'app non è davanti (o dalla sessione su un altro tuo dispositivo); l'avviso rimasto aperto si chiude appena sei ai box.
 - Esporta il pacchetto: si apre un foglio dove scegli cosa mettere nel file (fonti delle domande, libri, flashcard, strumenti). I tuoi progressi non entrano mai; per esportare confermi di avere il diritto di condividere il materiale.
 - Impostazioni › App › Backup e ripristino: un file con quello che scegli (contenuti, progressi, preferenze, e a parte profilo e gruppi, che contengono chiavi) per ripartire dopo una disinstallazione o su un altro dispositivo, anche senza sincronizzazione. Il ripristino non cancella niente: i progressi si aggiungono a quelli presenti; il token di GitHub non entra mai nel file.
 - Android: annullando il salvataggio di un file, la copia temporanea viene cancellata.
