@@ -916,7 +916,32 @@ pub struct Group {
     pub requests: Vec<JoinRequest>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<String>,
+    /// consegne di chiavi firmate dell'epoca corrente: chi è membro le ripete a chi ha perso
+    /// la sua (era offline quando i relay l'hanno scartata), anche se l'amministratore non c'è
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys_log: Vec<KeysLog>,
+    /// epoca più alta vista in un messaggio sigillato (non autenticata: serve solo a chiedere
+    /// di nuovo la chiave, mai a decidere se il gruppo è chiuso)
+    #[serde(skip)]
+    pub key_hint: u32,
+    /// chiavi a cui si è appena ripetuta una consegna (per non farlo a ogni richiesta)
+    #[serde(skip)]
+    pub replayed: BTreeMap<String, i64>,
 }
+
+/// Una consegna di chiavi firmata dall'amministratore (vedi [`GroupMsg::Keys`]).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct KeysLog {
+    pub epoch: u32,
+    pub at: i64,
+    pub boxes: Vec<crate::gate::KeyBox>,
+    pub sig: String,
+}
+
+/// Consegne ricordate per epoca (ognuna ha poche chiavi; il cambio di chiave le ha tutte).
+const MAX_KEYS_LOG: usize = 16;
+/// Ogni quanto si ripete al più una consegna alla stessa chiave.
+const REPLAY_EVERY: i64 = 300;
 
 /// Cosa fare con un `Info` ricevuto.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -926,6 +951,37 @@ pub enum InfoResult {
     Applied,
     /// l'utente è stato rimosso dal gruppo
     Removed,
+}
+
+/// Cosa deve fare l'app con un messaggio del gruppo ricevuto (vedi [`Groups::control_in`]).
+#[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)]
+pub enum Reaction {
+    None,
+    /// impostazioni applicate (da ripetere agli altri); `gone` = nomi di chi è appena stato tolto
+    Applied {
+        gone: Vec<String>,
+    },
+    /// l'amministratore ci ha tolto: il gruppo è stato lasciato (`name` = suo nome)
+    Removed {
+        name: String,
+    },
+    /// amministratore: richiesta di entrare nuova (`name` = chi chiede)
+    Request {
+        name: String,
+    },
+    /// da mandare nella stanza (chiave del gruppo per chi la chiede)
+    Send(GroupMsg),
+    /// chiave del gruppo ricevuta (`first` = si era in attesa di entrare)
+    Joined {
+        first: bool,
+    },
+    /// la chiave è cambiata mentre si era via: richiederla
+    AskKey,
+    /// messaggio sigillato aperto
+    Open(Inner),
+    /// messaggio in chiaro di un gruppo aperto (schede, foto, avvisi…)
+    Plain(GroupMsg),
 }
 
 impl Group {
@@ -1047,7 +1103,8 @@ impl Group {
             return None;
         }
         let my_pk = self.my_pk();
-        self.member_pks.retain(|_, uid| !drop.contains(uid));
+        let removed = &self.removed;
+        self.member_pks.retain(|_, uid| !drop.contains(uid) && !removed.contains(uid));
         self.member_pks.insert(my_pk, me.to_string());
         self.key = crate::gate::new_group_key();
         self.epoch = self.epoch.max(self.info_epoch) + 1;
@@ -1079,18 +1136,20 @@ impl Group {
         if !crate::gate::verify_join(&self.code, pk, uid, name, photo, at, sig) {
             return RequestResult::Ignored;
         }
-        if self.refused.iter().any(|r| r == pk) {
-            return RequestResult::Ignored;
-        }
         // chiave di un membro già accettato (ha perso un cambio di chiave, o un suo dispositivo
         // nuovo): l'identità è la chiave, non l'utente dichiarato
         if let Some(member) = self.member_pks.get(pk) {
-            if self.removed.contains(member) {
-                return RequestResult::Ignored;
+            if !self.removed.contains(member) {
+                return self.keys_msg(&[pk.to_string()], now).map_or(RequestResult::Ignored, RequestResult::Grant);
             }
-            return self.keys_msg(&[pk.to_string()], now).map_or(RequestResult::Ignored, RequestResult::Grant);
+            // chiave di chi è stato tolto rimasta da un altro proprio dispositivo: non vale più,
+            // la richiesta si decide di nuovo
+            self.member_pks.remove(pk);
         }
-        self.requests.retain(|r| now - r.at < REQUEST_TTL);
+        if self.refused.iter().any(|r| r == pk) {
+            return RequestResult::Ignored;
+        }
+        self.requests.retain(|r| now - r.at < REQUEST_TTL && !self.member_pks.contains_key(&r.pk));
         if let Some(r) = self.requests.iter_mut().find(|r| r.pk == pk) {
             if at > r.at {
                 r.at = at;
@@ -1099,6 +1158,14 @@ impl Group {
                 r.uid = uid.to_string();
             }
             return RequestResult::Pending(false);
+        }
+        // una richiesta per utente: la più recente (chi rientra con l'invito ha una chiave nuova;
+        // quella di prima può aver chiesto un attimo prima di sapere di essere stato tolto)
+        if let Some(i) = self.requests.iter().position(|r| r.uid == uid) {
+            if self.requests[i].at > at {
+                return RequestResult::Pending(false);
+            }
+            self.requests.remove(i);
         }
         if self.requests.len() >= MAX_REQUESTS {
             self.requests.sort_by_key(|r| r.at);
@@ -1127,6 +1194,7 @@ impl Group {
             self.sign_current_info();
         }
         self.member_pks.insert(r.pk.clone(), r.uid.clone());
+        self.refused.retain(|x| *x != r.pk);
         self.keys_msg(&[r.pk], now)
     }
 
@@ -1144,13 +1212,24 @@ impl Group {
     /// Chiavi ricevute: se c'è quella per noi, firmata dall'amministratore e di un'epoca
     /// nuova, la si prende. `true` se ora si ha una chiave nuova.
     pub fn keys_in(&mut self, epoch: u32, at: i64, boxes: &[crate::gate::KeyBox], sig: &str, now: i64) -> bool {
-        if self.admin_pk.is_empty() || epoch == 0 || at > now + MAX_INFO_SKEW {
+        if self.admin_pk.is_empty() || epoch == 0 || at > now + MAX_INFO_SKEW || epoch < self.epoch {
             return false;
         }
-        if epoch < self.epoch || (epoch == self.epoch && !self.key.is_empty()) {
+        let known = self.keys_log.iter().any(|k| k.epoch == epoch && k.at == at && k.sig == sig);
+        if known && (epoch == self.epoch && !self.key.is_empty()) {
             return false;
         }
-        if !crate::gate::verify_boxes(&self.admin_pk, &self.code, epoch, at, boxes, sig) {
+        if !known {
+            if !crate::gate::verify_boxes(&self.admin_pk, &self.code, epoch, at, boxes, sig) {
+                return false;
+            }
+            self.keys_log.retain(|k| k.epoch >= epoch);
+            if self.keys_log.len() >= MAX_KEYS_LOG {
+                self.keys_log.remove(0);
+            }
+            self.keys_log.push(KeysLog { epoch, at, boxes: boxes.to_vec(), sig: sig.to_string() });
+        }
+        if epoch == self.epoch && !self.key.is_empty() {
             return false;
         }
         let me = self.my_pk();
@@ -1159,7 +1238,40 @@ impl Group {
         self.key = key;
         self.epoch = epoch;
         self.info_epoch = self.info_epoch.max(epoch);
+        self.keys_log.retain(|k| k.epoch >= epoch);
         true
+    }
+
+    /// Membro: a chi chiede di entrare con una chiave a cui l'amministratore ha già dato la
+    /// chiave del gruppo di quest'epoca, si ripete quella consegna (firmata da lui, cifrata per
+    /// quella chiave: non si può falsificare né serve ad altri).
+    #[allow(clippy::too_many_arguments)]
+    pub fn keys_replay(
+        &mut self,
+        pk: &str,
+        uid: &str,
+        name: &str,
+        photo: &str,
+        at: i64,
+        sig: &str,
+        now: i64,
+    ) -> Option<GroupMsg> {
+        if self.key.is_empty() || at > now + MAX_INFO_SKEW || at < now - REQUEST_TTL {
+            return None;
+        }
+        if self.replayed.get(pk).is_some_and(|t| now - t < REPLAY_EVERY) {
+            return None;
+        }
+        let k = self.keys_log.iter().rev().find(|k| k.epoch == self.epoch && k.boxes.iter().any(|b| b.to == pk))?;
+        if !crate::gate::verify_join(&self.code, pk, uid, name, photo, at, sig) {
+            return None;
+        }
+        let msg = GroupMsg::Keys { epoch: k.epoch, at: k.at, boxes: k.boxes.clone(), sig: k.sig.clone() };
+        if self.replayed.len() > 64 {
+            self.replayed.clear();
+        }
+        self.replayed.insert(pk.to_string(), now);
+        Some(msg)
     }
 
     /// Gruppo ancora aperto: l'amministratore registra la chiave personale di chi manda lo
@@ -1174,8 +1286,25 @@ impl Group {
         if self.removed.iter().any(|r| r == uid) || gpk.len() != 64 {
             return;
         }
-        self.member_pks.retain(|_, u| u != uid);
+        if self.member_pks.contains_key(gpk) {
+            return;
+        }
+        // una chiave per dispositivo (le più vecchie lasciano il posto alle nuove)
+        let mine: Vec<String> = self.member_pks.iter().filter(|(_, u)| *u == uid).map(|(k, _)| k.clone()).collect();
+        if mine.len() >= MAX_MEMBER_DEVICES {
+            self.member_pks.remove(&mine[0]);
+        }
         self.member_pks.insert(gpk.to_string(), uid.to_string());
+    }
+
+    /// Stato o scheda da scartare perché di chi è stato tolto. Nei gruppi su approvazione conta
+    /// solo l'utente (chi è fuori non ha la chiave): gli id dei dispositivi rimasti nell'elenco
+    /// da rimozioni precedenti non bloccano chi è stato riammesso.
+    pub fn blocked(&self, uid: &str, dev: &str, prev: &[String]) -> bool {
+        if self.removed.iter().any(|r| r == uid) {
+            return true;
+        }
+        !self.closed() && self.removed.iter().any(|r| r == dev || prev.contains(r))
     }
 
     /// Rimuove membri inattivi da più di `CARDS_DAYS` giorni (tranne l'amministratore).
@@ -1236,7 +1365,7 @@ impl Group {
         // id precedenti dello stesso utente (e il dispositivo, per le versioni vecchie)
         let mut olds: Vec<String> = status.prev.clone();
         olds.push(dev.to_string());
-        if self.removed.contains(&uid) || olds.iter().any(|o| self.removed.contains(o)) {
+        if self.blocked(&uid, dev, &status.prev) {
             // `removed` resta quello firmato dall'amministratore (si ripete agli altri così com'è)
             self.members.remove(&uid);
             return;
@@ -1295,9 +1424,7 @@ impl Group {
             || uid.is_empty()
             || dev.len() > 64
             || uid.len() > 64
-            || self.removed.contains(&uid)
-            || self.removed.contains(&dev)
-            || status.prev.iter().any(|p| self.removed.contains(p))
+            || self.blocked(&uid, &dev, &status.prev)
         {
             return false;
         }
@@ -1428,6 +1555,17 @@ impl Group {
         } else if !self.admin.is_empty() && (self.joined_at != 0 || self.admin != admin) {
             return InfoResult::Ignored;
         }
+        // tolto da queste impostazioni? Membro con la chiave: solo se cambiano chiave (togliere
+        // qualcuno la cambia sempre), così una rimozione vecchia ripetuta dopo la riammissione
+        // non vale. Senza chiave (gruppo aperto, o in attesa): solo se decisa dopo l'ingresso
+        // da qui e non già nota (chi è rientrato con l'invito resta in attesa e chiede).
+        let listed = removed.iter().any(|r| r == me);
+        let removes_me = listed
+            && if !self.key.is_empty() {
+                epoch > self.epoch
+            } else {
+                at > self.joined_at && !self.removed.iter().any(|r| r == me)
+            };
         self.admin = admin.to_string();
         self.admin_pk = pk.to_string();
         self.admin_sig = sig.to_string();
@@ -1439,19 +1577,76 @@ impl Group {
         self.circuit = circuit;
         self.info_at = at;
         self.info_epoch = self.info_epoch.max(epoch);
+        let closed = self.closed();
         for r in removed {
             self.members.remove(r);
+            if closed {
+                continue;
+            }
             self.members.retain(|_, m| {
                 let had = !m.devices.is_empty();
                 m.devices.remove(r);
                 !had || !m.devices.is_empty()
             });
         }
-        if removed.iter().any(|r| r == me) {
+        if removes_me {
             InfoResult::Removed
         } else {
             InfoResult::Applied
         }
+    }
+
+    /// Le impostazioni firmate da mandare (o ripetere) agli altri; `None` se non firmate.
+    pub fn info_msg(&self) -> Option<GroupMsg> {
+        if self.admin.is_empty() || self.admin_pk.is_empty() || self.admin_sig.is_empty() || self.info_at <= 0 {
+            return None;
+        }
+        Some(GroupMsg::Info {
+            admin: self.admin.clone(),
+            name: self.name.clone(),
+            photo: self.photo.clone(),
+            removed: self.removed.clone(),
+            at: self.info_at,
+            pk: self.admin_pk.clone(),
+            sig: self.admin_sig.clone(),
+            circuit: self.circuit,
+            epoch: self.info_epoch,
+        })
+    }
+
+    /// Si deve chiedere la chiave del gruppo (richiesta di entrare).
+    pub fn wants_join(&self) -> bool {
+        if self.admin_sk.is_empty() && self.key.is_empty() && !self.admin_pk.is_empty() && self.admin_sig.is_empty() {
+            // appena entrati con un invito che porta la chiave dell'amministratore e nessuna
+            // impostazione ancora arrivata: si chiede subito (se il gruppo è aperto, la
+            // richiesta non conta)
+            return self.joined_at > 0;
+        }
+        (self.needs_key() && !(self.admin_pk.is_empty() && self.info_epoch == 0))
+            || (self.closed() && !self.key.is_empty() && self.key_hint > self.epoch)
+    }
+
+    /// Amministratore: `uid` era già nel gruppo (per segnalarlo nelle richieste).
+    pub fn was_member(&self, uid: &str) -> bool {
+        self.members.contains_key(uid) || self.member_pks.values().any(|u| u == uid)
+    }
+
+    /// L'amministratore toglie `uid`: impostazioni nuove firmate e, se il gruppo è su
+    /// approvazione, chiave nuova per chi resta (il messaggio da mandare).
+    /// Un gruppo ancora aperto diventa su approvazione: chi è tolto potrà chiedere di
+    /// rientrare, e solo chi resta ha la chiave.
+    pub fn kick(&mut self, me: &str, uid: &str, now: i64) -> Option<GroupMsg> {
+        self.members.remove(uid);
+        self.requests.retain(|r| r.uid != uid);
+        if !self.removed.iter().any(|r| r == uid) {
+            if self.removed.len() >= MAX_REMOVED {
+                self.removed.remove(0);
+            }
+            self.removed.push(uid.to_string());
+        }
+        self.info_at = now.max(self.info_at + 1);
+        self.sign_current_info();
+        self.rekey(me, &[uid.to_string()], now)
     }
 }
 
@@ -1504,6 +1699,12 @@ pub struct GroupRef {
     /// rimossi firmati con le impostazioni (servono a verificarne la firma)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub removed: Vec<String>,
+    /// amministratore: richieste in attesa e chiavi rifiutate, uguali su tutti i suoi
+    /// dispositivi; mai nel repository
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requests: Vec<JoinRequest>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refused: Vec<String>,
 }
 
 impl GroupRef {
@@ -1529,6 +1730,8 @@ impl GroupRef {
         self.key.clear();
         self.my_sk.clear();
         self.member_pks.clear();
+        self.requests.clear();
+        self.refused.clear();
         self
     }
 }
@@ -1601,6 +1804,86 @@ impl Groups {
         self.leave_at(code, chrono::Utc::now().timestamp());
     }
 
+    /// Messaggio del gruppo attivo ricevuto: impostazioni, richieste, chiavi e sigillati si
+    /// gestiscono qui; il resto torna all'app (vedi [`Reaction`]).
+    pub fn control_in(&mut self, me: &str, msg: GroupMsg, now: i64) -> Reaction {
+        let Some(g) = self.active_mut() else { return Reaction::None };
+        // gruppo su approvazione: in chiaro valgono solo impostazioni, richieste e chiavi
+        if g.closed()
+            && !matches!(
+                msg,
+                GroupMsg::Info { .. } | GroupMsg::JoinReq { .. } | GroupMsg::Keys { .. } | GroupMsg::Sealed { .. }
+            )
+        {
+            return Reaction::None;
+        }
+        match msg {
+            GroupMsg::Sealed { epoch, data } => {
+                if epoch > g.epoch {
+                    // chiave cambiata mentre si era via (o messaggio falso: non cambia niente,
+                    // si chiede soltanto)
+                    if g.closed() && !g.key.is_empty() && epoch > g.key_hint {
+                        g.key_hint = epoch;
+                        return Reaction::AskKey;
+                    }
+                    return Reaction::None;
+                }
+                match g.open(epoch, &data) {
+                    Some(Inner::Msg {
+                        msg:
+                            GroupMsg::Sealed { .. }
+                            | GroupMsg::Keys { .. }
+                            | GroupMsg::JoinReq { .. }
+                            | GroupMsg::Info { .. },
+                    })
+                    | None => Reaction::None,
+                    Some(inner) => Reaction::Open(inner),
+                }
+            }
+            GroupMsg::JoinReq { pk, uid, name, photo, at, sig } => {
+                if g.admin.is_empty() || g.admin != me || g.admin_sk.is_empty() {
+                    // membro: ripete la consegna già firmata a chi l'ha persa
+                    return g
+                        .keys_replay(&pk, &uid, &name, &photo, at, &sig, now)
+                        .map_or(Reaction::None, Reaction::Send);
+                }
+                match g.request_in(&pk, &uid, &name, &photo, at, &sig, now) {
+                    RequestResult::Ignored | RequestResult::Pending(false) => Reaction::None,
+                    RequestResult::Pending(true) => Reaction::Request { name },
+                    RequestResult::Grant(k) => Reaction::Send(k),
+                }
+            }
+            GroupMsg::Keys { epoch, at, boxes, sig } => {
+                let first = g.key.is_empty();
+                if g.keys_in(epoch, at, &boxes, &sig, now) {
+                    Reaction::Joined { first }
+                } else {
+                    Reaction::None
+                }
+            }
+            GroupMsg::Info { admin, name, photo, removed, at, pk, sig, circuit, epoch } => {
+                let gone: Vec<String> = removed
+                    .iter()
+                    .filter(|r| **r != me && !g.removed.contains(r))
+                    .filter_map(|r| g.members.get(r).map(|m| m.status.name.clone()))
+                    .collect();
+                let gname = g.name.clone();
+                let code = g.code.clone();
+                match g.apply_info(me, &admin, &name, &photo, &removed, at, &pk, &sig, circuit, epoch, now) {
+                    InfoResult::Ignored => Reaction::None,
+                    InfoResult::Applied => Reaction::Applied { gone },
+                    InfoResult::Removed => {
+                        // l'uscita vale da quando è stata decisa: un rientro successivo con
+                        // l'invito (da un altro proprio dispositivo) resta valido
+                        self.leave_at(&code, at.clamp(1, now.max(1)));
+                        Reaction::Removed { name: gname }
+                    }
+                }
+            }
+            other => Reaction::Plain(other),
+        }
+    }
+
     /// Esce dal gruppo e ricorda quando (vedi [`Groups::left`]).
     pub fn leave_at(&mut self, code: &str, now: i64) {
         self.groups.retain(|g| g.code != code);
@@ -1631,6 +1914,8 @@ impl Groups {
                 my_sk: g.my_sk.clone(),
                 member_pks: g.member_pks.clone(),
                 removed: g.removed.clone(),
+                requests: g.requests.clone(),
+                refused: g.refused.clone(),
             })
             .collect()
     }
@@ -1701,6 +1986,8 @@ impl Groups {
                         my_sk: if allow_admin_sk { r.my_sk.clone() } else { String::new() },
                         member_pks: if allow_admin_sk { r.member_pks.clone() } else { BTreeMap::new() },
                         removed: if ok { r.removed.clone() } else { Vec::new() },
+                        requests: if allow_admin_sk { r.requests.clone() } else { Vec::new() },
+                        refused: if allow_admin_sk { r.refused.clone() } else { Vec::new() },
                         ..Default::default()
                     });
                 }
@@ -1771,7 +2058,31 @@ impl Groups {
                         for (k, v) in &r.member_pks {
                             g.member_pks.entry(k.clone()).or_insert_with(|| v.clone());
                         }
+                        for x in &r.refused {
+                            if !g.refused.contains(x) {
+                                g.refused.push(x.clone());
+                            }
+                        }
+                        if g.refused.len() > 200 {
+                            let extra = g.refused.len() - 200;
+                            g.refused.drain(..extra);
+                        }
+                        for q in &r.requests {
+                            if let Some(x) = g.requests.iter_mut().find(|x| x.pk == q.pk) {
+                                if q.at > x.at {
+                                    *x = q.clone();
+                                }
+                            } else if g.requests.len() < MAX_REQUESTS {
+                                g.requests.push(q.clone());
+                            }
+                        }
                     }
+                    // chi è tra i rimossi non ha più chiavi; le richieste già decise (accettate
+                    // o rifiutate su un altro dispositivo) non restano in attesa
+                    let removed = g.removed.clone();
+                    g.member_pks.retain(|_, u| !removed.contains(u));
+                    let (pks, refused) = (g.member_pks.clone(), g.refused.clone());
+                    g.requests.retain(|q| !pks.contains_key(&q.pk) && !refused.contains(&q.pk));
                 }
             }
         }
@@ -4121,3 +4432,7 @@ mod edge_focus;
 #[cfg(test)]
 #[path = "group_edge_log.rs"]
 mod edge_log;
+
+#[cfg(test)]
+#[path = "group_sync_sim.rs"]
+mod sync_sim;

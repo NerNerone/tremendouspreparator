@@ -8,6 +8,8 @@ l'aggiornamento che lo porta.
 - Esporta il pacchetto: si apre un foglio dove scegli cosa mettere nel file (fonti delle domande, libri, flashcard, strumenti). I tuoi progressi non entrano mai; per esportare confermi di avere il diritto di condividere il materiale.
 - Impostazioni › App › Backup e ripristino: un file con quello che scegli (contenuti, progressi, preferenze, e a parte profilo e gruppi, che contengono chiavi) per ripartire dopo una disinstallazione o su un altro dispositivo, anche senza sincronizzazione. Il ripristino non cancella niente: i progressi si aggiungono a quelli presenti; il token di GitHub non entra mai nel file.
 - Android: annullando il salvataggio di un file, la copia temporanea viene cancellata.
+- Gruppi: chi è stato tolto può rientrare con l'invito e chiedere di nuovo; se l'amministratore accetta torna nel gruppo con tempi, schede e avvisi come prima. Togliere qualcuno da un gruppo nato aperto lo rende su approvazione.
+- Gruppi chiusi dopo essere nati aperti: la chiave arriva a tutti i dispositivi di chi c'era già, e chi la perde perché era offline la riceve dagli altri membri anche se l'amministratore non c'è. Le richieste di chi era già nel gruppo sono segnalate, e quelle decise su un dispositivo dell'amministratore spariscono anche dagli altri.
 
 ## 6 dicembre 2026
 

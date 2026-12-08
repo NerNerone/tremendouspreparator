@@ -404,7 +404,7 @@ impl Ctrl {
         let name = self.display_name();
         let photo = self.store.settings().photo;
         let Some(g) = self.groups.active_mut() else { return };
-        if !g.needs_key() || g.admin_pk.is_empty() && g.info_epoch == 0 {
+        if !g.wants_join() {
             return;
         }
         if now - self.join_req_sent < 60 {
@@ -574,6 +574,8 @@ impl Ctrl {
         let engine = p2p::Engine::new(&device, &self.display_name(), Self::device_label()).share_only(vec![]);
         self.open_session(Sess::Group, room, engine, String::new(), String::new());
         self.cards_sent = 0;
+        // gruppo diverso (o rientro): la sua prima richiesta di entrare va conservata sui relay
+        self.join_req_sent = 0;
         self.card_stored.0 = 0;
         self.refresh_group();
     }
@@ -830,21 +832,7 @@ impl Ctrl {
                 }
             }
         }
-        let Some(g) = self.groups.active() else { return };
-        if g.admin_pk.is_empty() || g.admin_sig.is_empty() {
-            return;
-        }
-        let msg = prep_core::group::GroupMsg::Info {
-            admin: g.admin.clone(),
-            name: g.name.clone(),
-            photo: g.photo.clone(),
-            removed: g.removed.clone(),
-            at: g.info_at,
-            pk: g.admin_pk.clone(),
-            sig: g.admin_sig.clone(),
-            circuit: g.circuit,
-            epoch: g.info_epoch,
-        };
+        let Some(msg) = self.groups.active().and_then(|g| g.info_msg()) else { return };
         self.with_engine(Sess::Group, move |e, _| vec![e.group_msg(msg, true)]);
     }
 
@@ -865,22 +853,10 @@ impl Ctrl {
                 }
             }
         }
-        let Some(g) = self.groups.active() else { return };
-        let signed = !g.admin.is_empty() && !g.admin_pk.is_empty() && !g.admin_sig.is_empty() && g.info_at > 0;
-        if !(is_admin && signed) && !(relay && signed) {
+        if !is_admin && !relay {
             return;
         }
-        let msg = prep_core::group::GroupMsg::Info {
-            admin: g.admin.clone(),
-            name: g.name.clone(),
-            photo: g.photo.clone(),
-            removed: g.removed.clone(),
-            at: g.info_at,
-            pk: g.admin_pk.clone(),
-            sig: g.admin_sig.clone(),
-            circuit: g.circuit,
-            epoch: g.info_epoch,
-        };
+        let Some(msg) = self.groups.active().and_then(|g| g.info_msg()) else { return };
         self.with_engine(Sess::Group, move |e, _| vec![e.group_msg(msg, false)]);
     }
 
@@ -927,121 +903,70 @@ impl Ctrl {
     }
 
     pub(super) fn group_msg_in(&mut self, from: String, msg: prep_core::group::GroupMsg) {
-        use prep_core::group::{GroupMsg, Inner, RequestResult};
+        use prep_core::group::{Inner, Reaction};
         let now = Self::now_secs();
-        // gruppo su approvazione: in chiaro valgono solo impostazioni, richieste e chiavi
-        if self.group_closed()
-            && !matches!(
-                msg,
-                GroupMsg::Info { .. } | GroupMsg::JoinReq { .. } | GroupMsg::Keys { .. } | GroupMsg::Sealed { .. }
-            )
-        {
-            return;
+        let me = self.user_id();
+        // la foto del gruppo si chiede a chi ha mandato le impostazioni
+        if let prep_core::group::GroupMsg::Info { photo, .. } = &msg {
+            if !photo.is_empty() && crate::photo::valid_hash(photo) {
+                self.photo_src.insert(photo.clone(), from.clone());
+            }
         }
-        match msg {
-            GroupMsg::Sealed { epoch, data } => {
-                let Some(g) = self.groups.active() else { return };
-                if epoch > g.epoch {
-                    // chiave cambiata mentre si era via: la si chiede di nuovo
-                    if let Some(g) = self.groups.active_mut() {
-                        g.info_epoch = g.info_epoch.max(epoch);
-                    }
-                    self.group_request_key(now);
-                    return;
+        let gname = self.groups.active().map(|g| g.name.clone()).unwrap_or_default();
+        match self.groups.control_in(&me, msg, now) {
+            Reaction::None => {}
+            Reaction::Open(Inner::Status { status }) => self.group_status_in(Sess::Group, from, status),
+            Reaction::Open(Inner::Msg { msg }) | Reaction::Plain(msg) => self.group_msg_open(from, msg),
+            Reaction::Applied { gone } => {
+                let _ = self.groups.save(&self.store.base);
+                for n in gone {
+                    self.toast(format!("«{n}» è stato tolto dal gruppo dall'amministratore"));
                 }
-                match g.open(epoch, &data) {
-                    Some(Inner::Status { status }) => self.group_status_in(Sess::Group, from, status),
-                    Some(Inner::Msg { msg })
-                        if !matches!(
-                            msg,
-                            GroupMsg::Sealed { .. }
-                                | GroupMsg::Keys { .. }
-                                | GroupMsg::JoinReq { .. }
-                                | GroupMsg::Info { .. }
-                        ) =>
-                    {
-                        self.group_msg_open(from, msg);
-                    }
-                    Some(Inner::Msg { .. }) => {}
-                    None => {}
-                }
+                // lo si ripete agli altri: arriva anche se l'amministratore non c'è più
+                self.group_send_info_as(true);
+                // gruppo appena diventato su approvazione: senza chiave si chiede subito
+                self.group_request_key(now);
+                self.refresh_group();
             }
-            GroupMsg::JoinReq { pk, uid, name, photo, at, sig } => {
-                if !self.is_group_admin() {
-                    return;
-                }
-                let Some(g) = self.groups.active_mut() else { return };
-                match g.request_in(&pk, &uid, &name, &photo, at, &sig, now) {
-                    RequestResult::Ignored | RequestResult::Pending(false) => {}
-                    RequestResult::Pending(true) => {
-                        let gname = g.name.clone();
-                        let _ = self.groups.save(&self.store.base);
-                        crate::notify_now(&format!("Studio di gruppo · {gname}\n{name} chiede di entrare nel gruppo"));
-                        self.refresh_group();
-                    }
-                    RequestResult::Grant(k) => {
-                        let _ = self.groups.save(&self.store.base);
-                        self.with_engine(Sess::Group, move |e, _| vec![e.group_msg(k, false)]);
-                    }
-                }
+            Reaction::Removed { name } => {
+                let _ = self.groups.save(&self.store.base);
+                self.group_connect();
+                self.toast(format!("L'amministratore ti ha tolto dal gruppo «{name}»"));
             }
-            GroupMsg::Keys { epoch, at, boxes, sig } => {
-                let Some(g) = self.groups.active_mut() else { return };
-                let was_waiting = g.key.is_empty();
-                if g.keys_in(epoch, at, &boxes, &sig, now) {
-                    let gname = g.name.clone();
-                    let _ = self.groups.save(&self.store.base);
-                    self.join_req_sent = 0;
-                    if was_waiting {
-                        crate::notify_now(&format!("Studio di gruppo · {gname}\nSei entrato nel gruppo"));
-                        self.toast(format!("Sei entrato in «{gname}»"));
-                    }
-                    self.group_joined_closed();
-                    self.refresh_group();
-                }
+            Reaction::Request { name } => {
+                let _ = self.groups.save(&self.store.base);
+                crate::notify_now(&format!("Studio di gruppo · {gname}\n{name} chiede di entrare nel gruppo"));
+                self.refresh_group();
             }
-            other => self.group_msg_open(from, other),
+            Reaction::Send(k) => {
+                let _ = self.groups.save(&self.store.base);
+                self.with_engine(Sess::Group, move |e, _| vec![e.group_msg(k, false)]);
+            }
+            Reaction::Joined { first } => {
+                let _ = self.groups.save(&self.store.base);
+                self.join_req_sent = 0;
+                if first {
+                    crate::notify_now(&format!("Studio di gruppo · {gname}\nSei entrato nel gruppo"));
+                    self.toast(format!("Sei entrato in «{gname}»"));
+                }
+                self.group_joined_closed();
+                self.refresh_group();
+            }
+            Reaction::AskKey => {
+                // chiave cambiata mentre si era via: la si chiede di nuovo
+                self.join_req_sent = 0;
+                self.group_request_key(now);
+            }
         }
     }
 
     /// Messaggi del gruppo (in chiaro nei gruppi aperti, aperti dal sigillo in quelli su approvazione).
     fn group_msg_open(&mut self, from: String, msg: prep_core::group::GroupMsg) {
-        use prep_core::group::{GroupMsg, InfoResult};
+        use prep_core::group::GroupMsg;
         let now = Self::now_secs();
         let me = self.user_id();
         match msg {
-            GroupMsg::Info { admin, name, photo, removed, at, pk, sig, circuit, epoch } => {
-                if !photo.is_empty() && crate::photo::valid_hash(&photo) {
-                    self.photo_src.insert(photo.clone(), from.clone());
-                }
-                let Some(g) = self.groups.active_mut() else { return };
-                let gname = g.name.clone();
-                let code = g.code.clone();
-                // chi è appena stato tolto (con il nome che aveva), per dirlo a schermo
-                let gone: Vec<String> = removed
-                    .iter()
-                    .filter(|r| **r != me && !g.removed.contains(r))
-                    .filter_map(|r| g.members.get(r).map(|m| m.status.name.clone()))
-                    .collect();
-                match g.apply_info(&me, &admin, &name, &photo, &removed, at, &pk, &sig, circuit, epoch, now) {
-                    InfoResult::Ignored => {}
-                    InfoResult::Applied => {
-                        let _ = self.groups.save(&self.store.base);
-                        for n in gone {
-                            self.toast(format!("«{n}» è stato tolto dal gruppo dall'amministratore"));
-                        }
-                        // lo si ripete agli altri: arriva anche se l'amministratore non c'è più
-                        self.group_send_info_as(true);
-                        self.refresh_group();
-                    }
-                    InfoResult::Removed => {
-                        self.groups.leave(&code);
-                        let _ = self.groups.save(&self.store.base);
-                        self.group_connect();
-                        self.toast(format!("L'amministratore ti ha tolto dal gruppo «{gname}»"));
-                    }
-                }
-            }
+            GroupMsg::Info { .. } | GroupMsg::JoinReq { .. } | GroupMsg::Keys { .. } | GroupMsg::Sealed { .. } => {}
             GroupMsg::Cards { cards } => {
                 let me = self.device_id();
                 let Some(g) = self.groups.active_mut() else { return };
@@ -1080,7 +1005,7 @@ impl Ctrl {
                     return;
                 }
                 let Some(g) = self.groups.active_mut() else { return };
-                if at <= g.ping_seen || g.removed.contains(&ping_from) || g.removed.contains(&from) {
+                if at <= g.ping_seen || g.blocked(&ping_from, &from, &[]) {
                     return;
                 }
                 // verifica che il dispositivo mittente appartenga a un membro attivo noto (niente spoofing del nome)
@@ -1112,7 +1037,6 @@ impl Ctrl {
                 crate::notify_now(&format!("Studio di gruppo · {gname}\n{text}{when}"));
                 self.toast(format!("{text}{when}"));
             }
-            GroupMsg::JoinReq { .. } | GroupMsg::Keys { .. } | GroupMsg::Sealed { .. } => {}
         }
     }
 
@@ -1483,26 +1407,11 @@ impl Ctrl {
         }
         self.kick_armed = None;
         let now = Self::now_secs();
-        if let Some(g) = self.groups.active_mut() {
-            let mut to_remove = vec![uid.to_string()];
-            if let Some(m) = g.members.remove(uid) {
-                for dev in m.devices.into_keys() {
-                    if !dev.is_empty() {
-                        to_remove.push(dev);
-                    }
-                }
-            }
-            for id in to_remove {
-                if !g.removed.iter().any(|r| r == &id) && g.removed.len() < 200 {
-                    g.removed.push(id);
-                }
-            }
-            g.info_at = now.max(g.info_at + 1);
-            g.sign_current_info();
-        }
-        // gruppo su approvazione: chiave nuova per chi resta (chi è uscito non legge più niente)
         let me = self.user_id();
-        let keys = self.groups.active_mut().filter(|g| g.closed()).and_then(|g| g.rekey(&me, &[uid.to_string()], now));
+        let was_open = !self.group_closed();
+        // chiave nuova per chi resta (un gruppo ancora aperto diventa su approvazione: chi è
+        // tolto potrà chiedere di rientrare)
+        let keys = self.groups.active_mut().and_then(|g| g.kick(&me, uid, now));
         let _ = self.groups.save(&self.store.base);
         self.group_send_info();
         self.group_send_info_stored();
@@ -1510,7 +1419,11 @@ impl Ctrl {
             self.with_engine(Sess::Group, move |e, _| vec![e.group_msg(k, true)]);
         }
         self.ui().global::<AppState>().set_member_sel(ss(""));
-        self.toast("Membro rimosso dal gruppo: lo sapranno tutti, anche chi ora è offline");
+        self.toast(if was_open {
+            "Membro rimosso: ora si entra su approvazione, potrà solo chiedere di rientrare"
+        } else {
+            "Membro rimosso dal gruppo: lo sapranno tutti, anche chi ora è offline"
+        });
         self.refresh_group();
     }
 
@@ -2339,7 +2252,13 @@ impl Ctrl {
                             } else {
                                 format!("aspetta da {} ore", mins / 60)
                             };
-                            let was = if g.removed.contains(&r.uid) { " · era stato tolto" } else { "" };
+                            let was = if g.removed.contains(&r.uid) {
+                                " · era stato tolto"
+                            } else if g.was_member(&r.uid) {
+                                " · era già nel gruppo"
+                            } else {
+                                ""
+                            };
                             JoinReqVM {
                                 pk: ss(&r.pk),
                                 name: ss(if r.name.is_empty() { "Senza nome" } else { &r.name }),

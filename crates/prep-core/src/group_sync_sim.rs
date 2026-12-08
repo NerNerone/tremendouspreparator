@@ -1,0 +1,596 @@
+//! Simulazione a più dispositivi della sincronizzazione dei gruppi: amministratore (anche con
+//! due dispositivi), membri, chi viene tolto e riammesso, gruppi nati aperti e chiusi dopo.
+//! I relay sono una coda in memoria che conserva i messaggi «stored» per `STORED_TTL`.
+
+use super::*;
+use crate::p2p::STORED_TTL;
+
+const T0: i64 = 1_800_000_000;
+
+#[derive(Debug, Clone)]
+#[allow(clippy::large_enum_variant)]
+enum Wire {
+    Msg(GroupMsg),
+    /// stato in chiaro (gruppi aperti)
+    Status(Status),
+}
+
+#[derive(Debug, Clone)]
+struct Out {
+    wire: Wire,
+    stored: bool,
+}
+
+fn out(m: GroupMsg, stored: bool) -> Out {
+    Out { wire: Wire::Msg(m), stored }
+}
+
+/// Un dispositivo con l'app: fa quello che fa il controller dell'app sui messaggi del gruppo.
+struct Dev {
+    uid: String,
+    dev: String,
+    name: String,
+    gs: Groups,
+    join_sent: i64,
+    online: bool,
+    /// messaggi ricevuti già visti (i relay ripetono quelli conservati a ogni collegamento)
+    toasts: Vec<String>,
+}
+
+impl Dev {
+    fn new(uid: &str, dev: &str, name: &str) -> Dev {
+        Dev {
+            uid: uid.into(),
+            dev: dev.into(),
+            name: name.into(),
+            gs: Groups::default(),
+            join_sent: 0,
+            online: true,
+            toasts: vec![],
+        }
+    }
+    fn g(&self) -> &Group {
+        self.gs.active().expect("gruppo attivo")
+    }
+    fn gm(&mut self) -> &mut Group {
+        self.gs.active_mut().expect("gruppo attivo")
+    }
+    fn has(&self, code: &str) -> bool {
+        self.gs.groups.iter().any(|g| g.code == code)
+    }
+    fn sees(&self, uid: &str) -> bool {
+        self.gs.active().is_some_and(|g| g.members.contains_key(uid))
+    }
+    fn reads(&self) -> bool {
+        self.gs.active().is_some_and(|g| !g.needs_key() && !g.key.is_empty())
+    }
+
+    /// Crea un gruppo (come `group_create`): chiuso subito, epoca 1.
+    fn create(&mut self, name: &str, now: i64) -> (String, Vec<Out>) {
+        let code = new_code();
+        self.gs.join(&code, name, now);
+        let me = self.uid.clone();
+        let g = self.gm();
+        g.admin = me.clone();
+        g.info_at = now;
+        g.sign_current_info();
+        let _ = g.rekey(&me, &[], now);
+        let info = g.info_msg().unwrap();
+        (code, vec![out(info, true)])
+    }
+
+    /// Gruppo come lo creavano le versioni senza richieste di ingresso (aperto).
+    fn create_open(&mut self, name: &str, now: i64) -> (String, Vec<Out>) {
+        let code = new_code();
+        self.gs.join(&code, name, now);
+        let me = self.uid.clone();
+        let g = self.gm();
+        g.admin = me;
+        g.info_at = now;
+        g.sign_current_info();
+        let info = g.info_msg().unwrap();
+        (code, vec![out(info, true)])
+    }
+
+    fn invite(&self) -> String {
+        invite_link_pinned(&self.g().code, &self.g().name, &self.g().admin_pk)
+    }
+
+    fn join(&mut self, link: &str, now: i64) {
+        let (code, name, pk) = parse_invite_full(link).unwrap();
+        self.gs.join_with_pk(&code, &name, &pk, now);
+        // `group_connect`: la prima richiesta del nuovo gruppo va conservata sui relay
+        self.join_sent = 0;
+    }
+
+    /// Ogni tanto (`group_send`): il proprio stato e, senza chiave, la richiesta di entrare.
+    fn tick(&mut self, now: i64) -> Vec<Out> {
+        let mut v = vec![];
+        let (uid, name, dev) = (self.uid.clone(), self.name.clone(), self.dev.clone());
+        let Some(g) = self.gs.active_mut() else { return v };
+        let mut st = Status { uid: uid.clone(), name: name.clone(), dev, at: now, ..Default::default() };
+        if !g.closed() {
+            st.gpk = g.my_pk();
+            v.push(Out { wire: Wire::Status(st), stored: false });
+        } else if let Some(s) = g.seal(&Inner::Status { status: st }) {
+            v.push(out(s, false));
+        }
+        if g.wants_join() && now - self.join_sent >= 60 {
+            let first = self.join_sent == 0;
+            self.join_sent = now;
+            if let Some(r) = g.join_req(&uid, &name, "", now) {
+                v.push(out(r, first));
+            }
+        }
+        v
+    }
+
+    /// Arrivo nella stanza di qualcuno (`Joined`).
+    fn on_joined(&mut self, now: i64) -> Vec<Out> {
+        let mut v = vec![];
+        if let Some(i) = self.gs.active().and_then(|g| g.info_msg()) {
+            v.push(out(i, false));
+        }
+        v.extend(self.tick(now));
+        v
+    }
+
+    fn recv(&mut self, from: &str, w: &Wire, now: i64) -> Vec<Out> {
+        let Some(g) = self.gs.active() else { return vec![] };
+        let _ = from;
+        match w {
+            Wire::Status(st) => {
+                if g.closed() {
+                    return vec![];
+                }
+                let uid = st.uid.clone();
+                let g = self.gm();
+                g.note_member_key(&uid, &st.gpk);
+                g.status_in(from, st.clone(), now);
+                vec![]
+            }
+            Wire::Msg(m) => {
+                let me = self.uid.clone();
+                let mut v = vec![];
+                match self.gs.control_in(&me, m.clone(), now) {
+                    Reaction::None => {}
+                    Reaction::Applied { gone } => {
+                        self.toasts.extend(gone);
+                        if let Some(i) = self.g().info_msg() {
+                            v.push(out(i, false));
+                        }
+                    }
+                    Reaction::Removed { .. } => {
+                        self.toasts.push("tolto".into());
+                        self.join_sent = 0;
+                    }
+                    Reaction::Request { name } => self.toasts.push(format!("richiesta {name}")),
+                    Reaction::Send(m) => v.push(out(m, false)),
+                    Reaction::Joined { .. } => {
+                        self.join_sent = 0;
+                        v.extend(self.on_joined(now));
+                    }
+                    Reaction::AskKey => {
+                        self.join_sent = 0;
+                        v.extend(self.tick(now));
+                    }
+                    Reaction::Open(inner) => match inner {
+                        Inner::Status { status } => {
+                            let g = self.gm();
+                            g.status_in(from, status, now);
+                        }
+                        Inner::Msg { msg: GroupMsg::Cards { cards } } => {
+                            let g = self.gm();
+                            for c in cards {
+                                g.card_in(c, now);
+                            }
+                        }
+                        Inner::Msg { .. } => {}
+                    },
+                    Reaction::Plain(GroupMsg::Cards { cards }) => {
+                        let g = self.gm();
+                        for c in cards {
+                            g.card_in(c, now);
+                        }
+                    }
+                    Reaction::Plain(_) => {}
+                }
+                v
+            }
+        }
+    }
+
+    /// L'amministratore toglie un membro (`group_kick`).
+    fn kick(&mut self, uid: &str, now: i64) -> Vec<Out> {
+        let me = self.uid.clone();
+        let g = self.gm();
+        let keys = g.kick(&me, uid, now);
+        let mut v = vec![out(g.info_msg().unwrap(), true)];
+        if let Some(k) = keys {
+            v.push(out(k, true));
+        }
+        v
+    }
+
+    /// L'amministratore accetta la richiesta di `uid` (`group_request_decide`).
+    fn accept(&mut self, uid: &str, now: i64) -> Vec<Out> {
+        let g = self.gm();
+        let pk = g.requests.iter().find(|r| r.uid == uid).map(|r| r.pk.clone()).expect("richiesta");
+        let k = g.accept(&pk, now).expect("chiave");
+        vec![out(g.info_msg().unwrap(), true), out(k, true)]
+    }
+
+    /// L'amministratore chiude un gruppo nato aperto (`group_close`).
+    fn close(&mut self, now: i64) -> Vec<Out> {
+        let me = self.uid.clone();
+        let g = self.gm();
+        let keys = g.rekey(&me, &[], now);
+        let mut v = vec![out(g.info_msg().unwrap(), true)];
+        if let Some(k) = keys {
+            v.push(out(k, true));
+        }
+        v
+    }
+
+    fn card(&self, now: i64) -> Card {
+        Card {
+            dev: self.dev.clone(),
+            seen: now,
+            status: Status { uid: self.uid.clone(), name: self.name.clone(), at: now, ..Default::default() },
+        }
+    }
+}
+
+/// I propri dispositivi si scambiano i gruppi (`Sess::Sync`).
+fn sync_own(a: &mut Dev, b: &mut Dev) {
+    let (ra, la) = (a.gs.refs(), a.gs.left.clone());
+    let (rb, lb) = (b.gs.refs(), b.gs.left.clone());
+    b.gs.merge_own(&ra, &la);
+    a.gs.merge_own(&rb, &lb);
+}
+
+/// La stanza del gruppo: chi è collegato riceve subito, i messaggi «stored» restano sui relay.
+struct Net {
+    devs: Vec<Dev>,
+    stored: Vec<(i64, String, Wire)>,
+}
+
+impl Net {
+    fn new(devs: Vec<Dev>) -> Net {
+        Net { devs, stored: vec![] }
+    }
+    fn idx(&self, dev: &str) -> usize {
+        self.devs.iter().position(|d| d.dev == dev).unwrap()
+    }
+    fn d(&mut self, dev: &str) -> &mut Dev {
+        let i = self.idx(dev);
+        &mut self.devs[i]
+    }
+    fn dv(&self, dev: &str) -> &Dev {
+        &self.devs[self.idx(dev)]
+    }
+    /// Recapita i messaggi di `from` (e quelli che provocano) a chi è collegato nello stesso gruppo.
+    fn send(&mut self, from: &str, outs: Vec<Out>, now: i64) {
+        let code = self.dv(from).gs.active.clone();
+        let mut q: Vec<(String, String, Out)> = outs.into_iter().map(|o| (from.to_string(), code.clone(), o)).collect();
+        let mut guard = 0;
+        while let Some((src, code, o)) = q.pop() {
+            guard += 1;
+            assert!(guard < 10_000, "messaggi in ciclo");
+            if o.stored {
+                self.stored.push((now, code.clone(), o.wire.clone()));
+            }
+            for i in 0..self.devs.len() {
+                let d = &mut self.devs[i];
+                if d.dev == src || !d.online || d.gs.active != code {
+                    continue;
+                }
+                let replies = d.recv(&src, &o.wire, now);
+                let me = d.dev.clone();
+                q.extend(replies.into_iter().map(|r| (me.clone(), code.clone(), r)));
+            }
+        }
+    }
+    /// Un dispositivo si collega (o entra nella stanza): riceve i messaggi conservati, poi chi
+    /// c'è si presenta.
+    fn connect(&mut self, dev: &str, now: i64) {
+        self.d(dev).online = true;
+        let code = self.dv(dev).gs.active.clone();
+        let stored: Vec<Wire> =
+            self.stored.iter().filter(|(at, c, _)| *c == code && now - at < STORED_TTL).map(|s| s.2.clone()).collect();
+        for w in stored {
+            let replies = self.d(dev).recv("relay", &w, now);
+            self.send(dev, replies, now);
+        }
+        let mine = self.d(dev).on_joined(now);
+        self.send(dev, mine, now);
+        let others: Vec<String> = self
+            .devs
+            .iter()
+            .filter(|d| d.online && d.dev != dev && d.gs.active == code)
+            .map(|d| d.dev.clone())
+            .collect();
+        for o in others {
+            let outs = self.d(&o).on_joined(now);
+            self.send(&o, outs, now);
+        }
+    }
+    fn tick_all(&mut self, now: i64) {
+        let devs: Vec<String> = self.devs.iter().filter(|d| d.online).map(|d| d.dev.clone()).collect();
+        for d in devs {
+            let outs = self.d(&d).tick(now);
+            self.send(&d, outs, now);
+        }
+    }
+}
+
+/// Gruppo nuovo (chiuso) con A amministratore e B, C membri accettati.
+fn closed_group() -> (Net, String) {
+    let mut net =
+        Net::new(vec![Dev::new("ua", "da", "Anna"), Dev::new("ub", "db", "Bruno"), Dev::new("uc", "dc", "Carla")]);
+    let (code, outs) = net.d("da").create("Studio", T0);
+    net.send("da", outs, T0);
+    let link = net.dv("da").invite();
+    for (u, d) in [("ub", "db"), ("uc", "dc")] {
+        net.d(d).join(&link, T0 + 10);
+        net.connect(d, T0 + 10);
+        assert!(net.dv("da").g().requests.iter().any(|r| r.uid == u), "richiesta di {u}");
+        let outs = net.d("da").accept(u, T0 + 20);
+        net.send("da", outs, T0 + 20);
+        assert!(net.dv(d).reads(), "{u} ha la chiave");
+    }
+    net.tick_all(T0 + 30);
+    for (a, b) in [("da", "ub"), ("db", "uc"), ("dc", "ua"), ("dc", "ub")] {
+        assert!(net.dv(a).sees(b), "{a} vede {b}");
+    }
+    (net, code)
+}
+
+/// Bug: chi è stato tolto e rientra con l'invito esce di nuovo da solo (le impostazioni
+/// conservate lo elencano ancora tra i rimossi) e non può mai chiedere di rientrare.
+#[test]
+fn kicked_member_can_ask_again_and_is_readmitted() {
+    let (mut net, code) = closed_group();
+    let outs = net.d("da").kick("ub", T0 + 100);
+    net.send("da", outs, T0 + 100);
+    assert!(!net.dv("db").has(&code), "B esce dal gruppo");
+    assert!(!net.dv("dc").sees("ub"));
+    // rientra con l'invito: resta in attesa, non esce
+    let link = net.dv("da").invite();
+    net.d("db").join(&link, T0 + 200);
+    net.connect("db", T0 + 200);
+    assert!(net.dv("db").has(&code), "B resta in attesa invece di uscire");
+    assert!(net.dv("db").g().needs_key());
+    // l'amministratore vede la richiesta (con «era stato tolto»)
+    let a = net.dv("da").g();
+    let r = a.requests.iter().find(|r| r.uid == "ub").expect("richiesta di B");
+    assert!(a.removed.contains(&r.uid));
+    // una sola richiesta di B (quella del rientro), anche se prima di sapere di essere stato
+    // tolto aveva chiesto la chiave nuova
+    let bpk = net.d("db").gm().my_pk();
+    let reqs: Vec<&JoinRequest> = net.dv("da").g().requests.iter().filter(|r| r.uid == "ub").collect();
+    assert!(reqs.len() == 1 && reqs[0].pk == bpk);
+    let outs = net.d("da").accept("ub", T0 + 210);
+    net.send("da", outs, T0 + 210);
+    assert!(net.dv("db").reads(), "B riammesso");
+    assert!(!net.dv("da").g().removed.contains(&"ub".to_string()));
+    // tutti tornano a vederlo, anche con le impostazioni vecchie ripetute in ritardo
+    net.tick_all(T0 + 220);
+    assert!(net.dv("da").sees("ub") && net.dv("dc").sees("ub"), "B di nuovo visibile");
+    net.connect("db", T0 + 230); // i relay ripetono anche l'Info della rimozione
+    assert!(net.dv("db").has(&code) && net.dv("db").reads(), "un'impostazione vecchia non lo toglie");
+    // le schede di B passano di nuovo (prima venivano scartate per l'id del dispositivo)
+    let card = net.dv("db").card(T0 + 240);
+    let g = net.d("dc").gm();
+    g.members.remove("ub");
+    assert!(g.card_in(card, T0 + 400));
+}
+
+/// Bug: il secondo dispositivo di chi è stato tolto riceve la rimozione dopo il rientro e
+/// annota l'uscita con l'ora locale: la sincronizzazione cancella il gruppo anche dal primo.
+#[test]
+fn late_kick_on_own_device_does_not_undo_rejoin() {
+    let (mut net, code) = closed_group();
+    let mut b2 = Dev::new("ub", "db2", "Bruno");
+    sync_own(&mut net.devs[1], &mut b2);
+    assert!(b2.has(&code) && b2.reads());
+    b2.online = false;
+    net.devs.push(b2);
+    let outs = net.d("da").kick("ub", T0 + 100);
+    net.send("da", outs, T0 + 100);
+    let link = net.dv("da").invite();
+    net.d("db").join(&link, T0 + 200);
+    net.connect("db", T0 + 200);
+    // il secondo dispositivo si collega solo ora: vede la rimozione e lascia il gruppo
+    net.connect("db2", T0 + 300);
+    let i = net.idx("db");
+    let j = net.idx("db2");
+    let (x, y) = net.devs.split_at_mut(j);
+    sync_own(&mut x[i], &mut y[0]);
+    assert!(net.dv("db").has(&code), "il rientro resta valido");
+    let outs = net.d("da").accept("ub", T0 + 310);
+    net.send("da", outs, T0 + 310);
+    assert!(net.dv("db").reads());
+}
+
+/// Bug: con due dispositivi dell'amministratore la chiave di chi è stato tolto torna da
+/// quello rimasto indietro e il cambio di chiave successivo la consegna di nuovo.
+#[test]
+fn removed_pk_does_not_come_back_from_other_admin_device() {
+    let (mut net, _code) = closed_group();
+    let mut a2 = Dev::new("ua", "da2", "Anna");
+    sync_own(&mut net.devs[0], &mut a2);
+    assert!(!a2.g().admin_sk.is_empty() && a2.g().member_pks.len() == 3);
+    // B non è collegato quando viene tolto: tiene la sua chiave personale
+    net.d("db").online = false;
+    let outs = net.d("da").kick("ub", T0 + 100);
+    net.send("da", outs, T0 + 100);
+    sync_own(&mut net.devs[0], &mut a2);
+    assert!(!net.dv("da").g().member_pks.values().any(|u| u == "ub"), "la chiave di B non torna");
+    // un altro cambio di chiave (via C) non la consegna a B
+    let outs = net.d("da").kick("uc", T0 + 200);
+    let keys = outs.iter().find_map(|o| match &o.wire {
+        Wire::Msg(GroupMsg::Keys { epoch, at, boxes, sig }) => Some((*epoch, *at, boxes.clone(), sig.clone())),
+        _ => None,
+    });
+    let (e, at, boxes, sig) = keys.unwrap();
+    assert!(!net.d("db").gm().keys_in(e, at, &boxes, &sig, T0 + 200), "B non riceve la chiave nuova");
+}
+
+/// Bug: le richieste decise su un dispositivo dell'amministratore restano in attesa sull'altro.
+#[test]
+fn requests_follow_admin_devices() {
+    let mut net = Net::new(vec![Dev::new("ua", "da", "Anna"), Dev::new("ud", "dd", "Dario")]);
+    let (_code, outs) = net.d("da").create("Studio", T0);
+    net.send("da", outs, T0);
+    let mut a2 = Dev::new("ua", "da2", "Anna");
+    sync_own(&mut net.devs[0], &mut a2);
+    net.devs.push(a2);
+    let link = net.dv("da").invite();
+    net.d("dd").join(&link, T0 + 10);
+    net.connect("dd", T0 + 10);
+    assert_eq!(net.dv("da2").g().requests.len(), 1);
+    let outs = net.d("da").accept("ud", T0 + 20);
+    net.send("da", outs, T0 + 20);
+    let i = net.idx("da");
+    let j = net.idx("da2");
+    let (x, y) = net.devs.split_at_mut(j);
+    sync_own(&mut x[i], &mut y[0]);
+    assert!(net.dv("da2").g().requests.is_empty(), "richiesta già accettata sull'altro dispositivo");
+    // e un rifiuto vale anche sull'altro
+    let mut e = Dev::new("ue", "de", "Elio");
+    e.join(&link, T0 + 30);
+    net.devs.push(e);
+    net.connect("de", T0 + 30);
+    let pk = net.dv("da").g().requests[0].pk.clone();
+    net.d("da").gm().refuse(&pk);
+    let i = net.idx("da");
+    let j = net.idx("da2");
+    let (x, y) = net.devs.split_at_mut(j);
+    sync_own(&mut x[i], &mut y[0]);
+    assert!(net.dv("da2").g().requests.is_empty() && net.dv("da2").g().refused.contains(&pk));
+}
+
+/// Gruppo nato aperto (versioni precedenti) chiuso dopo: chi aveva mandato la chiave personale
+/// la riceve su tutti i suoi dispositivi; chi non l'aveva mandata chiede ed è segnalato come
+/// già membro; chi torna dopo che i relay hanno scartato la consegna la riceve lo stesso.
+#[test]
+fn preexisting_open_group_closed_later() {
+    let mut net = Net::new(vec![
+        Dev::new("ua", "da", "Anna"),
+        Dev::new("ub", "db", "Bruno"),
+        Dev::new("ud", "dd1", "Dario"),
+        Dev::new("ud", "dd2", "Dario"),
+        Dev::new("uf", "df", "Franca"),
+    ]);
+    let (code, outs) = net.d("da").create_open("Vecchio", T0 - 10 * 86400);
+    net.send("da", outs, T0 - 10 * 86400);
+    let link = invite_link(&code, "Vecchio");
+    for d in ["db", "dd1", "dd2", "df"] {
+        net.d(d).join(&link, T0 - 9 * 86400);
+        net.connect(d, T0 - 9 * 86400);
+    }
+    net.tick_all(T0 - 9 * 86400 + 5);
+    assert!(net.dv("db").sees("ud") && net.dv("da").sees("uf"));
+    // Elio ha una versione vecchia: si vede, ma non manda la chiave personale
+    let mut e = Dev::new("ue", "de", "Elio");
+    e.join(&link, T0 - 9 * 86400);
+    let st = Status { uid: "ue".into(), name: "Elio".into(), at: T0 - 9 * 86400, ..Default::default() };
+    net.devs.push(e);
+    net.send("de", vec![Out { wire: Wire::Status(st), stored: false }], T0 - 9 * 86400);
+    assert!(net.dv("da").sees("ue"));
+    // Franca è offline quando il gruppo viene chiuso, e torna dopo più di un giorno
+    net.d("df").online = false;
+    net.d("de").online = false;
+    let outs = net.d("da").close(T0);
+    net.send("da", outs, T0);
+    for d in ["db", "dd1", "dd2"] {
+        assert!(net.dv(d).reads(), "{d} ha la chiave");
+    }
+    net.tick_all(T0 + 10);
+    assert!(net.dv("db").sees("ud") && net.dv("dd1").sees("ub"));
+    // Elio chiede: segnalato come già nel gruppo, mai accettato da solo
+    net.d("de").online = true;
+    net.d("de").gm().info_epoch = 0; // non ha ancora ricevuto niente
+    net.connect("de", T0 + 20);
+    let a = net.dv("da").g();
+    let r = a.requests.iter().find(|r| r.uid == "ue").expect("richiesta di Elio");
+    assert!(a.was_member(&r.uid), "segnalato come già nel gruppo");
+    assert!(!net.dv("de").reads());
+    // Franca torna dopo 30 ore: la consegna sui relay è scaduta, ma la riceve
+    net.d("da").online = false;
+    net.connect("df", T0 + 30 * 3600);
+    net.tick_all(T0 + 30 * 3600 + 5);
+    assert!(net.dv("df").reads(), "Franca riceve la chiave da un altro membro");
+}
+
+/// Bug: un messaggio sigillato di un'epoca qualsiasi (anche falso) faceva sembrare chiuso un
+/// gruppo aperto e bloccava le impostazioni successive.
+#[test]
+fn bogus_sealed_epoch_does_not_close_group() {
+    let mut net = Net::new(vec![Dev::new("ua", "da", "Anna"), Dev::new("ub", "db", "Bruno")]);
+    let (code, outs) = net.d("da").create_open("Aperto", T0);
+    net.send("da", outs, T0);
+    net.d("db").join(&invite_link(&code, "Aperto"), T0 + 1);
+    net.connect("db", T0 + 1);
+    let fake = Wire::Msg(GroupMsg::Sealed { epoch: 9, data: "AAAA".into() });
+    net.d("db").recv("x", &fake, T0 + 2);
+    assert!(!net.dv("db").g().closed(), "resta aperto");
+    let g = net.d("da").gm();
+    g.name = "Nuovo nome".into();
+    g.info_at = T0 + 3;
+    g.sign_current_info();
+    let info = g.info_msg().unwrap();
+    net.send("da", vec![out(info, false)], T0 + 3);
+    assert_eq!(net.dv("db").g().name, "Nuovo nome");
+}
+
+/// Bug: passando a un altro gruppo in attesa entro un minuto la prima richiesta (quella
+/// conservata per l'amministratore offline) non partiva.
+#[test]
+fn first_request_is_stored_after_switching_group() {
+    let mut net = Net::new(vec![Dev::new("ua", "da", "Anna"), Dev::new("uc", "dc", "Carla")]);
+    let (c1, outs) = net.d("da").create("Uno", T0);
+    net.send("da", outs, T0);
+    let l1 = net.dv("da").invite();
+    let (_c2, outs) = net.d("da").create("Due", T0);
+    net.send("da", outs, T0);
+    let l2 = net.dv("da").invite();
+    net.d("da").online = false;
+    net.d("dc").join(&l1, T0 + 5);
+    net.connect("dc", T0 + 5);
+    net.d("dc").join(&l2, T0 + 10);
+    net.connect("dc", T0 + 10);
+    let reqs = net.stored.iter().filter(|(_, _, w)| matches!(w, Wire::Msg(GroupMsg::JoinReq { .. }))).count();
+    assert_eq!(reqs, 2, "una richiesta conservata per ciascun gruppo");
+    let _ = c1;
+}
+
+/// Gruppo nato aperto: chi viene tolto può chiedere di rientrare (togliere qualcuno lo rende
+/// su approvazione).
+#[test]
+fn kick_in_open_group_allows_request() {
+    let mut net =
+        Net::new(vec![Dev::new("ua", "da", "Anna"), Dev::new("ub", "db", "Bruno"), Dev::new("uc", "dc", "Carla")]);
+    let (code, outs) = net.d("da").create_open("Aperto", T0);
+    net.send("da", outs, T0);
+    let link = invite_link(&code, "Aperto");
+    for d in ["db", "dc"] {
+        net.d(d).join(&link, T0 + 1);
+        net.connect(d, T0 + 1);
+    }
+    net.tick_all(T0 + 2);
+    let outs = net.d("da").kick("ub", T0 + 10);
+    net.send("da", outs, T0 + 10);
+    assert!(!net.dv("db").has(&code));
+    assert!(net.dv("dc").reads(), "chi resta ha la chiave");
+    let link = net.dv("da").invite();
+    net.d("db").join(&link, T0 + 20);
+    net.connect("db", T0 + 20);
+    assert!(net.dv("db").has(&code));
+    let outs = net.d("da").accept("ub", T0 + 30);
+    net.send("da", outs, T0 + 30);
+    assert!(net.dv("db").reads());
+    net.tick_all(T0 + 40);
+    assert!(net.dv("dc").sees("ub"));
+}
