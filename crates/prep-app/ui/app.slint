@@ -48,6 +48,8 @@ export component AppWindow inherits Window {
     // concentrazione attiva (proposta B): una plancia sopra la barra, su tutte le schede; in
     // Squadra fa anche da comando della gara (al posto del pulsante in basso)
     property <bool> show-dock: root.show-nav && AppState.focus-active && AppState.car-sel == "" && !AppState.profile-open && !AppState.focus-open;
+    // spazio in fondo occupato da plancia e sessione in pausa (per le pagine con comandi in fondo)
+    property <length> bottom-inset: (root.show-dock && !AppState.sheet-open ? 72px : 0px) + (root.show-bar ? 72px : 0px);
     // Traguardo, schermo largo (da 840 px): barra laterale al posto di quella in basso e, se
     // scelta, una seconda scheda principale aperta accanto (a sinistra) a quella in uso
     property <bool> wide: root.width >= 840px && root.show-nav;
@@ -203,10 +205,18 @@ export component AppWindow inherits Window {
                 if AppState.page == 6: QuizHubPage { }
                 if AppState.page == 7: SettingsPage { }
                 if AppState.page == 8: DecksPage { }
-                if AppState.page == 9: ReaderPage { }
+                // lettore e strumenti hanno i comandi in fondo: sopra c'è la plancia della
+                // concentrazione (o la sessione in pausa), che li coprirebbe
+                if AppState.page == 9: ReaderPage {
+                    y: 0px;
+                    height: parent.height - root.bottom-inset;
+                }
                 if AppState.page == 10: FeedbackPage { }
                 if AppState.page == 11: GoalsPage { }
-                if AppState.page == 12: ToolPage { }
+                if AppState.page == 12: ToolPage {
+                    y: 0px;
+                    height: parent.height - root.bottom-inset;
+                }
                 if AppState.page == 13: GroupPage { }
                 if AppState.page == 14: ContentsPage { }
                 if AppState.page == 15: PdfToolsPage { }
