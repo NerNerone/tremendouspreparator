@@ -5,6 +5,7 @@ l'aggiornamento che lo porta.
 
 ## 8 dicembre 2026
 
+- Pista più precisa: quando il moltiplicatore cambia (scia di un compagno, concentrazione, piano) i punti già fatti restano quelli e non saltano più avanti o indietro, qui e sugli altri telefoni; le monoposto degli altri non restano più un secondo indietro, anche con gli orologi non allineati; se l'app viene chiusa a forza durante la concentrazione, alla ripresa l'ultimo minuto non viene più contato due volte.
 - Menu degli esami più ordinato: le azioni dell'esame in uso (Modifica, Salva in ramo, Rimuovi) sono sempre visibili e con il nome intero; i modi per aggiungere un esame sono riquadri uguali con una riga di spiegazione, e «Nuovo ramo» ha la sua riga.
 - Gruppi: chi entra o viene riaccettato vede subito tutti i membri, anche chi ha chiuso l'app da poco (prima vedeva solo l'amministratore e chi era collegato); chi torna dopo una riammissione rivede chi è rientrato.
 - Squadra: l'icona condividi apre il foglio «Invita» con il codice del gruppo bene in vista, a blocchi da dettare o copiare con un tocco; il link resta a un pulsante. Si apre anche appena crei un gruppo.

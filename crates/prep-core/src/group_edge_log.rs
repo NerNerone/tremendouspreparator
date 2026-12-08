@@ -1010,3 +1010,150 @@ fn group_status_in_rejects_future_clock_and_old_status() {
     g.status_in("d2", mk(now + 12, 100), now + 12);
     assert_eq!(g.members["u"].devices.len(), 3);
 }
+
+// ---------- scarto degli orologi al millesimo ----------
+
+#[test]
+fn skew_lowers_at_once_and_never_sticks_one_second_off() {
+    // stesso orologio, ritardo di 300 ms: il primo stato arriva a cavallo del secondo e la stima
+    // al secondo intero sarebbe rimasta 1 s (punti sempre indietro di un secondo)
+    let t = 1_800_000_000i64;
+    let mut m = Member::default();
+    let mk = |ms: i64| Status { at: ms.div_euclid(1000), at_ms: ms, state: State::Studying, ..Default::default() };
+    m.update_ms("d", mk(t * 1000 + 900), t * 1000 + 1200);
+    assert_eq!((m.devices["d"].skew, m.devices["d"].skew_ms), (0, 300));
+    // un ritardo più basso vale subito, anche se di meno di 2 s
+    m.update_ms("d", mk(t * 1000 + 10_100), t * 1000 + 10_180);
+    assert_eq!(m.devices["d"].skew_ms, 80);
+    // un ritardo più alto (rete lenta per un momento) non la sposta
+    m.update_ms("d", mk(t * 1000 + 20_100), t * 1000 + 21_500);
+    assert_eq!(m.devices["d"].skew_ms, 80);
+}
+
+#[test]
+fn sub_second_skew_corrects_live_points() {
+    // il suo orologio è 1,4 s indietro: arrotondato a 1 s, gli 0,4 s restanti valgono 0,4 × 2 punti
+    let t = 1_800_000_000i64;
+    let mut m = Member::default();
+    let s = Status {
+        at: t,
+        at_ms: t * 1000,
+        state: State::Studying,
+        mult: 2.0,
+        pts: [100.0, 100.0, 100.0, 100.0],
+        day: "2027-01-15".into(),
+        ..Default::default()
+    };
+    m.update_ms("d", s, t * 1000 + 1400);
+    let d = &m.devices["d"];
+    assert_eq!((d.skew, d.skew_ms), (1, 1400));
+    let l = d.local();
+    assert_eq!(l.at, t + 1);
+    // gli 0,4 s in più contati dall'istante arrotondato si tolgono: adesso (1,4 s dopo il suo
+    // stato, appena arrivato) i punti sono esattamente i suoi
+    assert!((l.pts[3] - (100.0 - 0.4 * 2.0)).abs() < 1e-9, "{}", l.pts[3]);
+    let c = Clock::new(t + 1, &chrono::Utc);
+    assert!((advance_pts(&l, t + 1, &c)[3] + 0.4 * 2.0 - 100.0).abs() < 1e-9);
+    // ai box non si muove niente
+    let mut p = d.clone();
+    p.status.state = State::Pause;
+    assert_eq!(p.local().pts[3], 100.0);
+}
+
+#[test]
+fn at_ms_outside_its_second_is_ignored() {
+    let t = 1_800_000_000i64;
+    let mut g = Group::default();
+    let s = Status { uid: "u".into(), at: t, at_ms: (t + 50) * 1000, ..Default::default() };
+    g.status_in_ms("d", s, t * 1000 + 200);
+    let d = &g.members["u"].devices["d"];
+    assert_eq!(d.status.at_ms, 0);
+    // stimato dal secondo intero
+    assert_eq!(d.skew_ms, 200);
+}
+
+#[test]
+fn old_saved_skew_in_seconds_is_kept() {
+    // stato salvato da una versione precedente: solo `skew` in secondi
+    let t = 1_800_000_000i64;
+    let mut m = Member::default();
+    m.devices.insert(
+        "d".into(),
+        DevStatus {
+            status: Status { at: t - 100, ..Default::default() },
+            last_seen: t,
+            from_card: false,
+            skew: 100,
+            skew_ms: 0,
+        },
+    );
+    m.update_ms("d", Status { at: t + 10 - 100, ..Default::default() }, (t + 10) * 1000 + 500);
+    assert_eq!(m.devices["d"].skew, 100);
+}
+
+#[test]
+fn points_at_arrival_are_the_senders_for_any_offset() {
+    // all'istante in cui arriva, lo stato vale i punti che aveva quando è partito (né più né meno),
+    // e un secondo dopo vale un secondo di più: per scarti positivi, negativi e da versioni
+    // senza millesimi
+    let t = 1_800_000_000i64;
+    let tz = chrono::FixedOffset::east_opt(3600).unwrap();
+    for (at_ms, now_ms) in [
+        (t * 1000 + 250, t * 1000 + 250 + 1600),
+        (t * 1000 + 900, t * 1000 + 900 - 1400),
+        (t * 1000 + 100, t * 1000 + 100 + 2999),
+        (0, t * 1000 + 900),
+    ] {
+        let s = Status {
+            at: t,
+            at_ms,
+            state: State::Studying,
+            mult: 2.5,
+            pts: [500.0; 4],
+            day: Clock::new(t, &tz).today.format("%Y-%m-%d").to_string(),
+            ..Default::default()
+        };
+        let mut m = Member::default();
+        m.update_ms("d", s, now_ms);
+        let shown = |ms: i64| {
+            let c = Clock::new(ms.div_euclid(1000), &tz);
+            let (st, _) = combine(&m.device_list(&c), &c);
+            live_pts(&st, &c)[3] + ms.rem_euclid(1000) as f64 / 1000.0 * 2.5
+        };
+        // i suoi punti valgono per il secondo `at`: quando è partito ne aveva in più quanto i
+        // millesimi passati da allora (senza millesimi: partito all'inizio del secondo)
+        let sent = 500.0 + if at_ms > 0 { (at_ms - t * 1000) as f64 / 1000.0 * 2.5 } else { 0.0 };
+        assert!((shown(now_ms) - sent).abs() < 1e-6, "{at_ms} {now_ms}: {}", shown(now_ms));
+        assert!((shown(now_ms + 1000) - sent - 2.5).abs() < 1e-6, "{at_ms} {now_ms}: {}", shown(now_ms + 1000));
+    }
+}
+
+#[test]
+fn repeated_card_keeps_the_live_skew_estimate() {
+    // stima fatta con gli stati dal vivo (ritardo minimo 80 ms); arriva una sua scheda ripetuta
+    // più recente, poi uno stato in ritardo di 500 ms: la stima resta 80 ms
+    let t = 1_800_000_000i64;
+    let mut g = Group::default();
+    let mk = |ms: i64| Status {
+        uid: "u".into(),
+        at: ms.div_euclid(1000),
+        at_ms: ms,
+        state: State::Studying,
+        ..Default::default()
+    };
+    g.status_in_ms("d", mk(t * 1000 + 100), t * 1000 + 180);
+    assert_eq!(g.members["u"].devices["d"].skew_ms, 80);
+    let card = Card { dev: "d".into(), status: mk((t + 20) * 1000), seen: t + 20 };
+    assert!(g.card_in(card, t + 21));
+    assert!(g.members["u"].devices["d"].from_card);
+    g.status_in_ms("d", mk((t + 30) * 1000 + 100), (t + 30) * 1000 + 600);
+    let d = &g.members["u"].devices["d"];
+    assert!(!d.from_card);
+    assert_eq!(d.skew_ms, 80);
+    // visto solo per schede: la prima misura dal vivo vale subito, anche se lontana
+    let mut g = Group::default();
+    let card = Card { dev: "e".into(), status: Status { uid: "v".into(), at: t - 200, ..Default::default() }, seen: t };
+    assert!(g.card_in(card, t));
+    g.status_in_ms("e", Status { uid: "v".into(), at: t - 100, ..Default::default() }, t * 1000);
+    assert_eq!(g.members["v"].devices["e"].skew, 100);
+}

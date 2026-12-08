@@ -387,6 +387,9 @@ pub struct Ctrl {
     study_state: prep_core::group::State,
     /// inizio (secondi Unix) del tratto di studio in corso, non ancora nel registro
     study_since: Option<i64>,
+    /// moltiplicatore (con e senza concentrazione) del tratto in corso: quando cambia il tratto
+    /// si chiude, così i secondi già fatti restano al valore di prima
+    study_seg: Option<(f64, f64)>,
     /// inizio del pit stop in corso
     pit_since: Option<i64>,
     /// monoposto toccata sul circuito (id del membro), per la scheda dei dettagli
@@ -453,6 +456,8 @@ pub struct Ctrl {
     /// ultimo «aspetto in gara» mandato (stato, moltiplicatore, effetti, ritmo, sosta): quando
     /// cambia lo stato parte subito, senza aspettare il giro dei 10 s
     race_sig: String,
+    /// moltiplicatore (×100) dell'ultimo stato mandato per un cambio in gara
+    race_mult: i32,
     /// stati e schede degli altri arrivati ma non ancora salvati (si salva al più ogni 30 s: con
     /// gli invii immediati sarebbero molte scritture al secondo)
     groups_dirty: bool,
@@ -1365,6 +1370,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         study_log: prep_core::group::StudyLog::load(&data_dir),
         study_state: prep_core::group::State::Idle,
         study_since: None,
+        study_seg: None,
         pit_since: None,
         car_sel: String::new(),
         last_doing: String::new(),
@@ -1400,6 +1406,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         group_timer: Timer::default(),
         group_last_send: 0,
         race_sig: String::new(),
+        race_mult: 0,
         groups_dirty: false,
         groups_saved: 0,
         hist_sent: 0,

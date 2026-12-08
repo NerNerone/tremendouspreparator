@@ -117,6 +117,7 @@ impl Ctrl {
 
     /// Stato da mandare al gruppo; con `hist` anche la mappa di calore (si manda ogni tanto).
     pub(super) fn my_group_status(&mut self, now: i64, hist: bool) -> prep_core::group::Status {
+        self.study_settle(now);
         let color = self.my_color();
         let name = self.display_name();
         let mut s = prep_core::group::my_status(
@@ -131,6 +132,10 @@ impl Ctrl {
             self.score_now(now),
         );
         s.pit_since = self.pit_since.unwrap_or(0);
+        // l'istante al millesimo (se è ancora lo stesso secondo): gli altri stimano meglio lo
+        // scarto degli orologi
+        let ms = Utc::now().timestamp_millis();
+        s.at_ms = if ms.div_euclid(1000) == now { ms } else { 0 };
         s.doing = self.doing();
         s.uid = self.user_id();
         s.dev = self.device_id();
@@ -280,15 +285,49 @@ impl Ctrl {
             let start = t.clamp(now - 6 * 3600, now);
             if now > start {
                 let what = self.doing();
-                let score = self.score_now(now);
+                // il moltiplicatore con cui il tratto è stato mostrato (e mandato agli altri)
+                let (mult, plain) = self.study_seg.unwrap_or_else(|| self.seg_mults(now));
                 self.study_log.add_span(start, now, &what, &Local);
-                self.study_log.add_points(start, now, score.mult, &Local);
+                self.study_log.add_points(start, now, mult, &Local);
                 // la parte dovuta al bonus della concentrazione (per la bandiera gialla)
-                let plain = self.score_with(now, 0).mult;
-                self.study_log.focus_bonus((score.mult - plain).max(0.0) * (now - start) as f64);
+                self.study_log.focus_bonus((mult - plain).max(0.0) * (now - start) as f64);
                 let _ = self.study_log.save(&self.store.base);
             }
-            self.study_since = if self.study_state == prep_core::group::State::Studying { Some(now) } else { None };
+            let studying = self.study_state == prep_core::group::State::Studying;
+            self.study_since = if studying { Some(now) } else { None };
+            self.study_seg = if studying { Some(self.seg_mults(now)) } else { None };
+            // l'inizio del tratto ancora aperto: se l'app viene chiusa e la concentrazione la
+            // riapre, si riparte da qui (non dall'inizio, già nel registro)
+            if studying && now > start {
+                self.save_study_session(now);
+            }
+        }
+    }
+
+    /// Moltiplicatore adesso, con e senza il bonus della concentrazione.
+    fn seg_mults(&self, now: i64) -> (f64, f64) {
+        (self.score_now(now).mult, self.score_with(now, 0).mult)
+    }
+
+    /// Tratto di studio a moltiplicatore costante: se il moltiplicatore è cambiato (scia di un
+    /// compagno, concentrazione, piano, gomme…) il tratto fatto fin qui si chiude con quello di
+    /// prima. Senza, i secondi già fatti verrebbero ricontati con il nuovo valore e i punti
+    /// salterebbero avanti o indietro, qui e sulla pista degli altri.
+    pub(super) fn study_settle(&mut self, now: i64) {
+        if self.study_since.is_none() {
+            self.study_seg = None;
+            return;
+        }
+        let cur = self.seg_mults(now);
+        match self.study_seg {
+            None => self.study_seg = Some(cur),
+            Some(seg) if (seg.0 - cur.0).abs() > 1e-9 || (seg.1 - cur.1).abs() > 1e-9 => {
+                self.study_flush(now);
+                if self.study_since.is_some() {
+                    self.study_seg = Some(cur);
+                }
+            }
+            Some(_) => {}
         }
     }
 
@@ -512,7 +551,7 @@ impl Ctrl {
             fresh = g.members.get(&uid).is_none_or(|m| !m.devices.contains_key(&from) || now - m.last_seen > 60);
             let new_member = !g.members.contains_key(&uid);
             g.note_member_key(&uid, &status.gpk);
-            g.status_in(&from, status, now);
+            g.status_in_ms(&from, status, Utc::now().timestamp_millis());
             new = new_member && g.members.contains_key(&uid);
             self.groups_dirty = true;
         }
@@ -709,6 +748,7 @@ impl Ctrl {
         }
         self.study_state = state;
         self.study_since = (state == State::Studying).then_some(now);
+        self.study_seg = (state == State::Studying).then(|| self.seg_mults(now));
         self.save_study_session(now);
         self.study_notified = (0, -1);
         // concentrazione: il servizio Android sa se si studia (solo «Termina» libera il telefono)
@@ -762,6 +802,7 @@ impl Ctrl {
             let _ = self.groups.save(&self.store.base);
         }
         self.study_notify(now);
+        self.study_settle(now);
         if self.study_since.is_some_and(|t| now - t >= 60) {
             self.study_flush(now);
         }
@@ -783,8 +824,13 @@ impl Ctrl {
                 s.pit_since,
                 s.doing
             );
-            if sig != self.race_sig && now - self.group_last_send >= 2 {
+            // un moltiplicatore nuovo cambia la velocità sulla pista degli altri: parte dopo 1 s
+            // (cambia a scatti, di rado); il resto al più ogni 2 s
+            let mult = (s.mult * 100.0).round() as i32;
+            let gap = if mult != self.race_mult { 1 } else { 2 };
+            if sig != self.race_sig && now - self.group_last_send >= gap {
                 self.race_sig = sig;
+                self.race_mult = mult;
                 self.group_send();
             }
         }
@@ -1818,6 +1864,17 @@ impl Ctrl {
             let m = if s.mult > 0.0 { s.mult as f64 } else { 1.0 };
             let secs = prep_core::group::live_pts(s, &ck)[0] + if racing { frac * m } else { 0.0 };
             let (f, v) = self.smooth_car(id, secs / LAP_PTS, if racing { m / LAP_PTS } else { 0.0 }, racing, now_f);
+            if race_log() {
+                // prove a più istanze: punti stimati, posizione e velocità mostrate (in punti)
+                let who: String = s.name.split_whitespace().collect::<Vec<_>>().join("_");
+                eprintln!(
+                    "RACE {now_ms} {who} {} {:?} {secs:.3} {:.3} {:.4} {m:.3}",
+                    u8::from(me),
+                    s.state,
+                    f * LAP_PTS,
+                    v * LAP_PTS
+                );
+            }
             // foto profilo per i cerchi del paddock (solo chi è fuori gara)
             let photo = if parked && !s.photo.is_empty() { self.photo_image(&s.photo.clone()) } else { None };
             cars.push(CarVM {
@@ -2915,6 +2972,17 @@ fn malus_label(s: &prep_core::group::Status, now: i64) -> String {
     }
 }
 
+/// Registro della pista per le prove con più istanze (`PREP_RACELOG=1`, solo desktop).
+fn race_log() -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| std::env::var_os("PREP_RACELOG").is_some())
+    }
+    #[cfg(target_arch = "wasm32")]
+    false
+}
+
 /// Un passo della correzione graduale di [`Ctrl::smooth_car`]: dalla posizione mostrata `f0`
 /// con velocità `v0` di `dt` secondi fa, verso `target` con velocità vera `vt`.
 fn smooth_step(f0: f64, v0: f64, dt: f64, target: f64, vt: f64, racing: bool) -> (f64, f64) {
@@ -2988,6 +3056,11 @@ struct SavedSession {
     /// inizio della sessione (per tenerne aperta una sola tra i propri dispositivi)
     #[serde(default)]
     session: i64,
+    /// moltiplicatore del tratto in corso (con e senza concentrazione): ripreso dopo una
+    /// chiusura, il tratto vale quanto valeva prima (non quanto vale all'avvio, quando la
+    /// concentrazione non è ancora tornata)
+    #[serde(default)]
+    seg: Option<(f64, f64)>,
 }
 
 impl Ctrl {
@@ -3007,6 +3080,7 @@ impl Ctrl {
             started: now,
             run: self.run.clone(),
             session: self.session_start,
+            seg: self.study_seg,
         };
         if s.state == 0 {
             let _ = vfs::remove_file(&self.session_path());
@@ -3046,6 +3120,8 @@ impl Ctrl {
         } else {
             self.study_state = State::Studying;
             self.study_since = Some(since);
+            let ok = |x: f64| x.is_finite() && x > 0.0 && x <= prep_core::score::CAP;
+            self.study_seg = saved.seg.filter(|(m, p)| ok(*m) && ok(*p));
         }
         self.run = saved.run.clone();
         self.session_start = if saved.session > 0 { saved.session } else { since };

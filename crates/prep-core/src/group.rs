@@ -63,6 +63,10 @@ pub struct Status {
     pub day: String,
     /// istante (secondi Unix) in cui i numeri erano esatti
     pub at: i64,
+    /// lo stesso istante al millesimo, quando lo stato è partito (0 nelle versioni precedenti):
+    /// chi lo riceve stima lo scarto degli orologi senza l'errore di un secondo intero
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub at_ms: i64,
     /// durata dei pit stop (pause) già finiti nel giorno `day`, in secondi
     #[serde(default)]
     pub pits: Vec<u64>,
@@ -293,6 +297,10 @@ pub struct DevStatus {
     /// e tempo salgono regolari anche se gli orologi non sono allineati
     #[serde(default, skip_serializing_if = "is_zero")]
     pub skew: i64,
+    /// la stessa stima al millesimo (0 negli stati salvati da versioni precedenti): `skew` ne è
+    /// l'arrotondamento al secondo, il resto corregge i punti di chi è in pista
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub skew_ms: i64,
 }
 
 fn is_zero(v: &i64) -> bool {
@@ -312,7 +320,31 @@ impl DevStatus {
                 s.since = s.since.saturating_add(self.skew);
             }
         }
+        // la parte sotto il secondo: il suo istante cade un po' dopo quello arrotondato, quindi
+        // a chi è in pista si toglie quanto vale quel pezzo (poi lo si riconta andando avanti)
+        let rest = self.skew_ms - self.skew.saturating_mul(1000);
+        if s.state == State::Studying && rest != 0 && s.mult > 0.0 && self.skew_ms != 0 {
+            let d = rest as f64 / 1000.0 * mult_of(&s);
+            for p in &mut s.pts {
+                *p -= d;
+            }
+        }
         s
+    }
+}
+
+/// Nuova stima dello scarto degli orologi (millesimi) da quella di prima e dalla differenza
+/// appena misurata (`raw`, il nostro adesso meno il suo). Il ritardo della rete (o uno stato
+/// rimasto in coda) può solo allungare la differenza: lo scarto vero è vicino al minimo visto,
+/// quindi un valore più basso vale subito. Uno più alto di oltre 2 s (orologio corretto nel
+/// frattempo) si avvicina a passi di 3 s; entro 2 s resta quello di prima, così gli istanti
+/// mostrati (pit stop, inizio sessione) non ballano.
+fn next_skew_ms(old: Option<i64>, raw: i64) -> i64 {
+    match old {
+        Some(old) if raw < old => raw,
+        Some(old) if raw - old <= 2000 => old,
+        Some(old) => old + (raw - old).min(3000),
+        None => raw,
     }
 }
 
@@ -337,7 +369,13 @@ pub const TRACK_GRACE_SECS: i64 = 180;
 
 impl Member {
     /// Registra lo stato arrivato da un dispositivo.
-    pub fn update(&mut self, dev: &str, mut status: Status, now: i64) {
+    pub fn update(&mut self, dev: &str, status: Status, now: i64) {
+        self.update_ms(dev, status, now.saturating_mul(1000));
+    }
+
+    /// Come [`Member::update`], con il nostro adesso al millesimo (`now_ms`).
+    pub fn update_ms(&mut self, dev: &str, mut status: Status, now_ms: i64) {
+        let now = now_ms.div_euclid(1000);
         // la mappa di calore arriva solo ogni tanto: resta quella di prima
         if status.hist.is_none() {
             status.hist = self.devices.get(dev).and_then(|d| d.status.hist.clone());
@@ -346,19 +384,31 @@ impl Member {
             status.prof = self.devices.get(dev).and_then(|d| d.status.prof.clone());
         }
         // uno stato dal vivo descrive il dispositivo «adesso»: la differenza tra il nostro adesso e
-        // il suo è lo scarto degli orologi (con il ritardo della rete, trascurabile)
-        let raw = if now > 0 && status.at > 0 { (now - status.at).clamp(-MAX_INFO_SKEW, MAX_INFO_SKEW) } else { 0 };
-        // il ritardo della rete (o uno stato rimasto in coda) può solo allungare la differenza:
-        // lo scarto vero è vicino al minimo visto. Un valore più basso vale subito, uno più alto
-        // si avvicina a piccoli passi (orologio corretto nel frattempo); entro 2 s resta quello
-        // di prima, così gli istanti mostrati (pit stop, inizio sessione) non ballano
-        let skew = match self.devices.get(dev).filter(|d| !d.from_card).map(|d| d.skew) {
-            Some(old) if (raw - old).abs() <= 2 => old,
-            Some(old) if raw > old => old + 3,
-            _ => raw,
-        };
-        self.devices
-            .insert(dev.to_string(), DevStatus { status: status.clone(), last_seen: now, from_card: false, skew });
+        // il suo è lo scarto degli orologi (più il ritardo della rete), al millesimo se lo manda
+        let at_ms = if status.at_ms.div_euclid(1000) == status.at { status.at_ms } else { status.at * 1000 };
+        let lim = MAX_INFO_SKEW * 1000;
+        let raw = if now > 0 && status.at > 0 { (now_ms - at_ms).clamp(-lim, lim) } else { 0 };
+        // stima di prima (quelle salvate da versioni precedenti hanno solo i secondi). Una scheda
+        // ripetuta arrivata nel frattempo tiene la stima fatta con gli stati dal vivo: ripartire
+        // da una sola misura la allungherebbe del ritardo di quel messaggio. Un dispositivo visto
+        // solo per schede non ne ha ancora una
+        let known = |d: &&DevStatus| !d.from_card || d.skew_ms != 0 || d.skew != 0;
+        let old = self.devices.get(dev).filter(known).map(|d| {
+            if d.skew_ms == 0 && d.skew != 0 {
+                d.skew * 1000
+            } else {
+                d.skew_ms
+            }
+        });
+        let skew_ms = next_skew_ms(old, raw);
+        // al secondo di sotto (e il resto, 0..1 s, ai punti, vedi `local`): così il suo istante
+        // portato da noi non cade mai dopo il nostro adesso, e appena arrivato lo stato vale
+        // esattamente i suoi punti (arrotondando in su, per quasi un secondo sarebbe andato avanti)
+        let skew = skew_ms.div_euclid(1000);
+        self.devices.insert(
+            dev.to_string(),
+            DevStatus { status: status.clone(), last_seen: now, from_card: false, skew, skew_ms },
+        );
         self.status = status;
         self.last_seen = now;
     }
@@ -394,6 +444,7 @@ pub fn frozen(s: &Status, last_seen: i64, c: &Clock) -> (Status, bool) {
     }
     f.day = c.today.format("%Y-%m-%d").to_string();
     f.at = to;
+    f.at_ms = 0;
     f.state = State::Idle;
     (f, false)
 }
@@ -482,6 +533,7 @@ pub fn combine(devs: &[(Status, bool)], c: &Clock) -> (Status, bool) {
     out.plan = plan;
     out.day = today.format("%Y-%m-%d").to_string();
     out.at = now;
+    out.at_ms = 0;
     out.chute_until = devs.iter().map(|(s, _)| s.chute_until).max().unwrap_or(0);
     out.short_until = devs.iter().map(|(s, _)| s.short_until).max().unwrap_or(0);
     out.hist = any_hist.then(|| Hist {
@@ -797,6 +849,10 @@ const MAX_TIME: i64 = 4_102_444_800;
 fn sanitize_status(s: &mut Status) {
     for t in [&mut s.at, &mut s.since, &mut s.pit_since, &mut s.chute_until, &mut s.short_until, &mut s.focus_until] {
         *t = (*t).clamp(0, MAX_TIME);
+    }
+    // il millesimo vale solo se è dentro il secondo di `at`
+    if s.at_ms.div_euclid(1000) != s.at {
+        s.at_ms = 0;
     }
     // numeri non finiti o enormi: NaN e infiniti renderebbero la classifica inservibile
     for p in &mut s.pts {
@@ -1370,7 +1426,13 @@ impl Group {
 
     /// Stato (o membro) di un utente, che arrivi da un dispositivo nuovo o già noto. Le voci
     /// salvate con l'id del dispositivo (versioni precedenti) passano sotto l'id utente.
-    pub fn status_in(&mut self, dev: &str, mut status: Status, now: i64) {
+    pub fn status_in(&mut self, dev: &str, status: Status, now: i64) {
+        self.status_in_ms(dev, status, now.saturating_mul(1000));
+    }
+
+    /// Come [`Group::status_in`], con il nostro adesso al millesimo (per lo scarto degli orologi).
+    pub fn status_in_ms(&mut self, dev: &str, mut status: Status, now_ms: i64) {
+        let now = now_ms.div_euclid(1000);
         if dev.is_empty() || dev.len() > 64 || status.uid.len() > 64 {
             return;
         }
@@ -1410,7 +1472,7 @@ impl Group {
                 }
             }
         }
-        self.members.entry(uid).or_default().update(dev, status, now);
+        self.members.entry(uid).or_default().update_ms(dev, status, now_ms);
     }
 
     /// Schede da ripetere agli altri: i dispositivi dei membri che ora non sono collegati (chi
@@ -1497,8 +1559,8 @@ impl Group {
             m.status = status.clone();
         }
         m.last_seen = m.last_seen.max(last_seen);
-        let skew = old.map_or(0, |d| d.skew);
-        m.devices.insert(dev, DevStatus { status, last_seen, from_card: true, skew });
+        let (skew, skew_ms) = old.map_or((0, 0), |d| (d.skew, d.skew_ms));
+        m.devices.insert(dev, DevStatus { status, last_seen, from_card: true, skew, skew_ms });
         true
     }
 
