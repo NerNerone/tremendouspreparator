@@ -2494,6 +2494,11 @@ impl Ctrl {
         // «Apri con» su Android consegna tutto come pacchetto: un file JSON singolo (uno
         // strumento condiviso, un file di quiz) va invece tra i file del pacchetto
         let head = vfs::read(&p).unwrap_or_default();
+        // un backup completo: foglio di ripristino (niente si applica senza)
+        if prep_core::backup::is_backup(&head) {
+            self.restore_staged(p);
+            return;
+        }
         let single = !head.starts_with(&[0x1f, 0x8b])
             && head.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{')
             && prep_core::contents::classify("file.json", &head).is_ok_and(|k| k != prep_core::contents::Kind::Pack);
@@ -2508,7 +2513,7 @@ impl Ctrl {
     }
 
     pub(super) fn poll_import(&mut self) {
-        if self.importing || self.dialog.is_some() {
+        if self.importing || self.dialog.is_some() || self.fsheet.is_some() {
             return;
         }
         let files = vfs::list_dir(&self.store.base.join("import"));
@@ -2550,6 +2555,10 @@ impl Ctrl {
                 && p.extension().is_none_or(|x| x != "tmp")
         }) {
             let p = ext.clone();
+            if vfs::read(&p).is_ok_and(|b| prep_core::backup::is_backup(&b)) {
+                self.restore_staged(p);
+                return;
+            }
             let desc = vfs::read(&p)
                 .ok()
                 .and_then(|b| prep_core::pack::exam_of(&b).ok())

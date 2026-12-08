@@ -1,0 +1,278 @@
+import { M3, Icons, Type } from "theme.slint";
+import { AppState, FsRowVM } from "state.slint";
+import { Icon, M3Button, M3Switch, CheckBox } from "components.slint";
+
+// riga con interruttore: nome (con etichetta facoltativa), dettaglio
+component FsRow inherits Rectangle {
+    in property <FsRowVM> r;
+    border-top-left-radius: root.r.first ? 18px : 4px;
+    border-top-right-radius: root.r.first ? 18px : 4px;
+    border-bottom-left-radius: root.r.last ? 18px : 4px;
+    border-bottom-right-radius: root.r.last ? 18px : 4px;
+    background: M3.surface-container;
+    min-height: rl.preferred-height;
+    TouchArea {
+        clicked => {
+            AppState.fs-toggle(root.r.id);
+        }
+    }
+    rl := HorizontalLayout {
+        padding: 12px;
+        padding-left: 14px;
+        spacing: 10px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            opacity: root.r.on ? 1 : 0.6;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.r.name;
+                    font-size: 15px;
+                    font-weight: 700;
+                    color: M3.on-surface;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                if root.r.badge != "": VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: bt.preferred-width + 12px;
+                        height: 18px;
+                        border-radius: 6px;
+                        background: M3.surface-container-highest;
+                        bt := Text {
+                            text: root.r.badge;
+                            font-size: 10px;
+                            font-weight: 800;
+                            letter-spacing: 0.5px;
+                            color: M3.on-surface-variant;
+                        }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+            }
+            Text {
+                text: root.r.sub;
+                font-size: 12px;
+                color: M3.on-surface-variant;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            M3Switch {
+                checked: root.r.on;
+                toggled(v) => {
+                    AppState.fs-toggle(root.r.id);
+                }
+            }
+        }
+    }
+}
+
+// Foglio dal basso per i file: «Esporta il pacchetto», «Crea un backup», «Ripristina dal backup».
+export component FileSheet inherits Rectangle {
+    background: M3.scrim.with-alpha(0.5);
+    TouchArea {
+        clicked => {
+            AppState.fs-close(false);
+        }
+    }
+    Rectangle {
+        width: min(parent.width, 640px);
+        x: (parent.width - self.width) / 2;
+        height: min(parent.height - 40px, sh.preferred-height);
+        y: parent.height - self.height;
+        border-top-left-radius: 28px;
+        border-top-right-radius: 28px;
+        background: M3.surface-container-low;
+        TouchArea { }
+        Flickable {
+            viewport-height: sh.preferred-height;
+            sh := VerticalLayout {
+                width: parent.width;
+                padding: 16px;
+                padding-top: 10px;
+                spacing: 8px;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 32px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: M3.outline;
+                    }
+                }
+                Text {
+                    text: AppState.fs-title;
+                    font-size: 20px;
+                    font-weight: 800;
+                    color: M3.on-surface;
+                }
+                Text {
+                    text: AppState.fs-sub;
+                    font-size: 13px;
+                    color: M3.on-surface-variant;
+                    wrap: word-wrap;
+                }
+                if AppState.fs-chips.length > 0: HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    for lab[i] in AppState.fs-chips: Rectangle {
+                        property <bool> on: AppState.fs-chip == i;
+                        height: 32px;
+                        width: pl.preferred-width + 20px;
+                        border-radius: 8px;
+                        border-width: self.on ? 0px : 1px;
+                        border-color: M3.outline;
+                        background: self.on ? M3.secondary-container : transparent;
+                        pl := Text {
+                            text: (on ? "✓ " : "") + lab;
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: on ? M3.on-secondary-container : M3.on-surface;
+                        }
+                        TouchArea {
+                            clicked => {
+                                AppState.fs-set-chip(i);
+                            }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 3px;
+                    for r in AppState.fs-rows: VerticalLayout {
+                        spacing: 3px;
+                        if r.head != "": Text {
+                            text: r.head;
+                            font-size: 12px;
+                            font-weight: 800;
+                            letter-spacing: 0.8px;
+                            color: M3.primary;
+                            // spazio sopra le sezioni dopo la prima
+                            height: self.preferred-height + (r.id == AppState.fs-rows[0].id ? 4px : 14px);
+                            vertical-alignment: bottom;
+                        }
+                        FsRow {
+                            r: r;
+                        }
+                    }
+                }
+                // riquadro fisso: cosa resta fuori dal file
+                if AppState.fs-note != "": Rectangle {
+                    border-radius: 18px;
+                    background: M3.surface-container-high;
+                    min-height: nl.preferred-height;
+                    nl := HorizontalLayout {
+                        padding: 14px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: start;
+                            Icon {
+                                width: 20px;
+                                height: 20px;
+                                source: AppState.fs-kind == 2 ? Icons.info : Icons.person;
+                                tint: M3.on-surface-variant;
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text {
+                                text: AppState.fs-note-title;
+                                font-size: 14px;
+                                font-weight: 700;
+                                color: M3.on-surface;
+                            }
+                            Text {
+                                text: AppState.fs-note;
+                                font-size: 13px;
+                                color: M3.on-surface-variant;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+                if AppState.fs-warn != "": Rectangle {
+                    border-radius: 16px;
+                    background: M3.dark ? #4A3B12 : #FFE08A;
+                    min-height: wt.preferred-height + 24px;
+                    wt := Text {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        text: AppState.fs-warn;
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: M3.dark ? #FFE08A : #3A2A00;
+                        wrap: word-wrap;
+                    }
+                }
+                if AppState.fs-consent != "": HorizontalLayout {
+                    padding-top: 4px;
+                    spacing: 12px;
+                    VerticalLayout {
+                        alignment: center;
+                        CheckBox {
+                            checked: AppState.fs-consent-on;
+                            toggled(v) => {
+                                AppState.fs-set-consent(v);
+                            }
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: AppState.fs-consent;
+                        font-size: 14px;
+                        color: M3.on-surface;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                        TouchArea {
+                            clicked => {
+                                AppState.fs-set-consent(!AppState.fs-consent-on);
+                            }
+                        }
+                    }
+                }
+                if AppState.fs-ok != "": Rectangle {
+                    border-radius: 16px;
+                    background: M3.success-container;
+                    min-height: okt.preferred-height + 20px;
+                    okt := Text {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        text: "✓ " + AppState.fs-ok;
+                        font-size: 14px;
+                        color: M3.on-success-container;
+                        wrap: word-wrap;
+                    }
+                }
+                HorizontalLayout {
+                    padding-top: 8px;
+                    spacing: 8px;
+                    M3Button {
+                        horizontal-stretch: 1;
+                        text: "Annulla";
+                        kind: 1;
+                        clicked => {
+                            AppState.fs-close(false);
+                        }
+                    }
+                    M3Button {
+                        horizontal-stretch: 1;
+                        text: AppState.fs-action;
+                        has-icon: true;
+                        icon: AppState.fs-kind == 2 ? Icons.history : Icons.share;
+                        enabled: AppState.fs-can;
+                        clicked => {
+                            AppState.fs-close(true);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -115,6 +115,153 @@ pub fn build(root: &Path, label: &str) -> Result<(Vec<u8>, PackInfo), String> {
     Ok((gz.finish().map_err(|e| e.to_string())?, info))
 }
 
+/// Cosa mettere in un pacchetto esportato dall'app (foglio «Esporta il pacchetto»).
+#[derive(Debug, Clone)]
+pub struct PackFilter {
+    /// gruppi di fonti delle domande da togliere (`Question::source_group`)
+    pub off_sources: Vec<String>,
+    pub books: bool,
+    pub cards: bool,
+    pub tools: bool,
+}
+
+impl Default for PackFilter {
+    fn default() -> Self {
+        PackFilter { off_sources: Vec::new(), books: true, cards: true, tools: true }
+    }
+}
+
+/// File del pacchetto filtrato, già pronti (senza comprimere): domande delle sole fonti scelte,
+/// libri, flashcard e strumenti a scelta. Senza libri spariscono anche `content/books.json` e i
+/// rimandi `ref` (restano solo le figure dei libri usate da domande e flashcard); le prove
+/// ufficiali del syllabus rimaste senza domande vengono tolte.
+pub fn filtered_files(root: &Path, f: &PackFilter) -> Result<BTreeMap<String, String>, String> {
+    use serde_json::Value;
+    let mut paths = Vec::new();
+    walk(&root.join("content"), root, &mut paths);
+    walk(&root.join("books"), root, &mut paths);
+    paths.sort();
+    let mut files = BTreeMap::new();
+    let mut ids: Vec<String> = Vec::new();
+    let mut figures: std::collections::BTreeSet<String> = Default::default();
+    let mut book_files: Vec<String> = Vec::new();
+    let strip_ref = |v: &mut Value| {
+        if let Some(o) = v.as_object_mut() {
+            o.remove("ref");
+        }
+    };
+    for p in paths {
+        if p.starts_with("books/") {
+            book_files.push(p);
+            continue;
+        }
+        if (p.starts_with("content/flashcards/") && !f.cards)
+            || (p.starts_with("content/tools/") && !f.tools)
+            || (p == "content/books.json" && !f.books)
+        {
+            continue;
+        }
+        let text = vfs::read_to_string(&root.join(&p)).map_err(|e| format!("{p}: {e}"))?;
+        let is_q = p.starts_with("content/questions/");
+        let is_c = p.starts_with("content/flashcards/");
+        if !(is_q || is_c) {
+            files.insert(p, text);
+            continue;
+        }
+        let mut v: Value = match serde_json::from_str(&text) {
+            Ok(v) => v,
+            // un file illeggibile resta com'è: lo segnala chi lo importa
+            Err(_) => {
+                files.insert(p, text);
+                continue;
+            }
+        };
+        let key = if is_q { "questions" } else { "cards" };
+        let Some(list) = v.get_mut(key).and_then(|x| x.as_array_mut()) else {
+            files.insert(p, text);
+            continue;
+        };
+        if is_q && !f.off_sources.is_empty() {
+            list.retain(|q| {
+                serde_json::from_value::<crate::model::Question>(q.clone())
+                    .map(|q| !f.off_sources.contains(&q.source_group()))
+                    .unwrap_or(true)
+            });
+        }
+        for item in list.iter_mut() {
+            if let Some(id) = item.get("id").and_then(|x| x.as_str()) {
+                if is_q {
+                    ids.push(id.to_string());
+                }
+            }
+            for k in ["figure", "back_figure"] {
+                if let Some(fig) = item.get(k).and_then(|x| x.as_str()) {
+                    figures.insert(fig.to_string());
+                }
+            }
+            if !f.books {
+                strip_ref(item);
+            }
+        }
+        if list.is_empty() {
+            continue;
+        }
+        files.insert(p, serde_json::to_string_pretty(&v).map_err(|e| e.to_string())? + "\n");
+    }
+    for p in book_files {
+        if f.books || figures.contains(&p) {
+            let t = vfs::read_to_string(&root.join(&p)).map_err(|e| format!("{p}: {e}"))?;
+            files.insert(p, t);
+        }
+    }
+    // prove ufficiali senza più domande (`<materia>-<tag>-…`)
+    if let Some(t) = files.get_mut("content/syllabus.json") {
+        if let Ok(mut syl) = serde_json::from_str::<Value>(t) {
+            if let Some(off) = syl.get_mut("official").and_then(|x| x.as_array_mut()) {
+                let before = off.len();
+                off.retain(|o| {
+                    let tag = o.get("tag").and_then(|x| x.as_str()).unwrap_or("");
+                    let mid = format!("-{tag}-");
+                    ids.iter().any(|id| id.contains(&mid))
+                });
+                if off.len() != before {
+                    *t = serde_json::to_string_pretty(&syl).map_err(|e| e.to_string())? + "\n";
+                }
+            }
+        }
+    }
+    Ok(files)
+}
+
+/// Pacchetto filtrato (vedi [`filtered_files`]), compresso al livello dato (0–9).
+pub fn build_filtered(root: &Path, label: &str, f: &PackFilter, level: u32) -> Result<(Vec<u8>, PackInfo), String> {
+    let files = filtered_files(root, f)?;
+    let pack = Pack {
+        format: FORMAT.into(),
+        version: 1,
+        created: chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        label: label.into(),
+        files,
+    };
+    let info = check(&pack)?;
+    let json = serde_json::to_vec(&pack).map_err(|e| e.to_string())?;
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::new(level.min(9)));
+    gz.write_all(&json).map_err(|e| e.to_string())?;
+    Ok((gz.finish().map_err(|e| e.to_string())?, info))
+}
+
+/// Pacchetto non compresso con i file dati (per il ripristino da backup: passa da [`import`]).
+pub(crate) fn raw(label: &str, files: BTreeMap<String, String>) -> Vec<u8> {
+    let pack = Pack {
+        format: FORMAT.into(),
+        version: 1,
+        created: chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        label: label.into(),
+        files,
+    };
+    serde_json::to_vec(&pack).unwrap_or_default()
+}
+
 const MAX_PACK_JSON: usize = 128 << 20;
 pub const MAX_PACK_FILES: usize = 4_096;
 
@@ -280,5 +427,89 @@ mod tests {
         assert!(inspect(b"{\"format\":\"altro\",\"version\":1,\"files\":{}}").is_err());
         assert!(!exam_of(&gz).unwrap().0.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn tmp(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("prep-packf-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    /// un esame piccolo con due fonti, una prova ufficiale, libro con figura, flashcard, strumento
+    fn sample(dir: &Path) {
+        let w = |p: &str, t: &str| {
+            let f = dir.join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, t).unwrap();
+        };
+        w(
+            "content/syllabus.json",
+            r#"{"schema":1,"id":"t","title":"T","official":[{"tag":"e25","label":"Prova"}],
+            "subjects":[{"id":"bio","name":"Bio","units":[{"id":"bio-u1","n":1,"name":"U","cfu":1.0,"topics":[{"id":"bio-u1-t1","name":"T"}]}]}]}"#,
+        );
+        w(
+            "content/questions/a.json",
+            r#"{"schema":1,"questions":[
+            {"id":"bio-ed-1","type":"fill","text":"x","answers":["a"],"topic":"bio-u1-t1","explanation":"e","source":"EdiSES 1",
+             "ref":{"book":"bk","file":"01.md","section":"1"},"figure":"books/bio/bk/fig1.svg"},
+            {"id":"bio-tb-1","type":"fill","text":"y","answers":["b"],"topic":"bio-u1-t1","explanation":"e","source":"Testbusters 2"}]}"#,
+        );
+        w(
+            "content/questions/off.json",
+            r#"{"schema":1,"questions":[
+            {"id":"bio-e25-01","type":"fill","text":"z","answers":["c"],"topic":"bio-u1-t1","explanation":"e","source":"esame 2025"}]}"#,
+        );
+        w(
+            "content/flashcards/c.json",
+            r#"{"schema":1,"cards":[{"id":"c1","topic":"bio-u1-t1","front":"f","back":"b"}]}"#,
+        );
+        w("content/tools/t.json", r#"{"id":"t","title":"T","kind":"list","sections":[]}"#);
+        w("content/books.json", r#"{"schema":1,"books":[]}"#);
+        w("books/bio/bk/01.md", "# 1 Capitolo\n<!-- p. 1 -->\ntesto");
+        w("books/bio/bk/fig1.svg", "<svg/>");
+        w("books/bio/bk/fig2.svg", "<svg/>");
+    }
+
+    #[test]
+    fn filtered_everything_equals_full() {
+        let d = tmp("all");
+        sample(&d);
+        let f = filtered_files(&d, &PackFilter::default()).unwrap();
+        assert_eq!(f.len(), 9);
+        let (_, a) = build(&d, "x").unwrap();
+        let (_, b) = build_filtered(&d, "x", &PackFilter::default(), 1).unwrap();
+        assert_eq!((a.questions, a.flashcards, a.files), (b.questions, b.flashcards, b.files));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn filtered_sources_and_parts() {
+        let d = tmp("some");
+        sample(&d);
+        let flt = PackFilter {
+            off_sources: vec!["Prove d'esame".into(), "Testbusters".into()],
+            books: false,
+            cards: false,
+            tools: false,
+        };
+        let (gz, info) = build_filtered(&d, "x", &flt, 6).unwrap();
+        assert_eq!((info.questions, info.flashcards), (1, 0));
+        let pack = parse(&gz).unwrap();
+        let keys: Vec<&str> = pack.files.keys().map(|k| k.as_str()).collect();
+        // la figura usata resta, il resto del libro no; niente books.json, flashcard, strumenti, prova
+        assert_eq!(keys, vec!["books/bio/bk/fig1.svg", "content/questions/a.json", "content/syllabus.json"]);
+        let q = &pack.files["content/questions/a.json"];
+        assert!(!q.contains("\"ref\"") && q.contains("bio-ed-1") && !q.contains("bio-tb-1"));
+        assert!(!pack.files["content/syllabus.json"].contains("e25"), "prova ufficiale senza domande tolta");
+        // importabile e coerente
+        let st = Store::open(tmp("imp")).unwrap();
+        let got = import(&st, &gz).unwrap();
+        assert_eq!(got.questions, 1);
+        // senza nessuna domanda: errore chiaro
+        let none =
+            PackFilter { off_sources: vec!["EdiSES".into(), "Testbusters".into(), "Prove d'esame".into()], ..flt };
+        assert!(build_filtered(&d, "x", &none, 1).unwrap_err().contains("senza domande"));
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&st.root);
     }
 }

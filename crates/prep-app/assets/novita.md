@@ -3,6 +3,12 @@
 Le novità più recenti in alto. Ogni punto compare una volta sola, alla prima apertura dopo
 l'aggiornamento che lo porta.
 
+## 8 dicembre 2026
+
+- Esporta il pacchetto: si apre un foglio dove scegli cosa mettere nel file (fonti delle domande, libri, flashcard, strumenti). I tuoi progressi non entrano mai; per esportare confermi di avere il diritto di condividere il materiale.
+- Impostazioni › App › Backup e ripristino: un file con quello che scegli (contenuti, progressi, preferenze, e a parte profilo e gruppi, che contengono chiavi) per ripartire dopo una disinstallazione o su un altro dispositivo, anche senza sincronizzazione. Il ripristino non cancella niente: i progressi si aggiungono a quelli presenti; il token di GitHub non entra mai nel file.
+- Android: annullando il salvataggio di un file, la copia temporanea viene cancellata.
+
 ## 6 dicembre 2026
 
 - Completamenti: se la correzione ti dà torto ma la tua risposta era giusta (un sinonimo, «test cross» per «incrocio»), tocca «La mia risposta era giusta» sotto la risposta o «Era giusta» nei risultati. Conta giusta subito, anche nelle sessioni già salvate, viene accettata d'ora in poi su tutti i tuoi dispositivi e arriva alla revisione per aggiungerla al pacchetto; se viene respinta torna sbagliata.

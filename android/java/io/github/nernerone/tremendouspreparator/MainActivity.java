@@ -139,15 +139,24 @@ public class MainActivity extends NativeActivity {
         String[] parts = arg.split("\n", 2);
         if (parts.length < 2) return;
         runOnUiThread(() -> {
+            // un salvataggio precedente rimasto a metà: il suo file temporaneo non serve più
+            if (pendingSave != null && !pendingSave.equals(parts[0])) new File(pendingSave).delete();
             pendingSave = parts[0];
+            String name = parts[1].toLowerCase(java.util.Locale.ROOT);
+            String mime = name.endsWith(".gz") ? "application/gzip"
+                    : name.endsWith(".json") ? "application/json"
+                    : name.endsWith(".pdf") ? "application/pdf"
+                    : "application/octet-stream";
             Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
             i.addCategory(Intent.CATEGORY_OPENABLE);
-            i.setType("application/gzip");
+            i.setType(mime);
             i.putExtra(Intent.EXTRA_TITLE, parts[1]);
             try {
                 startActivityForResult(i, SAVE_FILE);
             } catch (Exception e) {
+                new File(pendingSave).delete();
                 pendingSave = null;
+                android.widget.Toast.makeText(this, "Nessuna app per salvare i file", android.widget.Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -232,6 +241,13 @@ public class MainActivity extends NativeActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == SAVE_FILE && pendingSave != null
+                && (resultCode != RESULT_OK || data == null || data.getData() == null)) {
+            // salvataggio annullato: il file temporaneo (un backup può contenere chiavi) si cancella
+            new File(pendingSave).delete();
+            pendingSave = null;
+            return;
+        }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         if (requestCode == PICK_PACK) {
             receive(data.getData());
@@ -523,12 +539,12 @@ public class MainActivity extends NativeActivity {
     private void copyOut(String path, Uri uri) {
         new Thread(() -> {
             try (InputStream in = new java.io.FileInputStream(path);
-                 OutputStream out = getContentResolver().openOutputStream(uri)) {
-                if (out == null) return;
+                 OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                if (out == null) throw new java.io.IOException("destinazione non scrivibile");
                 byte[] buf = new byte[1 << 16];
                 int n;
                 while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                runOnUiThread(() -> android.widget.Toast.makeText(this, "Pacchetto salvato", android.widget.Toast.LENGTH_SHORT).show());
+                runOnUiThread(() -> android.widget.Toast.makeText(this, "File salvato", android.widget.Toast.LENGTH_SHORT).show());
             } catch (Exception e) {
                 runOnUiThread(() -> android.widget.Toast.makeText(this, "Salvataggio non riuscito", android.widget.Toast.LENGTH_SHORT).show());
             }

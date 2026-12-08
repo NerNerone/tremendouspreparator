@@ -798,6 +798,43 @@ export component SettingsPage inherits Page {
             }
 
             if grp == 4: GroupLabel {
+                text: "Backup e ripristino";
+            }
+            if grp == 4: GItem {
+                ItemText {
+                    text: "Per quando disinstalli l'app, cambi telefono o non puoi sincronizzare: un file con i dati che scegli (contenuti, progressi, preferenze, profilo) da cui ripartire.";
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    M3Button {
+                        text: "Crea un backup";
+                        has-icon: true;
+                        icon: Icons.share;
+                        clicked => {
+                            AppState.backup-create();
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    M3Button {
+                        text: "Ripristina da un backup";
+                        kind: 1;
+                        has-icon: true;
+                        icon: Icons.history;
+                        enabled: !AppState.pack-busy && !AppState.syncing;
+                        clicked => {
+                            AppState.backup-restore();
+                        }
+                    }
+                }
+                ItemText {
+                    text: AppState.on-android ? "Scegli tu dove salvarlo (Download, Drive…). Il ripristino non cancella niente: i progressi si aggiungono a quelli presenti." : "Il file va nella cartella Download. Il ripristino non cancella niente: i progressi si aggiungono a quelli presenti.";
+                    font-size: 12px;
+                }
+            }
+
+            if grp == 4: GroupLabel {
                 text: "GitHub e aggiornamenti";
             }
             if grp == 4: VerticalLayout {

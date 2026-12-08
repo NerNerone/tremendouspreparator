@@ -2,6 +2,7 @@
 //! studio di gruppo (nessuna dipendenza dall'interfaccia).
 
 pub mod answer;
+pub mod backup;
 pub mod content;
 pub mod contents;
 pub mod contest;

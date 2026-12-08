@@ -306,7 +306,7 @@ impl Ctrl {
 }
 
 /// 4959 → «4.959».
-fn it_num(n: usize) -> String {
+pub(super) fn it_num(n: usize) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {

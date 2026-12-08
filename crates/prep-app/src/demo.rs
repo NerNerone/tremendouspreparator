@@ -119,6 +119,21 @@ pub fn maybe_run(ui: &AppWindow) {
                 "rdgoto" => st.invoke_reader_goto(arg.parse().unwrap_or(0)),
                 "rdtoc" => st.set_rd_toc_visible(arg == "1"),
                 "contentsexport" => st.invoke_contents_export(),
+                // foglio dei file: backup (apre), fstoggle:id, fschip:i, fsconsent, fsgo, fscancel,
+                // restorefile:percorso (come se fosse scelto con il selettore)
+                "backup" => st.invoke_backup_create(),
+                "fstoggle" => st.invoke_fs_toggle(arg.into()),
+                "fschip" => st.invoke_fs_set_chip(arg.parse().unwrap_or(0)),
+                "fsconsent" => st.invoke_fs_set_consent(true),
+                "fsgo" => st.invoke_fs_close(true),
+                "fscancel" => st.invoke_fs_close(false),
+                "restorefile" => {
+                    if let (Ok(bytes), Some(dir)) = (std::fs::read(arg), std::env::var_os("PREP_DATA")) {
+                        let dst = std::path::Path::new(&dir).join("import").join("pack-1.json.gz");
+                        let _ = std::fs::create_dir_all(dst.parent().unwrap_or(std::path::Path::new(".")));
+                        let _ = std::fs::write(dst, bytes);
+                    }
+                }
                 "contentsrm" => st.invoke_contents_remove(arg.into()),
                 "addfile" => {
                     if let (Ok(bytes), Some(dir)) = (std::fs::read(arg), std::env::var_os("PREP_DATA")) {

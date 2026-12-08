@@ -262,6 +262,19 @@ export struct SimSrcVM {
     aside: bool,
 }
 
+// una riga del foglio dei file (esporta, backup, ripristino); `head` = titolo della sezione
+// sopra la riga (solo sulla prima di ogni sezione)
+export struct FsRowVM {
+    id: string,
+    head: string,
+    name: string,
+    sub: string,
+    badge: string,
+    on: bool,
+    first: bool,
+    last: bool,
+}
+
 export struct ExamVM {
     id: string,
     name: string,
@@ -1252,6 +1265,29 @@ export global AppState {
     callback sim-src-set-preset(int);
     callback sim-src-set-unseen(bool);
     callback sim-src-set-fill(bool);
+    // foglio dei file: «Esporta il pacchetto», «Crea un backup», «Ripristina dal backup»
+    in-out property <bool> fs-open;
+    // 0 esporta, 1 backup, 2 ripristino
+    in property <int> fs-kind;
+    in property <string> fs-title;
+    in property <string> fs-sub;
+    in property <[string]> fs-chips;
+    in property <int> fs-chip: -1;
+    in property <[FsRowVM]> fs-rows;
+    in property <string> fs-note-title;
+    in property <string> fs-note;
+    in property <string> fs-warn;
+    in property <string> fs-consent;
+    in property <bool> fs-consent-on;
+    in property <string> fs-ok;
+    in property <string> fs-action;
+    in property <bool> fs-can;
+    callback fs-close(bool);
+    callback fs-toggle(string);
+    callback fs-set-chip(int);
+    callback fs-set-consent(bool);
+    callback backup-create();
+    callback backup-restore();
     callback start-review(string);
     callback qz-toggle(string, string);
     callback qz-set-n(int);

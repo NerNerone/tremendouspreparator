@@ -234,18 +234,9 @@ impl Ctrl {
         }
     }
 
-    /// «Esporta pacchetto»: tutti i contenuti dell'esame in un file .json.gz.
+    /// «Esporta il pacchetto»: il foglio con fonti e parti a scelta (vedi `filesheet`).
     pub(super) fn contents_export(&mut self) {
-        let label = format!("esportato il {}", chrono::Local::now().format("%d/%m/%Y"));
-        let bytes = match contents::export(&self.store, &label) {
-            Ok(b) => b,
-            Err(e) => {
-                self.toast(format!("Esportazione non riuscita: {e}"));
-                return;
-            }
-        };
-        let name = format!("{}.json.gz", prep_core::exams::slug(&self.exams.active));
-        self.deliver_file(&name, &bytes);
+        self.export_sheet_open();
     }
 
     /// Un file da condividere: su Android si sceglie dove salvarlo, sul web si scarica, sul

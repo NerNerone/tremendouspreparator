@@ -39,6 +39,7 @@ mod creator;
 mod devices;
 mod exams;
 mod feedback;
+mod filesheet;
 mod focus;
 mod github;
 mod goals;
@@ -405,6 +406,9 @@ pub struct Ctrl {
     session_return: Option<i32>,
     /// foglio «Fonti della simulazione»: bozza e materia (vuota = tutte)
     sim_src_draft: Option<simsrc::SimSrcDraft>,
+    /// foglio dei file aperto (esporta, backup, ripristino) e generazione del calcolo della dimensione
+    fsheet: Option<filesheet::FileSheet>,
+    fs_gen: u64,
     sim_src_sid: String,
     /// stato della sessione dell'altro proprio dispositivo già mandato al blocco nativo (-1 = nessuno)
     focus_twin_session: i32,
@@ -1284,6 +1288,11 @@ fn device_name() -> String {
 
 pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     crate::crash::install(&data_dir);
+    // Android: file lasciati in export/ da un salvataggio interrotto (un backup può contenere chiavi)
+    #[cfg(target_os = "android")]
+    for f in vfs::list_dir(&data_dir.join("export")) {
+        let _ = vfs::remove_file(&f);
+    }
     // computer: un blocco di concentrazione non ancora scaduto (app chiusa a forza, riavvio) riprende
     #[cfg(target_os = "linux")]
     crate::deskfocus::init(&data_dir);
@@ -1365,6 +1374,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         crews: BTreeMap::new(),
         session_return: None,
         sim_src_draft: None,
+        fsheet: None,
+        fs_gen: 0,
         sim_src_sid: String::new(),
         focus_twin_session: -1,
         focus_orphan_since: 0,
@@ -1629,6 +1640,12 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_start_sim(|sid, timed| with_ctrl(|c| c.start_sim(&sid, timed)));
     st.on_sim_src_show(|sid| with_ctrl(|c| c.sim_src_show(&sid)));
     st.on_sim_src_close(|apply| with_ctrl(|c| c.sim_src_close(apply)));
+    st.on_fs_close(|go| with_ctrl(|c| c.fs_close(go)));
+    st.on_fs_toggle(|id| with_ctrl(|c| c.fs_toggle(&id)));
+    st.on_fs_set_chip(|i| with_ctrl(|c| c.fs_chip(i)));
+    st.on_fs_set_consent(|v| with_ctrl(|c| c.fs_consent(v)));
+    st.on_backup_create(|| with_ctrl(|c| c.backup_sheet_open()));
+    st.on_backup_restore(|| with_ctrl(|c| c.restore_pick()));
     st.on_sim_src_toggle(|g| with_ctrl(|c| c.sim_src_toggle(&g)));
     st.on_sim_src_set_preset(|p| with_ctrl(|c| c.sim_src_preset(p)));
     st.on_sim_src_set_unseen(|v| with_ctrl(|c| c.sim_src_flags(Some(v), None)));

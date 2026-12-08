@@ -13,6 +13,7 @@ import { CropDialog } from "crop.slint";
 import { FocusPill } from "focuspill.slint";
 import { FocusDock, FocusDockSheet } from "focusdock.slint";
 import { StudyChoiceSheet } from "choice.slint";
+import { FileSheet } from "filesheet.slint";
 import { HomePage, StudyPage, UnitPage, QuizPage, ResultsPage, CardsPage, DecksPage, QuizHubPage, SettingsPage, ReaderPage, FeedbackPage, GoalsPage, ToolPage, GroupPage, ContentsPage, PdfToolsPage, CreatorPage, SimLogPage, TuPage, BesideMaterial, FocusSheet } from "pages.slint";
 
 export { AppState, M3, FocusPill }
@@ -595,6 +596,9 @@ export component AppWindow inherits Window {
     if AppState.crop-visible: CropDialog { }
 
     // novità dopo un aggiornamento
+    // esporta il pacchetto, crea un backup, ripristina dal backup
+    if AppState.fs-open: FileSheet { }
+
     // pacchetto importato: salvarlo in un ramo nuovo del repository dei progressi?
     if AppState.offer-branch: Rectangle {
         background: M3.scrim;
