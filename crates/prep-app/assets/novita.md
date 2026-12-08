@@ -5,6 +5,7 @@ l'aggiornamento che lo porta.
 
 ## 8 dicembre 2026
 
+- Menu degli esami più ordinato: le azioni dell'esame in uso (Modifica, Salva in ramo, Rimuovi) sono sempre visibili e con il nome intero; i modi per aggiungere un esame sono riquadri uguali con una riga di spiegazione, e «Nuovo ramo» ha la sua riga.
 - Gruppi: chi entra o viene riaccettato vede subito tutti i membri, anche chi ha chiuso l'app da poco (prima vedeva solo l'amministratore e chi era collegato); chi torna dopo una riammissione rivede chi è rientrato.
 - Squadra: l'icona condividi apre il foglio «Invita» con il codice del gruppo bene in vista, a blocchi da dettare o copiare con un tocco; il link resta a un pulsante. Si apre anche appena crei un gruppo.
 - Concentrazione su Android: «Ai box le altre app sono libere» ora vale sempre, anche quando il pit stop parte mentre l'app non è davanti (o dalla sessione su un altro tuo dispositivo); l'avviso rimasto aperto si chiude appena sei ai box.

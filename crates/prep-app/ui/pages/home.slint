@@ -102,38 +102,95 @@ component MiniStat inherits Rectangle {
 }
 
 // pulsante del menu degli esami: contorno, simbolo e testo
-component MenuChip inherits Rectangle {
+// azione sull'esame in uso: icona sopra, etichetta intera, tutte larghe uguali
+component ExamAction inherits Rectangle {
     in property <image> icon;
     in property <string> text;
+    in property <color> fg: M3.on-primary-container;
     callback clicked;
-    height: 40px;
-    width: mc.preferred-width;
-    border-radius: 12px;
-    border-width: 1px;
-    border-color: M3.outline;
-    background: mta.pressed ? M3.on-surface.with-alpha(0.08) : transparent;
-    mc := HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 14px;
-        spacing: 8px;
-        VerticalLayout {
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    min-width: 0px;
+    height: 58px;
+    border-radius: 14px;
+    background: ea.pressed ? root.fg.with-alpha(0.18) : root.fg.with-alpha(0.09);
+    VerticalLayout {
+        alignment: center;
+        spacing: 3px;
+        HorizontalLayout {
             alignment: center;
             Icon {
-                width: 18px;
-                height: 18px;
+                width: 20px;
+                height: 20px;
                 source: root.icon;
-                tint: M3.on-surface;
+                tint: root.fg;
             }
         }
         Text {
             text: root.text;
-            font-size: 14px;
+            font-size: 12px;
             font-weight: 600;
-            color: M3.on-surface;
-            vertical-alignment: center;
+            color: root.fg;
+            horizontal-alignment: center;
+            overflow: elide;
         }
     }
-    mta := TouchArea {
+    ea := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// modo di aggiungere un esame: riquadro con icona, titolo e una riga di spiegazione
+component AddTile inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> sub;
+    callback clicked;
+    horizontal-stretch: 1;
+    // larghi uguali in riga, qualunque sia il testo
+    preferred-width: 0px;
+    min-width: 0px;
+    min-height: at.preferred-height;
+    border-radius: 18px;
+    background: ata.pressed ? M3.surface-container-highest : M3.surface-container-high;
+    at := VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 12px;
+                background: M3.secondary-container;
+                Icon {
+                    width: 20px;
+                    height: 20px;
+                    source: root.icon;
+                    tint: M3.on-secondary-container;
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: 1px;
+            Text {
+                text: root.title;
+                font-size: 14px;
+                font-weight: 600;
+                color: M3.on-surface;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.sub;
+                font-size: 12px;
+                color: M3.on-surface-variant;
+                wrap: word-wrap;
+            }
+        }
+    }
+    ata := TouchArea {
         clicked => {
             root.clicked();
         }
@@ -977,45 +1034,57 @@ export component HomePage inherits Page {
                                 tint: M3.primary;
                                 size: 22px;
                             }
-                            IconButton {
+                            if e.active: Rectangle {
+                                width: 8px;
+                            }
+                            // gli altri esami: Rimuovi dai tre puntini
+                            if !e.active: IconButton {
                                 icon: Icons.more-vert;
-                                tint: e.active ? M3.on-primary-container : M3.on-surface-variant;
+                                tint: M3.on-surface-variant;
                                 clicked => {
                                     root.exam-more = root.exam-more == e.id ? "" : e.id;
                                     root.branch-mode = 0;
                                 }
                             }
                         }
-                        // azioni sull'esame toccato con i tre puntini
-                        if root.exam-more == e.id: HorizontalLayout {
-                            padding-left: 66px;
+                        // esame in uso: azioni sempre visibili, larghe uguali, etichette intere
+                        if e.active: HorizontalLayout {
+                            padding-left: 10px;
                             padding-right: 10px;
                             padding-bottom: 10px;
-                            spacing: 6px;
-                            alignment: start;
-                            if e.active: M3Button {
-                                text: "Modifica";
-                                kind: 1;
-                                small: true;
-                                has-icon: true;
+                            spacing: 8px;
+                            ExamAction {
                                 icon: Icons.edit;
+                                text: "Modifica";
                                 clicked => {
                                     AppState.exam-menu = false;
                                     root.exam-more = "";
                                     AppState.open-creator(false);
                                 }
                             }
-                            if e.active && AppState.sync-configured: M3Button {
-                                text: "Salva in un ramo";
-                                kind: 1;
-                                small: true;
-                                has-icon: true;
+                            if AppState.sync-configured: ExamAction {
                                 icon: Icons.branch;
+                                text: "Salva in ramo";
                                 clicked => {
                                     root.exam-more = "";
-                                    root.branch-mode = 2;
+                                    root.branch-mode = root.branch-mode == 2 ? 0 : 2;
                                 }
                             }
+                            ExamAction {
+                                icon: Icons.remove;
+                                text: "Rimuovi";
+                                fg: M3.error;
+                                clicked => {
+                                    root.exam-more = "";
+                                    AppState.remove-exam(e.id);
+                                }
+                            }
+                        }
+                        if !e.active && root.exam-more == e.id: HorizontalLayout {
+                            padding-left: 66px;
+                            padding-right: 10px;
+                            padding-bottom: 10px;
+                            alignment: start;
                             M3Button {
                                 text: "Rimuovi";
                                 kind: 3;
@@ -1028,84 +1097,111 @@ export component HomePage inherits Page {
                         }
                     }
                 }
-                Rectangle {
-                    height: 13px;
-                    Rectangle {
-                        x: 12px;
-                        y: 6px;
-                        width: parent.width - 24px;
-                        height: 1px;
-                        background: M3.outline-variant;
-                    }
-                }
                 Text {
-                    text: "Aggiungi un esame";
-                    font-size: 13px;
+                    text: "AGGIUNGI UN ESAME";
+                    font-size: 12px;
                     font-weight: 700;
-                    color: M3.on-surface;
+                    letter-spacing: 0.6px;
+                    color: M3.primary;
                     x: 12px;
-                    height: 28px;
-                    vertical-alignment: center;
+                    height: 36px;
+                    vertical-alignment: bottom;
+                }
+                Rectangle {
+                    height: 4px;
                 }
                 HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
                     spacing: 8px;
-                    alignment: start;
-                    MenuChip {
+                    AddTile {
                         icon: Icons.add;
-                        text: AppState.pack-busy ? "Importazione…" : "Importa un pacchetto";
+                        title: AppState.pack-busy ? "Importazione…" : "Importa";
+                        sub: "un file di pacchetto";
                         clicked => {
                             AppState.exam-menu = false;
                             AppState.import-pack();
                         }
                     }
-                }
-                HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    padding-top: 5px;
-                    spacing: 8px;
-                    alignment: start;
-                    MenuChip {
+                    AddTile {
                         icon: Icons.share;
-                        text: "Ricevi con un codice";
+                        title: "Ricevi";
+                        sub: "con un codice";
                         clicked => {
                             AppState.exam-menu = false;
                             AppState.open-setting(3);
                         }
                     }
-                    MenuChip {
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    padding-top: 5px;
+                    AddTile {
                         icon: Icons.smart-toy;
-                        text: "Crea con l'AI";
+                        title: "Crea con l'AI";
+                        sub: "da libri e appunti";
                         clicked => {
                             AppState.exam-menu = false;
                             AppState.open-creator(true);
                         }
                     }
-                }
-                // con GitHub collegato: un ramo del repository (esistente o nuovo dal modello)
-                if AppState.sync-configured: HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    padding-top: 5px;
-                    spacing: 8px;
-                    alignment: start;
-                    MenuChip {
+                    // con GitHub collegato: un ramo del repository già esistente
+                    if AppState.sync-configured: AddTile {
                         icon: Icons.sync;
-                        text: "Da un ramo";
+                        title: "Da un ramo";
+                        sub: "del tuo repository";
                         clicked => {
                             AppState.exam-menu = false;
                             AppState.open-setting(7);
                             AppState.gh-load-branches();
                         }
                     }
-                    MenuChip {
-                        icon: Icons.branch;
-                        text: "Nuovo ramo";
-                        clicked => {
-                            root.exam-more = "";
-                            root.branch-mode = root.branch-mode == 1 ? 0 : 1;
+                }
+                // … o un ramo nuovo dal modello
+                if AppState.sync-configured: Rectangle {
+                    height: 54px;
+                    Rectangle {
+                        y: 8px;
+                        height: 46px;
+                        border-radius: 16px;
+                        border-width: 1px;
+                        border-color: root.branch-mode == 1 ? M3.primary : M3.outline-variant;
+                        background: nb-ta.pressed ? M3.on-surface.with-alpha(0.08) : transparent;
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 12px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                alignment: center;
+                                Icon {
+                                    width: 18px;
+                                    height: 18px;
+                                    source: Icons.branch;
+                                    tint: M3.on-surface-variant;
+                                }
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: "Nuovo ramo per un altro esame";
+                                font-size: 14px;
+                                color: M3.on-surface;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Icon {
+                                    width: 16px;
+                                    height: 16px;
+                                    source: Icons.chevron;
+                                    tint: M3.on-surface-variant;
+                                    rotation-angle: root.branch-mode == 1 ? 90deg : 0deg;
+                                }
+                            }
+                        }
+                        nb-ta := TouchArea {
+                            clicked => {
+                                root.exam-more = "";
+                                root.branch-mode = root.branch-mode == 1 ? 0 : 1;
+                            }
                         }
                     }
                 }
