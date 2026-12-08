@@ -204,3 +204,30 @@ obiettivi di oggi.
 
 I capitoli sono file markdown in `books/`. Segnaposto di pagina del libro originale: `<!-- p. 245 -->` (li genera
 `tools/pdf2md.py`). Il lettore divide i capitoli in sezioni ai titoli `#`, `##`, `###`.
+
+## Backup dell'app — `tremendous-preparator-backup-AAAAMMGG.json.gz` (scritto dall'app)
+
+Creato da Impostazioni › App › Backup e ripristino, con le parti scelte; si ripristina dallo stesso
+punto o aprendo il file con l'app. JSON compresso con gzip:
+
+```json
+{ "format": "tremendous-preparator-backup", "version": 1, "created": "2026-12-08T10:00:00Z",
+  "app_version": "…",
+  "exams": [ { "id": "semestre-aperto", "name": "…",
+               "contents": { "content/syllabus.json": "…", "books/…": "…" },
+               "progress": { "progress/sessions/2026-12/….json": "…" } } ],
+  "settings": { "username": "…", "theme_mode": 0, "…": "…" },
+  "identity": { "user_id": "…", "p2p_room_key": "…", "owner": "…", "repo": "…" },
+  "groups": { "active": "…", "groups": [ … ] },
+  "history": { "days": { "2026-12-01": 3600 }, "pts": { … }, "pits": { … }, "what": { … } } }
+```
+
+- `contents`: solo i percorsi di un pacchetto contenuti; al ripristino passano dall'importazione
+  dei pacchetti e **sostituiscono** i contenuti di quell'esame.
+- `progress`: solo `progress/**.json`; al ripristino si aggiungono i file che mancano, mai
+  sovrascritti (un secondo ripristino non cambia nulla).
+- `settings`: un elenco fisso di preferenze; `identity`, `groups`, `history`: parte separata
+  («Profilo, gruppi e storico»), spenta di base perché contiene chiavi. Il token di GitHub e l'id del
+  dispositivo non entrano mai; se il backup porta un altro server GitHub, il token di qui si toglie.
+  Della concentrazione si ripristina solo lo storico, mai un blocco in corso.
+
