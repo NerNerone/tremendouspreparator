@@ -952,11 +952,8 @@ impl Ctrl {
                 self.group_joined_closed();
                 self.refresh_group();
             }
-            Reaction::AskKey => {
-                // chiave cambiata mentre si era via: la si chiede di nuovo
-                self.join_req_sent = 0;
-                self.group_request_key(now);
-            }
+            // chiave cambiata mentre si era via: la si chiede di nuovo (al più una volta al minuto)
+            Reaction::AskKey => self.group_request_key(now),
         }
     }
 
@@ -2232,11 +2229,18 @@ impl Ctrl {
             if waiting {
                 let since = g.map(|g| g.joined_at).unwrap_or(0);
                 let mins = ((Self::now_secs() - since).max(0) / 60) as i32;
-                st.set_grp_waiting_sub(ss(match mins {
+                let wait = match mins {
                     0 => "In attesa da meno di un minuto".to_string(),
                     1 => "In attesa da 1 minuto".to_string(),
                     m if m < 120 => format!("In attesa da {m} minuti"),
                     m => format!("In attesa da {} ore", m / 60),
+                };
+                // chi era stato tolto e ha chiesto di rientrare
+                let was_removed = g.is_some_and(|g| g.removed.contains(&me_id));
+                st.set_grp_waiting_sub(ss(if was_removed {
+                    format!("{wait} · l'amministratore ti aveva tolto, deve riaccettarti")
+                } else {
+                    wait
                 }));
             }
             let now = Self::now_secs();

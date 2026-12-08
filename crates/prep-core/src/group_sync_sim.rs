@@ -170,10 +170,7 @@ impl Dev {
                         self.join_sent = 0;
                         v.extend(self.on_joined(now));
                     }
-                    Reaction::AskKey => {
-                        self.join_sent = 0;
-                        v.extend(self.tick(now));
-                    }
+                    Reaction::AskKey => v.extend(self.tick(now)),
                     Reaction::Open(inner) => match inner {
                         Inner::Status { status } => {
                             let g = self.gm();
@@ -580,17 +577,121 @@ fn kick_in_open_group_allows_request() {
         net.connect(d, T0 + 1);
     }
     net.tick_all(T0 + 2);
-    let outs = net.d("da").kick("ub", T0 + 10);
-    net.send("da", outs, T0 + 10);
+    let outs = net.d("da").kick("ub", T0 + 1000);
+    net.send("da", outs, T0 + 1000);
     assert!(!net.dv("db").has(&code));
     assert!(net.dv("dc").reads(), "chi resta ha la chiave");
     let link = net.dv("da").invite();
-    net.d("db").join(&link, T0 + 20);
-    net.connect("db", T0 + 20);
+    net.d("db").join(&link, T0 + 1020);
+    net.connect("db", T0 + 1020);
     assert!(net.dv("db").has(&code));
-    let outs = net.d("da").accept("ub", T0 + 30);
-    net.send("da", outs, T0 + 30);
+    let outs = net.d("da").accept("ub", T0 + 1030);
+    net.send("da", outs, T0 + 1030);
     assert!(net.dv("db").reads());
-    net.tick_all(T0 + 40);
+    net.tick_all(T0 + 1040);
     assert!(net.dv("dc").sees("ub"));
+}
+
+/// Una consegna di chiavi già vista (stessa epoca, ora e firma) con una casella aggiunta da
+/// altri non vale: la firma copre le caselle e si verifica sempre.
+#[test]
+fn forged_box_on_known_keys_is_rejected() {
+    let (mut net, code) = closed_group();
+    let (e, at, boxes, sig) = {
+        let a = net.d("da").gm();
+        let me_pk = a.my_pk();
+        let _ = me_pk;
+        let k = a.keys_log.last().cloned();
+        match k {
+            Some(k) => (k.epoch, k.at, k.boxes, k.sig),
+            None => {
+                let l = net.dv("dc").g().keys_log.last().cloned().expect("consegna ricordata");
+                (l.epoch, l.at, l.boxes, l.sig)
+            }
+        }
+    };
+    let fake_key = crate::gate::new_group_key();
+    // chi aspetta: chiave scelta da un estraneo
+    let mut w =
+        Group { code: code.clone(), admin_pk: net.dv("da").g().admin_pk.clone(), info_epoch: e, ..Default::default() };
+    let wpk = w.my_pk();
+    let mut forged = boxes.clone();
+    forged.push(crate::gate::key_box(&code, &wpk, e, &fake_key).unwrap());
+    assert!(!w.keys_in(e, at, &forged, &sig, T0 + 50), "casella aggiunta rifiutata (in attesa)");
+    // il registro di chi l'aveva già vista non la rende valida
+    w.keys_log.push(KeysLog { epoch: e, at, boxes: boxes.clone(), sig: sig.clone() });
+    assert!(!w.keys_in(e, at, &forged, &sig, T0 + 50), "casella aggiunta rifiutata (consegna nota)");
+    // un membro rimasto indietro di un'epoca
+    let c = net.d("dc").gm();
+    let cpk = c.my_pk();
+    c.key.clear();
+    let mut forged = boxes;
+    forged.retain(|b| b.to != cpk);
+    forged.push(crate::gate::key_box(&code, &cpk, e, &fake_key).unwrap());
+    assert!(!c.keys_in(e, at, &forged, &sig, T0 + 50), "casella sostituita rifiutata");
+}
+
+/// Rientro pochi secondi dopo la rimozione, con l'orologio dell'amministratore avanti e
+/// un'altra modifica delle impostazioni nel frattempo: chi rientra resta in attesa.
+#[test]
+fn quick_rejoin_with_skewed_admin_clock() {
+    let (mut net, code) = closed_group();
+    // l'orologio dell'amministratore è 4 minuti avanti
+    let outs = net.d("da").kick("ub", T0 + 340);
+    net.send("da", outs, T0 + 100);
+    assert!(!net.dv("db").has(&code));
+    let g = net.d("da").gm();
+    g.name = "Studio serale".into();
+    g.info_at = T0 + 360;
+    g.sign_current_info();
+    let info = g.info_msg().unwrap();
+    net.send("da", vec![out(info, true)], T0 + 110);
+    let link = net.dv("da").invite();
+    net.d("db").join(&link, T0 + 105);
+    net.connect("db", T0 + 105);
+    assert!(net.dv("db").has(&code), "resta in attesa");
+    net.tick_all(T0 + 170);
+    assert!(net.dv("db").has(&code) && net.dv("db").g().needs_key());
+    let outs = net.d("da").accept("ub", T0 + 180);
+    net.send("da", outs, T0 + 180);
+    assert!(net.dv("db").reads());
+}
+
+/// Due dispositivi dello stesso utente (chiavi personali diverse) in attesa: due righe che
+/// non si scacciano a vicenda e non fanno notificare di nuovo a ogni richiesta.
+#[test]
+fn two_devices_waiting_do_not_flip() {
+    let mut net =
+        Net::new(vec![Dev::new("ua", "da", "Anna"), Dev::new("ud", "dd1", "Dario"), Dev::new("ud", "dd2", "Dario")]);
+    let (_code, outs) = net.d("da").create("Studio", T0);
+    net.send("da", outs, T0);
+    let link = net.dv("da").invite();
+    for d in ["dd1", "dd2"] {
+        net.d(d).join(&link, T0 + 1);
+        net.connect(d, T0 + 1);
+    }
+    let n = net.dv("da").toasts.iter().filter(|t| t.starts_with("richiesta")).count();
+    for i in 1..5 {
+        net.tick_all(T0 + 1 + 61 * i);
+    }
+    let a = net.dv("da");
+    assert_eq!(a.g().requests.iter().filter(|r| r.uid == "ud").count(), 2);
+    assert_eq!(a.toasts.iter().filter(|t| t.starts_with("richiesta")).count(), n, "nessuna notifica nuova");
+}
+
+/// Un sigillato falso con epoca alta fa chiedere la chiave una volta sola.
+#[test]
+fn bogus_sealed_asks_once() {
+    let (mut net, _code) = closed_group();
+    let fake = Wire::Msg(GroupMsg::Sealed { epoch: 99, data: "AAAA".into() });
+    let mut reqs = 0;
+    for i in 0..5 {
+        let outs = net.d("dc").recv("x", &fake, T0 + 100 + 70 * i);
+        reqs += outs.iter().filter(|o| matches!(o.wire, Wire::Msg(GroupMsg::JoinReq { .. }))).count();
+        let outs = net.d("dc").tick(T0 + 135 + 70 * i);
+        reqs += outs.iter().filter(|o| matches!(o.wire, Wire::Msg(GroupMsg::JoinReq { .. }))).count();
+    }
+    assert!(reqs <= 5, "al più una richiesta per sigillato ricevuto, non una al minuto per sempre: {reqs}");
+    let outs = net.d("dc").tick(T0 + 1000);
+    assert!(!outs.iter().any(|o| matches!(o.wire, Wire::Msg(GroupMsg::JoinReq { .. }))), "poi smette");
 }

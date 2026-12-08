@@ -1076,6 +1076,11 @@ impl Group {
     /// Richiesta di entrare (o di riavere la chiave), firmata con la chiave personale.
     pub fn join_req(&mut self, uid: &str, name: &str, photo: &str, now: i64) -> Option<GroupMsg> {
         self.my_pk();
+        // un'epoca vista in un sigillato vale una richiesta sola (se è vera, i membri continuano
+        // a mandare sigillati e la si rivede; se è falsa non fa chiedere all'infinito)
+        if !self.key.is_empty() {
+            self.key_hint = 0;
+        }
         let name: String = name.trim().chars().take(40).collect();
         let (pk, sig) = crate::gate::sign_join(&self.my_sk, &self.code, uid, &name, photo, now)?;
         Some(GroupMsg::JoinReq { pk, uid: uid.to_string(), name, photo: photo.to_string(), at: now, sig })
@@ -1159,13 +1164,20 @@ impl Group {
             }
             return RequestResult::Pending(false);
         }
-        // una richiesta per utente: la più recente (chi rientra con l'invito ha una chiave nuova;
-        // quella di prima può aver chiesto un attimo prima di sapere di essere stato tolto)
-        if let Some(i) = self.requests.iter().position(|r| r.uid == uid) {
-            if self.requests[i].at > at {
+        // chi è stato tolto: una sola richiesta, la più recente (rientrando con l'invito ha una
+        // chiave nuova; quella di prima può aver chiesto un attimo prima di sapere di essere
+        // stato tolto). Si sostituisce in silenzio, tenendo da quando aspetta. Per gli altri
+        // ogni chiave resta una riga a sé (l'utente è dichiarato, non verificato).
+        if self.removed.iter().any(|r| r == uid) {
+            if let Some(r) = self.requests.iter_mut().find(|r| r.uid == uid) {
+                if at > r.at {
+                    r.pk = pk.to_string();
+                    r.at = at;
+                    r.name = name.to_string();
+                    r.photo = photo.to_string();
+                }
                 return RequestResult::Pending(false);
             }
-            self.requests.remove(i);
         }
         if self.requests.len() >= MAX_REQUESTS {
             self.requests.sort_by_key(|r| r.at);
@@ -1215,14 +1227,12 @@ impl Group {
         if self.admin_pk.is_empty() || epoch == 0 || at > now + MAX_INFO_SKEW || epoch < self.epoch {
             return false;
         }
-        let known = self.keys_log.iter().any(|k| k.epoch == epoch && k.at == at && k.sig == sig);
-        if known && (epoch == self.epoch && !self.key.is_empty()) {
+        // la firma si verifica sempre: le caselle arrivano con il messaggio, non dal registro
+        if !crate::gate::verify_boxes(&self.admin_pk, &self.code, epoch, at, boxes, sig) {
             return false;
         }
+        let known = self.keys_log.iter().any(|k| k.epoch == epoch && k.at == at && k.sig == sig);
         if !known {
-            if !crate::gate::verify_boxes(&self.admin_pk, &self.code, epoch, at, boxes, sig) {
-                return false;
-            }
             self.keys_log.retain(|k| k.epoch >= epoch);
             if self.keys_log.len() >= MAX_KEYS_LOG {
                 self.keys_log.remove(0);
@@ -1557,14 +1567,17 @@ impl Group {
         }
         // tolto da queste impostazioni? Membro con la chiave: solo se cambiano chiave (togliere
         // qualcuno la cambia sempre), così una rimozione vecchia ripetuta dopo la riammissione
-        // non vale. Senza chiave (gruppo aperto, o in attesa): solo se decisa dopo l'ingresso
-        // da qui e non già nota (chi è rientrato con l'invito resta in attesa e chiede).
+        // non vale. Chi è in attesa (o rientrato con l'invito) resta e chiede.
         let listed = removed.iter().any(|r| r == me);
         let removes_me = listed
             && if !self.key.is_empty() {
                 epoch > self.epoch
             } else {
-                at > self.joined_at && !self.removed.iter().any(|r| r == me)
+                // senza chiave: solo da membro di un gruppo ancora aperto qui, con una rimozione
+                // decisa ben dopo l'ingresso da qui (oltre lo scarto d'orologio ammesso). Chi
+                // rientra con l'invito resta in attesa e chiede; nel dubbio si resta in attesa,
+                // che non dà accesso a niente (senza chiave non si legge)
+                !self.closed() && at > self.joined_at.saturating_add(MAX_INFO_SKEW)
             };
         self.admin = admin.to_string();
         self.admin_pk = pk.to_string();
