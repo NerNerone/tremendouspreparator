@@ -1156,6 +1156,18 @@ export global AppState {
     callback p2p-disconnect();
     callback p2p-auto-toggle(bool);
     callback p2p-download(string, string);
+    // «Sincronizza ora» (Squadra, Dispositivi): riga «Sincronizzato 8 s fa», icona che gira
+    in property <string> relay-sync-ago;
+    in property <bool> relay-sync-ok;
+    in property <bool> relay-sync-spin;
+    in property <bool> relay-sync-can;
+    callback relay-sync();
+    // pacchetto che arriva come file (niente collegamento diretto): 1 scegli il file, 2 riprova
+    in property <bool> vf-open;
+    in property <string> vf-body;
+    in property <string> vf-step1;
+    in property <string> vf-note;
+    callback vf-action(int);
     // Bluetooth tra telefoni vicini (Android)
     in property <bool> bt-available;
     in property <bool> bt-connected;
@@ -1278,6 +1290,8 @@ export global AppState {
     in property <[string]> fs-chips;
     in property <int> fs-chip: -1;
     in property <[FsRowVM]> fs-rows;
+    // chi ha chiesto il pacchetto che si sta esportando (senza collegamento diretto)
+    in property <string> fs-ask;
     in property <string> fs-note-title;
     in property <string> fs-note;
     in property <string> fs-warn;

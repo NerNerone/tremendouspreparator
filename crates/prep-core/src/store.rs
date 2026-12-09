@@ -76,6 +76,10 @@ pub struct Settings {
     /// sincronizzazione e condivisione solo con collegamento diretto (niente dati attraverso i relay)
     #[serde(default)]
     pub direct_only: bool,
+    /// segreto di questo dispositivo (mai spedito) da cui si ricava la firma fissa delle sue
+    /// schede conservate sui relay (vedi `p2p::Room::card_signer`)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub card_secret: String,
     /// colore della propria monoposto (ARGB); 0 = accento di sistema (o un colore fisso)
     #[serde(default)]
     pub car_color: u32,
@@ -181,6 +185,7 @@ impl Default for Settings {
             p2p_room_key: String::new(),
             relays: vec![],
             direct_only: false,
+            card_secret: String::new(),
             car_color: 0,
             theme_color: 0,
             theme_mode: 0,

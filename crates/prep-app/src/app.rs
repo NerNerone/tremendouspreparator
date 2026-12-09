@@ -50,6 +50,7 @@ mod pdftools;
 mod planner;
 mod quiz;
 mod quiz_setup;
+mod relaysync;
 mod report;
 mod simlog;
 mod simsrc;
@@ -468,6 +469,20 @@ pub struct Ctrl {
     /// quale stato)
     cards_sent: i64,
     card_stored: (i64, prep_core::group::State),
+    /// schede di tutti da ripetere a chi è appena tornato, se nessun altro lo fa prima (istante)
+    cards_due: i64,
+    /// schede di tutto il gruppo lasciate sui relay da ultimo collegato: (quando, firma)
+    snap: (i64, String),
+    /// scheda dei propri dispositivi lasciata sui relay: (quando, firma)
+    own_card: (i64, String),
+    /// schede conservate dei propri altri dispositivi: id → (nome, quando è stata scritta)
+    own_cards: BTreeMap<String, (String, i64)>,
+    /// ultima «Sincronizza ora» (e fino a quando l'icona gira)
+    sync_now_at: i64,
+    /// pacchetto che arriva come file: (sessione, esame, da chi)
+    via_file: Option<(Sess, String, String)>,
+    /// chi ha chiesto il pacchetto che si sta esportando (riquadro in alto nel foglio)
+    export_ask: String,
     /// calendario del gruppo: per mese (o settimana), quanti mesi/settimane indietro, giorno
     /// toccato (giorni fa)
     gcal_month: bool,
@@ -596,6 +611,14 @@ struct P2p {
     gen: u64,
     room: p2p::Room,
     signer: p2p::Signer,
+    /// firma fissa delle schede conservate (sostituiscono le precedenti anche dopo un riavvio)
+    card: p2p::Signer,
+    /// per relay: fino a quando non gli si manda niente (ci ha chiesto di rallentare), quante
+    /// volte di fila e l'ultima
+    pause: Vec<i64>,
+    strikes: Vec<u32>,
+    /// ultimo evento arrivato da un relay (secondi)
+    rx_at: i64,
     /// tolto temporaneamente mentre lavora (ha bisogno del controller come `Host`)
     engine: Option<p2p::Engine>,
     links: Vec<crate::net::Link>,
@@ -771,6 +794,7 @@ impl p2p::Host for Ctrl {
             groups: self.groups.refs(),
             left: self.groups.left.clone(),
             study: Some(self.study_log.own()),
+            device: Self::device_label().to_string(),
         })
     }
 }
@@ -1412,6 +1436,13 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         hist_sent: 0,
         cards_sent: 0,
         card_stored: (0, prep_core::group::State::Idle),
+        cards_due: 0,
+        snap: (0, String::new()),
+        own_card: (0, String::new()),
+        own_cards: BTreeMap::new(),
+        sync_now_at: 0,
+        via_file: None,
+        export_ask: String::new(),
         gcal_month: false,
         gcal_off: 0,
         gcal_sel: None,
@@ -2092,6 +2123,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     });
     st.on_p2p_connect(|| with_ctrl(|c| c.p2p_connect()));
     st.on_p2p_disconnect(|| with_ctrl(|c| c.p2p_disconnect()));
+    st.on_relay_sync(|| with_ctrl(|c| c.sync_now()));
+    st.on_vf_action(|a| with_ctrl(|c| c.via_file_action(a)));
     st.on_p2p_auto_toggle(|on| with_ctrl(|c| c.p2p_auto_toggle(on)));
     st.on_p2p_download(|peer, exam| with_ctrl(|c| c.p2p_download(Sess::Sync, &peer, &exam)));
     st.on_share_start(|| with_ctrl(|c| c.share_start()));

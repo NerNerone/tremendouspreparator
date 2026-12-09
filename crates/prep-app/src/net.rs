@@ -156,7 +156,7 @@ mod imp {
         loop {
             match connect(&url) {
                 Ok(mut ws) => {
-                    wait = 2;
+                    let opened = Instant::now();
                     deliver(NetEvent::Open(idx));
                     let mut last_rx = Instant::now();
                     let mut last_ping = Instant::now();
@@ -210,6 +210,11 @@ mod imp {
                     };
                     if !why.is_empty() {
                         deliver(NetEvent::Closed(idx, why));
+                    }
+                    // l'attesa ricomincia da capo solo dopo un collegamento durato: un relay che
+                    // accetta e poi ci butta fuori (limiti) non viene richiamato ogni 2 secondi
+                    if opened.elapsed() > Duration::from_secs(60) {
+                        wait = 2;
                     }
                 }
                 Err(e) => deliver(NetEvent::Closed(idx, e)),

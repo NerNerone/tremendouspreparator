@@ -330,6 +330,14 @@ pub fn maybe_run(ui: &AppWindow) {
                         None => eprintln!("shareget: niente da scaricare"),
                     }
                 }
+                // p2pdump: dispositivi visti nella sincronizzazione (anche quelli spenti)
+                "p2pdump" => {
+                    let peers = st.get_p2p_peers();
+                    for p in (0..slint::Model::row_count(&peers)).filter_map(|i| slint::Model::row_data(&peers, i)) {
+                        eprintln!("PEER {} | {}", p.name, p.info);
+                    }
+                    eprintln!("P2PSTATUS {}", st.get_p2p_status().replace('\n', " / "));
+                }
                 "p2pget" => {
                     let peers = st.get_p2p_peers();
                     let first = (0..slint::Model::row_count(&peers))

@@ -24,13 +24,17 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// Tipo degli eventi Nostr usati (intervallo effimero: non vengono salvati dai relay).
 pub const KIND: u32 = 23847;
-/// Tipo degli eventi che i relay conservano (solo gli avvisi del gruppo, cifrati, che scadono
-/// dopo [`STORED_TTL`] secondi): così arrivano anche a chi apre l'app più tardi.
+/// Tipo degli eventi che i relay conservano (avvisi del gruppo, cifrati, che scadono dopo
+/// [`STORED_TTL`] secondi): così arrivano anche a chi apre l'app più tardi.
 pub const KIND_STORED: u32 = 1847;
-pub const STORED_TTL: i64 = 24 * 3600;
-/// Tipo «sostituibile» (NIP-33) per la scheda di ciascun dispositivo nel gruppo: i relay ne
-/// tengono solo l'ultima per firma (con la stessa scadenza di [`STORED_TTL`]).
+/// Quanto restano sui relay gli eventi conservati (NIP-40): 48 ore.
+pub const STORED_TTL: i64 = 48 * 3600;
+/// Tipo «sostituibile» (NIP-33) per le schede: di ciascun dispositivo nel gruppo, di ciascun
+/// proprio dispositivo, e quella con tutto il gruppo lasciata dall'ultimo membro collegato. I
+/// relay ne tengono solo l'ultima per firma e posto (`d`), con la scadenza di [`STORED_TTL`].
 pub const KIND_CARD: u32 = 31847;
+/// Carico massimo (compresso) della scheda dei propri dispositivi.
+const MAX_OWN_CARD: usize = 96 * 1024;
 /// Dimensione dei pezzi di file e pacchetti (il contenuto dell'evento resta sotto ~45 kB).
 pub const CHUNK: usize = 32 * 1024;
 /// Pezzi di pacchetto chiesti alla volta.
@@ -159,6 +163,18 @@ impl Room {
     }
 
     /// Cifra: base64(nonce di 24 byte ‖ testo cifrato).
+    /// Chiave di firma fissa per le schede conservate di questo dispositivo in questa stanza:
+    /// ricavata da un segreto del dispositivo (`device_secret`, mai spedito) e dalla chiave
+    /// della stanza, così ogni nuova scheda sostituisce la precedente anche dopo un riavvio e
+    /// nessun altro può sostituirla.
+    pub fn card_signer(&self, device_secret: &[u8]) -> Signer {
+        let mut h = Sha256::new();
+        h.update(b"tp-card-v1");
+        h.update(self.key);
+        h.update(device_secret);
+        Signer::from_seed(h.finalize().into())
+    }
+
     pub fn seal(&self, plain: &[u8]) -> String {
         let nonce: [u8; 24] = random();
         let ct =
@@ -202,6 +218,22 @@ impl Signer {
         }
     }
 
+    /// Chiave ricavata da un seme (sempre la stessa per lo stesso seme).
+    pub fn from_seed(seed: [u8; 32]) -> Signer {
+        let mut b = seed;
+        loop {
+            if let Ok(sk) = k256::schnorr::SigningKey::from_bytes(&k256::FieldBytes::from(b)) {
+                let pubkey = hex(&sk.verifying_key().to_bytes());
+                return Signer { sk, pubkey };
+            }
+            b = Sha256::digest(b).into();
+        }
+    }
+
+    pub fn pubkey(&self) -> &str {
+        &self.pubkey
+    }
+
     /// Frame `["EVENT", {...}]` da mandare ai relay.
     pub fn event(&self, tag: &str, content: &str, created_at: i64) -> String {
         self.event_kind(KIND, tag, content, created_at)
@@ -210,11 +242,18 @@ impl Signer {
     /// Come [`Signer::event`], con il tipo dato; quelli conservati ([`KIND_STORED`]) portano la
     /// scadenza (NIP-40), dopo la quale i relay li cancellano.
     pub fn event_kind(&self, kind: u32, tag: &str, content: &str, created_at: i64) -> String {
+        self.event_slot(kind, tag, "", content, created_at)
+    }
+
+    /// Come [`Signer::event_kind`]; per le schede ([`KIND_CARD`]) `slot` distingue più schede
+    /// della stessa firma (vuoto = la propria).
+    pub fn event_slot(&self, kind: u32, tag: &str, slot: &str, content: &str, created_at: i64) -> String {
         let exp = (created_at + STORED_TTL).to_string();
         let tags = if kind == KIND_STORED {
             serde_json::json!([["t", tag], ["expiration", exp]])
         } else if kind == KIND_CARD {
-            serde_json::json!([["t", tag], ["d", tag], ["expiration", exp]])
+            let d = if slot.is_empty() { tag.to_string() } else { format!("{tag}:{slot}") };
+            serde_json::json!([["t", tag], ["d", d], ["expiration", exp]])
         } else {
             serde_json::json!([["t", tag]])
         };
@@ -350,6 +389,9 @@ pub struct Profile {
     /// lo studio fatto su questo dispositivo: i propri dispositivi sommano i tempi
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub study: Option<crate::group::DevLog>,
+    /// nome del dispositivo (per riconoscerlo quando arriva solo la sua scheda conservata)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub device: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -402,6 +444,14 @@ pub enum Msg {
         exam: String,
         error: String,
     },
+    /// scheda conservata sui relay da un proprio dispositivo: il profilo (studio, gruppi, foto)
+    /// compresso nel carico. Arriva anche a chi si collega quando quello è spento
+    OwnCard,
+    /// «mandamelo come file»: senza collegamento diretto il pacchetto non passa dai relay, chi
+    /// lo ha apre l'esportazione
+    PackFile {
+        exam: String,
+    },
     /// appuntamento per il collegamento diretto (WebRTC): `kind` = "offer" | "answer"
     Rtc {
         kind: String,
@@ -440,16 +490,40 @@ pub struct Out {
     pub payload: Vec<u8>,
     /// da far conservare ai relay (per chi non è collegato ora)
     pub stored: bool,
+    /// schede conservate: il posto (vedi [`Signer::event_slot`]); vuoto = la propria
+    pub slot: String,
 }
 
 impl Out {
     fn new(to: Option<&str>, msg: Msg) -> Out {
-        Out { to: to.map(str::to_string), msg, payload: vec![], stored: false }
+        Out { to: to.map(str::to_string), msg, payload: vec![], stored: false, slot: String::new() }
     }
 }
 
 fn is_false(b: &bool) -> bool {
     !*b
+}
+
+/// Errore con cui chi ha il pacchetto dice «serve il file» (niente collegamento diretto).
+pub const NEEDS_FILE: &str = "serve il collegamento diretto: il pacchetto arriva come file";
+
+/// Messaggio (in chiaro, come spedito) che non deve passare dai relay: i pezzi di pacchetto.
+pub fn is_bulk(wire: &[u8]) -> bool {
+    decode(wire).is_some_and(|(e, _)| matches!(e.msg, Msg::PackPart { .. }))
+}
+
+fn deflate(b: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut e = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    let _ = e.write_all(b);
+    e.finish().unwrap_or_default()
+}
+
+fn inflate(b: &[u8]) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    flate2::read::DeflateDecoder::new(b).take(4 << 20).read_to_end(&mut out).ok()?;
+    Some(out)
 }
 
 /// Testo in chiaro di un messaggio: lunghezza dell'intestazione (4 byte) ‖ intestazione JSON ‖ carico.
@@ -559,6 +633,23 @@ pub enum Event {
         exam: String,
         result: Result<String, String>,
     },
+    /// un dispositivo chiede il pacchetto `exam` ma non c'è collegamento diretto con lui: va
+    /// esportato come file
+    PackExport {
+        exam: String,
+        from: String,
+    },
+    /// scheda conservata di un proprio dispositivo (scritta in `at`), anche se ora è spento
+    OwnCardSeen {
+        from: String,
+        name: String,
+        at: i64,
+    },
+    /// il pacchetto chiesto a `from` non può arrivare per via diretta: arriverà come file
+    PackViaFile {
+        exam: String,
+        from: String,
+    },
 }
 
 /// File in arrivo a pezzi: (mittente, esame, percorso) → (ultimo aggiornamento, pezzi ricevuti).
@@ -610,6 +701,13 @@ pub struct Engine {
     seen_set: BTreeSet<String>,
     next_seq: u64,
     peer_seq: BTreeMap<String, PeerSeq>,
+    /// dispositivi con un collegamento diretto aperto: i pacchetti passano solo da lì
+    pub direct: BTreeSet<String>,
+    /// telefono vicino col Bluetooth: anche quello vale come collegamento diretto
+    pub nearby: bool,
+    /// istante dell'ultimo profilo accettato da ciascun dispositivo (una scheda conservata più
+    /// vecchia non torna indietro)
+    profile_ts: BTreeMap<String, i64>,
 }
 
 impl Engine {
@@ -631,6 +729,9 @@ impl Engine {
             seen_set: BTreeSet::new(),
             next_seq: 0,
             peer_seq: BTreeMap::new(),
+            direct: BTreeSet::new(),
+            nearby: false,
+            profile_ts: BTreeMap::new(),
         }
     }
 
@@ -664,8 +765,14 @@ impl Engine {
     }
 
     fn hello(&self, host: &dyn Host, to: Option<&str>, reply: bool) -> Out {
+        self.hello_with(host, to, reply, true)
+    }
+
+    /// `profile` = con il profilo (all'arrivo, a chi arriva, quando cambia); la presentazione
+    /// periodica ne fa a meno: il profilo è anche nella scheda conservata.
+    fn hello_with(&self, host: &dyn Host, to: Option<&str>, reply: bool, profile: bool) -> Out {
         let exams = host.offers().into_iter().filter(|e| self.allowed(&e.id)).collect();
-        let profile = if self.profile { host.profile() } else { None };
+        let profile = if self.profile && profile { host.profile() } else { None };
         let (name, platform) = (self.name.clone(), self.platform.clone());
         Out::new(to, Msg::Hello { name, platform, exams, reply, profile, again: false })
     }
@@ -733,7 +840,7 @@ impl Engine {
         let mut out = Vec::new();
         if now - self.last_hello >= HELLO_EVERY {
             self.last_hello = now;
-            out.push(self.hello(host, None, true));
+            out.push(self.hello_with(host, None, true, false));
         }
         self.peers.retain(|_, p| now - p.last_seen < PEER_TTL);
         if now > 0 {
@@ -758,6 +865,11 @@ impl Engine {
 
     /// Scarica dal dispositivo `peer` il pacchetto dell'esame `exam`.
     pub fn download(&mut self, peer: &str, exam: &str, now: i64) -> Vec<Out> {
+        // senza collegamento diretto niente pezzi sui relay: chi lo ha apre l'esportazione
+        if !self.reachable(peer) {
+            self.events.push(Event::PackViaFile { exam: exam.to_string(), from: peer.to_string() });
+            return vec![Out::new(Some(peer), Msg::PackFile { exam: exam.to_string() })];
+        }
         self.dl = Some(Download {
             exam: exam.to_string(),
             from: peer.to_string(),
@@ -779,6 +891,49 @@ impl Engine {
 
     pub fn cancel_download(&mut self) {
         self.dl = None;
+    }
+
+    /// Collegamento diretto con `peer` aperto (`true`) o chiuso. Chiuso a metà di uno
+    /// scaricamento da lui: il resto non passa dai relay, il pacchetto arriverà come file.
+    pub fn direct_link(&mut self, peer: &str, open: bool) {
+        if open {
+            self.direct.insert(peer.to_string());
+            return;
+        }
+        self.direct.remove(peer);
+        if !self.nearby && self.dl.as_ref().is_some_and(|d| d.from == peer) {
+            let exam = self.dl.take().map(|d| d.exam).unwrap_or_default();
+            self.events.push(Event::PackViaFile { exam: exam.clone(), from: peer.to_string() });
+        }
+    }
+
+    /// Si può parlare con `peer` senza i relay (collegamento diretto o Bluetooth).
+    pub fn reachable(&self, peer: &str) -> bool {
+        self.nearby || self.direct.contains(peer)
+    }
+
+    /// La scheda da lasciare sui relay per gli altri propri dispositivi (solo tra i propri,
+    /// `None` altrimenti o se troppo grande).
+    pub fn own_card(&self, host: &dyn Host) -> Option<Out> {
+        if !self.profile {
+            return None;
+        }
+        let profile = host.profile()?;
+        let payload = deflate(&serde_json::to_vec(&profile).ok()?);
+        if payload.len() > MAX_OWN_CARD {
+            return None;
+        }
+        Some(Out { to: None, msg: Msg::OwnCard, payload, stored: true, slot: "me".into() })
+    }
+
+    /// Un profilo da `from` scritto in `ts`: vale se non è più vecchio dell'ultimo accettato.
+    fn fresh_profile(&mut self, from: &str, ts: i64) -> bool {
+        let last = self.profile_ts.entry(from.to_string()).or_insert(i64::MIN);
+        if ts < *last {
+            return false;
+        }
+        *last = ts;
+        true
     }
 
     fn mark_seen(&mut self, key: String) -> bool {
@@ -831,7 +986,8 @@ impl Engine {
             return vec![];
         }
         let is_group_msg = matches!(env.msg, Msg::Group(_) | Msg::GroupMsg(_));
-        if env.stored && !is_group_msg {
+        let own_card = matches!(env.msg, Msg::OwnCard) && self.profile;
+        if env.stored && !is_group_msg && !own_card {
             return vec![];
         }
         if env.ts <= 0 || env.seq == 0 {
@@ -913,7 +1069,9 @@ impl Engine {
                     }
                 }
                 if let Some(profile) = profile.filter(|_| self.profile) {
-                    self.events.push(Event::Profile { from: from.clone(), profile });
+                    if self.fresh_profile(&from, env.ts) {
+                        self.events.push(Event::Profile { from: from.clone(), profile });
+                    }
                 }
                 self.peers.insert(from.clone(), Peer { name, platform, exams: exams.clone(), last_seen: now });
                 self.events.push(Event::Peer(from.clone()));
@@ -954,6 +1112,7 @@ impl Engine {
                             msg: Msg::File { exam: exam.clone(), path: p.clone(), i: i as u32, n },
                             payload: part.to_vec(),
                             stored: false,
+                            slot: String::new(),
                         });
                     }
                     if bytes.is_empty() {
@@ -1006,6 +1165,13 @@ impl Engine {
                     out.push(Out::new(Some(&from), Msg::PackErr { exam, error: "esame non condiviso".into() }));
                     return out;
                 }
+                // i pacchetti non passano dai relay: senza collegamento diretto si esporta il file
+                if !self.reachable(&from) {
+                    out.push(Out::new(Some(&from), Msg::PackErr { exam: exam.clone(), error: NEEDS_FILE.into() }));
+                    self.packs.remove(&exam);
+                    self.events.push(Event::PackExport { exam, from });
+                    return out;
+                }
                 if !self.packs.contains_key(&exam) {
                     match host.pack(&exam) {
                         Ok(b) => {
@@ -1019,6 +1185,12 @@ impl Engine {
                     }
                 }
                 let (sha, bytes) = &self.packs[&exam];
+                if bytes.len() as u64 > MAX_PACK {
+                    out.push(Out::new(Some(&from), Msg::PackErr { exam: exam.clone(), error: NEEDS_FILE.into() }));
+                    self.packs.remove(&exam);
+                    self.events.push(Event::PackExport { exam, from });
+                    return out;
+                }
                 let n = bytes.len().div_ceil(CHUNK).max(1) as u32;
                 for i in first..first.saturating_add(count.min(WINDOW * 2)).min(n) {
                     let a = i as usize * CHUNK;
@@ -1028,6 +1200,7 @@ impl Engine {
                         msg: Msg::PackPart { exam: exam.clone(), sha: sha.clone(), size: bytes.len() as u64, i, n },
                         payload: bytes[a..b].to_vec(),
                         stored: false,
+                        slot: String::new(),
                     });
                 }
             }
@@ -1078,6 +1251,23 @@ impl Engine {
                     out.push(Out::new(Some(&from), Msg::PackGet { exam, from: first, count: WINDOW }));
                 }
             }
+            Msg::OwnCard => {
+                if !self.profile || payload.len() > MAX_OWN_CARD {
+                    return out;
+                }
+                let Some(profile) = inflate(&payload).and_then(|b| serde_json::from_slice::<Profile>(&b).ok()) else {
+                    return out;
+                };
+                self.events.push(Event::OwnCardSeen { from: from.clone(), name: profile.device.clone(), at: env.ts });
+                if self.fresh_profile(&from, env.ts) {
+                    self.events.push(Event::Profile { from, profile });
+                }
+            }
+            Msg::PackFile { exam } => {
+                if self.allowed(&exam) && host.offers().iter().any(|e| e.id == exam) {
+                    self.events.push(Event::PackExport { exam, from });
+                }
+            }
             Msg::Group(status) => {
                 self.events.push(Event::Group { from, status });
             }
@@ -1097,6 +1287,10 @@ impl Engine {
             Msg::PackErr { exam, error } => {
                 if self.dl.as_ref().is_some_and(|d| d.exam == exam && d.from == from) {
                     self.dl = None;
+                    if error == NEEDS_FILE {
+                        self.events.push(Event::PackViaFile { exam, from });
+                        return out;
+                    }
                     self.events.push(Event::PackDone { exam, result: Err(error) });
                 }
             }
@@ -1112,6 +1306,15 @@ impl Engine {
     /// Il proprio stato di studio, a tutto il gruppo.
     pub fn group_status(&self, status: crate::group::Status) -> Out {
         Out::new(None, Msg::Group(status))
+    }
+
+    /// Scheda del gruppo da conservare sui relay nel posto `slot` (vuoto = la propria; le
+    /// schede di tutto il gruppo lasciate dall'ultimo collegato vanno in posti a parte).
+    pub fn group_card(&self, msg: crate::group::GroupMsg, slot: &str) -> Out {
+        let mut o = Out::new(None, Msg::GroupMsg(msg));
+        o.stored = true;
+        o.slot = slot.to_string();
+        o
     }
 
     /// Un altro messaggio al gruppo; `stored` = da far conservare ai relay (avvisi).
@@ -1390,6 +1593,9 @@ mod tests {
         let room = Room::derive("u", "p");
         let mut a = (Engine::new("A", "Telefono", "android"), Mem::default());
         let mut b = (Engine::new("B", "Browser", "web"), Mem::default());
+        // collegamento diretto aperto (i pacchetti passano solo da lì)
+        a.0.nearby = true;
+        b.0.nearby = true;
         a.1.exams = vec![offer("anat"), offer("solo-a")];
         b.1.exams = vec![offer("anat")];
         a.1.files.insert(("anat".into(), "progress/sessions/s1.json".into()), b"{\"a\":1}".to_vec());
@@ -1427,6 +1633,8 @@ mod tests {
         let mut a = (Engine::new("A", "Telefono", "android"), Mem::default());
         let mut b =
             (Engine::new("B", "Computer", "linux"), Mem { installs: Some("anat".into()), ..Default::default() });
+        a.0.direct_link("B", true);
+        b.0.direct_link("A", true);
         a.1.exams = vec![offer("anat")];
         a.1.files.insert(("anat".into(), "progress/sessions/s1.json".into()), b"{\"a\":1}".to_vec());
         a.1.pack = vec![3u8; CHUNK + 5];
@@ -1480,10 +1688,113 @@ mod tests {
     }
 
     #[test]
+    fn packs_never_ride_the_relays() {
+        let room = Room::derive("u", "p");
+        let mut a = (Engine::new("A", "Telefono", "android"), Mem::default());
+        let mut b = (Engine::new("B", "Computer", "linux"), Mem::default());
+        a.1.exams = vec![offer("anat")];
+        a.1.pack = vec![5u8; CHUNK * 3];
+        let first = a.0.start(&a.1, 1000);
+        run(&mut a, &mut b, &room, first, 0);
+        // nessun collegamento diretto: chi chiede vede subito «arriva come file», chi ha il
+        // pacchetto apre l'esportazione; nessun pezzo parte
+        let req = b.0.download("A", "anat", 2000);
+        assert!(b.0.downloading().is_none());
+        assert!(b.0.events.contains(&Event::PackViaFile { exam: "anat".into(), from: "A".into() }));
+        assert!(req.iter().all(|o| matches!(o.msg, Msg::PackFile { .. })));
+        let wire = b.0.wire_at(&req[0], 2000);
+        let back = a.0.receive(&mut a.1, "ev-pf", &wire, 2000);
+        assert!(back.is_empty());
+        assert!(a.0.events.contains(&Event::PackExport { exam: "anat".into(), from: "B".into() }));
+        // una versione precedente chiede i pezzi lo stesso: niente pezzi, solo l'errore «serve il file»
+        let old = b.0.wire_at(&Out::new(Some("A"), Msg::PackGet { exam: "anat".into(), from: 0, count: 8 }), 2001);
+        let back = a.0.receive(&mut a.1, "ev-pg", &old, 2001);
+        assert!(back.iter().all(|o| !matches!(o.msg, Msg::PackPart { .. })));
+        assert!(back.iter().any(|o| matches!(&o.msg, Msg::PackErr { error, .. } if error == NEEDS_FILE)));
+        // collegamento diretto che cade a metà: il resto non passa dai relay
+        b.0.direct_link("A", true);
+        a.0.direct_link("B", true);
+        b.0.events.clear();
+        let _ = b.0.download("A", "anat", 3000);
+        assert!(b.0.downloading().is_some());
+        b.0.direct_link("A", false);
+        assert!(b.0.downloading().is_none());
+        assert!(b.0.events.contains(&Event::PackViaFile { exam: "anat".into(), from: "A".into() }));
+        // i pezzi già in coda per la via diretta si riconoscono e non finiscono sui relay
+        let part = Out {
+            to: Some("B".into()),
+            msg: Msg::PackPart { exam: "anat".into(), sha: "x".into(), size: 1, i: 0, n: 1 },
+            payload: vec![1],
+            stored: false,
+            slot: String::new(),
+        };
+        assert!(is_bulk(&a.0.wire_at(&part, 3001)));
+        assert!(!is_bulk(&a.0.wire_at(&Out::new(None, Msg::OwnCard), 3001)));
+    }
+
+    #[test]
+    fn own_card_reaches_own_devices_and_never_goes_back() {
+        let room = Room::derive("u", "p");
+        let p1 = Profile { photo: "a".into(), at: 10, uid: "u1".into(), ..Default::default() };
+        let mut a = (Engine::new("A", "Telefono", "android"), Mem { profile: Some(p1.clone()), ..Default::default() });
+        let mut b = (Engine::new("B", "Computer", "linux"), Mem::default());
+        a.0.profile = true;
+        b.0.profile = true;
+        let card = a.0.own_card(&a.1).expect("scheda");
+        assert!(card.stored && card.payload.len() < 4096);
+        let old = a.0.wire_at(&card, 1000);
+        let p2 = Profile { photo: "b".into(), at: 20, uid: "u1".into(), ..Default::default() };
+        a.1.profile = Some(p2.clone());
+        let new = a.0.wire_at(&a.0.own_card(&a.1).unwrap(), 1100);
+        // la più recente arriva prima (dal vivo), la vecchia dopo (ripetuta da un relay)
+        let _ = b.0.receive(&mut b.1, "ev-new", &new, 1200);
+        let _ = b.0.receive(&mut b.1, "ev-old", &old, 1201);
+        let got: Vec<&Profile> =
+            b.0.events
+                .iter()
+                .filter_map(|e| if let Event::Profile { profile, .. } = e { Some(profile) } else { None })
+                .collect();
+        assert_eq!(got, vec![&p2]);
+        assert_eq!(b.0.events.iter().filter(|e| matches!(e, Event::OwnCardSeen { .. })).count(), 2);
+        // scheda di 40 ore fa: vale ancora (48 ore sui relay)
+        let mut c = (Engine::new("C", "Tablet", "android"), Mem::default());
+        c.0.profile = true;
+        let _ = c.0.receive(&mut c.1, "ev-new", &new, 1100 + 40 * 3600);
+        assert!(c.0.events.iter().any(|e| matches!(e, Event::Profile { .. })));
+        // fuori dai propri dispositivi (gruppi, condivisione) la scheda non vale
+        let mut d = (Engine::new("D", "Altro", "web"), Mem::default());
+        let _ = d.0.receive(&mut d.1, "ev-new", &new, 1200);
+        assert!(d.0.events.is_empty());
+        assert!(Engine::new("E", "x", "y").own_card(&a.1).is_none());
+        // la presentazione periodica è leggera: il profilo solo all'arrivo e quando cambia
+        let first = a.0.start(&a.1, 5000);
+        assert!(matches!(&first[0].msg, Msg::Hello { profile: Some(_), .. }));
+        run(&mut a, &mut b, &room, first, 0);
+        assert!(matches!(&a.0.reannounce(&a.1)[0].msg, Msg::Hello { profile: Some(_), .. }));
+        let tick = a.0.tick(&mut a.1, 100_000);
+        assert!(tick.iter().any(|o| matches!(&o.msg, Msg::Hello { profile: None, .. })));
+    }
+
+    #[test]
+    fn card_signer_is_stable_per_device_and_room() {
+        let r1 = Room::derive("u", "p");
+        let r2 = Room::derive("u", "q");
+        assert_eq!(r1.card_signer(b"s1").pubkey(), r1.card_signer(b"s1").pubkey());
+        assert_ne!(r1.card_signer(b"s1").pubkey(), r1.card_signer(b"s2").pubkey());
+        assert_ne!(r1.card_signer(b"s1").pubkey(), r2.card_signer(b"s1").pubkey());
+        let ev = r1.card_signer(b"s1").event_slot(KIND_CARD, &r1.tag, "all", "x", 100);
+        assert!(ev.contains(&format!("[\"d\",\"{}:all\"]", r1.tag)));
+        assert!(ev.contains(&format!("[\"expiration\",\"{}\"]", 100 + 48 * 3600)));
+        assert!(parse_relay(&ev.replacen("[\"EVENT\",", "[\"EVENT\",\"s\",", 1)).is_some());
+    }
+
+    #[test]
     fn share_between_people() {
         let room = Room::derive("condivisione", "K7QM4TZP9WXR");
         let mut a = (Engine::new("A", "Anna", "android").share_only(vec!["anat".into()]), Mem::default());
         let mut b = (Engine::new("B", "Bruno", "web").share_only(vec![]), Mem::default());
+        a.0.nearby = true;
+        b.0.nearby = true;
         a.1.exams = vec![offer("anat"), offer("privato")];
         b.1.exams = vec![offer("anat")];
         a.1.files.insert(("anat".into(), "progress/sessions/s1.json".into()), b"{}".to_vec());
@@ -1580,6 +1891,7 @@ mod tests {
         let mut src = Engine::new("A", "Tel", "android");
         let mut dst = Engine::new("B", "PC", "linux");
         let mut host = Mem::default();
+        dst.nearby = true;
         let _ = dst.download("A", "anat", 1000);
         let evil = src.wire_at(
             &Out {
@@ -1587,6 +1899,7 @@ mod tests {
                 msg: Msg::PackPart { exam: "anat".into(), sha: "00".into(), size: 1, i: 0, n: u32::MAX },
                 payload: vec![1],
                 stored: false,
+                slot: String::new(),
             },
             1000,
         );

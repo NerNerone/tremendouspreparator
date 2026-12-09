@@ -130,6 +130,7 @@ impl Ctrl {
             let _ = vfs::remove_file(path);
         }
         self.fsheet = None;
+        self.export_ask.clear();
         self.fs_gen += 1;
         let ui = self.ui();
         let st = ui.global::<AppState>();
@@ -519,6 +520,7 @@ impl Ctrl {
             Sheet::Backup { .. } => 1,
             Sheet::Restore { .. } => 2,
         });
+        st.set_fs_ask(ss(if matches!(fs.sheet, Sheet::Export { .. }) { self.export_ask.as_str() } else { "" }));
         st.set_fs_title(ss(title));
         st.set_fs_sub(ss(sub));
         st.set_fs_chips(model(if matches!(fs.sheet, Sheet::Export { .. }) {

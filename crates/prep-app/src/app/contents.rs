@@ -236,6 +236,7 @@ impl Ctrl {
 
     /// «Esporta il pacchetto»: il foglio con fonti e parti a scelta (vedi `filesheet`).
     pub(super) fn contents_export(&mut self) {
+        self.export_ask.clear();
         self.export_sheet_open();
     }
 

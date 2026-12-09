@@ -1533,6 +1533,28 @@ impl Group {
     /// recente di quanto già si sa di quel dispositivo, e non lo fa mai sembrare collegato
     /// (conta fino a quando si è fatto sentire). `true` se ha cambiato qualcosa.
     pub fn card_in(&mut self, card: Card, now: i64) -> bool {
+        self.card_in_from(card, now, false)
+    }
+
+    /// Come [`Group::card_in`]; `first_hand` se la scheda arriva dal dispositivo stesso (la sua
+    /// scheda conservata) e non da una copia di un altro membro.
+    ///
+    /// Priorità tra le schede di uno stesso dispositivo (la stessa persona ne ha una per
+    /// dispositivo: le schede di dispositivi diversi non si escludono, si sommano in
+    /// [`combine`]):
+    /// 1. lo stato dal vivo del dispositivo ([`Member::update`]) vince sempre;
+    /// 2. tra le schede (la sua conservata, quelle ripetute, le istantanee del gruppo lasciate
+    ///    da altri membri) vale la più recente (`status.at`);
+    /// 3. a parità di istante, la sua scheda vince sulle copie degli altri, mai su uno stato dal
+    ///    vivo;
+    /// 4. mappa di calore e profilo, che non viaggiano in ogni stato, si prendono anche da una
+    ///    copia più vecchia se a quella tenuta mancano;
+    /// 5. «visto l'ultima volta» avanza solo con una scheda che vince (una copia vecchia non
+    ///    allunga il tempo contato a chi non si fa più sentire);
+    /// 6. un dispositivo sta sotto una sola persona: se compare con due id (prima e dopo
+    ///    l'allineamento ai propri dispositivi) vale quello della scheda più recente, e la voce
+    ///    rimasta senza dispositivi sparisce.
+    pub fn card_in_from(&mut self, card: Card, now: i64, first_hand: bool) -> bool {
         let Card { dev, seen, mut status } = card;
         let uid = if status.uid.is_empty() { dev.clone() } else { status.uid.clone() };
         if dev.is_empty() || uid.is_empty() || dev.len() > 64 || uid.len() > 64 {
@@ -1556,6 +1578,30 @@ impl Group {
             return false;
         }
         sanitize_status(&mut status);
+        // un dispositivo è di una sola persona: la sua scheda più recente dice di chi. Una copia
+        // vecchia con l'id di prima (scheda lasciata prima di allinearsi agli altri propri
+        // dispositivi) non crea un doppione; una più recente sposta il dispositivo
+        let elsewhere: Vec<(String, i64)> = self
+            .members
+            .iter()
+            .filter(|(u, _)| **u != uid)
+            .filter_map(|(u, m)| m.devices.get(&dev).map(|d| (u.clone(), d.status.at)))
+            .collect();
+        if elsewhere.iter().any(|(_, at)| *at >= status.at) {
+            return false;
+        }
+        let olds: Vec<String> = status.prev.iter().cloned().chain(std::iter::once(dev.clone())).collect();
+        for old in olds.iter().filter(|o| **o != uid) {
+            self.merge_peer_member(old, &uid, &dev);
+        }
+        for (u, _) in elsewhere {
+            if let Some(m) = self.members.get_mut(&u) {
+                m.devices.remove(&dev);
+                if m.devices.is_empty() && u != self.admin {
+                    self.members.remove(&u);
+                }
+            }
+        }
         if !self.members.contains_key(&uid) {
             if self.members.len() >= MAX_GROUP_MEMBERS {
                 self.prune_stale(now);
@@ -1568,10 +1614,23 @@ impl Group {
         if !m.devices.contains_key(&dev) && m.devices.len() >= MAX_MEMBER_DEVICES {
             return false;
         }
-        let old = m.devices.get(&dev);
-        if old.is_some_and(|d| status.at <= d.status.at) {
-            return false;
+        if let Some(d) = m.devices.get_mut(&dev) {
+            let wins = status.at > d.status.at || (status.at == d.status.at && first_hand && d.from_card);
+            if !wins {
+                // una copia più vecchia (o uguale) non sostituisce: completa solo quello che manca
+                let mut changed = false;
+                if d.status.hist.is_none() && status.hist.is_some() {
+                    d.status.hist = status.hist.take();
+                    changed = true;
+                }
+                if d.status.prof.is_none() && status.prof.is_some() {
+                    d.status.prof = status.prof.take();
+                    changed = true;
+                }
+                return changed;
+            }
         }
+        let old = m.devices.get(&dev);
         if status.hist.is_none() {
             status.hist = old.and_then(|d| d.status.hist.clone());
         }
@@ -3640,6 +3699,58 @@ mod tests {
     }
 
     const ONE: crate::score::Score = crate::score::Score::ONE;
+
+    #[test]
+    fn card_priority_for_the_same_device() {
+        let now = 1_000_000;
+        let st = |at: i64, total: u64| Status { name: "B".into(), uid: "b".into(), at, total, ..Default::default() };
+        let card = |at: i64, total: u64, seen: i64| Card { dev: "b1".into(), seen, status: st(at, total) };
+        let mut g = Group { code: "X".into(), ..Default::default() };
+        // copia di un altro membro, poi una più vecchia (istantanea di ieri): vince la più recente
+        assert!(g.card_in(card(now - 600, 3000, now - 600), now));
+        assert!(!g.card_in(card(now - 86_400, 1000, now - 86_400), now));
+        assert_eq!(g.members["b"].devices["b1"].status.total, 3000);
+        // stesso istante: la scheda del dispositivo stesso vince sulla copia, la copia no
+        assert!(!g.card_in(card(now - 600, 2900, now - 600), now));
+        assert!(g.card_in_from(card(now - 600, 3001, now - 600), now, true));
+        assert_eq!(g.members["b"].devices["b1"].status.total, 3001);
+        // la mappa di calore che manca arriva anche da una copia più vecchia, senza cambiare i tempi
+        let mut old = card(now - 900, 10, now - 900);
+        old.status.hist = Some(Hist::default());
+        assert!(g.card_in(old.clone(), now));
+        let d = &g.members["b"].devices["b1"];
+        assert!(d.status.hist.is_some());
+        assert_eq!((d.status.total, d.last_seen), (3001, now - 600));
+        assert!(!g.card_in(old, now), "già completa: niente da cambiare");
+        // lo stato dal vivo vince su tutto, anche su una scheda del dispositivo con lo stesso istante
+        g.status_in("b1", st(now - 5, 3100), now - 5);
+        assert!(!g.card_in_from(card(now - 5, 9999, now - 5), now, true));
+        assert_eq!(g.members["b"].devices["b1"].status.total, 3100);
+        // più dispositivi della stessa persona: schede distinte, che si sommano
+        assert!(g.card_in(Card { dev: "b2".into(), seen: now - 700, status: st(now - 700, 500) }, now));
+        assert_eq!(g.members["b"].devices.len(), 2);
+        // lo stesso dispositivo con l'id di prima (scheda lasciata prima di allinearsi): niente
+        // doppione se arriva dopo quella nuova...
+        let mut stale = card(now - 3000, 50, now - 3000);
+        stale.dev = "b2".into();
+        stale.status.uid = "b2".into();
+        assert!(!g.card_in(stale.clone(), now));
+        assert!(!g.members.contains_key("b2"));
+        // ...e se arriva prima, la scheda nuova (con l'id vecchio in `prev`) unisce le due voci
+        let mut h = Group { code: "X".into(), ..Default::default() };
+        assert!(h.card_in(stale, now));
+        let mut fresh = Card { dev: "b2".into(), seen: now - 700, status: st(now - 700, 500) };
+        fresh.status.prev = vec!["b2".into()];
+        assert!(h.card_in(fresh, now));
+        assert_eq!(h.members.keys().collect::<Vec<_>>(), vec!["b"]);
+        // senza `prev`: la scheda più recente sposta il dispositivo e la voce vuota sparisce
+        let mut k = Group { code: "X".into(), ..Default::default() };
+        let mut old_id = card(now - 3000, 50, now - 3000);
+        old_id.status.uid = "vecchio".into();
+        assert!(k.card_in(old_id, now));
+        assert!(k.card_in(card(now - 600, 3000, now - 600), now));
+        assert_eq!(k.members.keys().collect::<Vec<_>>(), vec!["b"]);
+    }
 
     #[test]
     fn cards_reach_who_was_offline() {

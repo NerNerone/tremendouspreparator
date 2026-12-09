@@ -70,6 +70,17 @@ impl Ctrl {
         }
     }
 
+    /// Segreto di questo dispositivo per la firma fissa delle schede conservate (vedi
+    /// `p2p::Room::card_signer`): nasce la prima volta e resta qui.
+    fn card_secret(&mut self) -> String {
+        let mut s = self.store.settings();
+        if s.card_secret.is_empty() {
+            s.card_secret = format!("{}{}", p2p::random_id(), p2p::random_id());
+            let _ = self.store.save_settings(&s);
+        }
+        s.card_secret
+    }
+
     pub(super) fn device_id(&mut self) -> String {
         let mut s = self.store.settings();
         if s.device_id.is_empty() {
@@ -96,10 +107,16 @@ impl Ctrl {
         let timer = Timer::default();
         timer.start(TimerMode::Repeated, Duration::from_millis(160), move || with_ctrl(|c| c.p2p_pump(k)));
         let gen = NEXT_SESS_GEN.fetch_add(1, Ordering::Relaxed);
+        let card = room.card_signer(self.card_secret().as_bytes());
+        let n = links.len();
         let sess = P2p {
             gen,
             room,
             signer: p2p::Signer::new(),
+            card,
+            pause: vec![0; n],
+            strikes: vec![0; n],
+            rx_at: 0,
             engine: Some(engine),
             open: vec![false; links.len()],
             subscribed: vec![false; links.len()],
@@ -270,28 +287,49 @@ impl Ctrl {
         let direct_only = self.store.settings().direct_only;
         // gruppo su approvazione: ai soli membri, sigillato (vedi `group_seal_outs`)
         let outs = if k == Sess::Group { self.group_seal_outs(outs) } else { outs };
+        let bt_on = self.bt.connected.is_some();
         let Some(p) = self.sess_mut(k) else { return };
         let Some(eng) = p.engine.as_mut() else { return };
         let now = Self::now_secs();
         for o in outs {
             let wire = eng.wire_at(&o, now);
             if o.stored {
-                // avvisi del gruppo: conservati dai relay per chi non è collegato ora
-                // le schede di sé: ne resta solo l'ultima per dispositivo (evento sostituibile)
-                let kind = if matches!(&o.msg, p2p::Msg::GroupMsg(prep_core::group::GroupMsg::Cards { .. })) {
-                    p2p::KIND_CARD
-                } else {
-                    p2p::KIND_STORED
-                };
                 let content = p.room.seal(&wire);
-                p.queue.push_back(p.signer.event_kind(kind, &p.room.tag, &content, now));
+                if o.slot.is_empty() {
+                    // avvisi del gruppo: conservati dai relay per chi non è collegato ora
+                    p.queue.push_back(p.signer.event_kind(p2p::KIND_STORED, &p.room.tag, &content, now));
+                } else {
+                    // schede: ne resta solo l'ultima per dispositivo e posto (evento sostituibile,
+                    // firma fissa: sostituisce anche quella lasciata prima di un riavvio)
+                    p.queue.push_back(p.card.event_slot(p2p::KIND_CARD, &p.room.tag, &o.slot, &content, now));
+                }
+                continue;
+            }
+            // pezzi di pacchetto: solo per via diretta (o Bluetooth), mai dai relay
+            if matches!(o.msg, p2p::Msg::PackPart { .. }) {
+                let to = o.to.as_deref().unwrap_or_default();
+                match p.direct.get_mut(to) {
+                    Some(d) if d.open => d.conn.send(wire),
+                    Some(d) => d.pending.push_back(wire),
+                    None if bt_on => {
+                        let content = p.room.seal(&wire);
+                        crate::bt_send(p.signer.event(&p.room.tag, &content, now).as_bytes());
+                    }
+                    None => {}
+                }
                 continue;
             }
             // presenza, appuntamenti e impostazioni del gruppo passano sempre dai relay (così non
             // dipendono dai collegamenti diretti); foto e richieste di foto vanno dirette se c'è
             // il collegamento
-            let control = matches!(o.msg, p2p::Msg::Hello { .. } | p2p::Msg::Rtc { .. } | p2p::Msg::Group(_))
-                || matches!(&o.msg, p2p::Msg::GroupMsg(m) if !matches!(m, prep_core::group::GroupMsg::PhotoGet { .. }));
+            let control = matches!(
+                o.msg,
+                p2p::Msg::Hello { .. }
+                    | p2p::Msg::Rtc { .. }
+                    | p2p::Msg::Group(_)
+                    | p2p::Msg::PackFile { .. }
+                    | p2p::Msg::PackErr { .. }
+            ) || matches!(&o.msg, p2p::Msg::GroupMsg(m) if !matches!(m, prep_core::group::GroupMsg::PhotoGet { .. }));
             if let (Some(to), false) = (o.to.as_deref(), control) {
                 if let Some(d) = p.direct.get_mut(to) {
                     if d.open {
@@ -354,6 +392,10 @@ impl Ctrl {
                         d.conn.send(b);
                     }
                 }
+                self.with_engine(k, |e, _| {
+                    e.direct_link(&peer, true);
+                    vec![]
+                });
                 self.refresh_sessions();
             }
             DirectEvent::Data(bytes) => {
@@ -376,10 +418,11 @@ impl Ctrl {
                 if !why.is_empty() {
                     p.failed.insert(peer.clone());
                 }
-                // i messaggi rimasti in attesa passano dai relay (se permesso)
+                // i messaggi rimasti in attesa passano dai relay (se permesso), tranne i pezzi
+                // di pacchetto: lo scaricamento passa al file (vedi `Engine::direct_link`)
                 if !direct_only {
                     let now = Self::now_secs();
-                    for wire in d.pending {
+                    for wire in d.pending.into_iter().filter(|w| !p2p::is_bulk(w)) {
                         let content = p.room.seal(&wire);
                         if p.queue.len() >= MAX_RELAY_QUEUE {
                             p.queue.pop_front();
@@ -387,6 +430,10 @@ impl Ctrl {
                         p.queue.push_back(p.signer.event(&p.room.tag, &content, now));
                     }
                 }
+                self.with_engine(k, |e, _| {
+                    e.direct_link(&peer, false);
+                    vec![]
+                });
                 self.refresh_sessions();
             }
         }
@@ -413,12 +460,19 @@ impl Ctrl {
     /// Ogni 160 ms: un messaggio della coda a tutti i relay aperti; ogni secondo il motore.
     pub(super) fn p2p_pump(&mut self, k: Sess) {
         let bt_on = self.bt.connected.is_some();
+        let now = Self::now_secs();
         let Some(p) = self.sess_mut(k) else { return };
         p.ticks += 1;
-        if p.open.iter().any(|o| *o) || bt_on {
+        if let Some(e) = p.engine.as_mut() {
+            e.nearby = bt_on;
+        }
+        // i relay che ci hanno chiesto di rallentare riposano (vedi `relay_limited`)
+        let ready: Vec<bool> =
+            (0..p.open.len()).map(|i| p.open[i] && p.pause.get(i).is_none_or(|t| now >= *t)).collect();
+        if ready.iter().any(|r| *r) || bt_on {
             if let Some(f) = p.queue.pop_front() {
-                for (l, o) in p.links.iter().zip(&p.open) {
-                    if *o {
+                for (l, r) in p.links.iter().zip(&ready) {
+                    if *r {
                         l.send(&f);
                     }
                 }
@@ -474,6 +528,10 @@ impl Ctrl {
                 self.refresh_sessions();
                 // collegamento (ri)aperto: chi c'è nella stanza ci rivede subito, senza aspettare
                 // il prossimo giro (dopo una rete caduta gli altri ci avevano perso)
+                if k == Sess::Sync {
+                    // la propria scheda sui relay: subito al primo collegamento
+                    self.own_card_tick(Self::now_secs(), first);
+                }
                 if matches!(k, Sess::Group | Sess::Sync) {
                     self.group_send();
                     if k == Sess::Group && !first {
@@ -492,12 +550,27 @@ impl Ctrl {
             }
             NetEvent::Frame(_, text) => {
                 if let Some((id, content)) = p2p::parse_relay(&text) {
+                    p.rx_at = Self::now_secs();
                     if let Some(plain) = p.room.open(&content) {
                         let now = Self::now_secs();
                         self.with_engine(k, |e, c| e.receive(c, &id, &plain, now));
                     }
                 } else if let Some(n) = p2p::relay_notice(&text) {
-                    p.notice = n;
+                    if relay_limited(&n) {
+                        // ci chiede di rallentare: riposo crescente (1, 2, 4… fino a 30 min) e si
+                        // usano gli altri relay
+                        let now = Self::now_secs();
+                        if i < p.pause.len() && p.pause[i] <= now {
+                            p.strikes[i] = p.strikes[i].saturating_add(1).min(6);
+                            let wait = (60i64 << (p.strikes[i] - 1)).min(1800);
+                            p.pause[i] = now + wait;
+                            let host = relay_host(p.relays.get(i).map(String::as_str).unwrap_or_default());
+                            p.notice =
+                                format!("Il relay {host} ci limita: uso gli altri e riprovo fra {} min", wait / 60);
+                        }
+                    } else {
+                        p.notice = n;
+                    }
                 }
             }
         }
@@ -577,6 +650,19 @@ impl Ctrl {
                     }
                 }
                 p2p::Event::PackProgress { .. } => {}
+                p2p::Event::PackExport { exam, from } => self.pack_export_for(k, &exam, &from),
+                p2p::Event::PackViaFile { exam, from } => {
+                    self.via_file = Some((k, exam, from));
+                    self.refresh_via_file();
+                }
+                p2p::Event::OwnCardSeen { from, name, at } if k == Sess::Sync => {
+                    let e = self.own_cards.entry(from).or_insert((name.clone(), at));
+                    if at >= e.1 {
+                        *e = (name, at);
+                    }
+                    self.refresh_sessions();
+                }
+                p2p::Event::OwnCardSeen { .. } => {}
                 p2p::Event::PackDone { exam, result } => match result {
                     Ok(name) => {
                         self.refresh_exams();
@@ -604,7 +690,10 @@ impl Ctrl {
     /// Stato e dispositivi trovati di una sessione, per l'interfaccia.
     pub(super) fn session_view(&self, k: Sess) -> Option<(String, Vec<PeerVM>)> {
         let p = self.sess(k)?;
-        let open = p.open.iter().filter(|o| **o).count();
+        let now = Self::now_secs();
+        // aperti ma in riposo perché ci hanno chiesto di rallentare
+        let paused = (0..p.open.len()).filter(|&i| p.open[i] && p.pause.get(i).is_some_and(|t| now < *t)).count();
+        let open = p.open.iter().filter(|o| **o).count() - paused;
         let mut peers: Vec<PeerVM> = Vec::new();
         let who = if k == Sess::Sync { "dispositiv" } else { "person" };
         let mut status = if open == 0 {
@@ -677,10 +766,26 @@ impl Ctrl {
                 });
             }
         }
+        // propri dispositivi ora spenti, allineati dalla loro scheda sui relay
+        if k == Sess::Sync {
+            let online: BTreeSet<&String> = p.engine.as_ref().map(|e| e.peers.keys().collect()).unwrap_or_default();
+            for (id, (name, at)) in self.own_cards.iter().filter(|(id, _)| !online.contains(id)) {
+                if now - at > p2p::STORED_TTL {
+                    continue;
+                }
+                let label = if name.is_empty() { "Altro dispositivo".to_string() } else { cap(name) };
+                peers.push(PeerVM {
+                    id: ss(id),
+                    name: ss(label),
+                    info: ss(format!("non collegato · allineato {} dalla sua scheda sui relay", ago(now - at))),
+                    offers: model(Vec::<OfferVM>::new()),
+                });
+            }
+        }
         if p.received > 0 {
             status.push_str(&format!("\nRicevuti {} file di progressi", p.received));
         }
-        if !p.notice.is_empty() && open < p.relays.len() {
+        if !p.notice.is_empty() && (open < p.relays.len() || paused > 0) {
             status.push_str(&format!("\n{}", p.notice));
         }
         Some((status, peers))
@@ -784,6 +889,37 @@ impl Ctrl {
 }
 
 /// Relay chiuso: in italiano e breve (l'errore di rete grezzo, in inglese, non serve a chi legge).
+/// «8 s fa», «3 min fa», «2 h fa», «ieri».
+pub(super) fn ago(secs: i64) -> String {
+    match secs.max(0) {
+        s if s < 60 => format!("{s} s fa"),
+        s if s < 3600 => format!("{} min fa", s / 60),
+        s if s < 86400 => format!("{} h fa", s / 3600),
+        s if s < 2 * 86400 => "ieri".to_string(),
+        s => format!("{} giorni fa", s / 86400),
+    }
+}
+
+fn cap(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
+/// Avviso di un relay che chiede di rallentare o rifiuta per limiti (NIP-01 `rate-limited:`,
+/// `blocked:`, `pow:` e testi simili).
+fn relay_limited(notice: &str) -> bool {
+    let n = notice.to_lowercase();
+    ["rate-limit", "rate limit", "ratelimit", "slow down", "too many", "too fast", "blocked", "pow:", "spam"]
+        .iter()
+        .any(|k| n.contains(k))
+}
+
+/// Nome breve di un relay (senza `wss://` e percorso).
+fn relay_host(url: &str) -> &str {
+    let r = url.trim_start_matches("wss://").trim_start_matches("ws://");
+    r.split('/').next().unwrap_or(r)
+}
+
 fn relay_closed_notice(relay: &str, why: &str) -> String {
     let host = relay.trim_start_matches("wss://").trim_start_matches("ws://").trim_end_matches('/');
     let w = why.to_lowercase();

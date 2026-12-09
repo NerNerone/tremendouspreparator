@@ -107,6 +107,33 @@ export component FileSheet inherits Rectangle {
                         background: M3.outline;
                     }
                 }
+                // chi ha chiesto il pacchetto (il collegamento diretto non si apre)
+                if AppState.fs-ask != "": Rectangle {
+                    border-radius: 18px;
+                    background: M3.dark ? #4A3B12 : #FFF4E0;
+                    min-height: al.preferred-height;
+                    al := HorizontalLayout {
+                        padding: 12px;
+                        padding-left: 14px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: start;
+                            Icon {
+                                width: 22px;
+                                height: 22px;
+                                source: Icons.smartphone;
+                                tint: M3.dark ? #FFE08A : #8A5300;
+                            }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: AppState.fs-ask;
+                            font-size: 14px;
+                            color: M3.dark ? #FFE08A : #3D2A00;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
                 Text {
                     text: AppState.fs-title;
                     font-size: 20px;

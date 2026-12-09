@@ -5,6 +5,10 @@ l'aggiornamento che lo porta.
 
 ## 9 dicembre 2026
 
+- Sincronizzazione più affidabile anche se i tuoi dispositivi non sono mai accesi insieme: ognuno lascia sui relay una scheda cifrata (profilo, gruppi, ultimo allineamento) che resta 48 ore e viene sostituita, non accumulata. In Impostazioni › Dispositivi vedi anche quelli non collegati, con «allineato … fa».
+- Gruppi: l'ultimo membro rimasto in rete lascia sui relay le schede di tutto il gruppo, leggibili solo dal gruppo, così chi arriva dopo vede tutti anche se nessun altro è collegato. Se della stessa persona arrivano più schede vale lo stato dal vivo, poi la scheda più recente (a parità, quella lasciata dal dispositivo stesso); un dispositivo non compare più due volte dopo l'allineamento dell'id. Squadra ha un pulsante ↻ per forzare la sincronizzazione, con «Sincronizzato … fa» sotto il nome del gruppo.
+- I pacchetti viaggiano solo col collegamento diretto (o Bluetooth): mai attraverso i relay. Se il collegamento non si apre o il pacchetto è troppo grande, chi lo chiede vede come riceverlo come file e chi lo ha si trova già nel foglio di esportazione.
+- Meno traffico sui relay: stato inviato più di rado quando nessuno studia, schede ripubblicate da un solo membro, e se un relay ci limita lo si lascia riposare e si usano gli altri.
 - Due tuoi dispositivi in pista insieme (uno era senza rete): quello che si accoda non somma più i suoi punti a quelli del dispositivo principale. Si toglie esattamente la sessione in comune, anche se era ai box, con le soste e i moltiplicatori giusti, e resta lo studio fatto prima. Nel frattempo, in classifica e sulla pista degli altri, la sessione che cederà non viene contata. Vale anche se il dispositivo principale ha già finito quando l'altro torna in rete: il tempo studiato nello stesso momento conta una volta sola, il resto resta.
 
 ## 8 dicembre 2026

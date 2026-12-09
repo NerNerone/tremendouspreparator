@@ -1,0 +1,122 @@
+import { M3, Icons } from "theme.slint";
+import { AppState } from "state.slint";
+import { M3Button } from "components.slint";
+
+// passo numerato del foglio
+component Step inherits HorizontalLayout {
+    in property <string> n;
+    in property <string> text;
+    spacing: 12px;
+    VerticalLayout {
+        alignment: start;
+        Rectangle {
+            width: 24px;
+            height: 24px;
+            border-radius: 12px;
+            background: M3.primary;
+            Text {
+                text: root.n;
+                font-size: 13px;
+                font-weight: 800;
+                color: M3.on-primary;
+            }
+        }
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.text;
+        font-size: 14px;
+        color: M3.on-surface;
+        wrap: word-wrap;
+    }
+}
+
+// Foglio dal basso: il pacchetto chiesto arriva come file (senza collegamento diretto non passa
+// dai relay; sull'altro dispositivo si è aperta l'esportazione).
+export component ViaFileSheet inherits Rectangle {
+    background: M3.scrim.with-alpha(0.5);
+    TouchArea {
+        clicked => {
+            AppState.vf-action(0);
+        }
+    }
+    Rectangle {
+        width: min(parent.width, 640px);
+        x: (parent.width - self.width) / 2;
+        height: min(parent.height - 40px, sh.preferred-height);
+        y: parent.height - self.height;
+        border-top-left-radius: 28px;
+        border-top-right-radius: 28px;
+        background: M3.surface-container-low;
+        TouchArea { }
+        Flickable {
+            viewport-height: sh.preferred-height;
+            sh := VerticalLayout {
+                width: parent.width;
+                padding: 24px;
+                padding-top: 10px;
+                spacing: 14px;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 32px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: M3.outline;
+                    }
+                }
+                Text {
+                    text: "Il pacchetto arriva come file";
+                    font-size: 22px;
+                    font-weight: 800;
+                    color: M3.on-surface;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: AppState.vf-body;
+                    font-size: 14px;
+                    color: M3.on-surface-variant;
+                    wrap: word-wrap;
+                }
+                Rectangle {
+                    border-radius: 18px;
+                    background: M3.surface-container-high;
+                    min-height: st.preferred-height;
+                    st := VerticalLayout {
+                        padding: 14px;
+                        padding-left: 16px;
+                        spacing: 10px;
+                        Step {
+                            n: "1";
+                            text: AppState.vf-step1;
+                        }
+                        Step {
+                            n: "2";
+                            text: "Qui apri il file: da «Scegli il file» o con «Apri con» su Android.";
+                        }
+                    }
+                }
+                M3Button {
+                    text: "Scegli il file";
+                    clicked => {
+                        AppState.vf-action(1);
+                    }
+                }
+                M3Button {
+                    text: "Riprova il collegamento diretto";
+                    kind: 1;
+                    clicked => {
+                        AppState.vf-action(2);
+                    }
+                }
+                Text {
+                    text: AppState.vf-note;
+                    font-size: 12px;
+                    color: M3.on-surface-variant;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

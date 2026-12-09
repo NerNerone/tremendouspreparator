@@ -2075,6 +2075,39 @@ export component GroupPage inherits Page {
                     wrap: AppState.group-has ? no-wrap : word-wrap;
                     overflow: elide;
                 }
+                if has-group && AppState.relay-sync-ago != "": Text {
+                    text: (AppState.relay-sync-ok ? "✓ " : "") + AppState.relay-sync-ago;
+                    font-size: 12px;
+                    color: AppState.relay-sync-ok ? (M3.dark ? #8FD5A4 : #1D6B3A) : M3.on-surface-variant;
+                    overflow: elide;
+                }
+            }
+            // «Sincronizza ora»: si richiede tutto ai relay e ci si ripresenta a tutti
+            if has-group && AppState.relay-sync-can: VerticalLayout {
+                alignment: start;
+                Rectangle {
+                    width: 48px;
+                    height: 48px;
+                    Rectangle {
+                        width: 40px;
+                        height: 40px;
+                        border-radius: sta.pressed ? 12px : 20px;
+                        background: M3.secondary-container;
+                        animate border-radius { duration: 150ms; }
+                        Icon {
+                            width: 22px;
+                            height: 22px;
+                            source: Icons.sync;
+                            tint: M3.on-secondary-container;
+                            transform-rotation: AppState.relay-sync-spin ? (animation-tick() / 1.2s) * -360deg : 0deg;
+                        }
+                    }
+                    sta := TouchArea {
+                        clicked => {
+                            AppState.relay-sync();
+                        }
+                    }
+                }
             }
             VerticalLayout {
                 alignment: start;

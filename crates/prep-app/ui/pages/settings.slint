@@ -358,6 +358,19 @@ export component SettingsPage inherits Page {
                                 }
                             }
                         }
+                        if AppState.p2p-on: M3Button {
+                            text: "Sincronizza ora";
+                            kind: 1;
+                            has-icon: true;
+                            icon: Icons.sync;
+                            clicked => {
+                                AppState.relay-sync();
+                            }
+                        }
+                    }
+                    if AppState.p2p-on: ItemText {
+                        text: "Sui relay, cifrato, per 48 ore: la scheda di ogni tuo dispositivo e, nei gruppi, quella che lascia l'ultimo membro rimasto collegato con le schede di tutti. Pacchetti e file non passano mai dai relay. Un relay che rifiuta o rallenta viene lasciato riposare e si usano gli altri.";
+                        font-size: 12px;
                     }
                     if !root.legacy-open: HorizontalLayout {
                         alignment: start;

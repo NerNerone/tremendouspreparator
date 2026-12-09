@@ -247,9 +247,12 @@ impl Ctrl {
             }
             let _ = self.groups.save(&self.store.base);
             self.uid_cache = None;
-            // gli altri lo sanno dal prossimo stato e dalle nuove impostazioni firmate
+            // gli altri lo sanno dal prossimo stato e dalle nuove impostazioni firmate; la
+            // scheda sui relay si sostituisce subito (con l'id vecchio in `prev`)
             self.group_send();
             self.group_send_info();
+            self.card_stored.0 = 0;
+            self.group_store_card(now);
         }
         s.user_id
     }
@@ -577,7 +580,14 @@ impl Ctrl {
             // subito quelle di tutti, anche di chi è uscito da poco e di chi si è appena
             // ripetuto per qualcun altro
             self.group_send_info_as(true);
-            if new {
+            // le schede degli assenti le ripete uno solo: chi ha l'id minore tra i collegati;
+            // gli altri aspettano qualche secondo e lasciano perdere se qualcuno l'ha già fatto
+            if !self.cards_first(&from, now) {
+                if self.cards_due == 0 {
+                    // 4..8 s, a caso (chrono: funziona anche nella web app)
+                    self.cards_due = now + 4 + i64::from(Utc::now().timestamp_subsec_millis() % 5);
+                }
+            } else if new {
                 self.group_send_cards_to_new();
             } else {
                 self.group_send_cards();
@@ -900,15 +910,46 @@ impl Ctrl {
                 self.group_send();
             }
         }
-        if (self.group.is_some() || self.p2p.is_some()) && now - self.group_last_send >= 10 {
+        // a riposo (nessuno in pista) lo stato basta ogni 20 s (la presenza ne regge due persi)
+        if (self.group.is_some() || self.p2p.is_some()) && now - self.group_last_send >= self.status_gap(now) {
             self.group_send();
         }
+        if self.cards_due != 0 && now >= self.cards_due {
+            self.cards_due = 0;
+            if now - self.cards_sent >= 10 {
+                self.group_send_cards_of(true);
+            }
+        }
+        self.own_card_tick(now, false);
+        if now % 15 == 0 {
+            self.group_snapshot_tick(now);
+        }
+        self.refresh_sync_ui();
         if self.group.is_some() && now - self.info_sent >= 30 {
             self.group_send_info();
         }
         self.group_store_card(now);
         self.refresh_group();
         self.refresh_focus();
+    }
+
+    /// Ogni quanto si ripete lo stato: 10 s se qualcuno è in pista (o ai box), 20 s a riposo.
+    fn status_gap(&self, now: i64) -> i64 {
+        use prep_core::group::{State, TRACK_GRACE_SECS};
+        if self.study_state != State::Idle {
+            return 10;
+        }
+        let racing = self.groups.active().is_some_and(|g| {
+            g.members
+                .values()
+                .flat_map(|m| m.devices.values())
+                .any(|d| d.status.state != State::Idle && now - d.last_seen < TRACK_GRACE_SECS && !d.from_card)
+        });
+        if racing {
+            10
+        } else {
+            20
+        }
     }
 
     // ---------- gruppo: amministratore, foto, avvisi ----------
@@ -1003,7 +1044,56 @@ impl Ctrl {
         self.group_send_cards_of(true);
     }
 
-    fn group_send_cards_of(&mut self, all: bool) {
+    /// Tocca a questo dispositivo ripetere le schede a `newcomer`: è quello con l'id minore tra
+    /// i dispositivi del gruppo collegati ora (escluso chi è arrivato).
+    fn cards_first(&mut self, newcomer: &str, now: i64) -> bool {
+        let me = self.device_id();
+        let Some(g) = self.groups.active() else { return true };
+        !g.members.values().flat_map(|m| m.devices.iter()).any(|(dev, d)| {
+            dev.as_str() != newcomer
+                && dev.as_str() < me.as_str()
+                && now - d.last_seen < prep_core::group::ONLINE_SECS
+                && !d.from_card
+        })
+    }
+
+    /// L'ultimo membro rimasto collegato lascia sui relay le schede di tutto il gruppo (48 ore,
+    /// cifrate per il gruppo): chi apre l'app dopo le trova anche se nessuno è online. Di nuovo
+    /// solo quando cambiano, o ogni 6 ore.
+    pub(super) fn group_snapshot_tick(&mut self, now: i64) {
+        if !self.group.as_ref().is_some_and(|p| p.started) {
+            return;
+        }
+        let me = self.device_id();
+        let Some(g) = self.groups.active() else { return };
+        let others_online = g
+            .members
+            .values()
+            .flat_map(|m| m.devices.iter())
+            .any(|(dev, d)| *dev != me && now - d.last_seen < prep_core::group::ONLINE_SECS && !d.from_card);
+        if others_online {
+            return;
+        }
+        let cards = g.cards_all(now, &me);
+        if cards.is_empty() {
+            return;
+        }
+        let sig: String = cards.iter().map(|c| format!("{}:{},", c.dev, c.seen)).collect();
+        let (at, last) = &self.snap;
+        if (*last == sig && now - at < 6 * 3600) || (*at != 0 && now - at < 60) {
+            return;
+        }
+        self.snap = (now, sig);
+        let msgs: Vec<_> = prep_core::group::card_chunks(cards, CARDS_BYTES)
+            .into_iter()
+            .map(|cards| prep_core::group::GroupMsg::Cards { cards })
+            .collect();
+        self.with_engine(Sess::Group, move |e, _| {
+            msgs.into_iter().enumerate().map(|(i, m)| e.group_card(m, &format!("all{i}"))).collect()
+        });
+    }
+
+    pub(super) fn group_send_cards_of(&mut self, all: bool) {
         let now = Self::now_secs();
         if self.group.is_none() {
             return;
@@ -1040,7 +1130,7 @@ impl Ctrl {
         let status = self.my_group_status(now, true);
         let card = prep_core::group::Card { dev: self.device_id(), seen: now, status };
         let msg = prep_core::group::GroupMsg::Cards { cards: vec![card] };
-        self.with_engine(Sess::Group, move |e, _| vec![e.group_msg(msg, true)]);
+        self.with_engine(Sess::Group, move |e, _| vec![e.group_card(msg, "me")]);
     }
 
     pub(super) fn group_msg_in(&mut self, from: String, msg: prep_core::group::GroupMsg) {
@@ -1111,11 +1201,17 @@ impl Ctrl {
             GroupMsg::Info { .. } | GroupMsg::JoinReq { .. } | GroupMsg::Keys { .. } | GroupMsg::Sealed { .. } => {}
             GroupMsg::Cards { cards } => {
                 let me = self.device_id();
+                // qualcun altro ha già ripetuto le schede: non serve farlo anche da qui
+                if cards.iter().any(|c| c.dev != from) {
+                    self.cards_due = 0;
+                    self.cards_sent = now;
+                }
                 let Some(g) = self.groups.active_mut() else { return };
                 let mut changed = false;
                 for c in cards.into_iter().take(prep_core::group::MAX_CARDS_IN).filter(|c| c.dev != me) {
                     let photo = c.status.photo.clone();
-                    if g.card_in(c, now) {
+                    let first_hand = c.dev == from;
+                    if g.card_in_from(c, now, first_hand) {
                         changed = true;
                         // la foto si chiede a chi ha mandato la scheda (se manca)
                         if !photo.is_empty() && crate::photo::valid_hash(&photo) {
@@ -1352,6 +1448,9 @@ impl Ctrl {
         self.uid_cache = None;
         self.group_send();
         self.group_send_info();
+        // la scheda sui relay passa subito al nuovo id (il vecchio resta in `prev`)
+        self.card_stored.0 = 0;
+        self.group_store_card(Self::now_secs());
         self.refresh_group();
     }
 

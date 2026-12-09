@@ -1,0 +1,197 @@
+//! Sincronizzazione affidabile e leggera sui relay: la scheda conservata dei propri dispositivi,
+//! «Sincronizza ora» e i pacchetti che, senza collegamento diretto, passano come file.
+
+use super::*;
+
+/// Ogni quanto, al più, si riscrive la scheda dei propri dispositivi quando cambia lo studio.
+const OWN_CARD_EVERY: i64 = 300;
+/// Anche se non cambia niente, la si rinnova (così non scade mentre l'app resta aperta).
+const OWN_CARD_REFRESH: i64 = 6 * 3600;
+/// «Sincronizza ora» al più ogni tanto (secondi); l'icona gira per `SYNC_SPIN`.
+const SYNC_GAP: i64 = 15;
+const SYNC_SPIN: i64 = 3;
+
+impl Ctrl {
+    /// Scheda dei propri dispositivi sui relay (48 ore, sostituisce la precedente): subito alla
+    /// fine di una sessione o quando cambiano gruppi e profilo, al più ogni 5 minuti mentre si
+    /// studia, e comunque ogni 6 ore. `force`: subito («Sincronizza ora», collegamento).
+    pub(super) fn own_card_tick(&mut self, now: i64, force: bool) {
+        if !self.p2p.as_ref().is_some_and(|p| p.started) {
+            return;
+        }
+        let Some(profile) = p2p::Host::profile(self) else { return };
+        let sig = {
+            let mut p = profile.clone();
+            // lo studio cambia ogni minuto: conta solo quando è finita una sessione
+            let sessions = p.study.as_ref().map(|s| s.sessions.len()).unwrap_or(0);
+            p.study = None;
+            format!("{sessions}|{}", serde_json::to_string(&p).unwrap_or_default())
+        };
+        let (at, last) = &self.own_card;
+        let changed = *last != sig;
+        let due = force
+            || (changed && now - at >= 5)
+            || (now - at >= OWN_CARD_EVERY && self.study_state != prep_core::group::State::Idle)
+            || now - at >= OWN_CARD_REFRESH;
+        if !due {
+            return;
+        }
+        self.own_card = (now, sig);
+        self.with_engine(Sess::Sync, |e, c| e.own_card(c).into_iter().collect());
+    }
+
+    /// «Sincronizza ora»: si richiedono ai relay le cose conservate (48 ore), ci si ripresenta a
+    /// tutti (rispondono col loro stato e i progressi), si riscrivono le proprie schede e si
+    /// ripetono quelle del gruppo.
+    pub(super) fn sync_now(&mut self) {
+        let now = Self::now_secs();
+        if now - self.sync_now_at < SYNC_GAP {
+            self.refresh_sync_ui();
+            return;
+        }
+        self.sync_now_at = now;
+        for k in [Sess::Sync, Sess::Group] {
+            let Some(p) = self.sess_mut(k) else { continue };
+            for (i, l) in p.links.iter().enumerate() {
+                if p.open[i] {
+                    // stessa iscrizione: il relay la sostituisce e rimanda tutto ciò che conserva
+                    l.send(&p2p::subscribe("tp", &p.room.tag, now - 30));
+                }
+            }
+            if p.started {
+                self.with_engine(k, |e, c| e.start(c, now));
+            }
+        }
+        self.own_card_tick(now, true);
+        let in_group = self.group.as_ref().is_some_and(|p| p.started);
+        let mut members = 0;
+        if in_group {
+            self.hist_sent = 0;
+            self.group_send();
+            self.card_stored.0 = 0;
+            self.group_store_card(now);
+            self.cards_sent = 0;
+            self.group_send_cards_of(true);
+            self.snap.0 = 0;
+            self.group_snapshot_tick(now);
+            let me = self.user_id();
+            members = self.groups.active().map(|g| g.members.keys().filter(|u| **u != me).count()).unwrap_or(0);
+        }
+        let (open, total) = self.relay_counts();
+        let msg = if open == 0 {
+            "Nessun relay raggiungibile ora: riprovo da solo appena torna la rete".to_string()
+        } else if in_group {
+            format!("Sincronizzazione in corso… {open}/{total} relay · stato chiesto a {members} membri · schede di 48 ore rilette")
+        } else {
+            format!("Sincronizzazione in corso… {open}/{total} relay · schede di 48 ore rilette")
+        };
+        self.toast(msg);
+        self.refresh_sync_ui();
+    }
+
+    /// Relay aperti e in tutto (della squadra se c'è, altrimenti dei propri dispositivi).
+    fn relay_counts(&self) -> (usize, usize) {
+        let p = self.group.as_ref().filter(|p| p.started).or(self.p2p.as_ref());
+        p.map(|p| (p.open.iter().filter(|o| **o).count(), p.open.len())).unwrap_or((0, 0))
+    }
+
+    /// Riga «Sincronizzato 8 s fa» e icona che gira, nell'intestazione della Squadra.
+    pub(super) fn refresh_sync_ui(&mut self) {
+        let now = Self::now_secs();
+        let rx = [self.group.as_ref(), self.p2p.as_ref()].into_iter().flatten().map(|p| p.rx_at).max().unwrap_or(0);
+        let live = self.group.is_some() || self.p2p.is_some();
+        let text = if !live {
+            String::new()
+        } else if rx == 0 {
+            "In attesa dei relay…".to_string()
+        } else {
+            format!("Sincronizzato {}", devices::ago(now - rx))
+        };
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_relay_sync_ago(ss(text));
+        st.set_relay_sync_ok(rx > 0 && now - rx < 120);
+        st.set_relay_sync_spin(now - self.sync_now_at < SYNC_SPIN);
+        st.set_relay_sync_can(live);
+    }
+
+    /// Un dispositivo chiede il pacchetto `exam` ma il collegamento diretto non c'è: si apre
+    /// l'esportazione di quell'esame, con chi lo chiede in alto.
+    pub(super) fn pack_export_for(&mut self, k: Sess, exam: &str, from: &str) {
+        let who = self
+            .sess(k)
+            .and_then(|p| p.engine.as_ref())
+            .and_then(|e| e.peers.get(from))
+            .map(|p| if k == Sess::Sync { cap_label(&p.platform) } else { p.name.clone() })
+            .unwrap_or_else(|| "Un altro dispositivo".into());
+        if self.exams.get(exam).is_none() {
+            return;
+        }
+        if self.exams.active != exam {
+            self.open_exam(exam);
+        }
+        self.export_ask = format!(
+            "«{who}» chiede questo pacchetto, ma il collegamento diretto non si apre. Esportalo e mandaglielo come \
+             preferisci: dall'altra parte basta aprire il file."
+        );
+        self.export_sheet_open();
+        if self.fsheet.is_none() {
+            self.export_ask.clear();
+        }
+    }
+
+    /// Foglio «Il pacchetto arriva come file» per chi l'ha chiesto.
+    pub(super) fn refresh_via_file(&mut self) {
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        let Some((k, exam, from)) = self.via_file.clone() else {
+            st.set_vf_open(false);
+            return;
+        };
+        let peer = self.sess(k).and_then(|p| p.engine.as_ref()).and_then(|e| e.peers.get(&from));
+        let name = peer
+            .and_then(|p| p.exams.iter().find(|e| e.id == exam))
+            .map(|e| e.name.clone())
+            .or_else(|| self.exams.get(&exam).map(|e| e.name.clone()))
+            .unwrap_or_else(|| exam.clone());
+        let who = peer
+            .map(|p| if k == Sess::Sync { cap_label(&p.platform) } else { p.name.clone() })
+            .unwrap_or_else(|| "l'altro dispositivo".into());
+        st.set_vf_body(ss(format!(
+            "«{name}» passa solo col collegamento diretto, che con «{who}» non si apre su questa rete. Niente pezzi \
+             sui relay: lì si è aperta l'esportazione."
+        )));
+        st.set_vf_step1(ss(format!(
+            "Su «{who}» tocca «Esporta e condividi» e manda il file qui: cavo, Telegram, e-mail, cartella condivisa."
+        )));
+        st.set_vf_note(ss(format!("«{who}» deve avere l'app aperta perché l'esportazione compaia")));
+        st.set_vf_open(true);
+    }
+
+    pub(super) fn via_file_action(&mut self, action: i32) {
+        let Some((k, _, from)) = self.via_file.take() else { return };
+        self.refresh_via_file();
+        match action {
+            // scegli il file
+            1 => self.pick_pack(),
+            // riprova il collegamento diretto
+            2 => {
+                let initiates = self.sess(k).and_then(|p| p.engine.as_ref()).is_some_and(|e| e.initiates(&from));
+                self.direct_open(k, &from, initiates);
+                if !initiates {
+                    // lo apre l'altro: gli si ripresenta, così riparte da lì
+                    let now = Self::now_secs();
+                    self.with_engine(k, |e, c| e.start(c, now));
+                }
+                self.toast("Riprovo il collegamento diretto: quando si apre, tocca di nuovo «Scarica»");
+            }
+            _ => {}
+        }
+    }
+}
+
+/// «android» → «Android», «computer» → «Computer».
+fn cap_label(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
