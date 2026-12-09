@@ -1174,45 +1174,107 @@ fn sess_undo_removes_exactly_the_session_with_pits_mults_and_midnight() {
     log.focus_begin(s0, s0 + 7200, 0.0);
     // tratto a ×2 (concentrazione), pit stop di 20 min (niente nel registro), tratto a ×1,3
     // che passa la mezzanotte
-    log.add_span(s0, s0 + 600, "Libro", &tz);
-    log.add_points(s0, s0 + 600, 2.0, &tz);
-    log.focus_bonus(600.0);
+    log.add_seg(s0, s0 + 600, "Libro", 2.0, 600.0, &tz);
     let s1 = s0 + 600 + 1200;
-    log.add_span(s1, s1 + 4800, "Quiz", &tz);
-    log.add_points(s1, s1 + 4800, 1.3, &tz);
+    log.add_seg(s1, s1 + 2400, "Quiz", 1.3, 0.0, &tz);
+    log.add_seg(s1 + 2400, s1 + 4800, "Quiz", 1.3, 0.0, &tz);
+    assert_eq!(log.sess.as_ref().unwrap().segs.len(), 2, "tratti uguali uniti");
     assert!(log.days.len() == 2, "la sessione passa la mezzanotte");
     // un'altra sessione non c'entra
-    assert!(!log.sess_undo(s0 + 1));
-    assert!(log.sess_undo(s0));
+    assert!(!log.sess_undo(s0 + 1, &tz));
+    assert!(log.sess_undo(s0, &tz));
     assert_eq!(log.days, before.days);
     assert_eq!(log.what, before.what);
+    assert_eq!(log.pts.len(), before.pts.len());
     for (k, v) in &before.pts {
         assert!((log.pts[k] - v).abs() < 1e-6, "{k}: {} invece di {v}", log.pts[k]);
     }
-    assert!(log.pts.iter().all(|(k, v)| before.pts.contains_key(k) || v.abs() < 1e-9));
     assert_eq!(log.focus.as_ref().unwrap().bonus, 0.0);
     assert!(log.sess.is_none());
     // già tolta: niente di più
-    assert!(!log.sess_undo(s0));
+    assert!(!log.sess_undo(s0, &tz));
 }
 
 #[test]
-fn sess_ledger_survives_save_and_is_not_sent_to_own_devices() {
+fn sess_ledger_survives_save_and_only_spans_go_to_own_devices() {
     let tz = Rome;
     let t0 = rome(2026, 11, 12, 10, 0);
     let mut log = StudyLog::default();
     log.sess_begin(t0);
-    log.add_span(t0, t0 + 100, "Quiz", &tz);
-    log.add_points(t0, t0 + 100, 1.5, &tz);
+    log.add_seg(t0, t0 + 100, "Quiz", 1.5, 0.0, &tz);
     let back: StudyLog = serde_json::from_str(&serde_json::to_string(&log).unwrap()).unwrap();
     assert_eq!(back.sess, log.sess);
-    let dev = serde_json::to_string(&log.own()).unwrap();
-    assert!(!dev.contains("sess"));
-    // senza sessione aperta niente campo nel file
+    assert!(log.own().sessions.is_empty(), "la sessione aperta si vede dallo stato");
     let mut done = back.clone();
-    done.sess_end();
+    done.sess_end(t0 + 200);
     assert!(!serde_json::to_string(&done).unwrap().contains("\"sess\""));
     assert_eq!(done.days, log.days);
+    assert_eq!(done.own().sessions, vec![(t0, t0 + 200)]);
+    let dev = serde_json::to_string(&done.own()).unwrap();
+    assert!(!dev.contains("segs"), "i tratti restano qui");
+    // le sessioni vecchie si dimenticano
+    done.sess_begin(t0 + SESS_KEEP_SECS + 500);
+    done.sess_end(t0 + SESS_KEEP_SECS + 600);
+    assert!(done.own().sessions.is_empty(), "sessione senza tratti, la vecchia dimenticata");
+}
+
+#[test]
+fn overlap_undo_keeps_shared_time_once_and_only_on_the_later_session() {
+    let tz = Rome;
+    let t0 = rome(2026, 11, 12, 15, 0);
+    // il telefono (B), senza rete: da solo prima, poi una sessione da t0+600 a t0+2400 con un
+    // pit stop; il computer (A) era in pista da t0+300 a t0+1500
+    let mut b = StudyLog::default();
+    b.add_span(t0 - 900, t0 - 300, "Quiz", &tz);
+    b.add_points(t0 - 900, t0 - 300, 1.0, &tz);
+    b.sess_begin(t0 + 600);
+    b.add_seg(t0 + 600, t0 + 1200, "Quiz", 2.0, 0.0, &tz);
+    b.add_seg(t0 + 1500, t0 + 2400, "Libro", 1.0, 0.0, &tz);
+    b.sess_end(t0 + 2400);
+    let day = key(nd(2026, 11, 12));
+    assert_eq!(b.days[&day], 600 + 600 + 900);
+    // la sessione di A è iniziata prima: B toglie t0+600..t0+1500 (studiati: 600 s a ×2)
+    assert_eq!(b.overlap_undo("A", "B", t0 + 300, t0 + 1500, &tz), 600);
+    assert_eq!(b.days[&day], 600 + 900);
+    assert!((b.pts[&day] - (600.0 + 900.0)).abs() < 1e-6);
+    // di nuovo (lo stesso registro arriva più volte): niente
+    assert_eq!(b.overlap_undo("A", "B", t0 + 300, t0 + 1500, &tz), 0);
+    assert_eq!(b.days[&day], 600 + 900);
+    // A non toglie niente: la sua sessione è la prima
+    let mut a = StudyLog::default();
+    a.sess_begin(t0 + 300);
+    a.add_seg(t0 + 300, t0 + 1500, "Quiz", 1.0, 0.0, &tz);
+    a.sess_end(t0 + 1500);
+    assert_eq!(a.overlap_undo("B", "A", t0 + 600, t0 + 2400, &tz), 0);
+    assert_eq!(a.days[&day], 1200);
+    // stesso istante d'inizio: cede il dispositivo con l'id maggiore
+    let mut c = StudyLog::default();
+    c.sess_begin(t0);
+    c.add_seg(t0, t0 + 100, "Quiz", 1.0, 0.0, &tz);
+    assert_eq!(c.overlap_undo("Z", "Y", t0, t0 + 50, &tz), 0);
+    assert_eq!(c.overlap_undo("X", "Y", t0, t0 + 50, &tz), 50);
+    // sessione ancora aperta qui: tolto il tratto in comune, resta il resto (e poi, se cede
+    // tutta, non si toglie due volte)
+    assert_eq!(c.days[&day], 50);
+    assert!(c.sess_undo(t0, &tz));
+    assert!(!c.days.contains_key(&day));
+}
+
+#[test]
+fn overlap_undo_splits_the_focus_bonus_and_midnight() {
+    let tz = Rome;
+    let t0 = rome(2026, 11, 12, 23, 30);
+    let mut b = StudyLog::default();
+    b.sess_begin(t0);
+    b.focus_begin(t0, t0 + 7200, 0.0);
+    b.add_seg(t0, t0 + 3600, "Quiz", 2.0, 3600.0, &tz);
+    b.sess_end(t0 + 3600);
+    // l'altro dispositivo era in pista da prima fino a mezzanotte e mezza
+    assert_eq!(b.overlap_undo("A", "B", t0 - 60, t0 + 3600 - 1800, &tz), 1800);
+    assert!(!b.days.contains_key(&key(nd(2026, 11, 12))));
+    assert_eq!(b.days[&key(nd(2026, 11, 13))], 1800);
+    assert!((b.pts[&key(nd(2026, 11, 13))] - 3600.0).abs() < 1e-6);
+    assert!((b.focus.as_ref().unwrap().bonus - 1800.0).abs() < 1e-6);
 }
 
 #[test]
@@ -1223,8 +1285,7 @@ fn my_status_reports_the_session_part_with_the_open_segment() {
     log.add_span(t0 - 3600, t0 - 3000, "Quiz", &tz);
     log.add_points(t0 - 3600, t0 - 3000, 1.0, &tz);
     log.sess_begin(t0);
-    log.add_span(t0, t0 + 300, "Quiz", &tz);
-    log.add_points(t0, t0 + 300, 2.0, &tz);
+    log.add_seg(t0, t0 + 300, "Quiz", 2.0, 0.0, &tz);
     let now = t0 + 400;
     let c = Clock::new(now, &tz);
     let score = crate::score::Score { mult: 2.0, ..ONE };

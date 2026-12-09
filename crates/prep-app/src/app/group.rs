@@ -287,10 +287,9 @@ impl Ctrl {
                 let what = self.doing();
                 // il moltiplicatore con cui il tratto è stato mostrato (e mandato agli altri)
                 let (mult, plain) = self.study_seg.unwrap_or_else(|| self.seg_mults(now));
-                self.study_log.add_span(start, now, &what, &Local);
-                self.study_log.add_points(start, now, mult, &Local);
-                // la parte dovuta al bonus della concentrazione (per la bandiera gialla)
-                self.study_log.focus_bonus((mult - plain).max(0.0) * (now - start) as f64);
+                // con la parte dovuta al bonus della concentrazione (per la bandiera gialla)
+                let bonus = (mult - plain).max(0.0) * (now - start) as f64;
+                self.study_log.add_seg(start, now, &what, mult, bonus, &Local);
                 let _ = self.study_log.save(&self.store.base);
             }
             let studying = self.study_state == prep_core::group::State::Studying;
@@ -346,6 +345,8 @@ impl Ctrl {
             light.prof = None;
             // solo ai propri dispositivi: quando finisce la concentrazione qui
             light.focus_until = if self.focus_on { self.local_focus_until() } else { 0 };
+            // e le sessioni finite nelle ultime ore (il tempo in comune si sistema appena ci si ritrova)
+            light.spans = self.study_log.own().sessions.into_iter().filter(|(_, b)| now - b < 12 * 3600).collect();
             self.with_engine(Sess::Sync, move |e, _| vec![e.group_status(light)]);
         }
         if !in_group {
@@ -539,9 +540,24 @@ impl Ctrl {
                 if self.own_devs.len() >= 32 && !self.own_devs.contains_key(&from) {
                     self.own_devs.clear();
                 }
+                // ricomparso (rete tornata, app riaperta): gli si manda subito il nostro stato,
+                // così sistema il tempo studiato insieme prima che gli altri vedano la somma
+                let back = self.own_devs.get(&from).is_none_or(|(_, t)| now - t > 20);
                 self.own_devs.insert(from.clone(), (status.clone(), now));
+                // la sua sessione è aperta: il tempo in comune con una nostra iniziata dopo
+                // (anche già finita) conta una volta sola
+                let mut spans = status.spans.clone();
+                if status.state != prep_core::group::State::Idle && status.since > 0 {
+                    spans.push((status.since, now));
+                }
+                if !spans.is_empty() {
+                    self.own_overlap(&from, &spans, now);
+                }
                 self.twin_resolve(now);
                 self.focus_follow_twin(now);
+                if back && now - self.group_last_send >= 1 {
+                    self.group_send();
+                }
             }
             return;
         }
@@ -573,6 +589,42 @@ impl Ctrl {
         self.refresh_group();
     }
 
+    /// Sessioni (inizio, fine) di un altro proprio dispositivo `dev`: dove una nostra sessione è
+    /// iniziata dopo e si sovrappone (uno dei due era senza rete), il tempo in comune si toglie da
+    /// qui. Serve anche quando l'altra è finita prima che ci si ritrovasse.
+    pub(super) fn own_overlap(&mut self, dev: &str, spans: &[(i64, i64)], now: i64) {
+        let me = self.device_id();
+        let later = |a: i64, l: &prep_core::group::SessLedger| a < l.start || (a == l.start && dev < me.as_str());
+        // solo se c'è davvero qualcosa da togliere (lo stato arriva ogni pochi secondi)
+        let open = self.study_since;
+        let any = spans.iter().any(|&(a, b)| {
+            self.study_log.past.iter().chain(self.study_log.sess.iter()).any(|l| {
+                later(a, l)
+                    && (l.segs.iter().any(|g| g.start < b && g.end > a)
+                        || (l.end == 0 && open.is_some_and(|t| t < b && now > a)))
+            })
+        });
+        if !any {
+            return;
+        }
+        // il tratto in corso entra prima nel registro (così si toglie anche la sua parte)
+        self.study_flush(now);
+        let mut secs = 0;
+        for (a, b) in spans {
+            secs += self.study_log.overlap_undo(dev, &me, *a, (*b).min(now), &Local);
+        }
+        if secs > 0 {
+            let _ = self.study_log.save(&self.store.base);
+            self.toast(format!(
+                "Hai studiato su due tuoi dispositivi nello stesso momento: {} in comune contati una volta sola",
+                prep_core::group::fmt_secs(secs)
+            ));
+            // agli altri subito i numeri giusti
+            self.group_send();
+            self.refresh_group();
+        }
+    }
+
     /// Un altro proprio dispositivo ha una sessione di studio aperta (notizia recente)?
     pub(super) fn twin_active(&self, now: i64) -> bool {
         self.twin.as_ref().is_some_and(|(_, st, _, at)| *st != prep_core::group::State::Idle && now - at < 35)
@@ -594,7 +646,7 @@ impl Ctrl {
             // esattamente quanto ha aggiunto (anche se ora è al pit stop, con i moltiplicatori di
             // ogni tratto, senza le soste), non lo studio fatto qui prima
             self.study_flush(now);
-            if !self.study_log.sess_undo(mine) && self.study_state == State::Studying {
+            if !self.study_log.sess_undo(mine, &Local) && self.study_state == State::Studying {
                 // sessione aperta da una versione senza registro: il tratto in comune
                 let from = mine.max(since).min(now);
                 let mult = self.score_now(now).mult;
@@ -739,7 +791,7 @@ impl Ctrl {
         if state == State::Idle {
             self.session_start = 0;
             if self.study_log.sess.is_some() {
-                self.study_log.sess_end();
+                self.study_log.sess_end(now);
                 let _ = self.study_log.save(&self.store.base);
             }
         }
@@ -797,6 +849,7 @@ impl Ctrl {
             refs,
             &self.groups.left,
             self.study_log.total(),
+            self.study_log.past.len(),
             self.study_log.debuff_until,
             self.study_log.focus_broken,
         ))
@@ -1160,6 +1213,8 @@ impl Ctrl {
         self.unify_user_id(&p.uid, &p.prev, p.uid_since);
         // tempo di studio: si sommano quelli di tutti i propri dispositivi
         if let Some(l) = p.study.clone() {
+            let spans = l.sessions.clone();
+            self.own_overlap(&from, &spans, Self::now_secs());
             if self.study_log.set_other(&from, l) {
                 let _ = self.study_log.save(&self.store.base);
                 self.refresh_group();

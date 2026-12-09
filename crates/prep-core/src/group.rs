@@ -138,6 +138,10 @@ pub struct Status {
     /// la parte dei numeri qui sopra dovuta alla sessione in corso (vedi [`SessPart`])
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sess: Option<SessPart>,
+    /// solo tra i propri dispositivi: sessioni finite di recente (inizio, fine), per contare una
+    /// volta sola il tempo studiato insieme appena ci si ritrova (vedi [`StudyLog::overlap_undo`])
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spans: Vec<(i64, i64)>,
 }
 
 /// Numeri del profilo per l'esame su cui si studia; a zero le funzioni non usate (che il
@@ -2364,29 +2368,46 @@ pub struct StudyLog {
     pub focus_cut: BTreeMap<String, f64>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub focus_cut_start: i64,
-    /// quanto ha aggiunto al registro la sessione di studio aperta qui (vedi [`SessLedger`])
+    /// la sessione di studio aperta qui, tratto per tratto (vedi [`SessLedger`])
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sess: Option<SessLedger>,
+    /// le sessioni finite qui di recente (ultime [`SESS_KEEP_SECS`])
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub past: Vec<SessLedger>,
 }
 
-/// Quanto ha aggiunto al registro la sessione di studio aperta su questo dispositivo, per
-/// giorno: tempo, punti (con il moltiplicatore di ogni tratto), attività e bonus della
-/// concentrazione. Se si scopre che un altro proprio dispositivo aveva già una sessione aperta,
-/// questa cede e si toglie esattamente questo (pit stop e cambi di moltiplicatore compresi),
-/// senza toccare lo studio fatto prima della sessione.
+/// I tratti di studio di una sessione su questo dispositivo, come sono entrati nel registro
+/// (con il moltiplicatore e l'attività di ognuno, senza le soste). Se si scopre che un altro
+/// proprio dispositivo era in pista nello stesso momento e la sua sessione era iniziata prima,
+/// il tratto in comune si toglie esattamente da qui (vedi [`StudyLog::sess_undo`] e
+/// [`StudyLog::overlap_undo`]), senza toccare lo studio fatto prima o dopo.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct SessLedger {
     /// inizio della sessione (secondi Unix)
     pub start: i64,
+    /// fine (0 finché è aperta)
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub end: i64,
     #[serde(default)]
-    pub days: BTreeMap<String, u64>,
-    #[serde(default)]
-    pub pts: BTreeMap<String, f64>,
-    #[serde(default)]
-    pub what: BTreeMap<String, BTreeMap<String, u64>>,
+    pub segs: Vec<StudySeg>,
+}
+
+/// Un tratto di studio registrato: `start..end` con moltiplicatore `mult`, attività `what` e
+/// punti di bonus della concentrazione `bonus`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct StudySeg {
+    pub start: i64,
+    pub end: i64,
+    pub mult: f64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub what: String,
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub bonus: f64,
 }
+
+/// Sessioni finite che si ricordano (per confrontarle con quelle degli altri propri dispositivi).
+pub const SESS_KEEP_SECS: i64 = 48 * 3600;
+const SESS_KEEP_MAX: usize = 40;
 
 fn is_zero_f64(v: &f64) -> bool {
     *v == 0.0
@@ -2461,6 +2482,9 @@ pub struct DevLog {
     /// concentrazione rotta a forza su quel dispositivo (vedi [`StudyLog::focus_broken`])
     #[serde(default, skip_serializing_if = "is_zero")]
     pub focus_broken: i64,
+    /// sessioni finite di recente su quel dispositivo (inizio, fine)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sessions: Vec<(i64, i64)>,
 }
 
 fn monday(d: NaiveDate) -> NaiveDate {
@@ -2494,6 +2518,7 @@ impl StudyLog {
             what: self.what.clone(),
             debuff_until: self.debuff_until,
             focus_broken: self.focus_broken,
+            sessions: self.past.iter().filter(|l| l.end > l.start).map(|l| (l.start, l.end)).collect(),
         }
     }
 
@@ -2560,11 +2585,7 @@ impl StudyLog {
             self.add(day, (stop - cur) as u64);
             let label = if what.trim().is_empty() { "Studio" } else { what.trim() };
             let key = day.format("%Y-%m-%d").to_string();
-            *self.what.entry(key.clone()).or_default().entry(label.to_string()).or_default() += (stop - cur) as u64;
-            if let Some(l) = self.sess.as_mut() {
-                *l.days.entry(key.clone()).or_default() += (stop - cur) as u64;
-                *l.what.entry(key).or_default().entry(label.to_string()).or_default() += (stop - cur) as u64;
-            }
+            *self.what.entry(key).or_default().entry(label.to_string()).or_default() += (stop - cur) as u64;
             last = Some(day);
             cur = stop;
         }
@@ -2582,69 +2603,179 @@ impl StudyLog {
             let next = midnight(tz, day + Duration::days(1));
             let stop = if next > cur { end.min(next) } else { end };
             let key = day.format("%Y-%m-%d").to_string();
-            *self.pts.entry(key.clone()).or_default() += (stop - cur) as f64 * mult;
-            if let Some(l) = self.sess.as_mut() {
-                *l.pts.entry(key).or_default() += (stop - cur) as f64 * mult;
-            }
+            *self.pts.entry(key).or_default() += (stop - cur) as f64 * mult;
             cur = stop;
         }
     }
 
-    /// Si apre una sessione di studio a `start`: da qui si annota quanto aggiunge al registro.
+    /// Si apre una sessione di studio a `start`: da qui si annotano i suoi tratti.
     pub fn sess_begin(&mut self, start: i64) {
         self.sess = Some(SessLedger { start, ..Default::default() });
     }
 
-    /// La sessione è finita (resta tutto nel registro).
-    pub fn sess_end(&mut self) {
-        self.sess = None;
+    /// Tratto di studio `start..end` della sessione aperta: tempo, attività, punti con `mult` e
+    /// bonus della concentrazione `bonus` nel registro, e il tratto annotato nella sessione.
+    pub fn add_seg<Tz: TimeZone>(&mut self, start: i64, end: i64, what: &str, mult: f64, bonus: f64, tz: &Tz) {
+        if end <= start {
+            return;
+        }
+        self.add_span(start, end, what, tz);
+        self.add_points(start, end, mult, tz);
+        let before = self.focus.as_ref().map(|b| b.bonus).unwrap_or(0.0);
+        self.focus_bonus(bonus);
+        let bonus = self.focus.as_ref().map(|b| b.bonus).unwrap_or(0.0) - before;
+        let what = if what.trim().is_empty() { "Studio" } else { what.trim() };
+        if let Some(l) = self.sess.as_mut() {
+            match l.segs.last_mut() {
+                // continua il tratto di prima (stesso moltiplicatore e attività)
+                Some(x) if x.end == start && x.what == what && (x.mult - mult).abs() < 1e-12 => {
+                    x.end = end;
+                    x.bonus += bonus;
+                }
+                _ => l.segs.push(StudySeg { start, end, mult, what: what.to_string(), bonus }),
+            }
+        }
     }
 
-    /// La sessione iniziata a `start` cede a quella di un altro proprio dispositivo: si toglie
-    /// dal registro esattamente quanto ha aggiunto. `false` (e niente tolto) se non c'è il suo
-    /// registro (sessione aperta da una versione precedente, o un'altra sessione).
-    pub fn sess_undo(&mut self, start: i64) -> bool {
+    /// La sessione è finita a `now`: resta tutto nel registro e la si ricorda per un po'.
+    pub fn sess_end(&mut self, now: i64) {
+        if let Some(mut l) = self.sess.take() {
+            if !l.segs.is_empty() {
+                l.end = now.max(l.start);
+                self.past.push(l);
+            }
+        }
+        self.past.retain(|l| now - l.end < SESS_KEEP_SECS);
+        if self.past.len() > SESS_KEEP_MAX {
+            self.past.drain(..self.past.len() - SESS_KEEP_MAX);
+        }
+    }
+
+    /// Toglie dal registro la parte del tratto `g` che cade in `from..to` (tempo, punti,
+    /// attività e la sua parte di bonus), divisa alle mezzanotti come è stata aggiunta.
+    fn sub_seg<Tz: TimeZone>(&mut self, g: &StudySeg, from: i64, to: i64, tz: &Tz) {
+        let (a, b) = (g.start.max(from), g.end.min(to));
+        if b <= a {
+            return;
+        }
+        let mut cur = a;
+        while cur < b {
+            let day = Clock::new(cur, tz).today;
+            let next = midnight(tz, day + Duration::days(1));
+            let stop = if next > cur { b.min(next) } else { b };
+            let key = day.format("%Y-%m-%d").to_string();
+            let secs = (stop - cur) as u64;
+            if let Some(x) = self.days.get_mut(&key) {
+                *x = x.saturating_sub(secs);
+                if *x == 0 {
+                    self.days.remove(&key);
+                }
+            }
+            if let Some(x) = self.pts.get_mut(&key) {
+                *x -= secs as f64 * g.mult;
+                if x.abs() < 1e-6 {
+                    *x = 0.0;
+                    // un giorno toccato solo da questo tratto (passata la mezzanotte) sparisce
+                    if !self.days.contains_key(&key) {
+                        self.pts.remove(&key);
+                    }
+                }
+            }
+            if let Some(m) = self.what.get_mut(&key) {
+                if let Some(v) = m.get_mut(&g.what) {
+                    *v = v.saturating_sub(secs);
+                }
+                m.retain(|_, v| *v > 0);
+                if m.is_empty() {
+                    self.what.remove(&key);
+                }
+            }
+            cur = stop;
+        }
+        if g.bonus > 0.0 {
+            if let Some(f) = self.focus.as_mut() {
+                f.bonus = (f.bonus - g.bonus * (b - a) as f64 / (g.end - g.start) as f64).max(0.0);
+            }
+        }
+    }
+
+    /// La sessione aperta, iniziata a `start`, cede a quella di un altro proprio dispositivo: si
+    /// toglie dal registro esattamente quanto ha aggiunto (pit stop e cambi di moltiplicatore
+    /// compresi). `false` (e niente tolto) se non c'è il suo registro (sessione aperta da una
+    /// versione precedente, o un'altra sessione).
+    pub fn sess_undo<Tz: TimeZone>(&mut self, start: i64, tz: &Tz) -> bool {
         if self.sess.as_ref().is_none_or(|l| l.start != start) {
             return false;
         }
         let Some(l) = self.sess.take() else { return false };
-        // un giorno toccato solo dalla sessione (passata la mezzanotte) sparisce del tutto
-        for (d, v) in &l.days {
-            if let Some(x) = self.days.get_mut(d) {
-                *x = x.saturating_sub(*v);
-                if *x == 0 {
-                    self.days.remove(d);
-                }
-            }
-        }
-        for (d, v) in &l.pts {
-            if let Some(x) = self.pts.get_mut(d) {
-                *x -= v;
-                if x.abs() < 1e-9 {
-                    *x = 0.0;
-                    if !self.days.contains_key(d) {
-                        self.pts.remove(d);
-                    }
-                }
-            }
-        }
-        for (d, m) in &l.what {
-            if let Some(x) = self.what.get_mut(d) {
-                for (k, v) in m {
-                    if let Some(y) = x.get_mut(k) {
-                        *y = y.saturating_sub(*v);
-                    }
-                }
-                x.retain(|_, v| *v > 0);
-                if x.is_empty() {
-                    self.what.remove(d);
-                }
-            }
-        }
-        if let Some(b) = self.focus.as_mut() {
-            b.bonus = (b.bonus - l.bonus).max(0.0);
+        for g in &l.segs {
+            self.sub_seg(g, g.start, g.end, tz);
         }
         true
+    }
+
+    /// Un altro proprio dispositivo (`dev`; questo è `me`) ha avuto una sessione `o_start..o_end`:
+    /// dove le nostre sessioni (finite o aperta) sono iniziate dopo la sua e si sovrappongono, il
+    /// tempo in comune conta una volta sola e lo tiene lei. Lo si toglie da qui, tratto per
+    /// tratto, e i tratti tolti spariscono dalle nostre sessioni (rifarlo non toglie altro).
+    /// Restituisce i secondi tolti.
+    pub fn overlap_undo<Tz: TimeZone>(&mut self, dev: &str, me: &str, o_start: i64, o_end: i64, tz: &Tz) -> u64 {
+        if o_end <= o_start || o_start <= 0 || dev.is_empty() || dev == me {
+            return 0;
+        }
+        let later = |l: &SessLedger| o_start < l.start || (o_start == l.start && dev < me);
+        let mut cut: Vec<StudySeg> = Vec::new();
+        for l in self.past.iter_mut().chain(self.sess.iter_mut()) {
+            if !later(l) {
+                continue;
+            }
+            let mut keep = Vec::with_capacity(l.segs.len());
+            for g in l.segs.drain(..) {
+                let (a, b) = (g.start.max(o_start), g.end.min(o_end));
+                if b <= a {
+                    keep.push(g);
+                    continue;
+                }
+                let part = |x: i64, y: i64| StudySeg {
+                    start: x,
+                    end: y,
+                    bonus: g.bonus * (y - x) as f64 / (g.end - g.start) as f64,
+                    ..g.clone()
+                };
+                if g.start < a {
+                    keep.push(part(g.start, a));
+                }
+                if b < g.end {
+                    keep.push(part(b, g.end));
+                }
+                cut.push(part(a, b));
+            }
+            keep.sort_by_key(|g| g.start);
+            l.segs = keep;
+        }
+        let mut secs = 0;
+        for g in &cut {
+            // il bonus è già la sua parte: il tratto intero va tolto
+            self.sub_seg(g, g.start, g.end, tz);
+            secs += (g.end - g.start) as u64;
+        }
+        secs
+    }
+
+    /// La parte dei numeri di oggi, settimana, mese e in tutto dovuta alla sessione aperta.
+    pub fn sess_part(&self, c: &Clock) -> Option<SessPart> {
+        let l = self.sess.as_ref()?;
+        let mut p = SessPart::default();
+        for g in &l.segs {
+            let s = [part(g.start, g.end, c.day0), part(g.start, g.end, c.week0), part(g.start, g.end, c.month0)];
+            for (i, x) in s.iter().enumerate() {
+                p.secs[i] += x;
+                p.pts[i] += *x as f64 * g.mult;
+            }
+            p.secs[3] += (g.end - g.start) as u64;
+            p.pts[3] += (g.end - g.start) as f64 * g.mult;
+        }
+        Some(p)
     }
 
     /// Toglie il tratto `start..end` già registrato (tempo e punti con moltiplicatore `mult`),
@@ -2690,9 +2821,6 @@ impl StudyLog {
     pub fn focus_bonus(&mut self, pts: f64) {
         if let Some(b) = self.focus.as_mut().filter(|b| b.stop == 0) {
             b.bonus += pts.max(0.0);
-            if let Some(l) = self.sess.as_mut() {
-                l.bonus += pts.max(0.0);
-            }
         }
     }
 
@@ -2912,24 +3040,16 @@ pub fn my_status(
             };
             Hist { day: today.format("%Y-%m-%d").to_string(), secs: h, what, pts: p, neg }
         }),
-        sess: (state != State::Idle).then_some(()).and(log.sess.as_ref()).map(|l| {
-            // il registro della sessione più il tratto in corso (come i numeri qui sopra)
-            let s = StudyLog { days: l.days.clone(), pts: l.pts.clone(), ..Default::default() };
-            let b = s.points(today);
-            SessPart {
-                pts: [
-                    b[0] + pts[0] - base[0],
-                    b[1] + pts[1] - base[1],
-                    b[2] + pts[2] - base[2],
-                    b[3] + pts[3] - base[3],
-                ],
-                secs: [
-                    s.day(today) + part(start, now, c.day0),
-                    s.week(today) + part(start, now, c.week0),
-                    s.month(today) + part(start, now, c.month0),
-                    s.total() + (now - start) as u64,
-                ],
+        // la parte dovuta alla sessione: i suoi tratti più quello in corso (come qui sopra)
+        sess: (state != State::Idle).then(|| log.sess_part(c)).flatten().map(|mut p| {
+            for i in 0..4 {
+                p.pts[i] += pts[i] - base[i];
             }
+            p.secs[0] += part(start, now, c.day0);
+            p.secs[1] += part(start, now, c.week0);
+            p.secs[2] += part(start, now, c.month0);
+            p.secs[3] += (now - start) as u64;
+            p
         }),
         ..Default::default()
     }

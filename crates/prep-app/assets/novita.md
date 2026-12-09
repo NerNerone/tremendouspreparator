@@ -5,7 +5,7 @@ l'aggiornamento che lo porta.
 
 ## 9 dicembre 2026
 
-- Due tuoi dispositivi in pista insieme (uno era senza rete): quello che si accoda non somma più i suoi punti a quelli del dispositivo principale. Si toglie esattamente la sessione in comune, anche se era ai box, con le soste e i moltiplicatori giusti, e resta lo studio fatto prima. Nel frattempo, in classifica e sulla pista degli altri, la sessione che cederà non viene contata.
+- Due tuoi dispositivi in pista insieme (uno era senza rete): quello che si accoda non somma più i suoi punti a quelli del dispositivo principale. Si toglie esattamente la sessione in comune, anche se era ai box, con le soste e i moltiplicatori giusti, e resta lo studio fatto prima. Nel frattempo, in classifica e sulla pista degli altri, la sessione che cederà non viene contata. Vale anche se il dispositivo principale ha già finito quando l'altro torna in rete: il tempo studiato nello stesso momento conta una volta sola, il resto resta.
 
 ## 8 dicembre 2026
 
