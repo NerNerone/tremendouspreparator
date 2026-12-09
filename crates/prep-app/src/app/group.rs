@@ -348,6 +348,8 @@ impl Ctrl {
             light.prof = None;
             // solo ai propri dispositivi: quando finisce la concentrazione qui
             light.focus_until = if self.focus_on { self.local_focus_until() } else { 0 };
+            // «Termina» chiesto all'altro proprio dispositivo (finché non risulta chiusa)
+            light.stop = self.twin_stop.as_ref().map(|t| t.1).unwrap_or(0);
             // e le sessioni finite nelle ultime ore (il tempo in comune si sistema appena ci si ritrova)
             light.spans = self.study_log.own().sessions.into_iter().filter(|(_, b)| now - b < 12 * 3600).collect();
             self.with_engine(Sess::Sync, move |e, _| vec![e.group_status(light)]);
@@ -555,6 +557,19 @@ impl Ctrl {
                 }
                 if !spans.is_empty() {
                     self.own_overlap(&from, &spans, now);
+                }
+                // la sessione a cui si era chiesto «Termina» là non c'è più: richiesta esaudita
+                if self.twin_stop.as_ref().is_some_and(|(d, s)| *d == from && status.since != *s) {
+                    self.twin_stop = None;
+                }
+                // «Termina» premuto sull'altro proprio dispositivo, accodato a questa sessione
+                // (anche arrivato mentre qui l'app era chiusa: la richiesta resta finché la vede)
+                if status.stop != 0
+                    && status.stop == self.session_start
+                    && self.study_state != prep_core::group::State::Idle
+                {
+                    self.study_set(prep_core::group::State::Idle);
+                    self.toast("Sessione terminata dall'altro tuo dispositivo");
                 }
                 self.twin_resolve(now);
                 self.focus_follow_twin(now);
@@ -775,6 +790,16 @@ impl Ctrl {
         // continua lì
         if self.study_state == State::Idle && state != State::Idle && self.twin_active(now) {
             self.toast("Hai già una sessione di studio aperta su un altro tuo dispositivo: continua lì o terminala");
+            return;
+        }
+        // «Termina» qui, accodati alla sessione dell'altro proprio dispositivo: si chiude là (come
+        // col suo «Termina»), e con lei il blocco dopo la scadenza su tutti e due
+        if self.study_state == State::Idle && state == State::Idle && self.twin_active(now) {
+            if let Some((dev, _, since, _)) = self.twin.clone().filter(|t| t.2 > 0) {
+                self.twin_stop = Some((dev, since));
+                self.group_send();
+                self.toast("Sessione terminata anche sull'altro tuo dispositivo");
+            }
             return;
         }
         self.study_flush(now);

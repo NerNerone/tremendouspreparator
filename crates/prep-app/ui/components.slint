@@ -1247,6 +1247,19 @@ export component FabMenu inherits Rectangle {
                 }
             }
         }
+        // sessione aperta su un altro proprio dispositivo: la si chiude anche da qui
+        if AppState.fab-open && root.race && AppState.study-elsewhere: HorizontalLayout {
+            alignment: end;
+            FabMenuItem {
+                icon: Icons.stop;
+                title: "Termina la sessione";
+                sub: "aperta sull'altro tuo dispositivo: si chiude anche là";
+                clicked => {
+                    AppState.fab-open = false;
+                    AppState.study-stop();
+                }
+            }
+        }
         // concentrazione già attiva su un altro proprio dispositivo: ci si unisce (stessa fine)
         if AppState.fab-open && AppState.focus-available && !AppState.focus-active && AppState.focus-join-label != "": HorizontalLayout {
             alignment: end;

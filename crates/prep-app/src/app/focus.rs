@@ -635,6 +635,15 @@ impl Ctrl {
                 ),
                 "Ho capito",
             );
+        } else if self.study_state == prep_core::group::State::Idle && self.twin_active(now) {
+            // accodati: qui il blocco è finito, ma la sessione resta aperta sull'altro proprio
+            // dispositivo e là, dopo la scadenza, il blocco dura finché non la si termina
+            self.open_dialog(
+                Dialog::TwinStop,
+                "Concentrazione finita",
+                "La sessione di studio è ancora aperta sull'altro tuo dispositivo: là le app restano bloccate finché non la termini.\n\nLa termino adesso, anche là?",
+                "Termina",
+            );
         }
     }
 

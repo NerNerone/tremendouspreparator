@@ -5,6 +5,7 @@ l'aggiornamento che lo porta.
 
 ## 9 dicembre 2026
 
+- Concentrazione su due tuoi dispositivi: da quello che si è unito alla concentrazione ora puoi terminare la sessione («Termina» nella plancia o nel menu della pista) e si chiude anche sull'altro, che non resta più bloccato. Quando la concentrazione finisce sul dispositivo che si era unito, ti chiede se terminare la sessione anche sull'altro. Se lì l'app è chiusa, la sessione si chiude appena la riapri (con questo dispositivo ancora acceso).
 - Sincronizzazione più affidabile anche se i tuoi dispositivi non sono mai accesi insieme: ognuno lascia sui relay una scheda cifrata (profilo, gruppi, ultimo allineamento) che resta 48 ore e viene sostituita, non accumulata. In Impostazioni › Dispositivi vedi anche quelli non collegati, con «allineato … fa».
 - Gruppi: l'ultimo membro rimasto in rete lascia sui relay le schede di tutto il gruppo, leggibili solo dal gruppo, così chi arriva dopo vede tutti anche se nessun altro è collegato. Se della stessa persona arrivano più schede vale lo stato dal vivo, poi la scheda più recente (a parità, quella lasciata dal dispositivo stesso); un dispositivo non compare più due volte dopo l'allineamento dell'id. Squadra ha un pulsante ↻ per forzare la sincronizzazione, con «Sincronizzato … fa» sotto il nome del gruppo.
 - I pacchetti viaggiano solo col collegamento diretto (o Bluetooth): mai attraverso i relay. Se il collegamento non si apre o il pacchetto è troppo grande, chi lo chiede vede come riceverlo come file e chi lo ha si trova già nel foglio di esportazione.

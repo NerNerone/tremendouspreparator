@@ -125,6 +125,11 @@ pub struct Status {
     /// propri dispositivi, per unirsi alla stessa concentrazione da un altro
     #[serde(default, skip_serializing_if = "is_zero")]
     pub focus_until: i64,
+    /// solo tra i propri dispositivi: «Termina» premuto qui mentre la sessione di studio è
+    /// aperta su un altro proprio dispositivo; vale l'inizio (`since`) di quella sessione, che
+    /// là si chiude come col suo «Termina» (0 = nessuna richiesta)
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub stop: i64,
     /// chiave pubblica di questo utente per il gruppo (vedi [`crate::gate`]): nei gruppi ancora
     /// aperti l'amministratore la registra, così chiudendo il gruppo può dare la chiave a tutti
     #[serde(default, skip_serializing_if = "String::is_empty")]

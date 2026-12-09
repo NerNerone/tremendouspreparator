@@ -299,6 +299,8 @@ enum Dialog {
     FocusStart2,
     /// interrompere a forza il blocco di concentrazione (con il malus)
     FocusBreak,
+    /// concentrazione finita qui, sessione ancora aperta sull'altro proprio dispositivo: terminarla
+    TwinStop,
     /// solo un avviso (un tasto)
     Notice,
     /// invito ricevuto da link/intent: chiede conferma esplicita prima di entrare nel gruppo
@@ -516,6 +518,8 @@ pub struct Ctrl {
     /// ultimo stato ricevuto da un altro proprio dispositivo: (dispositivo, stato, inizio
     /// della sua sessione, quando è arrivato)
     twin: Option<(String, prep_core::group::State, i64, i64)>,
+    /// «Termina» chiesto all'altro proprio dispositivo: (dispositivo, inizio della sua sessione)
+    twin_stop: Option<(String, i64)>,
     /// ultimo stato di ciascun altro proprio dispositivo (e quando è arrivato): il suo studio
     /// si conta in diretta anche senza essere nello stesso gruppo
     own_devs: BTreeMap<String, (prep_core::group::Status, i64)>,
@@ -1202,6 +1206,7 @@ impl Ctrl {
             Some(Dialog::FocusStart) => self.focus_confirm_again(),
             Some(Dialog::FocusStart2) => self.focus_begin(),
             Some(Dialog::FocusBreak) => self.focus_force_break(),
+            Some(Dialog::TwinStop) => self.study_set(prep_core::group::State::Idle),
             Some(Dialog::Notice) => {}
             Some(Dialog::JoinInvite(inv)) => {
                 self.group_join(&inv);
@@ -1461,6 +1466,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         groups_sig: String::new(),
         session_start: 0,
         twin: None,
+        twin_stop: None,
         own_devs: BTreeMap::new(),
         heat_back: [0; 3],
         heat_member: String::new(),

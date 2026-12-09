@@ -98,8 +98,9 @@ export component FocusDock inherits Rectangle {
                 overflow: elide;
             }
         }
-        // «Termina»: piccolo e rosso, solo con la gara in corso
-        if root.rs != 0 && !AppState.study-elsewhere: DockButton {
+        // «Termina»: piccolo e rosso, solo con la gara in corso (anche quella dell'altro proprio
+        // dispositivo a cui ci si è accodati: si chiude là)
+        if root.rs != 0 || AppState.study-elsewhere: DockButton {
             y: (parent.height - self.height) / 2;
             icon: Icons.stop;
             tone: M3.error-container;
@@ -360,11 +361,11 @@ export component FocusDockSheet inherits Rectangle {
                         }
                     }
                 }
-                if root.rs != 0 && !AppState.study-elsewhere: HorizontalLayout {
+                if root.rs != 0 || AppState.study-elsewhere: HorizontalLayout {
                     padding-top: 5px;
                     M3Button {
                         horizontal-stretch: 1;
-                        text: "Termina la sessione";
+                        text: AppState.study-elsewhere ? "Termina la sessione (anche sull'altro dispositivo)" : "Termina la sessione";
                         kind: 2;
                         clicked => {
                             root.close();
