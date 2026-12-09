@@ -590,16 +590,22 @@ impl Ctrl {
         let i_yield = since > 0 && (mine > since || (mine == since && self.device_id() > dev));
         if i_yield {
             // il tratto studiato qui insieme all'altro dispositivo conta una volta sola: lo tiene
-            // la sessione partita prima, qui si toglie (tempo e punti)
-            if self.study_state == State::Studying && since > 0 {
-                self.study_flush(now);
+            // la sessione partita prima. Partita dopo, questa è tutta in comune: si toglie
+            // esattamente quanto ha aggiunto (anche se ora è al pit stop, con i moltiplicatori di
+            // ogni tratto, senza le soste), non lo studio fatto qui prima
+            self.study_flush(now);
+            if !self.study_log.sess_undo(mine) && self.study_state == State::Studying {
+                // sessione aperta da una versione senza registro: il tratto in comune
                 let from = mine.max(since).min(now);
                 let mult = self.score_now(now).mult;
                 if now > from {
                     self.study_log.sub_span(from, now, mult, &Local);
-                    let _ = self.study_log.save(&self.store.base);
                 }
             }
+            let _ = self.study_log.save(&self.store.base);
+            // la propria macchina torna subito dove deve (non resta avanti col tempo tolto)
+            let me = self.user_id();
+            self.car_track.remove(&me);
             self.study_set(State::Idle);
             self.toast("La sessione è già aperta su un altro tuo dispositivo: ti accodi a quella (il tempo in comune conta una volta)");
             // con la concentrazione attiva là: subito il foglio per unirsi (stessa fine, app e
@@ -726,9 +732,16 @@ impl Ctrl {
         if self.study_state == State::Idle && state == State::Studying {
             self.last_doing.clear();
             self.session_start = now;
+            // da qui si annota quanto aggiunge la sessione (si toglie esatto se poi cede)
+            self.study_log.sess_begin(now);
+            let _ = self.study_log.save(&self.store.base);
         }
         if state == State::Idle {
             self.session_start = 0;
+            if self.study_log.sess.is_some() {
+                self.study_log.sess_end();
+                let _ = self.study_log.save(&self.store.base);
+            }
         }
         // tratto di studio e suoi effetti (vedi prep_core::score)
         match (self.study_state, state) {

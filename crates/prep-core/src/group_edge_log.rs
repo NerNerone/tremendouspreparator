@@ -1157,3 +1157,143 @@ fn repeated_card_keeps_the_live_skew_estimate() {
     g.status_in_ms("e", Status { uid: "v".into(), at: t - 100, ..Default::default() }, t * 1000);
     assert_eq!(g.members["v"].devices["e"].skew, 100);
 }
+
+// ---------- sessione che cede a quella di un altro proprio dispositivo ----------
+
+#[test]
+fn sess_undo_removes_exactly_the_session_with_pits_mults_and_midnight() {
+    let tz = Rome;
+    let t0 = rome(2026, 11, 12, 22, 0);
+    let mut log = StudyLog::default();
+    // studio da solo prima della sessione: resta
+    log.add_span(t0, t0 + 1200, "Quiz", &tz);
+    log.add_points(t0, t0 + 1200, 1.0, &tz);
+    let before = log.clone();
+    let s0 = t0 + 1800;
+    log.sess_begin(s0);
+    log.focus_begin(s0, s0 + 7200, 0.0);
+    // tratto a ×2 (concentrazione), pit stop di 20 min (niente nel registro), tratto a ×1,3
+    // che passa la mezzanotte
+    log.add_span(s0, s0 + 600, "Libro", &tz);
+    log.add_points(s0, s0 + 600, 2.0, &tz);
+    log.focus_bonus(600.0);
+    let s1 = s0 + 600 + 1200;
+    log.add_span(s1, s1 + 4800, "Quiz", &tz);
+    log.add_points(s1, s1 + 4800, 1.3, &tz);
+    assert!(log.days.len() == 2, "la sessione passa la mezzanotte");
+    // un'altra sessione non c'entra
+    assert!(!log.sess_undo(s0 + 1));
+    assert!(log.sess_undo(s0));
+    assert_eq!(log.days, before.days);
+    assert_eq!(log.what, before.what);
+    for (k, v) in &before.pts {
+        assert!((log.pts[k] - v).abs() < 1e-6, "{k}: {} invece di {v}", log.pts[k]);
+    }
+    assert!(log.pts.iter().all(|(k, v)| before.pts.contains_key(k) || v.abs() < 1e-9));
+    assert_eq!(log.focus.as_ref().unwrap().bonus, 0.0);
+    assert!(log.sess.is_none());
+    // già tolta: niente di più
+    assert!(!log.sess_undo(s0));
+}
+
+#[test]
+fn sess_ledger_survives_save_and_is_not_sent_to_own_devices() {
+    let tz = Rome;
+    let t0 = rome(2026, 11, 12, 10, 0);
+    let mut log = StudyLog::default();
+    log.sess_begin(t0);
+    log.add_span(t0, t0 + 100, "Quiz", &tz);
+    log.add_points(t0, t0 + 100, 1.5, &tz);
+    let back: StudyLog = serde_json::from_str(&serde_json::to_string(&log).unwrap()).unwrap();
+    assert_eq!(back.sess, log.sess);
+    let dev = serde_json::to_string(&log.own()).unwrap();
+    assert!(!dev.contains("sess"));
+    // senza sessione aperta niente campo nel file
+    let mut done = back.clone();
+    done.sess_end();
+    assert!(!serde_json::to_string(&done).unwrap().contains("\"sess\""));
+    assert_eq!(done.days, log.days);
+}
+
+#[test]
+fn my_status_reports_the_session_part_with_the_open_segment() {
+    let tz = Rome;
+    let t0 = rome(2026, 11, 12, 10, 0);
+    let mut log = StudyLog::default();
+    log.add_span(t0 - 3600, t0 - 3000, "Quiz", &tz);
+    log.add_points(t0 - 3600, t0 - 3000, 1.0, &tz);
+    log.sess_begin(t0);
+    log.add_span(t0, t0 + 300, "Quiz", &tz);
+    log.add_points(t0, t0 + 300, 2.0, &tz);
+    let now = t0 + 400;
+    let c = Clock::new(now, &tz);
+    let score = crate::score::Score { mult: 2.0, ..ONE };
+    let s = my_status("Io", 1, State::Studying, &log, Some(t0 + 300), &c, false, score);
+    let p = s.sess.clone().unwrap();
+    assert_eq!(p.secs, [400, 400, 400, 400]);
+    assert!((p.pts[0] - 800.0).abs() < 1e-6 && (p.pts[3] - 800.0).abs() < 1e-6);
+    assert!((s.pts[0] - 1400.0).abs() < 1e-6);
+    // ferma: niente parte di sessione
+    assert!(my_status("Io", 1, State::Idle, &log, None, &c, false, ONE).sess.is_none());
+}
+
+fn own_dev(dev: &str, since: i64, at: i64, state: State, pts: f64, sess: Option<(f64, u64)>) -> Status {
+    let mut s = st("2026-11-12", at, state);
+    s.dev = dev.into();
+    s.since = if state == State::Idle { 0 } else { since };
+    s.pts = [pts; 4];
+    s.today = pts as u64;
+    s.week = pts as u64;
+    s.month = pts as u64;
+    s.total = pts as u64;
+    s.sess = sess.map(|(p, x)| SessPart { pts: [p; 4], secs: [x; 4] });
+    s
+}
+
+#[test]
+fn combine_counts_a_later_own_session_once_until_it_yields() {
+    let now = rome(2026, 11, 12, 12, 0);
+    let c = Clock::new(now, &Rome);
+    // A (madre) in pista da 100 s; B partito dopo, senza rete: 300 punti di cui 90 della sessione
+    let a = own_dev("aaa", now - 100, now, State::Studying, 100.0, Some((100.0, 100)));
+    let b = own_dev("bbb", now - 60, now - 10, State::Studying, 300.0, Some((90.0, 90)));
+    let (out, _) = combine(&[(a.clone(), true), (b.clone(), true)], &c);
+    assert!((out.pts[0] - 310.0).abs() < 1e-6, "{}", out.pts[0]);
+    assert_eq!(out.today, 310);
+    assert_eq!(out.state, State::Studying);
+    // in qualunque ordine, e anche visto dal dispositivo che cederà
+    let (out2, _) = combine(&[(b.clone(), true), (a.clone(), true)], &c);
+    assert!((out2.pts[0] - out.pts[0]).abs() < 1e-9);
+    // B ha ceduto: il suo stato ora è senza la sessione, fermo
+    let b2 = own_dev("bbb", 0, now, State::Idle, 210.0, None);
+    let (out3, _) = combine(&[(a.clone(), true), (b2, true)], &c);
+    assert!((out3.pts[0] - 310.0).abs() < 1e-6);
+    // B al pit stop (cederà lo stesso): neanche lui conta la sessione
+    let bp = own_dev("bbb", now - 60, now, State::Pause, 300.0, Some((90.0, 90)));
+    let (out4, _) = combine(&[(a.clone(), true), (bp, true)], &c);
+    assert!((out4.pts[0] - 310.0).abs() < 1e-6);
+    assert_eq!(out4.state, State::Studying);
+    // versione precedente (niente parte di sessione): almeno non va avanti
+    let old = own_dev("bbb", now - 60, now - 10, State::Studying, 300.0, None);
+    let (out5, _) = combine(&[(a.clone(), true), (old, true)], &c);
+    assert!((out5.pts[0] - 400.0).abs() < 1e-6);
+}
+
+#[test]
+fn combine_still_sums_own_devices_that_studied_at_different_times() {
+    let now = rome(2026, 11, 12, 12, 0);
+    let c = Clock::new(now, &Rome);
+    let a = own_dev("aaa", now - 100, now - 2, State::Studying, 100.0, Some((100.0, 100)));
+    let b = own_dev("bbb", 0, now - 30, State::Idle, 500.0, None);
+    let (out, _) = combine(&[(a.clone(), true), (b.clone(), true)], &c);
+    assert!((out.pts[0] - 602.0).abs() < 1e-6, "{}", out.pts[0]);
+    // A fuori dai radar oltre la tolleranza: non è più «in sessione», la sessione di B conta
+    let b3 = own_dev("bbb", now - 60, now, State::Studying, 300.0, Some((60.0, 60)));
+    let gone = frozen(&a, now - TRACK_GRACE_SECS - 10, &c);
+    let (out2, _) = combine(&[gone, (b3.clone(), true)], &c);
+    assert!((out2.pts[0] - (100.0 + 300.0)).abs() < 2.0, "{}", out2.pts[0]);
+    // A sentito da poco (dentro la tolleranza): resta lei la sessione
+    let near = frozen(&a, now - 60, &c);
+    let (out3, _) = combine(&[near, (b3, true)], &c);
+    assert!(out3.pts[0] < 100.0 + 300.0 - 50.0, "{}", out3.pts[0]);
+}

@@ -3,6 +3,10 @@
 Le novità più recenti in alto. Ogni punto compare una volta sola, alla prima apertura dopo
 l'aggiornamento che lo porta.
 
+## 9 dicembre 2026
+
+- Due tuoi dispositivi in pista insieme (uno era senza rete): quello che si accoda non somma più i suoi punti a quelli del dispositivo principale. Si toglie esattamente la sessione in comune, anche se era ai box, con le soste e i moltiplicatori giusti, e resta lo studio fatto prima. Nel frattempo, in classifica e sulla pista degli altri, la sessione che cederà non viene contata.
+
 ## 8 dicembre 2026
 
 - Pista più precisa: quando il moltiplicatore cambia (scia di un compagno, concentrazione, piano) i punti già fatti restano quelli e non saltano più avanti o indietro, qui e sugli altri telefoni; le monoposto degli altri non restano più un secondo indietro, anche con gli orologi non allineati; se l'app viene chiusa a forza durante la concentrazione, alla ripresa l'ultimo minuto non viene più contato due volte.
