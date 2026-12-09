@@ -1050,41 +1050,6 @@ component RaceView inherits Rectangle {
     }
 }
 
-// app da aprire (lanciatore della concentrazione): icona e nome
-component AppChip inherits Rectangle {
-    in property <FocusAppVM> app;
-    // nel piede della gara: più bassa, con l'icona più piccola
-    in property <bool> small;
-    callback clicked;
-    height: root.small ? 32px : 40px;
-    width: chip-row.preferred-width;
-    border-radius: self.height / 2;
-    background: ta.pressed ? M3.secondary-container.darker(0.08) : M3.secondary-container;
-    chip-row := HorizontalLayout {
-        padding-left: root.app.has-icon ? 4px : 14px;
-        padding-right: 14px;
-        spacing: 8px;
-        if root.app.has-icon: Image {
-            y: (root.height - self.height) / 2;
-            width: root.height - 8px;
-            height: root.height - 8px;
-            source: root.app.icon;
-        }
-        Text {
-            text: root.app.label;
-            vertical-alignment: center;
-            color: M3.on-secondary-container;
-            font-weight: 600;
-            font-size: root.small ? 13px : 14px;
-        }
-    }
-    ta := TouchArea {
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
 // riga di un permesso necessario alla concentrazione
 component PermRow inherits Rectangle {
     in property <bool> ok;
@@ -2025,12 +1990,17 @@ export component GroupPage inherits Page {
                     // il nome si legge sempre intero: va a capo invece dei «…»
                     Text {
                         text: AppState.group-has && AppState.group-name != "" ? AppState.group-name : "Squadra";
-                        font-size: self.text.character-count > 18 ? 21px : 26px;
+                        // con la matita accanto il nome si stringe: i pulsanti a destra restano sullo schermo
+                        font-size: root.width < 380px
+                            ? (self.text.character-count > 12 || root.title-tapped ? 18px : 22px)
+                            : (self.text.character-count > 18 || root.title-tapped ? 21px : 26px);
                         font-weight: 900;
                         color: M3.on-surface;
                         wrap: word-wrap;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
+                        // una parola lunga non allarga l'intestazione oltre lo schermo (va a capo dentro la parola)
+                        min-width: 0px;
                         TouchArea {
                             clicked => {
                                 if (AppState.group-can-rename && has-group) {
@@ -2082,8 +2052,9 @@ export component GroupPage inherits Page {
                     overflow: elide;
                 }
             }
-            // «Sincronizza ora»: si richiede tutto ai relay e ci si ripresenta a tutti
-            if has-group && AppState.relay-sync-can: VerticalLayout {
+            // «Sincronizza ora»: si richiede tutto ai relay e ci si ripresenta a tutti (su uno
+            // schermo stretto lascia il posto al nome mentre c'è la matita)
+            if has-group && AppState.relay-sync-can && !(root.title-tapped && root.width < 380px): VerticalLayout {
                 alignment: start;
                 Rectangle {
                     width: 48px;

@@ -438,7 +438,7 @@ export component PlDaySheet inherits Rectangle {
             TouchArea { }
             // tanti argomenti: il foglio scorre (i pulsanti restano in fondo al contenuto)
             Flickable {
-                viewport-height: sl.preferred-height;
+                content-height: sl.preferred-height;
             sl := VerticalLayout {
                 width: parent.width;
                 padding: 16px;

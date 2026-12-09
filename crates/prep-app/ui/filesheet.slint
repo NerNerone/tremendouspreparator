@@ -92,7 +92,7 @@ export component FileSheet inherits Rectangle {
         background: M3.surface-container-low;
         TouchArea { }
         Flickable {
-            viewport-height: sh.preferred-height;
+            content-height: sh.preferred-height;
             sh := VerticalLayout {
                 width: parent.width;
                 padding: 16px;
