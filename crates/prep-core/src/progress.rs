@@ -398,7 +398,14 @@ pub fn compute(content: &Content, h: &History, assessment: Option<&Assessment>) 
             });
         }
         let cfu: f64 = units.iter().map(|u| u.cfu).sum();
-        let mastery = if cfu > 0.0 { units.iter().map(|u| u.cfu * u.mastery).sum::<f64>() / cfu } else { 0.0 };
+        // senza CFU nel pacchetto le unità pesano uguale
+        let mastery = if cfu > 0.0 {
+            units.iter().map(|u| u.cfu * u.mastery).sum::<f64>() / cfu
+        } else if units.is_empty() {
+            0.0
+        } else {
+            units.iter().map(|u| u.mastery).sum::<f64>() / units.len() as f64
+        };
         let s_timed: u32 = units.iter().map(|u| u.timed).sum();
         let s_avg = if s_timed > 0 {
             units.iter().map(|u| u.avg_secs * u.timed as f64).sum::<f64>() / s_timed as f64
@@ -474,6 +481,7 @@ mod tests {
                 })
                 .collect(),
             score: None,
+            weights: Default::default(),
         }
     }
 

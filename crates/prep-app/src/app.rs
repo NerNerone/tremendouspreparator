@@ -4,7 +4,8 @@ use crate::periodic;
 use crate::{
     AppState, AppWindow, BlockVM, BookVM, BtDevVM, CarVM, CrewVM, ExamDateVM, ExamSectionVM, ExamVM, FeedbackVM,
     FlagVM, FocusAppVM, GoalVM, GpBookVM, GroupVM, JoinReqVM, NavCellVM, NavRowVM, NewsVM, OfferVM, OptionVM, PeerVM,
-    QzOptVM, RankVM, RemVM, ResultItemVM, SimRowVM, SimSrcVM, SubjectVM, SwatchVM, TocVM, ToolVM, TopicVM, UnitVM,
+    QzOptVM, RankVM, RemVM, ResultItemVM, SimRowVM, SimSrcVM, SubjectVM, SwRowVM, SwSubVM, SwatchVM, TocVM, ToolVM,
+    TopicVM, UnitVM,
 };
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 use prep_core::answer::{is_correct, Given};
@@ -54,6 +55,7 @@ mod relaysync;
 mod report;
 mod simlog;
 mod simsrc;
+mod simweights;
 mod tools;
 mod updates;
 
@@ -205,6 +207,8 @@ struct Quiz {
     started: DateTime<Utc>,
     shown_at: Instant,
     deadline: Option<Instant>,
+    /// simulazioni: peso delle unità usato per materia (finisce nel registro)
+    weights: BTreeMap<String, prep_core::simweights::Weights>,
 }
 
 impl Quiz {
@@ -237,6 +241,8 @@ struct SavedQuiz {
     saved_at: DateTime<Utc>,
     #[serde(default)]
     perm: Vec<Vec<usize>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    weights: BTreeMap<String, prep_core::simweights::Weights>,
 }
 
 fn encode_given(g: &Given) -> Option<String> {
@@ -558,6 +564,10 @@ pub struct Ctrl {
     gh_branches: Vec<String>,
     /// minuti della prossima simulazione (Some(0) = senza tempo), al posto di quelli del pacchetto
     exam_minutes: Option<u64>,
+    /// pesi delle unità per la prossima simulazione (li prende `start_quiz`)
+    next_weights: BTreeMap<String, prep_core::simweights::Weights>,
+    /// foglio «Peso delle unità»: materia mostrata e bozze di tutte le materie
+    sim_w: Option<(String, BTreeMap<String, prep_core::simweights::Weights>)>,
     /// «Gestisci contenuti»: filtro (0 tutti, 1 domande, 2 flashcard, 3 libri, 4 altro) e file scelti
     ct_filter: i32,
     /// ricerca tra gli argomenti da aggiungere agli obiettivi
@@ -1056,6 +1066,10 @@ impl Ctrl {
             self.sim_src_close(false);
             return true;
         }
+        if st.get_sw_open() {
+            self.sim_w_close(false);
+            return true;
+        }
         // impostazioni della concentrazione aperte (anche senza averla attivata): si chiudono
         if st.get_focus_open() {
             self.focus_setup(false);
@@ -1488,6 +1502,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         update_url: String::new(),
         gh_branches: Vec::new(),
         exam_minutes: None,
+        next_weights: BTreeMap::new(),
+        sim_w: None,
         ct_filter: 0,
         goal_query: String::new(),
         ct_limit: contents::CT_PAGE,
@@ -1687,6 +1703,12 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_start_sim(|sid, timed| with_ctrl(|c| c.start_sim(&sid, timed)));
     st.on_sim_src_show(|sid| with_ctrl(|c| c.sim_src_show(&sid)));
     st.on_sim_src_close(|apply| with_ctrl(|c| c.sim_src_close(apply)));
+    st.on_sim_w_show(|sid| with_ctrl(|c| c.sim_w_show(&sid)));
+    st.on_sim_w_subject(|sid| with_ctrl(|c| c.sim_w_subject(&sid)));
+    st.on_sim_w_mode(|m| with_ctrl(|c| c.sim_w_mode(m)));
+    st.on_sim_w_step(|u, d| with_ctrl(|c| c.sim_w_step(&u, d)));
+    st.on_sim_w_reset(|| with_ctrl(|c| c.sim_w_reset()));
+    st.on_sim_w_close(|save| with_ctrl(|c| c.sim_w_close(save)));
     st.on_fs_close(|go| with_ctrl(|c| c.fs_close(go)));
     st.on_fs_toggle(|id| with_ctrl(|c| c.fs_toggle(&id)));
     st.on_fs_set_chip(|i| with_ctrl(|c| c.fs_chip(i)));

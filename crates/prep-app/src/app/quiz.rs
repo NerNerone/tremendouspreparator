@@ -32,6 +32,7 @@ impl Ctrl {
             remaining_secs: q.deadline.map(|d| d.saturating_duration_since(now).as_secs()),
             saved_at: Utc::now(),
             perm: q.perm.clone(),
+            weights: q.weights.clone(),
         };
         if let Ok(j) = serde_json::to_string(&saved) {
             let _ = vfs::write(&self.saved_quiz_path(), j.as_bytes());
@@ -122,6 +123,7 @@ impl Ctrl {
             started: sq.started,
             shown_at: Instant::now(),
             deadline: sq.remaining_secs.map(|r| Instant::now() + Duration::from_secs(r)),
+            weights: sq.weights,
         });
         self.tick.start(TimerMode::Repeated, Duration::from_millis(500), || {
             with_ctrl(|c| c.on_tick());
@@ -192,11 +194,15 @@ impl Ctrl {
         };
         let mut ids: Vec<String> = Vec::new();
         let mut short = false;
+        let mut weights = BTreeMap::new();
         for s in &subjects {
-            // solo dalle fonti scelte nel foglio «Fonti» (vedi simsrc.rs)
-            let v = self.sim_pick(s);
+            // solo dalle fonti scelte nel foglio «Fonti», con il peso delle unità scelto (simsrc.rs)
+            let (v, w) = self.sim_pick(s);
             short |= v.len() < rules.questions;
             ids.extend(v);
+            if let Some(w) = w {
+                weights.insert(s.clone(), w);
+            }
         }
         if short {
             self.toast(format!(
@@ -212,8 +218,10 @@ impl Ctrl {
         };
         self.exam_minutes = Some(if timed { rules.minutes as u64 * subjects.len().max(1) as u64 } else { 0 });
         let subject = (!sid.is_empty()).then(|| sid.to_string());
+        self.next_weights = weights;
         self.start_quiz(SessionKind::Exam, ids, title, subject, None);
         self.exam_minutes = None;
+        self.next_weights.clear();
     }
 
     pub(super) fn start_quiz(
@@ -254,6 +262,7 @@ impl Ctrl {
             started: Utc::now(),
             shown_at: Instant::now(),
             deadline,
+            weights: std::mem::take(&mut self.next_weights),
         });
         // cronometro: per domanda in tutte le modalità, tempo residuo in simulazione
         self.tick.start(TimerMode::Repeated, Duration::from_millis(500), || {
@@ -588,6 +597,7 @@ impl Ctrl {
             device: device_name(),
             items,
             score: Some(score.clone()),
+            weights: q.weights.clone(),
         };
         let sname = q.subject.as_deref().and_then(|s| self.content.subject(s)).map(|s| s.name.clone());
         let msg = session.commit_message(sname.as_deref());
@@ -848,6 +858,7 @@ impl Ctrl {
             device: device_name(),
             items,
             score: None,
+            weights: Default::default(),
         };
         let msg = s.commit_message(None);
         if let Err(e) = self.store.record_session(&s, &msg) {

@@ -89,11 +89,12 @@ impl Ctrl {
                     passed: sc.passed == Some(true),
                     sources: ss(self.sim_sources_of(s)),
                     detail: ss(format!(
-                        "{} corrette · {} errate · {} omesse · {}",
+                        "{} corrette · {} errate · {} omesse · {}{}",
                         sc.correct,
                         sc.wrong,
                         sc.omitted,
-                        hm((s.ended_at - s.started_at).num_seconds().max(0) as f64)
+                        hm((s.ended_at - s.started_at).num_seconds().max(0) as f64),
+                        sim_weights_note(s)
                     )),
                 }
             })
@@ -121,6 +122,7 @@ impl Ctrl {
         st.set_sim_bars(model(bars));
         st.set_sim_pass_frac(if same_max { pass_frac } else { 0.0 });
         self.refresh_sim_src();
+        self.refresh_sim_w();
     }
 
     /// Riapre una simulazione del registro nella pagina dei risultati.
@@ -131,6 +133,21 @@ impl Ctrl {
         self.result_perm.clear();
         self.results_from_log = true;
         self.show_results(&s, &title);
+    }
+}
+
+/// « · pesi a mano» se la prova non ha usato (solo) i pesi del pacchetto.
+fn sim_weights_note(s: &Session) -> String {
+    use prep_core::simweights::Mode;
+    let modes: Vec<Mode> = s.weights.values().map(|w| w.mode).collect();
+    if modes.iter().all(|m| *m == Mode::Pacchetto) {
+        String::new()
+    } else if modes.iter().all(|m| *m == Mode::Caso) {
+        " · pesi a caso".into()
+    } else if modes.iter().all(|m| *m == Mode::Mano) {
+        " · pesi a mano".into()
+    } else {
+        " · pesi per materia".into()
     }
 }
 

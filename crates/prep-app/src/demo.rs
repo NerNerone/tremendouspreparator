@@ -219,6 +219,17 @@ pub fn maybe_run(ui: &AppWindow) {
                 "rmexam" => st.invoke_remove_exam(arg.into()),
                 // fonti delle simulazioni: simsrc[:materia], simsrcpreset:i, simsrctoggle:gruppo
                 "simsrc" => st.invoke_sim_src_show(arg.into()),
+                // peso delle unità: simw:materia, simwmode:n, simwstep:unità,±1, simwsub:materia, simwclose:1
+                "simw" => st.invoke_sim_w_show(arg.into()),
+                "simwmode" => st.invoke_sim_w_mode(arg.parse().unwrap_or(0)),
+                "simwsub" => st.invoke_sim_w_subject(arg.into()),
+                "simwstep" => {
+                    let (u, d) = arg.split_once(',').unwrap_or((arg, "1"));
+                    st.invoke_sim_w_step(u.into(), d.parse().unwrap_or(1));
+                }
+                "simwclose" => st.invoke_sim_w_close(arg == "1"),
+                // simstart:materia (vuota: tutte), senza tempo
+                "simstart" => st.invoke_start_sim(arg.into(), false),
                 "simsrcpreset" => st.invoke_sim_src_set_preset(arg.parse().unwrap_or(0)),
                 "simsrctoggle" => st.invoke_sim_src_toggle(arg.into()),
                 "simopen" => {

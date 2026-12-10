@@ -331,7 +331,7 @@ export component StudyPage inherits Page {
                                             thickness: 4px;
                                         }
                                         Text {
-                                            text: (u.questions == 0 && u.cards == 0 ? "nessun contenuto" : (u.flagged > 0 ? u.flagged + " insicure · " : "") + u.questions + " domande") + " · " + u.cfu + " CFU";
+                                            text: (u.questions == 0 && u.cards == 0 ? "nessun contenuto" : (u.flagged > 0 ? u.flagged + " insicure · " : "") + u.questions + " domande") + (u.cfu != "0" ? " · " + u.cfu + " CFU" : "");
                                             font-size: Type.label;
                                             color: M3.on-surface-variant;
                                             overflow: elide;
@@ -551,7 +551,7 @@ export component UnitPage inherits Page {
                         horizontal-stretch: 1;
                         spacing: 6px;
                         Text {
-                            text: AppState.topics.length + " argomenti · " + AppState.unit.cfu + " CFU" + (AppState.unit.flagged > 0 ? " · " + AppState.unit.flagged + " insicure" : "");
+                            text: AppState.topics.length + " argomenti" + (AppState.unit.cfu != "0" ? " · " + AppState.unit.cfu + " CFU" : "") + (AppState.unit.flagged > 0 ? " · " + AppState.unit.flagged + " insicure" : "");
                             font-size: 13px;
                             color: M3.on-surface;
                             overflow: elide;

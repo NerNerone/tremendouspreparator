@@ -191,7 +191,6 @@
                 "id",
                 "n",
                 "name",
-                "cfu",
                 "topics"
               ],
               "properties": {
@@ -208,7 +207,8 @@
                 },
                 "cfu": {
                   "type": "number",
-                  "minimum": 0
+                  "minimum": 0,
+                  "description": "Crediti dell'unità (facoltativo): pesano la stima e, di base, le simulazioni. Assente o 0 ovunque: peso non indicato, nelle simulazioni estratto a caso."
                 },
                 "topics": {
                   "type": "array",

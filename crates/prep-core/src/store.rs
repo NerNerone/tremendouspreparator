@@ -136,6 +136,10 @@ pub struct Settings {
     /// simulazioni: se le fonti accese non bastano, completa con le altre (falso: prova più corta)
     #[serde(default = "d_true")]
     pub sim_fill_others: bool,
+    /// simulazioni: peso delle unità scelto per materia (niente voce = di base: pacchetto, o a
+    /// caso se il pacchetto non lo indica)
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub sim_weights: std::collections::BTreeMap<String, crate::simweights::Weights>,
 }
 
 fn d_times() -> Vec<String> {
@@ -204,6 +208,7 @@ impl Default for Settings {
             sim_off_sources: None,
             sim_unseen_first: true,
             sim_fill_others: true,
+            sim_weights: Default::default(),
         }
     }
 }

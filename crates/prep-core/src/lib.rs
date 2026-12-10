@@ -30,6 +30,7 @@ pub mod schedule;
 pub mod score;
 pub mod select;
 pub mod session;
+pub mod simweights;
 pub mod srs;
 pub mod store;
 pub mod sync;

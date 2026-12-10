@@ -123,6 +123,9 @@ pub struct Unit {
     pub id: String,
     pub n: u32,
     pub name: String,
+    /// Crediti dell'unità: pesano la stima della preparazione e, di base, le simulazioni.
+    /// Facoltativo: assente (o 0 in tutte le unità) vuol dire «peso non indicato».
+    #[serde(default)]
     pub cfu: f64,
     pub topics: Vec<Topic>,
 }

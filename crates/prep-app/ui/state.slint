@@ -589,6 +589,22 @@ export struct GoalVM {
     sn: int,
 }
 
+// una riga del foglio «Peso delle unità»
+export struct SwRowVM {
+    id: string,
+    name: string,
+    weight: string,
+    // peso rispetto al più grande (0..1), 0 con «A caso»
+    share: float,
+    count: string,
+}
+
+export struct SwSubVM {
+    id: string,
+    name: string,
+    on: bool,
+}
+
 export global AppState {
     // solo test desktop (PREP_DRAGPAN=1): il mouse trascina il contenuto come un dito
     in property <bool> drag-pan: false;
@@ -1286,6 +1302,22 @@ export global AppState {
     in property <string> sim-src-rb;
     callback sim-src-show(string);
     callback sim-src-close(bool);
+    // peso delle unità nelle simulazioni: riga della card (indice 0 = «Tutte») e foglio
+    in property <[string]> sw-labels;
+    in property <[string]> sw-subs;
+    in-out property <bool> sw-open;
+    in property <string> sw-title-sub;
+    in property <[SwSubVM]> sw-subjects;
+    in property <int> sw-mode;
+    in property <bool> sw-pkg;
+    in property <string> sw-hint;
+    in property <[SwRowVM]> sw-rows;
+    callback sim-w-show(string);
+    callback sim-w-subject(string);
+    callback sim-w-mode(int);
+    callback sim-w-step(string, int);
+    callback sim-w-reset();
+    callback sim-w-close(bool);
     callback sim-src-toggle(string);
     callback sim-src-set-preset(int);
     callback sim-src-set-unseen(bool);

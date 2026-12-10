@@ -46,20 +46,25 @@ impl Ctrl {
         }
     }
 
-    /// Le domande di una simulazione con le fonti scelte.
-    pub(super) fn sim_pick(&self, subject: &str) -> Vec<String> {
+    /// Le domande di una simulazione con le fonti e il peso delle unità scelti (e i pesi usati).
+    pub(super) fn sim_pick(&self, subject: &str) -> (Vec<String>, Option<prep_core::simweights::Weights>) {
         let set = self.store.settings();
         let off = self.sim_off_now();
         let rules = self.content.syllabus().exam.clone();
         let allowed = |q: &Question| !off.contains(&q.source_group());
         let seen = |id: &str| self.history.questions.contains_key(id);
+        let weights = self
+            .content
+            .subject(subject)
+            .map(|s| prep_core::simweights::resolve(s, &set.sim_weights.get(subject).cloned().unwrap_or_default()));
         let pick = select::SimPick {
             allowed: &allowed,
             seen: &seen,
             prefer_unseen: set.sim_unseen_first,
             fill_others: set.sim_fill_others,
+            weights: weights.as_ref().map(|w| &w.units),
         };
-        select::exam_from(&self.content, subject, &rules, &pick)
+        (select::exam_from(&self.content, subject, &rules, &pick), weights)
     }
 
     /// Materie della simulazione: una, o tutte se `sid` è vuoto.

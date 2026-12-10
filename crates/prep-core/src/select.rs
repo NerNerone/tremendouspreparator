@@ -96,7 +96,7 @@ pub fn review(content: &Content, h: &History, scope: &Scope, n: usize) -> Vec<St
 }
 
 /// ripartizione col metodo dei resti più grandi
-fn apportion(weights: &[f64], total: usize) -> Vec<usize> {
+pub(crate) fn apportion(weights: &[f64], total: usize) -> Vec<usize> {
     let sum: f64 = weights.iter().sum();
     if sum <= 0.0 || weights.is_empty() {
         return vec![0; weights.len()];
@@ -120,11 +120,18 @@ fn pick_kind(content: &Content, subject: &str, rules_n: usize, kind: QKind, p: &
     let Some(sub) = content.subject(subject) else {
         return vec![];
     };
-    let weights: Vec<f64> = sub.units.iter().map(|u| u.cfu).collect();
+    // peso dell'unità: quello scelto per la prova (vedi `simweights`) o i CFU del pacchetto
+    let weight = |u: &crate::model::Unit| p.weights.map_or(u.cfu, |w| w.get(&u.id).copied().unwrap_or(0.0));
+    // con pesi scelti, peso 0 = unità esclusa (niente domande nemmeno per completare)
+    let excluded = |u: &crate::model::Unit| p.weights.is_some() && weight(u) <= 0.0;
+    let weights: Vec<f64> = sub.units.iter().map(weight).collect();
     let quotas = apportion(&weights, rules_n);
     let mut chosen: Vec<String> = Vec::new();
     let mut leftovers: Vec<String> = Vec::new();
     for (unit, quota) in sub.units.iter().zip(quotas) {
+        if excluded(unit) {
+            continue;
+        }
         let mut pool: Vec<String> = content
             .questions_in_unit(unit)
             .filter(|q| q.kind == kind && (p.allowed)(q))
@@ -149,6 +156,7 @@ fn pick_kind(content: &Content, subject: &str, rules_n: usize, kind: QKind, p: &
         let mut others: Vec<String> = sub
             .units
             .iter()
+            .filter(|u| !excluded(u))
             .flat_map(|u| content.questions_in_unit(u))
             .filter(|q| q.kind == kind && !(p.allowed)(q))
             .map(|q| q.id.clone())
@@ -186,7 +194,7 @@ pub fn exam(content: &Content, subject: &str, rules: &ExamRules) -> Vec<String> 
         content,
         subject,
         rules,
-        &SimPick { allowed: &all, seen: &never, prefer_unseen: false, fill_others: false },
+        &SimPick { allowed: &all, seen: &never, prefer_unseen: false, fill_others: false, weights: None },
     )
 }
 
@@ -200,6 +208,8 @@ pub struct SimPick<'a> {
     /// se le fonti accese non bastano (o con `prefer_unseen` ne restano solo di già viste):
     /// completa con le altre fonti, prima le mai viste; altrimenti la prova è più corta
     pub fill_others: bool,
+    /// peso di ogni unità (vedi [`crate::simweights`]); `None`: i CFU del pacchetto
+    pub weights: Option<&'a std::collections::BTreeMap<String, f64>>,
 }
 
 /// Simulazione con le fonti scelte (vedi [`SimPick`]).
@@ -300,14 +310,46 @@ mod tests {
         let rules = ExamRules { mcq: 4, fill: 0, ..c.syllabus().exam.clone() };
         let rossi = |q: &crate::model::Question| q.source_group() == "Rossi";
         let seen = |id: &str| id == "q0";
-        let only = SimPick { allowed: &rossi, seen: &seen, prefer_unseen: true, fill_others: false };
+        let only = SimPick { allowed: &rossi, seen: &seen, prefer_unseen: true, fill_others: false, weights: None };
         let v = exam_from(&c, &sid, &rules, &only);
         assert_eq!(v.len(), 2, "solo le 2 di Rossi: prova più corta");
         assert!(v.iter().all(|id| id == "q0" || id == "q1"));
-        let fill = SimPick { allowed: &rossi, seen: &seen, prefer_unseen: true, fill_others: true };
+        let fill = SimPick { allowed: &rossi, seen: &seen, prefer_unseen: true, fill_others: true, weights: None };
         let v = exam_from(&c, &sid, &rules, &fill);
         assert_eq!(v.len(), 4);
         assert!(!v.contains(&"q0".to_string()), "la già vista lascia il posto a una mai vista di un'altra fonte");
+    }
+
+    #[test]
+    fn exam_follows_unit_weights_and_zero_excludes_the_unit() {
+        use super::{exam_from, ExamRules, SimPick};
+        let syl = r#"{"schema":1,"title":"T","exam":{"questions":6,"mcq":6,"fill":0,"options":2,"minutes":10,
+            "correct":1,"wrong":0,"omitted":0,"pass":1},"subjects":[{"id":"chi","name":"Chimica","units":[
+            {"id":"chi-u1","n":1,"name":"A","topics":[{"id":"chi-u1-t1","name":"T"}]},
+            {"id":"chi-u2","n":2,"name":"B","topics":[{"id":"chi-u2-t1","name":"T"}]}]}]}"#;
+        let mut qs = Vec::new();
+        for u in 1..=2 {
+            for i in 0..10 {
+                qs.push(format!(
+                    r#"{{"id":"chi-u{u}-q{i:03}","topic":"chi-u{u}-t1","type":"mcq","text":"?","options":["x","y"],"answer":0}}"#
+                ));
+            }
+        }
+        let file = format!(r#"{{"schema":1,"questions":[{}]}}"#, qs.join(","));
+        let c =
+            crate::content::Content::from_files([("content/syllabus.json", syl), ("content/questions/t.json", &file)]);
+        let rules: ExamRules = c.syllabus().exam.clone();
+        let all = |_: &crate::model::Question| true;
+        let never = |_: &str| false;
+        let unit1 = |v: &[String]| v.iter().filter(|id| id.starts_with("chi-u1")).count();
+        let w = std::collections::BTreeMap::from([("chi-u1".to_string(), 2.0), ("chi-u2".to_string(), 1.0)]);
+        let p = SimPick { allowed: &all, seen: &never, prefer_unseen: false, fill_others: true, weights: Some(&w) };
+        let v = exam_from(&c, "chi", &rules, &p);
+        assert_eq!((v.len(), unit1(&v)), (6, 4));
+        let w = std::collections::BTreeMap::from([("chi-u1".to_string(), 0.0), ("chi-u2".to_string(), 1.0)]);
+        let p = SimPick { allowed: &all, seen: &never, prefer_unseen: false, fill_others: true, weights: Some(&w) };
+        let v = exam_from(&c, "chi", &rules, &p);
+        assert_eq!((v.len(), unit1(&v)), (6, 0), "peso 0: nessuna domanda dell'unità");
     }
 
     use super::apportion;

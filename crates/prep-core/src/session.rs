@@ -80,6 +80,9 @@ pub struct Session {
     pub items: Vec<Item>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub score: Option<Score>,
+    /// simulazioni: peso delle unità usato per ogni materia (vedi [`crate::simweights`])
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub weights: std::collections::BTreeMap<String, crate::simweights::Weights>,
 }
 
 impl Session {

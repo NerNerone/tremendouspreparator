@@ -5,6 +5,7 @@ l'aggiornamento che lo porta.
 
 ## 10 dicembre 2026
 
+- Simulazioni, peso delle unità: nella card «Nuova simulazione» scegli per ogni materia quante domande pesca ogni unità. Di base vale il peso del pacchetto (i CFU); se il pacchetto non lo indica, a ogni prova si estrae a caso da 1 a 3. Puoi regolarlo a mano con − e + (0 esclude l'unità) e vedi subito quante domande avrà ognuna. I pesi usati restano nel registro della prova; piano e stima della preparazione restano sui CFU.
 - Diagnostica dei gruppi: in Impostazioni › Dispositivi un riquadro mostra chi si sente, cosa arriva e cosa viene scartato (chiave del gruppo diversa, orologio sfasato, membro tra i rimossi…), con un testo da copiare per chi ti aiuta. Solo nomi, sigle corte dei dispositivi e conteggi: niente chiavi, codici o password.
 
 ## 9 dicembre 2026

@@ -189,6 +189,7 @@ mod tests {
             device: String::new(),
             items,
             score: Some(sc),
+            weights: Default::default(),
         }
     }
 
