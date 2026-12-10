@@ -978,3 +978,55 @@ fn member_who_left_and_is_readmitted_is_seen_live() {
     assert_eq!(at(&net, "dc"), T0 + 300, "C riceve gli stati nuovi di B");
     assert!(net.dv("db").sees("ua") && net.dv("db").sees("uc"));
 }
+
+/// Segnalazione (telefono dell'amministratore): B tolto e riammesso, poi uscito da solo e
+/// riammesso di nuovo; D in pista. L'amministratore vedeva solo D dal vivo: né gli stati di B
+/// né la scheda aggiornata di C (che B invece vedeva).
+#[test]
+fn kicked_readmitted_left_readmitted_is_seen_live() {
+    let (mut net, code) = closed_group();
+    let mut d = Dev::new("ud", "dd", "Dario");
+    d.online = false;
+    net.devs.push(d);
+    let link = net.dv("da").invite();
+    net.d("dd").join(&link, T0 + 40);
+    net.connect("dd", T0 + 40);
+    let outs = net.d("da").accept("ud", T0 + 45);
+    net.send("da", outs, T0 + 45);
+    net.tick_all(T0 + 50);
+    // tolto e riammesso
+    let outs = net.d("da").kick("ub", T0 + 100);
+    net.send("da", outs, T0 + 100);
+    net.d("db").join(&link, T0 + 200);
+    net.connect("db", T0 + 200);
+    let outs = net.d("da").accept("ub", T0 + 210);
+    net.send("da", outs, T0 + 210);
+    net.tick_all(T0 + 220);
+    // uscito da solo e riammesso
+    net.d("db").gs.leave_at(&code, T0 + 300);
+    net.d("db").join(&link, T0 + 400);
+    net.connect("db", T0 + 400);
+    assert!(net.dv("da").g().requests.iter().any(|r| r.uid == "ub"), "seconda richiesta di B");
+    let outs = net.d("da").accept("ub", T0 + 410);
+    net.send("da", outs, T0 + 410);
+    assert!(net.dv("db").reads(), "B riammesso la seconda volta");
+    net.tick_all(T0 + 500);
+    let at = |net: &Net, d: &str, u: &str, dev: &str| {
+        net.dv(d).g().members.get(u).and_then(|m| m.devices.get(dev)).map(|x| x.status.at).unwrap_or(0)
+    };
+    for x in ["da", "dc", "dd"] {
+        assert_eq!(at(&net, x, "ub", "db"), T0 + 500, "{x} riceve gli stati nuovi di B");
+    }
+    // C lascia la scheda aggiornata sui relay e chiude; tutti la leggono
+    let outs = net.d("dc").store_card(T0 + 600);
+    net.send("dc", outs, T0 + 600);
+    net.d("dc").online = false;
+    for x in ["da", "db", "dd"] {
+        assert_eq!(at(&net, x, "uc", "dc"), T0 + 600, "{x} riceve la scheda nuova di C");
+    }
+    // l'amministratore riapre l'app: rilegge dai relay
+    net.d("da").online = false;
+    net.connect("da", T0 + 700);
+    net.tick_all(T0 + 710);
+    assert_eq!(at(&net, "da", "ub", "db"), T0 + 710);
+}
