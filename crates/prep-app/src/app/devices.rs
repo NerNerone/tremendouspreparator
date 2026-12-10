@@ -554,6 +554,18 @@ impl Ctrl {
                     if let Some(plain) = p.room.open(&content) {
                         let now = Self::now_secs();
                         self.with_engine(k, |e, c| e.receive(c, &id, &plain, now));
+                        // scarti del motore (tempo, replay) nella diagnostica del gruppo
+                        if k == Sess::Group {
+                            let dropped = self
+                                .sess_mut(k)
+                                .and_then(|p| p.engine.as_mut())
+                                .map(|e| std::mem::take(&mut e.dropped))
+                                .unwrap_or_default();
+                            for (from, why) in dropped {
+                                self.gdiag.heard(&from, now);
+                                self.gdiag.drop(&from, why, now);
+                            }
+                        }
                     }
                 } else if let Some(n) = p2p::relay_notice(&text) {
                     if relay_limited(&n) {
@@ -583,8 +595,15 @@ impl Ctrl {
                 p2p::Event::Profile { from, profile } if k == Sess::Sync => self.profile_in(from, profile),
                 p2p::Event::Profile { .. } => {}
                 // gruppo su approvazione: gli stati in chiaro non contano (arrivano sigillati)
-                p2p::Event::Group { .. } if k == Sess::Group && self.group_closed() => {}
+                p2p::Event::Group { from, .. } if k == Sess::Group && self.group_closed() => {
+                    let now = Self::now_secs();
+                    self.gdiag.heard(&from, now);
+                    self.gdiag.drop(&from, "stato in chiaro (il gruppo è su approvazione)", now);
+                }
                 p2p::Event::Group { from, status } if matches!(k, Sess::Group | Sess::Sync) => {
+                    if k == Sess::Group {
+                        self.gdiag.heard(&from, Self::now_secs());
+                    }
                     self.group_status_in(k, from, status);
                 }
                 p2p::Event::Group { .. } => {}
@@ -915,7 +934,7 @@ fn relay_limited(notice: &str) -> bool {
 }
 
 /// Nome breve di un relay (senza `wss://` e percorso).
-fn relay_host(url: &str) -> &str {
+pub(super) fn relay_host(url: &str) -> &str {
     let r = url.trim_start_matches("wss://").trim_start_matches("ws://");
     r.split('/').next().unwrap_or(r)
 }

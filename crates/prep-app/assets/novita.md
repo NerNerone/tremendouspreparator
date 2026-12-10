@@ -3,6 +3,10 @@
 Le novità più recenti in alto. Ogni punto compare una volta sola, alla prima apertura dopo
 l'aggiornamento che lo porta.
 
+## 10 dicembre 2026
+
+- Diagnostica dei gruppi: in Impostazioni › Dispositivi un riquadro mostra chi si sente, cosa arriva e cosa viene scartato (chiave del gruppo diversa, orologio sfasato, membro tra i rimossi…), con un testo da copiare per chi ti aiuta. Solo nomi, sigle corte dei dispositivi e conteggi: niente chiavi, codici o password.
+
 ## 9 dicembre 2026
 
 - Concentrazione su due tuoi dispositivi: da quello che si è unito alla concentrazione ora puoi terminare la sessione («Termina» nella plancia o nel menu della pista) e si chiude anche sull'altro, che non resta più bloccato. Quando la concentrazione finisce sul dispositivo che si era unito, ti chiede se terminare la sessione anche sull'altro. Se lì l'app è chiusa, la sessione si chiude appena la riapri (con questo dispositivo ancora acceso).

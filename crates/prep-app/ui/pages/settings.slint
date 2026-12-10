@@ -321,7 +321,7 @@ export component SettingsPage inherits Page {
                 }
                 GItem {
                     first: false;
-                    last: !AppState.bt-available;
+                    last: false;
                     if !AppState.p2p-on: OutlinedField {
                         label: "Password della stanza";
                         text <=> AppState.p2p-password;
@@ -404,6 +404,57 @@ export component SettingsPage inherits Page {
                                 enabled: AppState.legacy-password != "";
                                 clicked => {
                                     AppState.adopt-legacy-id();
+                                }
+                            }
+                        }
+                    }
+                }
+                // diagnostica dei gruppi: chi si sente, cosa arriva e cosa viene scartato
+                GItem {
+                    first: false;
+                    last: !AppState.bt-available;
+                    pad: 14px;
+                    HorizontalLayout {
+                        spacing: 14px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 40px;
+                                height: 40px;
+                                border-radius: 12px;
+                                background: M3.secondary-container;
+                                Icon {
+                                    x: 9px;
+                                    y: 9px;
+                                    width: 22px;
+                                    height: 22px;
+                                    source: Icons.bug-report;
+                                    tint: M3.on-secondary-container;
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Text {
+                                text: "Diagnostica dei gruppi";
+                                font-size: 16px;
+                                color: M3.on-surface;
+                                wrap: word-wrap;
+                            }
+                            ItemText {
+                                text: "Chi si sente, cosa arriva e cosa viene scartato. Senza chiavi né codici.";
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            M3Button {
+                                text: "Apri";
+                                kind: 3;
+                                small: true;
+                                min-height: 40px;
+                                clicked => {
+                                    AppState.group-diag-open();
                                 }
                             }
                         }

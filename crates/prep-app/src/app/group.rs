@@ -585,9 +585,23 @@ impl Ctrl {
             fresh = g.members.get(&uid).is_none_or(|m| !m.devices.contains_key(&from) || now - m.last_seen > 60);
             let new_member = !g.members.contains_key(&uid);
             g.note_member_key(&uid, &status.gpk);
+            let (at, blocked) = (status.at, g.blocked(&uid, &from, &status.prev));
             g.status_in_ms(&from, status, Utc::now().timestamp_millis());
             new = new_member && g.members.contains_key(&uid);
+            let took = g.members.get(&uid).and_then(|m| m.devices.get(&from)).is_some_and(|d| d.status.at == at);
             self.groups_dirty = true;
+            if took {
+                self.gdiag.ok(&from, now);
+            } else {
+                let why = if blocked {
+                    "utente tra i rimossi"
+                } else if at > now + 300 {
+                    "orologio del mittente avanti"
+                } else {
+                    "stato non accettato (più vecchio o dispositivo di un altro utente)"
+                };
+                self.gdiag.drop(&from, why, now);
+            }
         }
         if fresh {
             // l'amministratore manda le impostazioni del gruppo; tutti il proprio stato e le
@@ -701,6 +715,7 @@ impl Ctrl {
             return;
         };
         let room = prep_core::group::room(&g.code);
+        self.gdiag.for_group(&g.code);
         let device = self.device_id();
         let engine = p2p::Engine::new(&device, &self.display_name(), Self::device_label()).share_only(vec![]);
         self.open_session(Sess::Group, room, engine, String::new(), String::new());
@@ -1169,8 +1184,28 @@ impl Ctrl {
             }
         }
         let gname = self.groups.active().map(|g| g.name.clone()).unwrap_or_default();
+        // diagnostica: chi manda e, per i sigillati, con quale chiave
+        self.gdiag.heard(&from, now);
+        let sealed = match &msg {
+            prep_core::group::GroupMsg::Sealed { epoch, .. } => Some(*epoch),
+            _ => None,
+        };
+        let mine = self.groups.active().map(|g| (g.epoch, g.key.is_empty())).unwrap_or((0, true));
         match self.groups.control_in(&me, msg, now) {
-            Reaction::None => {}
+            Reaction::None => {
+                if let Some(e) = sealed {
+                    let why = if mine.1 {
+                        "sigillato ma io non ho la chiave"
+                    } else if e > mine.0 {
+                        "chiave più nuova della mia"
+                    } else if e < mine.0 {
+                        "chiave vecchia (epoca precedente alla mia)"
+                    } else {
+                        "sigillato che non si apre"
+                    };
+                    self.gdiag.drop(&from, why, now);
+                }
+            }
             Reaction::Open(Inner::Status { status }) => self.group_status_in(Sess::Group, from, status),
             Reaction::Open(Inner::Msg { msg }) | Reaction::Plain(msg) => self.group_msg_open(from, msg),
             Reaction::Applied { gone } => {
@@ -1213,7 +1248,10 @@ impl Ctrl {
                 self.refresh_group();
             }
             // chiave cambiata mentre si era via: la si chiede di nuovo (al più una volta al minuto)
-            Reaction::AskKey => self.group_request_key(now),
+            Reaction::AskKey => {
+                self.gdiag.drop(&from, "chiave più nuova della mia", now);
+                self.group_request_key(now);
+            }
         }
     }
 
@@ -1236,7 +1274,13 @@ impl Ctrl {
                 for c in cards.into_iter().take(prep_core::group::MAX_CARDS_IN).filter(|c| c.dev != me) {
                     let photo = c.status.photo.clone();
                     let first_hand = c.dev == from;
-                    if g.card_in_from(c, now, first_hand) {
+                    let (cdev, cat) = (c.dev.clone(), c.status.at);
+                    let known = g.members.values().filter_map(|m| m.devices.get(&cdev)).map(|d| d.status.at).max();
+                    let applied = g.card_in_from(c, now, first_hand);
+                    if !applied && known.is_none_or(|k| cat > k) {
+                        self.gdiag.drop(&cdev, "scheda più nuova non applicata", now);
+                    }
+                    if applied {
                         changed = true;
                         // la foto si chiede a chi ha mandato la scheda (se manca)
                         if !photo.is_empty() && crate::photo::valid_hash(&photo) {

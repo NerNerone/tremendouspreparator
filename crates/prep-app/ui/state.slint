@@ -1168,6 +1168,15 @@ export global AppState {
     in property <string> vf-step1;
     in property <string> vf-note;
     callback vf-action(int);
+    // diagnostica dei gruppi (Opzioni › Dispositivi): riassunto in chip e testo da copiare
+    in property <bool> gd-open;
+    in property <string> gd-sub;
+    in property <string> gd-text;
+    in property <[string]> gd-chips;
+    in property <[string]> gd-warns;
+    callback group-diag-open();
+    callback group-diag-close();
+    callback group-diag-copied();
     // Bluetooth tra telefoni vicini (Android)
     in property <bool> bt-available;
     in property <bool> bt-connected;

@@ -13,6 +13,7 @@ pub mod feedback;
 pub mod gate;
 pub mod github;
 pub mod group;
+pub mod group_diag;
 pub mod icons;
 pub mod latex;
 pub mod markdown;

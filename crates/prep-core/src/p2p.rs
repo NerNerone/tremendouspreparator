@@ -708,6 +708,9 @@ pub struct Engine {
     /// istante dell'ultimo profilo accettato da ciascun dispositivo (una scheda conservata più
     /// vecchia non torna indietro)
     profile_ts: BTreeMap<String, i64>,
+    /// messaggi scartati per tempo o replay (dispositivo, motivo): l'app li conta nella
+    /// diagnostica dei gruppi e svuota l'elenco (al più 64)
+    pub dropped: Vec<(String, &'static str)>,
 }
 
 impl Engine {
@@ -732,6 +735,13 @@ impl Engine {
             direct: BTreeSet::new(),
             nearby: false,
             profile_ts: BTreeMap::new(),
+            dropped: vec![],
+        }
+    }
+
+    fn note_drop(&mut self, from: &str, why: &'static str) {
+        if self.dropped.len() < 64 {
+            self.dropped.push((from.to_string(), why));
         }
     }
 
@@ -1004,10 +1014,15 @@ impl Engine {
         }
         if now > 0 {
             if env.ts > now + MAX_FUTURE_SKEW {
+                self.note_drop(&env.from, "orologio del mittente avanti");
                 return vec![];
             }
             let max_age = if env.stored { STORED_TTL + MAX_FUTURE_SKEW } else { MAX_EPHEMERAL_AGE };
             if now > max_age && env.ts < now - max_age {
+                // i conservati scaduti sono normali; quelli dal vivo no (orologio indietro)
+                if !env.stored {
+                    self.note_drop(&env.from, "messaggio troppo vecchio (orologio indietro?)");
+                }
                 return vec![];
             }
         }
@@ -1029,6 +1044,9 @@ impl Engine {
             // forgiato da un altro membro non può silenziare i messaggi legittimi del dispositivo
             let horizon = if now > 0 { ps.max_ts.min(now) } else { ps.max_ts };
             if horizon > REPLAY_WINDOW_SECS && env.ts < horizon - REPLAY_WINDOW_SECS {
+                if self.dropped.len() < 64 {
+                    self.dropped.push((env.from.clone(), "fuori dalla finestra anti-replay"));
+                }
                 return vec![];
             }
             if !ps.recent.insert((env.ts, env.seq)) {

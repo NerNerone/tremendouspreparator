@@ -188,6 +188,85 @@ impl Ctrl {
             _ => {}
         }
     }
+    /// Opzioni › Dispositivi › «Diagnostica dei gruppi»: riassunto in chip e testo da copiare.
+    /// Solo nomi, sigle corte e conteggi: niente chiavi, codici o password.
+    pub(super) fn group_diag_open(&mut self) {
+        let now = Self::now_secs();
+        let me = self.user_id();
+        let my_dev = self.device_id();
+        let mut text = format!("App {} · {}\n", env!("CARGO_PKG_VERSION"), Self::device_label());
+        let mut chips: Vec<slint::SharedString> = vec![];
+        let mut warns: Vec<slint::SharedString> = vec![];
+        let sub;
+        match self.group.as_ref() {
+            Some(p) => {
+                let paused = |i: usize| p.pause.get(i).is_some_and(|t| now < *t);
+                let ok = (0..p.relays.len()).filter(|&i| p.open.get(i) == Some(&true) && !paused(i)).count();
+                chips.push(format!("Relay {ok}/{}", p.relays.len()).into());
+                let states: Vec<String> = p
+                    .relays
+                    .iter()
+                    .enumerate()
+                    .map(|(i, r)| {
+                        let st = if paused(i) {
+                            "in pausa"
+                        } else if p.open.get(i) == Some(&true) {
+                            "ok"
+                        } else {
+                            "chiuso"
+                        };
+                        format!("{} {st}", super::devices::relay_host(r))
+                    })
+                    .collect();
+                text.push_str(&format!("Relay: {}\n", states.join(" · ")));
+                if p.rx_at > 0 {
+                    let s = (now - p.rx_at).max(0);
+                    chips.push(format!("ultimo messaggio {} fa", ago_short(s)).into());
+                    text.push_str(&format!("Ultimo messaggio dai relay: {} fa\n", ago_short(s)));
+                } else {
+                    chips.push("nessun messaggio".into());
+                }
+            }
+            None => {
+                chips.push("non collegato ai relay del gruppo".into());
+                text.push_str("Relay del gruppo: non collegato\n");
+            }
+        }
+        match self.groups.active() {
+            Some(g) => {
+                sub = format!("{} · aggiornata adesso", g.name);
+                text.push_str(&format!("Gruppo «{}»\n", g.name));
+                text.push_str(&prep_core::group_diag::report(g, &self.gdiag, &me, &my_dev, now));
+                let (n, top) = self.gdiag.dropped(now);
+                if n > 0 {
+                    let who = top.map(|d| prep_core::group_diag::who(g, &d)).unwrap_or_default();
+                    warns.push(format!("{n} scartati, soprattutto da {who}").into());
+                }
+            }
+            None => {
+                sub = "Nessun gruppo attivo".to_string();
+                text.push_str("Nessun gruppo attivo\n");
+            }
+        }
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_gd_sub(sub.into());
+        st.set_gd_text(text.trim_end().into());
+        st.set_gd_chips(std::rc::Rc::new(slint::VecModel::from(chips)).into());
+        st.set_gd_warns(std::rc::Rc::new(slint::VecModel::from(warns)).into());
+        st.set_gd_open(true);
+    }
+}
+
+/// «2 s», «4 min», «3 h».
+fn ago_short(s: i64) -> String {
+    if s < 60 {
+        format!("{s} s")
+    } else if s < 3600 {
+        format!("{} min", s / 60)
+    } else {
+        format!("{} h", s / 3600)
+    }
 }
 
 /// «android» → «Android», «computer» → «Computer».

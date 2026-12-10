@@ -520,6 +520,8 @@ pub struct Ctrl {
     twin: Option<(String, prep_core::group::State, i64, i64)>,
     /// «Termina» chiesto all'altro proprio dispositivo: (dispositivo, inizio della sua sessione)
     twin_stop: Option<(String, i64)>,
+    /// diagnostica del gruppo attivo: messaggi arrivati, accettati e scartati (ultima ora)
+    gdiag: prep_core::group_diag::Diag,
     /// ultimo stato di ciascun altro proprio dispositivo (e quando è arrivato): il suo studio
     /// si conta in diretta anche senza essere nello stesso gruppo
     own_devs: BTreeMap<String, (prep_core::group::Status, i64)>,
@@ -1467,6 +1469,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         session_start: 0,
         twin: None,
         twin_stop: None,
+        gdiag: Default::default(),
         own_devs: BTreeMap::new(),
         heat_back: [0; 3],
         heat_member: String::new(),
@@ -2131,6 +2134,9 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_p2p_disconnect(|| with_ctrl(|c| c.p2p_disconnect()));
     st.on_relay_sync(|| with_ctrl(|c| c.sync_now()));
     st.on_vf_action(|a| with_ctrl(|c| c.via_file_action(a)));
+    st.on_group_diag_open(|| with_ctrl(|c| c.group_diag_open()));
+    st.on_group_diag_close(|| with_ctrl(|c| c.ui().global::<AppState>().set_gd_open(false)));
+    st.on_group_diag_copied(|| with_ctrl(|c| c.toast("Diagnostica copiata: incollala in chat")));
     st.on_p2p_auto_toggle(|on| with_ctrl(|c| c.p2p_auto_toggle(on)));
     st.on_p2p_download(|peer, exam| with_ctrl(|c| c.p2p_download(Sess::Sync, &peer, &exam)));
     st.on_share_start(|| with_ctrl(|c| c.share_start()));

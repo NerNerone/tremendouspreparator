@@ -16,6 +16,7 @@ import { StudyChoiceSheet } from "choice.slint";
 import { FileSheet } from "filesheet.slint";
 import { ViaFileSheet } from "viafile.slint";
 import { InviteSheet } from "invitesheet.slint";
+import { GroupDiagSheet } from "groupdiag.slint";
 import { HomePage, StudyPage, UnitPage, QuizPage, ResultsPage, CardsPage, DecksPage, QuizHubPage, SettingsPage, ReaderPage, FeedbackPage, GoalsPage, ToolPage, GroupPage, ContentsPage, PdfToolsPage, CreatorPage, SimLogPage, TuPage, BesideMaterial, FocusSheet } from "pages.slint";
 
 export { AppState, M3, FocusPill }
@@ -613,6 +614,7 @@ export component AppWindow inherits Window {
     if AppState.vf-open: ViaFileSheet { }
     // invito nel gruppo: codice da copiare o dettare, link da condividere
     if AppState.inv-open: InviteSheet { }
+    if AppState.gd-open: GroupDiagSheet { }
 
     // pacchetto importato: salvarlo in un ramo nuovo del repository dei progressi?
     if AppState.offer-branch: Rectangle {

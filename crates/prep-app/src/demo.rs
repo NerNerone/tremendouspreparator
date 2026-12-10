@@ -270,6 +270,11 @@ pub fn maybe_run(ui: &AppWindow) {
                     st.invoke_group_leave(code);
                 }
                 "grename" => st.invoke_group_rename(arg.into()),
+                // gdiag: apre la diagnostica dei gruppi e ne stampa il testo (per le prove e2e)
+                "gdiag" => {
+                    st.invoke_group_diag_open();
+                    eprintln!("--- diagnostica ---\n{}\n--- fine ---", st.get_gd_text());
+                }
                 // concentrazione (con PREP_FOCUS_FAKE sul desktop): focus, focusapp:pacchetto, focusmin:n
                 "focus" => st.invoke_focus_setup(true),
                 "focusapp" => st.invoke_focus_toggle(arg.into()),
@@ -385,6 +390,7 @@ pub fn maybe_run(ui: &AppWindow) {
                 "skip" => st.invoke_skip(),
                 "finish" => st.invoke_finish(),
                 "ok" => st.invoke_dialog_ok(),
+                "newsclose" => st.set_news_visible(false),
                 "flip" => st.invoke_card_flip(),
                 "grade" => st.invoke_card_grade(arg.parse().unwrap_or(2)),
                 "flagres" => st.invoke_result_toggle_flag(arg.parse().unwrap_or(0)),
