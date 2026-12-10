@@ -953,3 +953,28 @@ fn readmitted_member_sees_who_just_left() {
     net.tick_all(T0 + 180);
     assert!(net.dv("db").sees("uc"), "B vede C, uscito da poco");
 }
+
+/// Segnalazione: un membro esce da solo dal gruppo, chiede di rientrare con il codice e
+/// l'amministratore lo accetta. Poi scende in pista: l'amministratore e gli altri devono vedere
+/// i suoi stati nuovi (non solo la voce vecchia rimasta in classifica).
+#[test]
+fn member_who_left_and_is_readmitted_is_seen_live() {
+    let (mut net, code) = closed_group();
+    net.d("db").gs.leave_at(&code, T0 + 100);
+    assert!(!net.dv("db").has(&code));
+    let link = net.dv("da").invite();
+    net.d("db").join(&link, T0 + 200);
+    net.connect("db", T0 + 200);
+    assert!(net.dv("db").g().needs_key(), "B aspetta l'approvazione");
+    assert!(net.dv("da").g().requests.iter().any(|r| r.uid == "ub"), "richiesta di B");
+    let outs = net.d("da").accept("ub", T0 + 210);
+    net.send("da", outs, T0 + 210);
+    assert!(net.dv("db").reads(), "B riammesso");
+    net.tick_all(T0 + 300);
+    let at = |net: &Net, d: &str| {
+        net.dv(d).g().members.get("ub").and_then(|m| m.devices.get("db")).map(|x| x.status.at).unwrap_or(0)
+    };
+    assert_eq!(at(&net, "da"), T0 + 300, "l'amministratore riceve gli stati nuovi di B");
+    assert_eq!(at(&net, "dc"), T0 + 300, "C riceve gli stati nuovi di B");
+    assert!(net.dv("db").sees("ua") && net.dv("db").sees("uc"));
+}
