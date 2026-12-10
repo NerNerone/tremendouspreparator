@@ -22,6 +22,11 @@ Ogni pacchetto contenuti descrive **un esame**. L'app tiene un archivio separato
   Se manca viene ricavato dal titolo, quindi cambiare il titolo creerebbe un esame diverso:
   meglio indicarlo sempre.
 - `title`: nome mostrato nel selettore.
+- `cfu` (facoltativo) in ogni unità: crediti dell'unità. Pesano le unità nella stima della
+  preparazione e, di base, nelle simulazioni (più domande dove ci sono più CFU). Se manca (o è 0 in
+  tutte le unità di una materia) il peso non è indicato: le unità pesano uguale nella stima e nelle
+  simulazioni l'app estrae a ogni prova un peso da 1 a 3 per unità. Chi studia può comunque
+  scegliere il peso a mano (Simulazioni › Peso delle unità), solo per le proprie simulazioni.
 - `exam` (facoltativo): regole della simulazione d'esame, per materia. Senza (o con `questions` 0)
   l'app non propone simulazioni, solo allenamento.
 - `sections` (facoltativo): schede informative dell'esame mostrate in Tu › App, ciascuna con
@@ -107,8 +112,12 @@ pacchetti e si condividono uno alla volta.
   "subject": "fis", "unit": null, "started_at": "…", "ended_at": "…", "app_version": "0.1.7+7-abc1234",
   "device": "android",
   "items": [ { "id": "fis-u2-q001", "topic": "fis-u2-t1", "kind": "q", "given": "C", "correct": true, "unsure": true, "secs": 41 } ],
-  "score": { "correct": 20, "wrong": 6, "omitted": 5, "unsure": 4, "points": 19.4, "max": 31.0, "passed": true } }
+  "score": { "correct": 20, "wrong": 6, "omitted": 5, "unsure": 4, "points": 19.4, "max": 31.0, "passed": true },
+  "weights": { "fis": { "mode": "caso", "units": { "fis-u1": 2, "fis-u2": 3, "fis-u3": 1 } } } }
 ```
+
+`weights` (solo simulazioni, facoltativo): per materia, il peso delle unità usato nella prova; `mode`
+`pacchetto` (i `cfu`), `caso` (estratti per questa prova) o `mano` (scelti da chi studia).
 
 `kind`: `practice` · `exam` · `review` · `flashcards` (item con `grade` 0–3) · `flags` (item con `flag` true/false).
 `contested: true` su un item: completamento giusto grazie a una contestazione (vedi sotto).

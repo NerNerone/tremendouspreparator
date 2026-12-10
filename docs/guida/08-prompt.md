@@ -33,6 +33,7 @@ Regole:
 - id solo minuscole, cifre e trattini; materia = sigla di 3-4 lettere; unità <materia>-uN; argomenti <unità>-tN.
 - Segui l'ordine e i titoli del programma; da 3 a 8 argomenti per unità, ciascuno abbastanza specifico da fare 5-15 domande.
 - "exam" vale per una materia: se non trovi numeri, punteggi o date nel programma, usa questi: [domande, minuti, punteggi, soglia, date].
+- "cfu": i crediti dell'unità se il programma li indica; altrimenti ometti il campo (nelle simulazioni l'app estrae il peso a caso).
 - "sections": riassumi le regole della prova che trovi nel testo; ometti la chiave se non ce ne sono.
 - "tools" è facoltativo: gli id degli strumenti della materia. "tavola-periodica" è inclusa nell'app (materie di chimica); gli altri (tabelle, elenchi, calcolatori) si creano dopo con il prompt 8.9 e si aggiungono qui con il loro id. Se la materia non ne ha, ometti la chiave. Nell'app stanno nel foglio «Strumenti» della materia. I testi da aprire al volo ("links", capitoli dei libri) si aggiungono dopo, quando i libri sono nel pacchetto.
 - "official" è facoltativo: elencalo solo se ti do prove ufficiali degli anni passati (le loro domande avranno id <materia>-<tag>-…); nell'app si scelgono dentro Simulazione. Altrimenti ometti la chiave.

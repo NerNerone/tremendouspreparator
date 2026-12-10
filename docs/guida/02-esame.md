@@ -48,7 +48,7 @@
   - `tools` (facoltativo): gli strumenti della materia, per id: quelli del pacchetto (`content/tools/<id>.json`: griglie, elenchi, calcolatori, capitolo 9) e quelli inclusi nell'app (`"tavola-periodica"`). Uno strumento del pacchetto che nessuna materia elenca vale per tutte. Un id che non esiste viene ignorato e il controllo dei contenuti lo segnala.
   - `links` (facoltativo): testi del pacchetto da aprire al volo, come una dispensa di nomenclatura: scorciatoie a capitoli dei libri (stessi campi di `ref`, capitolo 3.4) con un'etichetta breve.
   - In Studia restano in vista solo Quiz, Flashcard e Simulazione; `tools`, `links` e «Crea con l'AI» stanno nel foglio **Strumenti** della materia, e ognuno si apre come pagina a sé. Le prove ufficiali (`official`) si scelgono dentro Simulazione: non vanno tra i `links`.
-  - `cfu`: crediti dell'unità; pesano le unità nella stima della preparazione.
+  - `cfu` (facoltativo): crediti dell'unità. Pesano le unità nella stima della preparazione e, di base, nelle simulazioni: più domande dove ci sono più CFU. Se il programma non li indica, togli il campo: le unità pesano uguale nella stima e, in ogni simulazione, l'app estrae un peso da 1 a 3 per unità. Chi studia può sempre scegliere il peso a mano in Simulazioni › «Peso delle unità» (vale solo per le sue simulazioni).
   - `icon` (facoltativo): il nome di un simbolo incluso nell'app, dalla lista qui sotto.
   - `icon_svg` (facoltativo): un'icona tua, come tracciato SVG a una sola tinta nel riquadro 24×24 (solo il valore dell'attributo `d`, al massimo 2048 caratteri, es. `"M2 12h4l2.5-6 4 12 3-9 1.5 3H22"`). Ha la precedenza su `icon`.
   - `color` (facoltativo): il colore della materia, `#RRGGBB`; l'app ne ricava i toni chiari e scuri.
