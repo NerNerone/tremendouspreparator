@@ -5,7 +5,7 @@ l'aggiornamento che lo porta.
 
 ## 11 dicembre 2026
 
-- Gruppi con l'amministratore su più dispositivi: se un tuo dispositivo rimasto spento a lungo toglie o riaccetta qualcuno senza sapere cosa hanno fatto gli altri, non nascono più due chiavi del gruppo che dividono i membri (chi ne ha una non vede i punti di chi ha l'altra). Tutti tornano su una sola chiave, scelta allo stesso modo ovunque, e le rimozioni fatte da un dispositivo non vengono più annullate da un altro: chi è stato tolto da uno qualsiasi resta fuori e riceve la chiave nuova solo se lo riaccetti.
+- Gruppi con l'amministratore su più dispositivi: se un tuo dispositivo rimasto spento a lungo toglie o riaccetta qualcuno senza sapere cosa hanno fatto gli altri, non nascono più due chiavi del gruppo che dividono i membri (chi ne ha una non vede i punti di chi ha l'altra). Tutti tornano su una sola chiave, scelta allo stesso modo ovunque, e le rimozioni fatte da un dispositivo non vengono più annullate da un altro: chi è stato tolto da uno qualsiasi resta fuori e riceve la chiave nuova solo se lo riaccetti. Se nel gruppo gira una chiave che può essere arrivata a qualcuno che hai tolto, il tuo dispositivo la cambia da solo; chi resta senza la richiede e lo trovi tra le richieste da accettare.
 
 ## 10 dicembre 2026
 

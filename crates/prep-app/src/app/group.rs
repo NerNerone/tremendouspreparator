@@ -1210,8 +1210,14 @@ impl Ctrl {
             _ => None,
         };
         let mine = self.groups.active().map(|g| (g.epoch, g.key.is_empty())).unwrap_or((0, true));
+        let info = matches!(msg, prep_core::group::GroupMsg::Info { .. });
         match self.groups.control_in(&me, msg, now) {
             Reaction::None => {
+                // amministratore: impostazioni vecchie di un altro proprio dispositivo possono
+                // aver aggiunto rimozioni da ricordare (o un cambio di chiave da fare)
+                if info && self.is_group_admin() {
+                    let _ = self.groups.save(&self.store.base);
+                }
                 if let Some(e) = sealed {
                     let why = if mine.1 {
                         "sigillato ma io non ho la chiave"

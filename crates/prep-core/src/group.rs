@@ -15,7 +15,7 @@
 use crate::vfs;
 use chrono::{Datelike, Duration, NaiveDate, TimeZone};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// Durata di un giro del circuito: 1 minuto di studio.
@@ -1030,6 +1030,10 @@ pub struct Group {
     /// accorgersi se una chiave del gruppo data da un altro proprio dispositivo è arrivata a loro
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub out_pks: BTreeMap<String, String>,
+    /// solo amministratore: chiavi personali sconosciute trovate in una consegna di un altro
+    /// proprio dispositivo, per cui si è già cambiata la chiave una volta (vedi `keys_in`)
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub doubt: BTreeSet<String>,
     /// ultimo tentativo di rimettere d'accordo le chiavi (sigillato della propria epoca che
     /// non si apre: vedi [`Reaction::Heal`])
     #[serde(skip)]
@@ -1269,6 +1273,7 @@ impl Group {
         if self.admin_sk.is_empty() {
             return;
         }
+        self.seed_roster();
         for u in removed.iter().take(MAX_REMOVED) {
             let newer = self.roster.get(u).is_none_or(|m| m.at < at);
             if newer {
@@ -1316,6 +1321,29 @@ impl Group {
         })
     }
 
+    /// Amministratore: chi è tra i rimossi firmati e non ha ancora una decisione ricordata (tolto
+    /// prima che esistessero, o le impostazioni sono appena arrivate) la riceve, con l'istante
+    /// delle impostazioni: così impostazioni altrui più nuove non lo riammettono per sbaglio.
+    fn seed_roster(&mut self) {
+        if self.admin_sk.is_empty() {
+            return;
+        }
+        let at = self.info_at;
+        let missing: Vec<String> = self.removed.iter().filter(|u| !self.roster.contains_key(*u)).cloned().collect();
+        for u in missing {
+            self.mark(&u, at, true);
+        }
+    }
+
+    /// Amministratore: c'è qualcuno tolto di cui non si conosce nessuna chiave personale (non
+    /// si può riconoscere in una consegna).
+    fn blind(&self) -> bool {
+        self.removed
+            .iter()
+            .chain(self.roster.iter().filter(|(_, m)| m.out).map(|(u, _)| u))
+            .any(|u| !self.out_pks.values().any(|x| x == u) && !self.member_pks.values().any(|x| x == u))
+    }
+
     fn mark(&mut self, uid: &str, at: i64, out: bool) {
         if self.roster.len() >= MAX_REMOVED && !self.roster.contains_key(uid) {
             if let Some(old) = self.roster.iter().min_by_key(|(_, m)| m.at).map(|(u, _)| u.clone()) {
@@ -1329,9 +1357,10 @@ impl Group {
     /// tolto c'è, chi vi è segnato riammesso no; gli altri come nelle impostazioni). `true` se
     /// è cambiato (le impostazioni vanno firmate di nuovo).
     pub fn reconcile_removed(&mut self) -> bool {
-        if self.admin_sk.is_empty() || self.roster.is_empty() {
+        if self.admin_sk.is_empty() {
             return false;
         }
+        self.seed_roster();
         let mut next: Vec<String> =
             self.removed.iter().filter(|u| self.roster.get(*u).is_none_or(|m| m.out)).cloned().collect();
         let mut add: Vec<(&String, &Mark)> = self.roster.iter().filter(|(u, m)| m.out && !next.contains(u)).collect();
@@ -1505,8 +1534,33 @@ impl Group {
         // dispositivo dell'amministratore: la consegna con la propria casella è quella completa
         // (cambio di chiave di un altro proprio dispositivo). Se è arrivata anche a chi qui
         // risulta tolto la si cambia; altrimenti la chiave di prima, ora superata, non conta più
-        if !self.admin_sk.is_empty() {
-            self.rekey_due = self.closed() && self.reached_excluded(boxes.iter().map(|b| &b.to));
+        if !self.admin_sk.is_empty() && self.closed() {
+            // chiavi che qui non si sanno attribuire: se c'è qualcuno tolto di cui non si
+            // conosce la chiave potrebbe essere una di queste; si cambia la chiave una volta
+            // per ognuna (poi la si lascia: un altro proprio dispositivo l'ha data a chi conosce)
+            let unknown: Vec<String> = boxes
+                .iter()
+                .map(|b| b.to.clone())
+                .filter(|k| {
+                    *k != me
+                        && !self.member_pks.contains_key(k)
+                        && !self.out_pks.contains_key(k)
+                        && !self.doubt.contains(k)
+                })
+                .collect();
+            let blind = !unknown.is_empty() && self.blind();
+            if self.reached_excluded(boxes.iter().map(|b| &b.to)) || blind {
+                self.rekey_due = true;
+                if blind {
+                    if self.doubt.len() + unknown.len() > MAX_REMOVED {
+                        self.doubt.clear();
+                    }
+                    self.doubt.extend(unknown);
+                }
+            } else if boxes.len() > 1 {
+                // si vedono tutti quelli che hanno la chiave nuova: quella di prima non conta più
+                self.rekey_due = false;
+            }
         }
         self.key = key;
         self.epoch = epoch;
@@ -2417,6 +2471,10 @@ impl Groups {
                         continue;
                     }
                     let info_at = cap_ts(r.info_at);
+                    // i rimossi di adesso restano ricordati anche se arrivano impostazioni più nuove
+                    if allow_admin_sk {
+                        g.seed_roster();
+                    }
                     // impostazioni più recenti: solo se firmate dalla stessa chiave (un altro
                     // dispositivo o il repository non possono sostituire l'amministratore)
                     let signed = r_pk_valid && info_at == r.info_at && r.signed_info();

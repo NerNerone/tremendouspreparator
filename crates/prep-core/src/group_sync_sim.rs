@@ -1345,3 +1345,60 @@ fn readmission_on_other_admin_device_survives_old_info() {
     assert_eq!(net.dv("db").g().key, net.dv("da").g().key, "B ha la chiave del telefono");
     assert!(net.dv("da").sees("ub") && net.dv("db").sees("ua"));
 }
+
+/// Come prima dell'aggiornamento: il telefono ha tolto D senza ricordarne decisione né chiave
+/// personale. Il PC, che non lo sa, toglie un altro da solo e non torna più (come un vecchio
+/// dispositivo dimenticato): la sua chiave, data anche a D, arriva al telefono dai relay.
+/// Qualunque chiave vinca il pareggio, D non deve avere quella finale (si ripete: le chiavi
+/// sono casuali).
+#[test]
+fn legacy_removal_without_records_stays_closed() {
+    for _ in 0..20 {
+        let (mut net, _code) = closed_group();
+        let link = net.dv("da").invite();
+        let mut d = Dev::new("ud", "dd", "Dario");
+        d.online = false;
+        net.devs.push(d);
+        net.d("dd").join(&link, T0 + 40);
+        net.connect("dd", T0 + 40);
+        let outs = net.d("da").accept("ud", T0 + 45);
+        net.send("da", outs, T0 + 45);
+        // D è spento quando viene tolto: tiene il gruppo e la chiave vecchia
+        net.d("dd").online = false;
+        let mut pc = Dev::new("ua", "pc", "Anna");
+        sync_own(&mut net.devs[0], &mut pc);
+        pc.online = false;
+        net.devs.push(pc);
+        net.tick_all(T0 + 50);
+        let outs = net.d("da").kick("ud", T0 + 100);
+        net.send("da", outs, T0 + 100);
+        // versione di prima: niente registro delle decisioni né chiavi dei rimossi
+        let g = net.d("da").gm();
+        g.roster.clear();
+        g.out_pks.clear();
+        let t = T0 + STORED_TTL + 1000;
+        for x in ["da", "db", "dc", "dd"] {
+            net.d(x).online = false;
+        }
+        net.connect("pc", t);
+        let outs = net.d("pc").kick("ux", t + 10);
+        net.send("pc", outs, t + 10);
+        net.d("pc").online = false;
+        net.connect("da", t + 100);
+        net.connect("db", t + 100);
+        for k in 0..6 {
+            net.tick_all(t + 300 + k * 150);
+        }
+        let now = t + 1300;
+        net.tick_all(now);
+        let keys = key_ids(&net, &["da", "db"]);
+        assert!(keys.windows(2).all(|w| (w[0].1, &w[0].2) == (w[1].1, &w[1].2)), "una sola chiave: {keys:?}");
+        assert!(keys[0].1 <= 8, "l'epoca si ferma presto: {keys:?}");
+        let fin = net.dv("da").g().key.clone();
+        net.connect("dd", now + 10);
+        net.tick_all(now + 200);
+        assert!(!holds(&net, "dd", &fin), "D non deve avere la chiave finale ({keys:?})");
+        assert_eq!(net.dv("db").g().key, fin, "B ha la chiave finale");
+        assert!(net.dv("da").g().excluded("ud"), "il telefono tiene fuori D");
+    }
+}
