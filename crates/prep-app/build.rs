@@ -68,4 +68,34 @@ fn main() {
     println!("cargo:rerun-if-env-changed=TP_UPDATE_PUBKEY");
     println!("cargo:rustc-env=TP_UPDATE_PUBKEY={}", std::env::var("TP_UPDATE_PUBKEY").unwrap_or_default());
     println!("cargo:rustc-env=APP_VERSION={version}");
+
+    // commit da cui viene la build e la sua data (per la diagnostica): uguali per chiunque
+    // compili lo stesso commit; vuoti senza git (allora vale il SHA della CI, se c'è)
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .args(args)
+            .current_dir(&repo)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let commit = git(&["rev-parse", "--short=7", "HEAD"])
+        .or_else(|| std::env::var("GITHUB_SHA").ok().map(|s| s.chars().take(7).collect()))
+        .unwrap_or_default();
+    let date = git(&["log", "-1", "--format=%cd", "--date=format:%d/%m/%Y %H:%M"]).unwrap_or_default();
+    println!("cargo:rustc-env=APP_COMMIT={commit}");
+    println!("cargo:rustc-env=APP_COMMIT_DATE={date}");
+    println!("cargo:rerun-if-env-changed=GITHUB_SHA");
+    let gitdir = repo.join(".git");
+    for f in ["HEAD", "packed-refs"] {
+        println!("cargo:rerun-if-changed={}", gitdir.join(f).display());
+    }
+    if let Some(r) = std::fs::read_to_string(gitdir.join("HEAD"))
+        .ok()
+        .and_then(|h| h.strip_prefix("ref: ").map(|r| r.trim().to_string()))
+    {
+        println!("cargo:rerun-if-changed={}", gitdir.join(r).display());
+    }
 }

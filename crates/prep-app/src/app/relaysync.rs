@@ -194,7 +194,7 @@ impl Ctrl {
         let now = Self::now_secs();
         let me = self.user_id();
         let my_dev = self.device_id();
-        let mut text = format!("App {} · {}\n", env!("CARGO_PKG_VERSION"), Self::device_label());
+        let mut text = format!("App {}{} · {}\n", crate::app::APP_VERSION, build_info(), Self::device_label());
         let mut chips: Vec<slint::SharedString> = vec![];
         let mut warns: Vec<slint::SharedString> = vec![];
         let sub;
@@ -332,4 +332,14 @@ fn ago_short(s: i64) -> String {
 fn cap_label(s: &str) -> String {
     let mut c = s.chars();
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
+/// Per la diagnostica: commit da cui viene la build e la sua data (« · commit abc1234 del …»).
+fn build_info() -> String {
+    let (commit, date) = (env!("APP_COMMIT"), env!("APP_COMMIT_DATE"));
+    match (commit.is_empty(), date.is_empty()) {
+        (true, _) => String::new(),
+        (false, true) => format!(" · commit {commit}"),
+        (false, false) => format!(" · commit {commit} del {date}"),
+    }
 }
