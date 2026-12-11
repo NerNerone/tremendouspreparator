@@ -1190,6 +1190,13 @@ export global AppState {
     in property <string> gd-text;
     in property <[string]> gd-chips;
     in property <[string]> gd-warns;
+    // «Ripara il gruppo» (solo amministratore) e la sua conferma
+    in property <bool> gd-admin;
+    in-out property <bool> gd-rp-open;
+    in property <string> gd-rp-back;
+    in property <string> gd-rp-keys;
+    callback group-repair-ask();
+    callback group-repair(bool);
     callback group-diag-open();
     callback group-diag-close();
     callback group-diag-copied();

@@ -471,7 +471,7 @@ impl Ctrl {
     fn group_rekey_due(&mut self, now: i64) {
         let me = self.user_id();
         let Some(g) = self.groups.active_mut() else { return };
-        if !g.rekey_due || g.admin_sk.is_empty() || !g.closed() {
+        if !g.rekey_ready(now) {
             return;
         }
         let keys = g.rekey(&me, &[], now);
@@ -1043,7 +1043,7 @@ impl Ctrl {
 
     /// Impostazioni del gruppo da conservare sui relay (24 ore): arrivano anche a chi ora è
     /// offline, compreso chi è stato rimosso.
-    fn group_send_info_stored(&mut self) {
+    pub(super) fn group_send_info_stored(&mut self) {
         if self.is_group_admin() {
             if let Some(g) = self.groups.active_mut() {
                 // gruppo di prima delle firme: la chiave nasce qui (se un altro proprio dispositivo ne ha

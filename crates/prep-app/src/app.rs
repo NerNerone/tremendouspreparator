@@ -2163,6 +2163,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_vf_action(|a| with_ctrl(|c| c.via_file_action(a)));
     st.on_group_diag_open(|| with_ctrl(|c| c.group_diag_open()));
     st.on_group_diag_close(|| with_ctrl(|c| c.ui().global::<AppState>().set_gd_open(false)));
+    st.on_group_repair_ask(|| with_ctrl(|c| c.group_repair_ask()));
+    st.on_group_repair(|go| with_ctrl(|c| c.group_repair(go)));
     st.on_group_diag_copied(|| with_ctrl(|c| c.toast("Diagnostica copiata: incollala in chat")));
     st.on_p2p_auto_toggle(|on| with_ctrl(|c| c.p2p_auto_toggle(on)));
     st.on_p2p_download(|peer, exam| with_ctrl(|c| c.p2p_download(Sess::Sync, &peer, &exam)));

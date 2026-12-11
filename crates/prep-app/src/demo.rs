@@ -289,6 +289,9 @@ pub fn maybe_run(ui: &AppWindow) {
                     st.invoke_group_diag_open();
                     eprintln!("--- diagnostica ---\n{}\n--- fine ---", st.get_gd_text());
                 }
+                // «Ripara il gruppo»: gfix (conferma), gfixgo:1 ripara, gfixgo:0 annulla
+                "gfix" => st.invoke_group_repair_ask(),
+                "gfixgo" => st.invoke_group_repair(arg == "1"),
                 // concentrazione (con PREP_FOCUS_FAKE sul desktop): focus, focusapp:pacchetto, focusmin:n
                 "focus" => st.invoke_focus_setup(true),
                 "focusapp" => st.invoke_focus_toggle(arg.into()),

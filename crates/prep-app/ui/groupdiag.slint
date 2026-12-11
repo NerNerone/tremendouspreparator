@@ -88,6 +88,60 @@ export component GroupDiagSheet inherits Rectangle {
                         warn: true;
                     }
                 }
+                // amministratore: riporta tutti su una chiave sola, nessuno resta tolto
+                if AppState.gd-admin: Rectangle {
+                    border-radius: 16px;
+                    background: M3.primary-container;
+                    min-height: rl.preferred-height;
+                    rl := HorizontalLayout {
+                        padding: 12px;
+                        spacing: 12px;
+                        Rectangle {
+                            width: 36px;
+                            height: 36px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 10px;
+                            background: M3.primary;
+                            Icon {
+                                source: Icons.build;
+                                tint: M3.on-primary;
+                                width: 20px;
+                                height: 20px;
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: "Ripara il gruppo";
+                                font-size: 15px;
+                                font-weight: 700;
+                                color: M3.on-primary-container;
+                            }
+                            Text {
+                                text: "Riporta tutti su una chiave sola e fa rientrare chi risulta tolto";
+                                font-size: 12px;
+                                color: M3.on-primary-container;
+                                wrap: word-wrap;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                source: Icons.chevron;
+                                tint: M3.on-primary-container;
+                                width: 20px;
+                                height: 20px;
+                            }
+                        }
+                    }
+                    TouchArea {
+                        clicked => {
+                            AppState.group-repair-ask();
+                        }
+                    }
+                }
                 Rectangle {
                     border-radius: 16px;
                     background: M3.surface;
@@ -144,6 +198,65 @@ export component GroupDiagSheet inherits Rectangle {
                         font-size: 12px;
                         color: M3.on-surface-variant;
                         wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+    // conferma di «Ripara il gruppo»
+    if AppState.gd-rp-open: Rectangle {
+        background: M3.scrim.with-alpha(0.4);
+        TouchArea {
+            clicked => {
+                AppState.group-repair(false);
+            }
+        }
+        Rectangle {
+            width: min(parent.width - 48px, 420px);
+            height: dl.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 28px;
+            background: M3.surface-container-high;
+            TouchArea { }
+            dl := VerticalLayout {
+                padding: 24px;
+                padding-bottom: 16px;
+                spacing: 12px;
+                Text {
+                    text: "Ripara il gruppo?";
+                    font-size: 22px;
+                    font-weight: 800;
+                    color: M3.on-surface;
+                }
+                Text {
+                    text: "Nessuno viene tolto. Dopo la riparazione:";
+                    font-size: 14px;
+                    color: M3.on-surface-variant;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: "• " + AppState.gd-rp-back + "\n\n• " + AppState.gd-rp-keys
+                        + "\n\n• Chi è entrato da un altro tuo dispositivo e qui non è conosciuto chiede la chiave da solo: compare tra le richieste e lo accetti con un tocco.\n\n• Chi nella sua app è già uscito dal gruppo rientra con il link d'invito.";
+                    font-size: 14px;
+                    color: M3.on-surface;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    M3Button {
+                        text: "Annulla";
+                        kind: 3;
+                        clicked => {
+                            AppState.group-repair(false);
+                        }
+                    }
+                    M3Button {
+                        text: "Ripara";
+                        clicked => {
+                            AppState.group-repair(true);
+                        }
                     }
                 }
             }

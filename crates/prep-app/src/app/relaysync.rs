@@ -248,13 +248,72 @@ impl Ctrl {
                 text.push_str("Nessun gruppo attivo\n");
             }
         }
+        // «Ripara il gruppo»: solo sul dispositivo dell'amministratore di un gruppo su approvazione
+        let admin = self.groups.active().is_some_and(|g| !g.admin_sk.is_empty() && g.closed());
         let ui = self.ui();
         let st = ui.global::<AppState>();
+        st.set_gd_admin(admin);
         st.set_gd_sub(sub.into());
         st.set_gd_text(text.trim_end().into());
         st.set_gd_chips(std::rc::Rc::new(slint::VecModel::from(chips)).into());
         st.set_gd_warns(std::rc::Rc::new(slint::VecModel::from(warns)).into());
         st.set_gd_open(true);
+    }
+}
+
+impl Ctrl {
+    /// «Ripara il gruppo»: finestra di conferma con chi rientra e chi riceve subito la chiave.
+    pub(super) fn group_repair_ask(&mut self) {
+        let Some(g) = self.groups.active() else { return };
+        let (back, n) = g.repair_preview();
+        let names: Vec<String> = back
+            .iter()
+            .map(|u| {
+                g.members
+                    .get(u)
+                    .map(|m| m.status.name.clone())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or_else(|| prep_core::group_diag::short(u))
+            })
+            .collect();
+        let back_txt = match names.len() {
+            0 => "Nessuno risulta tolto: si rifà solo la chiave.".to_string(),
+            1 => format!("Rientra 1 persona tolta: {} esce dall'elenco dei rimossi.", names[0]),
+            k => format!("Rientrano {k} persone tolte: {} escono dall'elenco dei rimossi.", names.join(", ")),
+        };
+        let keys_txt = format!(
+            "{n} {} la chiave nuova: quelli che questo dispositivo conosce tornano a vedersi subito.",
+            if n == 1 { "dispositivo riceve" } else { "dispositivi ricevono" }
+        );
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_gd_rp_back(back_txt.into());
+        st.set_gd_rp_keys(keys_txt.into());
+        st.set_gd_rp_open(true);
+    }
+
+    /// Conferma di «Ripara il gruppo»: nessuno resta tolto e chiave nuova per tutti i conosciuti.
+    pub(super) fn group_repair(&mut self, go: bool) {
+        self.ui().global::<AppState>().set_gd_rp_open(false);
+        if !go {
+            return;
+        }
+        let now = Self::now_secs();
+        let me = self.user_id();
+        let Some(g) = self.groups.active_mut() else { return };
+        if g.admin_sk.is_empty() || !g.closed() {
+            return;
+        }
+        let keys = g.repair(&me, now);
+        let _ = self.groups.save(&self.store.base);
+        self.group_send_info();
+        self.group_send_info_stored();
+        if let Some(k) = keys {
+            self.with_engine(Sess::Group, move |e, _| vec![e.group_msg(k, true)]);
+        }
+        self.toast("Gruppo riparato: chi non ha ancora la chiave la chiede e lo trovi tra le richieste");
+        self.refresh_group();
+        self.group_diag_open();
     }
 }
 

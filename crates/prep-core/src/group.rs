@@ -713,6 +713,54 @@ fn info_digest(
     h.finalize().into()
 }
 
+/// Decisioni dell'amministratore su chi è tolto o riammesso, firmate a parte (vedi
+/// [`Group::roster`]): viaggiano con le impostazioni e le leggono solo i suoi dispositivi.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct RosterLog {
+    pub marks: BTreeMap<String, Mark>,
+    pub sig: String,
+}
+
+fn roster_digest(code: &str, at: i64, marks: &BTreeMap<String, Mark>) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(b"tp-group-roster-v1\0");
+    h.update((code.len() as u32).to_be_bytes());
+    h.update(code.as_bytes());
+    h.update(at.to_be_bytes());
+    h.update((marks.len() as u32).to_be_bytes());
+    for (u, m) in marks {
+        h.update((u.len() as u32).to_be_bytes());
+        h.update(u.as_bytes());
+        h.update(m.at.to_be_bytes());
+        h.update([u8::from(m.out)]);
+    }
+    h.finalize().into()
+}
+
+fn sign_roster(code: &str, at: i64, marks: &BTreeMap<String, Mark>, sk_hex: &str) -> Option<String> {
+    let sk_bytes: [u8; 32] = hex_dec(sk_hex.trim())?;
+    let sk = k256::schnorr::SigningKey::from_bytes(&k256::FieldBytes::from(sk_bytes)).ok()?;
+    let mut aux = [0u8; 32];
+    getrandom::getrandom(&mut aux).expect("generatore casuale");
+    let sig = sk.sign_raw(&roster_digest(code, at, marks), &aux).ok()?;
+    Some(hex_enc(&sig.to_bytes()))
+}
+
+fn verify_roster(code: &str, at: i64, log: &RosterLog, pk_hex: &str) -> bool {
+    use k256::schnorr::signature::hazmat::PrehashVerifier;
+    let (Some(pk), Some(sig)) = (hex_dec::<32>(pk_hex.trim()), hex_dec::<64>(log.sig.trim())) else {
+        return false;
+    };
+    let Ok(vk) = k256::schnorr::VerifyingKey::from_bytes(&k256::FieldBytes::from(pk)) else {
+        return false;
+    };
+    let Ok(sig) = k256::schnorr::Signature::try_from(sig.as_slice()) else {
+        return false;
+    };
+    vk.verify_prehash(&roster_digest(code, at, &log.marks), &sig).is_ok()
+}
+
 /// Firma un `GroupMsg::Info` con la chiave privata dell'amministratore.
 #[allow(clippy::too_many_arguments)]
 pub fn sign_info(
@@ -788,6 +836,10 @@ pub enum GroupMsg {
         /// gruppo su approvazione: epoca della chiave del gruppo in uso (0 = gruppo aperto)
         #[serde(default, skip_serializing_if = "is_zero_u32")]
         epoch: u32,
+        /// solo dai dispositivi dell'amministratore: le sue decisioni su chi è tolto o
+        /// riammesso, firmate con `at` (le versioni precedenti lo ignorano)
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        log: Option<Box<RosterLog>>,
     },
     /// richiesta di entrare (gruppo su approvazione), firmata con la chiave `pk` di chi chiede;
     /// la vede e la decide solo l'amministratore
@@ -1026,6 +1078,13 @@ pub struct Group {
     /// quella di un altro proprio dispositivo con la stessa epoca, data forse a chi è tolto)
     #[serde(default, skip_serializing_if = "is_false")]
     pub rekey_due: bool,
+    /// quando si è deciso il cambio di chiave in sospeso (0 = da prima di aprire l'app)
+    #[serde(skip)]
+    pub rekey_due_at: i64,
+    /// chiavi personali a cui è stata data la chiave del gruppo che si ha (consegna completa
+    /// adottata da un altro proprio dispositivo), per rivedere il cambio in sospeso
+    #[serde(skip)]
+    pub key_pks: Vec<String>,
     /// solo amministratore: chiavi personali di chi è stato tolto (chiave → utente), per
     /// accorgersi se una chiave del gruppo data da un altro proprio dispositivo è arrivata a loro
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -1053,6 +1112,8 @@ pub struct Mark {
 
 /// Ogni quanto al più si prova a rimettere d'accordo le chiavi.
 const HEAL_EVERY: i64 = 120;
+/// Attesa prima di un cambio di chiave deciso da un messaggio (vedi [`Group::rekey_ready`]).
+const REKEY_WAIT: i64 = 20;
 
 /// Tra due chiavi diverse della stessa epoca vince sempre la stessa, ovunque: quella con
 /// l'impronta più alta.
@@ -1251,6 +1312,7 @@ impl Group {
         self.drop_excluded_pks(drop);
         self.member_pks.insert(my_pk, me.to_string());
         self.rekey_due = false;
+        self.key_pks = self.member_pks.keys().cloned().collect();
         self.key = crate::gate::new_group_key();
         self.epoch = self.epoch.max(self.info_epoch) + 1;
         self.info_epoch = self.epoch;
@@ -1310,6 +1372,16 @@ impl Group {
             }
         }
         self.out_pks.insert(pk.to_string(), uid.to_string());
+    }
+
+    /// Amministratore: le chiavi personali di chi è stato riammesso tornano tra i membri.
+    fn restore_readmitted_pks(&mut self) {
+        let back: Vec<(String, String)> =
+            self.out_pks.iter().filter(|(_, u)| !self.excluded(u)).map(|(k, u)| (k.clone(), u.clone())).collect();
+        for (k, u) in back {
+            self.out_pks.remove(&k);
+            self.member_pks.entry(k).or_insert(u);
+        }
     }
 
     /// Amministratore: una chiave del gruppo arrivata (anche) a queste chiavi personali è
@@ -1549,7 +1621,13 @@ impl Group {
                 })
                 .collect();
             let blind = !unknown.is_empty() && self.blind();
+            if boxes.len() > 1 {
+                self.key_pks = boxes.iter().map(|b| b.to.clone()).collect();
+            }
             if self.reached_excluded(boxes.iter().map(|b| &b.to)) || blind {
+                if !self.rekey_due {
+                    self.rekey_due_at = now;
+                }
                 self.rekey_due = true;
                 if blind {
                     if self.doubt.len() + unknown.len() > MAX_REMOVED {
@@ -2063,7 +2141,84 @@ impl Group {
             sig: self.admin_sig.clone(),
             circuit: self.circuit,
             epoch: self.info_epoch,
+            log: self.roster_log().map(Box::new),
         })
+    }
+
+    /// Registro firmato delle decisioni, da mandare con le impostazioni (solo amministratore).
+    fn roster_log(&self) -> Option<RosterLog> {
+        if self.admin_sk.is_empty() || self.roster.is_empty() {
+            return None;
+        }
+        let sig = sign_roster(&self.code, self.info_at, &self.roster, &self.admin_sk)?;
+        Some(RosterLog { marks: self.roster.clone(), sig })
+    }
+
+    /// Unisce le decisioni di un altro proprio dispositivo: per ognuno la più recente (a pari
+    /// istante vince la rimozione). `true` se qualcosa è cambiato.
+    fn merge_roster(&mut self, marks: &BTreeMap<String, Mark>, cap: impl Fn(i64) -> i64) -> bool {
+        let mut changed = false;
+        for (u, m) in marks.iter().take(MAX_REMOVED) {
+            let m = Mark { at: cap(m.at), out: m.out };
+            let take = self.roster.get(u).is_none_or(|x| m.at > x.at || (m.at == x.at && m.out && !x.out));
+            if take && u.len() <= 64 {
+                self.mark(u, m.at, m.out);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// Amministratore: c'è un cambio di chiave in sospeso da fare adesso. Si aspetta un poco
+    /// dopo averlo deciso, perché le impostazioni (con le decisioni) che accompagnano la chiave
+    /// adottata possono arrivare subito dopo e renderlo inutile.
+    pub fn rekey_ready(&self, now: i64) -> bool {
+        self.rekey_due && !self.admin_sk.is_empty() && self.closed() && now - self.rekey_due_at >= REKEY_WAIT
+    }
+
+    /// Amministratore: la chiave che si ha (consegna `pks`) è arrivata a chi qui risulta tolto,
+    /// o forse sì (chiavi sconosciute mentre c'è un tolto di cui non si conosce la chiave).
+    fn leaked_to(&self, pks: &[String]) -> bool {
+        let me = crate::gate::public_of(&self.my_sk).unwrap_or_default();
+        self.reached_excluded(pks.iter())
+            || (self.blind()
+                && pks.iter().any(|k| *k != me && !self.member_pks.contains_key(k) && !self.out_pks.contains_key(k)))
+    }
+
+    /// «Ripara il gruppo», anteprima: chi rientrerebbe (utenti) e quante chiavi personali
+    /// riceverebbero subito la chiave nuova.
+    pub fn repair_preview(&self) -> (Vec<String>, usize) {
+        let mut back: Vec<String> = self.removed.clone();
+        for (u, m) in &self.roster {
+            if m.out && !back.contains(u) {
+                back.push(u.clone());
+            }
+        }
+        let mut pks: BTreeSet<&String> = self.member_pks.keys().collect();
+        pks.extend(self.out_pks.keys());
+        (back, pks.len())
+    }
+
+    /// «Ripara il gruppo» (amministratore): nessuno resta tolto, impostazioni firmate di nuovo
+    /// e chiave nuova per tutte le chiavi personali conosciute (anche di chi rientra). Chi non
+    /// ha una chiave conosciuta la richiede e va accettato. Restituisce la consegna da mandare.
+    pub fn repair(&mut self, me: &str, now: i64) -> Option<GroupMsg> {
+        if self.admin_sk.is_empty() || !self.closed() {
+            return None;
+        }
+        let (back, _) = self.repair_preview();
+        self.info_at = self.info_at.max(now - 1) + 1;
+        for u in &back {
+            self.mark(u, self.info_at, false);
+        }
+        self.removed.clear();
+        for (k, u) in std::mem::take(&mut self.out_pks) {
+            self.member_pks.entry(k).or_insert(u);
+        }
+        self.doubt.clear();
+        self.refused.clear();
+        self.sign_current_info();
+        self.rekey(me, &[], now)
     }
 
     /// Si deve chiedere la chiave del gruppo (richiesta di entrare).
@@ -2322,7 +2477,7 @@ impl Groups {
                     Reaction::None
                 }
             }
-            GroupMsg::Info { admin, name, photo, removed, at, pk, sig, circuit, epoch } => {
+            GroupMsg::Info { admin, name, photo, removed, at, pk, sig, circuit, epoch, log } => {
                 let gone: Vec<String> = removed
                     .iter()
                     .filter(|r| **r != me && !g.removed.contains(r))
@@ -2338,6 +2493,26 @@ impl Groups {
                     && verify_info_sig(&g.code, &admin, &name, &photo, &removed, at, circuit, epoch, &pk, &sig)
                 {
                     g.note_removed(&removed, at);
+                    // decisioni firmate di un altro proprio dispositivo (riammissioni comprese)
+                    if let Some(log) = log.filter(|l| verify_roster(&g.code, at, l, &pk)) {
+                        let had: Vec<String> = g.member_pks.values().filter(|u| !g.excluded(u)).cloned().collect();
+                        let lim = now + MAX_INFO_SKEW;
+                        if g.merge_roster(&log.marks, |t| t.min(lim)) {
+                            // il cambio di chiave in sospeso si rivede con le decisioni nuove
+                            if g.rekey_due && !g.key_pks.is_empty() {
+                                let pks = g.key_pks.clone();
+                                g.rekey_due = g.leaked_to(&pks);
+                            }
+                            if had.iter().any(|u| g.excluded(u)) && g.closed() {
+                                if !g.rekey_due {
+                                    g.rekey_due_at = now;
+                                }
+                                g.rekey_due = true;
+                            }
+                            g.drop_excluded_pks(&[]);
+                            g.restore_readmitted_pks();
+                        }
+                    }
                 }
                 match g.apply_info(me, &admin, &name, &photo, &removed, at, &pk, &sig, circuit, epoch, now) {
                     InfoResult::Ignored => Reaction::None,
@@ -2563,13 +2738,7 @@ impl Groups {
                         }
                         // decisioni su chi è tolto: per ognuno la più recente (a pari istante
                         // vince la rimozione); l'elenco firmato si rifà se cambia
-                        for (u, m) in &r.roster {
-                            let m = Mark { at: cap_ts(m.at), out: m.out };
-                            let take = g.roster.get(u).is_none_or(|x| m.at > x.at || (m.at == x.at && m.out && !x.out));
-                            if take && u.len() <= 64 {
-                                g.mark(u, m.at, m.out);
-                            }
-                        }
+                        g.merge_roster(&r.roster, cap_ts);
                         for (k, u) in &r.out_pks {
                             if !g.out_pks.contains_key(k) && !g.member_pks.contains_key(k) {
                                 g.note_out_pk(k, u);
@@ -2593,6 +2762,7 @@ impl Groups {
                     // o rifiutate su un altro dispositivo) non restano in attesa
                     if allow_admin_sk {
                         g.drop_excluded_pks(&[]);
+                        g.restore_readmitted_pks();
                     } else {
                         let removed = g.removed.clone();
                         g.member_pks.retain(|_, u| !removed.contains(u));

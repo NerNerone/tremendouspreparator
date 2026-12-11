@@ -121,7 +121,7 @@ impl Dev {
         let (uid, name, dev) = (self.uid.clone(), self.name.clone(), self.dev.clone());
         let Some(g) = self.gs.active_mut() else { return v };
         // `group_send`: chiave da cambiare (adottata quella di un altro proprio dispositivo)
-        if g.rekey_due && !g.admin_sk.is_empty() && g.closed() {
+        if g.rekey_ready(now) {
             let keys = g.rekey(&uid, &[], now);
             v.push(out(g.info_msg().unwrap(), true));
             v.extend(keys.map(|k| out(k, true)));
@@ -310,6 +310,16 @@ impl Dev {
         if let Some(k) = keys {
             v.push(out(k, true));
         }
+        v
+    }
+
+    /// L'amministratore ripara il gruppo (`group_repair`).
+    fn repair(&mut self, now: i64) -> Vec<Out> {
+        let me = self.uid.clone();
+        let g = self.gm();
+        let keys = g.repair(&me, now);
+        let mut v = vec![out(g.info_msg().unwrap(), true)];
+        v.extend(keys.map(|k| out(k, true)));
         v
     }
 
@@ -1401,4 +1411,125 @@ fn legacy_removal_without_records_stays_closed() {
         assert_eq!(net.dv("db").g().key, fin, "B ha la chiave finale");
         assert!(net.dv("da").g().excluded("ud"), "il telefono tiene fuori D");
     }
+}
+
+/// «Ripara il gruppo» dal telefono: chi era stato tolto (spento, con il gruppo ancora salvato)
+/// torna con la chiave nuova senza chiedere; il PC dell'amministratore, non allineato, segue le
+/// riammissioni dalle impostazioni firmate e non cambia la chiave per toglierlo di nuovo.
+#[test]
+fn repair_readmits_everyone_and_other_admin_device_follows() {
+    let (mut net, _code) = closed_group();
+    let link = net.dv("da").invite();
+    let mut d = Dev::new("ud", "dd", "Dario");
+    d.online = false;
+    net.devs.push(d);
+    net.d("dd").join(&link, T0 + 40);
+    net.connect("dd", T0 + 40);
+    let outs = net.d("da").accept("ud", T0 + 45);
+    net.send("da", outs, T0 + 45);
+    net.d("dd").online = false;
+    let mut pc = Dev::new("ua", "pc", "Anna");
+    sync_own(&mut net.devs[0], &mut pc);
+    net.devs.push(pc);
+    let outs = net.d("da").kick("ud", T0 + 100);
+    net.send("da", outs, T0 + 100);
+    net.tick_all(T0 + 130);
+    assert!(net.dv("pc").g().excluded("ud"), "il PC sa che D è tolto");
+    let (back, _) = net.dv("da").g().repair_preview();
+    assert_eq!(back, vec!["ud".to_string()]);
+    // giorni dopo (i relay non hanno più la rimozione)
+    let t = T0 + STORED_TTL + 1000;
+    net.tick_all(t);
+    let outs = net.d("da").repair(t + 10);
+    net.send("da", outs, t + 10);
+    net.connect("dd", t + 20);
+    for k in 0..4 {
+        net.tick_all(t + 60 + k * 30);
+    }
+    let now = t + 300;
+    net.tick_all(now);
+    let keys = key_ids(&net, &["da", "pc", "db", "dc", "dd"]);
+    assert!(keys.windows(2).all(|w| (w[0].1, &w[0].2) == (w[1].1, &w[1].2)), "una sola chiave: {keys:?}");
+    for x in ["da", "pc"] {
+        let g = net.dv(x).g();
+        assert!(g.removed.is_empty() && !g.excluded("ud") && !g.rekey_due, "{x}: {:?} {:?}", g.removed, g.roster);
+    }
+    let seen = |net: &Net, d: &str, u: &str, dev: &str| {
+        net.dv(d).g().members.get(u).and_then(|m| m.devices.get(dev)).map(|x| x.status.at).unwrap_or(0)
+    };
+    assert_eq!(seen(&net, "da", "ud", "dd"), now, "il telefono vede D");
+    assert_eq!(seen(&net, "dd", "ua", "da"), now, "D vede il telefono");
+}
+
+/// Un registro delle decisioni manomesso (riammissione inventata) non vale: la firma è
+/// dell'amministratore sulle decisioni e sull'istante delle impostazioni.
+#[test]
+fn forged_roster_log_is_ignored() {
+    let (mut net, _code) = closed_group();
+    let mut pc = Dev::new("ua", "pc", "Anna");
+    sync_own(&mut net.devs[0], &mut pc);
+    net.devs.push(pc);
+    let outs = net.d("da").kick("ub", T0 + 100);
+    net.send("da", outs, T0 + 100);
+    let GroupMsg::Info { admin, name, photo, removed, at, pk, sig, circuit, epoch, log } =
+        net.dv("da").g().info_msg().unwrap()
+    else {
+        panic!("impostazioni")
+    };
+    let mut log = log.expect("registro firmato");
+    log.marks.insert("ub".into(), Mark { at: at + 50, out: false });
+    let forged = GroupMsg::Info { admin, name, photo, removed, at, pk, sig, circuit, epoch, log: Some(log) };
+    let outs = net.d("pc").recv("db", &Wire::Msg(forged), T0 + 120);
+    net.send("pc", outs, T0 + 120);
+    assert!(net.dv("pc").g().excluded("ub"), "B resta tolto");
+}
+
+/// Riparazione poche ore dopo la rimozione (i relay hanno ancora l'avviso): chi era stato
+/// tolto ed era spento, quando torna non deve restare fuori, o almeno deve poter rientrare.
+#[test]
+fn repair_soon_after_kick_with_member_offline() {
+    let (mut net, _code) = closed_group();
+    let link = net.dv("da").invite();
+    let mut d = Dev::new("ud", "dd", "Dario");
+    d.online = false;
+    net.devs.push(d);
+    net.d("dd").join(&link, T0 + 40);
+    net.connect("dd", T0 + 40);
+    let outs = net.d("da").accept("ud", T0 + 45);
+    net.send("da", outs, T0 + 45);
+    net.tick_all(T0 + 60);
+    net.d("dd").online = false;
+    let outs = net.d("da").kick("ud", T0 + 100);
+    net.send("da", outs, T0 + 100);
+    net.tick_all(T0 + 130);
+    // rekey in sospeso prima della riparazione: dopo deve restare un solo cambio di chiave
+    net.d("da").gm().rekey_due = true;
+    let e0 = net.dv("da").g().epoch;
+    let t = T0 + 3600;
+    let outs = net.d("da").repair(t);
+    net.send("da", outs, t);
+    assert_eq!(net.dv("da").g().epoch, e0 + 1);
+    assert!(!net.dv("da").g().rekey_due, "nessun secondo cambio di chiave in sospeso");
+    net.connect("dd", t + 20);
+    for k in 0..6 {
+        net.tick_all(t + 60 + k * 30);
+    }
+    let now = t + 400;
+    net.tick_all(now);
+    assert_eq!(net.dv("da").g().epoch, e0 + 1, "la chiave non cambia di nuovo");
+    // se D ha letto prima il vecchio avviso è uscito: rientra con l'invito e va accettato a mano
+    if net.dv("dd").gs.active().is_none() {
+        net.d("dd").join(&link, now + 10);
+        net.connect("dd", now + 10);
+        net.tick_all(now + 40);
+        assert!(net.dv("dd").g().key.is_empty(), "nessuna chiave senza accettazione");
+        let outs = net.d("da").accept("ud", now + 50);
+        net.send("da", outs, now + 50);
+    }
+    for k in 0..4 {
+        net.tick_all(now + 80 + k * 30);
+    }
+    let keys = key_ids(&net, &["da", "db", "dc", "dd"]);
+    assert!(keys.windows(2).all(|w| (w[0].1, &w[0].2) == (w[1].1, &w[1].2)), "una sola chiave: {keys:?}");
+    assert!(net.dv("da").g().removed.is_empty());
 }
