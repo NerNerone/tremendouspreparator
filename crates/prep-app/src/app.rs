@@ -568,6 +568,8 @@ pub struct Ctrl {
     next_weights: BTreeMap<String, prep_core::simweights::Weights>,
     /// foglio «Peso delle unità»: materia mostrata e bozze di tutte le materie
     sim_w: Option<(String, BTreeMap<String, prep_core::simweights::Weights>)>,
+    /// scheda aperta nel foglio dei pesi: 0 crocette, 1 completamenti
+    sim_w_kind: usize,
     /// «Gestisci contenuti»: filtro (0 tutti, 1 domande, 2 flashcard, 3 libri, 4 altro) e file scelti
     ct_filter: i32,
     /// ricerca tra gli argomenti da aggiungere agli obiettivi
@@ -1504,6 +1506,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         exam_minutes: None,
         next_weights: BTreeMap::new(),
         sim_w: None,
+        sim_w_kind: 0,
         ct_filter: 0,
         goal_query: String::new(),
         ct_limit: contents::CT_PAGE,
@@ -1708,6 +1711,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_sim_w_mode(|m| with_ctrl(|c| c.sim_w_mode(m)));
     st.on_sim_w_step(|u, d| with_ctrl(|c| c.sim_w_step(&u, d)));
     st.on_sim_w_reset(|| with_ctrl(|c| c.sim_w_reset()));
+    st.on_sim_w_same(|v| with_ctrl(|c| c.sim_w_same(v)));
+    st.on_sim_w_kind(|k| with_ctrl(|c| c.sim_w_kind(k)));
     st.on_sim_w_close(|save| with_ctrl(|c| c.sim_w_close(save)));
     st.on_fs_close(|go| with_ctrl(|c| c.fs_close(go)));
     st.on_fs_toggle(|id| with_ctrl(|c| c.fs_toggle(&id)));

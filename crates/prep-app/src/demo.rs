@@ -228,6 +228,9 @@ pub fn maybe_run(ui: &AppWindow) {
                     st.invoke_sim_w_step(u.into(), d.parse().unwrap_or(1));
                 }
                 "simwclose" => st.invoke_sim_w_close(arg == "1"),
+                // simwsame:0 pesi diversi per i due tipi, simwkind:1 scheda completamenti
+                "simwsame" => st.invoke_sim_w_same(arg == "1"),
+                "simwkind" => st.invoke_sim_w_kind(arg.parse().unwrap_or(0)),
                 // simstart:materia (vuota: tutte), senza tempo
                 "simstart" => st.invoke_start_sim(arg.into(), false),
                 "simsrcpreset" => st.invoke_sim_src_set_preset(arg.parse().unwrap_or(0)),

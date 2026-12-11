@@ -1312,11 +1312,18 @@ export global AppState {
     in property <bool> sw-pkg;
     in property <string> sw-hint;
     in property <[SwRowVM]> sw-rows;
+    // «Stessi pesi per crocette e completamenti» (a mano) e schede per tipo
+    in property <bool> sw-same: true;
+    in property <bool> sw-tabs;
+    in property <int> sw-kind;
+    in property <[string]> sw-kind-labels;
     callback sim-w-show(string);
     callback sim-w-subject(string);
     callback sim-w-mode(int);
     callback sim-w-step(string, int);
     callback sim-w-reset();
+    callback sim-w-same(bool);
+    callback sim-w-kind(int);
     callback sim-w-close(bool);
     callback sim-src-toggle(string);
     callback sim-src-set-preset(int);

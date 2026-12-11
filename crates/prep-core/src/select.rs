@@ -120,8 +120,11 @@ fn pick_kind(content: &Content, subject: &str, rules_n: usize, kind: QKind, p: &
     let Some(sub) = content.subject(subject) else {
         return vec![];
     };
-    // peso dell'unità: quello scelto per la prova (vedi `simweights`) o i CFU del pacchetto
-    let weight = |u: &crate::model::Unit| p.weights.map_or(u.cfu, |w| w.get(&u.id).copied().unwrap_or(0.0));
+    // peso dell'unità per questo tipo: quello scelto per la prova (vedi `simweights`) o quello
+    // del pacchetto
+    let weight = |u: &crate::model::Unit| {
+        p.weights.map_or(u.pkg_weight(kind), |w| w.for_kind(kind).get(&u.id).copied().unwrap_or(0.0))
+    };
     // con pesi scelti, peso 0 = unità esclusa (niente domande nemmeno per completare)
     let excluded = |u: &crate::model::Unit| p.weights.is_some() && weight(u) <= 0.0;
     let weights: Vec<f64> = sub.units.iter().map(weight).collect();
@@ -208,8 +211,9 @@ pub struct SimPick<'a> {
     /// se le fonti accese non bastano (o con `prefer_unseen` ne restano solo di già viste):
     /// completa con le altre fonti, prima le mai viste; altrimenti la prova è più corta
     pub fill_others: bool,
-    /// peso di ogni unità (vedi [`crate::simweights`]); `None`: i CFU del pacchetto
-    pub weights: Option<&'a std::collections::BTreeMap<String, f64>>,
+    /// peso di ogni unità per tipo di domanda (vedi [`crate::simweights`]); `None`: quelli del
+    /// pacchetto
+    pub weights: Option<&'a crate::simweights::Weights>,
 }
 
 /// Simulazione con le fonti scelte (vedi [`SimPick`]).
@@ -323,15 +327,20 @@ mod tests {
     #[test]
     fn exam_follows_unit_weights_and_zero_excludes_the_unit() {
         use super::{exam_from, ExamRules, SimPick};
-        let syl = r#"{"schema":1,"title":"T","exam":{"questions":6,"mcq":6,"fill":0,"options":2,"minutes":10,
+        use crate::simweights::{Mode, Weights};
+        use std::collections::BTreeMap;
+        let syl = r#"{"schema":1,"title":"T","exam":{"questions":10,"mcq":6,"fill":4,"options":2,"minutes":10,
             "correct":1,"wrong":0,"omitted":0,"pass":1},"subjects":[{"id":"chi","name":"Chimica","units":[
-            {"id":"chi-u1","n":1,"name":"A","topics":[{"id":"chi-u1-t1","name":"T"}]},
-            {"id":"chi-u2","n":2,"name":"B","topics":[{"id":"chi-u2-t1","name":"T"}]}]}]}"#;
+            {"id":"chi-u1","n":1,"name":"A","cfu":1,"exam_weight":{"fill":3},"topics":[{"id":"chi-u1-t1","name":"T"}]},
+            {"id":"chi-u2","n":2,"name":"B","cfu":1,"topics":[{"id":"chi-u2-t1","name":"T"}]}]}]}"#;
         let mut qs = Vec::new();
         for u in 1..=2 {
             for i in 0..10 {
                 qs.push(format!(
                     r#"{{"id":"chi-u{u}-q{i:03}","topic":"chi-u{u}-t1","type":"mcq","text":"?","options":["x","y"],"answer":0}}"#
+                ));
+                qs.push(format!(
+                    r#"{{"id":"chi-u{u}-f{i:03}","topic":"chi-u{u}-t1","type":"fill","text":"?","answers":["x"],"explanation":"e"}}"#
                 ));
             }
         }
@@ -341,15 +350,36 @@ mod tests {
         let rules: ExamRules = c.syllabus().exam.clone();
         let all = |_: &crate::model::Question| true;
         let never = |_: &str| false;
-        let unit1 = |v: &[String]| v.iter().filter(|id| id.starts_with("chi-u1")).count();
-        let w = std::collections::BTreeMap::from([("chi-u1".to_string(), 2.0), ("chi-u2".to_string(), 1.0)]);
-        let p = SimPick { allowed: &all, seen: &never, prefer_unseen: false, fill_others: true, weights: Some(&w) };
+        // (crocette, completamenti) dell'unità 1
+        let unit1 = |v: &[String]| {
+            let n = |k: &str| v.iter().filter(|id| id.starts_with(&format!("chi-u1-{k}"))).count();
+            (n("q"), n("f"))
+        };
+        // dal pacchetto: crocette 1:1 (cfu), completamenti 3:1 (exam_weight)
+        let p = SimPick { allowed: &all, seen: &never, prefer_unseen: false, fill_others: true, weights: None };
         let v = exam_from(&c, "chi", &rules, &p);
-        assert_eq!((v.len(), unit1(&v)), (6, 4));
-        let w = std::collections::BTreeMap::from([("chi-u1".to_string(), 0.0), ("chi-u2".to_string(), 1.0)]);
-        let p = SimPick { allowed: &all, seen: &never, prefer_unseen: false, fill_others: true, weights: Some(&w) };
+        assert_eq!((v.len(), unit1(&v)), (10, (3, 3)));
+        let w = |u: [f64; 2], f: [f64; 2]| Weights {
+            mode: Mode::Mano,
+            units: BTreeMap::from([("chi-u1".to_string(), u[0]), ("chi-u2".to_string(), u[1])]),
+            fill: if f == u {
+                BTreeMap::new()
+            } else {
+                BTreeMap::from([("chi-u1".to_string(), f[0]), ("chi-u2".to_string(), f[1])])
+            },
+        };
+        let x = w([2.0, 1.0], [2.0, 1.0]);
+        let p = SimPick { allowed: &all, seen: &never, prefer_unseen: false, fill_others: true, weights: Some(&x) };
         let v = exam_from(&c, "chi", &rules, &p);
-        assert_eq!((v.len(), unit1(&v)), (6, 0), "peso 0: nessuna domanda dell'unità");
+        assert_eq!((v.len(), unit1(&v)), (10, (4, 3)), "stessi pesi per i due tipi");
+        let x = w([2.0, 1.0], [1.0, 3.0]);
+        let p = SimPick { allowed: &all, seen: &never, prefer_unseen: false, fill_others: true, weights: Some(&x) };
+        let v = exam_from(&c, "chi", &rules, &p);
+        assert_eq!((v.len(), unit1(&v)), (10, (4, 1)), "completamenti con i loro pesi");
+        let x = w([0.0, 1.0], [0.0, 1.0]);
+        let p = SimPick { allowed: &all, seen: &never, prefer_unseen: false, fill_others: true, weights: Some(&x) };
+        let v = exam_from(&c, "chi", &rules, &p);
+        assert_eq!((v.len(), unit1(&v)), (10, (0, 0)), "peso 0: nessuna domanda dell'unità");
     }
 
     use super::apportion;

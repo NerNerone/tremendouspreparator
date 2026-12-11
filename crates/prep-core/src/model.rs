@@ -127,7 +127,32 @@ pub struct Unit {
     /// Facoltativo: assente (o 0 in tutte le unità) vuol dire «peso non indicato».
     #[serde(default)]
     pub cfu: f64,
+    /// Peso dell'unità nelle simulazioni per tipo di domanda (facoltativo, ogni tipo a sé):
+    /// dove manca valgono i `cfu`. Serve quando all'esame un'unità ha, per esempio, più
+    /// completamenti che crocette.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exam_weight: Option<KindWeight>,
     pub topics: Vec<Topic>,
+}
+
+/// Peso per tipo di domanda (vedi [`Unit::exam_weight`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct KindWeight {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mcq: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<f64>,
+}
+
+impl Unit {
+    /// Peso dell'unità per le domande di tipo `kind` secondo il pacchetto.
+    pub fn pkg_weight(&self, kind: QKind) -> f64 {
+        let w = self.exam_weight.and_then(|w| match kind {
+            QKind::Mcq => w.mcq,
+            QKind::Fill => w.fill,
+        });
+        w.unwrap_or(self.cfu).max(0.0)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

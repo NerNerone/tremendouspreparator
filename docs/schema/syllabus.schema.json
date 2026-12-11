@@ -210,6 +210,15 @@
                   "minimum": 0,
                   "description": "Crediti dell'unità (facoltativo): pesano la stima e, di base, le simulazioni. Assente o 0 ovunque: peso non indicato, nelle simulazioni estratto a caso."
                 },
+                "exam_weight": {
+                  "type": "object",
+                  "description": "Peso dell'unità nelle simulazioni per tipo di domanda (facoltativo); dove manca un tipo vale cfu.",
+                  "properties": {
+                    "mcq": { "type": "number", "minimum": 0 },
+                    "fill": { "type": "number", "minimum": 0 }
+                  },
+                  "additionalProperties": false
+                },
                 "topics": {
                   "type": "array",
                   "items": {

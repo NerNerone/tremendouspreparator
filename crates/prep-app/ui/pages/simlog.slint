@@ -606,6 +606,54 @@ export component SimLogPage inherits Page {
                             }
                         }
                     }
+                    // a mano: stessi pesi per i due tipi di domanda o pesi a parte
+                    if AppState.sw-mode == 2: Rectangle {
+                        min-height: 44px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: "Stessi pesi per crocette e completamenti";
+                                font-size: 14px;
+                                color: M3.on-surface;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                M3Switch {
+                                    checked: AppState.sw-same;
+                                }
+                            }
+                        }
+                        // il tocco va qui (l'interruttore segue lo stato, non se lo cambia da solo)
+                        TouchArea {
+                            clicked => {
+                                AppState.sim-w-same(!AppState.sw-same);
+                            }
+                        }
+                    }
+                    if AppState.sw-tabs: HorizontalLayout {
+                        spacing: 6px;
+                        for lab[i] in AppState.sw-kind-labels: Rectangle {
+                            property <bool> on: AppState.sw-kind == i;
+                            horizontal-stretch: 1;
+                            height: 36px;
+                            border-radius: 12px;
+                            background: on ? M3.primary : M3.surface-container;
+                            Text {
+                                text: lab;
+                                font-size: 13px;
+                                font-weight: on ? 800 : 500;
+                                color: on ? M3.on-primary : M3.on-surface;
+                            }
+                            TouchArea {
+                                clicked => {
+                                    AppState.sim-w-kind(i);
+                                }
+                            }
+                        }
+                    }
                     Text {
                         text: AppState.sw-hint;
                         font-size: 13px;

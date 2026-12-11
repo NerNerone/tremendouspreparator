@@ -62,7 +62,7 @@ impl Ctrl {
             seen: &seen,
             prefer_unseen: set.sim_unseen_first,
             fill_others: set.sim_fill_others,
-            weights: weights.as_ref().map(|w| &w.units),
+            weights: weights.as_ref(),
         };
         (select::exam_from(&self.content, subject, &rules, &pick), weights)
     }

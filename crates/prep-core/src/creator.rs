@@ -220,6 +220,7 @@ ISTRUZIONI:
 - Materie, unità e argomenti seguono l'ordine e i titoli del programma. Id: materia = sigla di 3-4 lettere minuscole; unità <materia>-uN; argomenti <unità>-tN.
 - Da 3 a 8 argomenti per unità, ciascuno abbastanza specifico da farci 6-15 domande.
 - \"cfu\": i crediti dell'unità se il programma li indica; altrimenti togli il campo (nelle simulazioni l'app estrae il peso a caso).
+- \"exam_weight\": SOLO se il testo dice che un'unità pesa diversamente tra domande a risposta multipla e da completare, per esempio {{ \"mcq\": 2, \"fill\": 4 }}; altrimenti non metterlo.
 - \"exam\": SOLO se il programma descrive una prova scritta (numero di domande, minuti, punteggi). Se non c'è, togli del tutto la chiave \"exam\": l'app non proporrà simulazioni. Valori per UNA materia.
 - \"sections\": le regole della prova che trovi nel testo; se non ce ne sono togli la chiave.
 - \"tools\" (facoltativo): id degli strumenti della materia. \"tavola-periodica\" è inclusa nell'app (materie di chimica); gli altri strumenti (tabelle, elenchi, calcolatori in content/tools/) si creano dopo con il loro prompt e si aggiungono qui. Se la materia non ne ha, togli la chiave. Nell'app stanno nel foglio «Strumenti» della materia.

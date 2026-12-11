@@ -27,6 +27,10 @@ Ogni pacchetto contenuti descrive **un esame**. L'app tiene un archivio separato
   tutte le unità di una materia) il peso non è indicato: le unità pesano uguale nella stima e nelle
   simulazioni l'app estrae a ogni prova un peso da 1 a 3 per unità. Chi studia può comunque
   scegliere il peso a mano (Simulazioni › Peso delle unità), solo per le proprie simulazioni.
+- `exam_weight` (facoltativo) in ogni unità: peso dell'unità nelle simulazioni per tipo di domanda,
+  `{ "mcq": 3, "fill": 6 }`; ogni chiave è facoltativa e dove manca vale `cfu`. Serve quando
+  all'esame un'unità ha, per esempio, più completamenti che crocette. Non tocca la stima della
+  preparazione, che resta sui `cfu`.
 - `exam` (facoltativo): regole della simulazione d'esame, per materia. Senza (o con `questions` 0)
   l'app non propone simulazioni, solo allenamento.
 - `sections` (facoltativo): schede informative dell'esame mostrate in Tu › App, ciascuna con
@@ -117,7 +121,10 @@ pacchetti e si condividono uno alla volta.
 ```
 
 `weights` (solo simulazioni, facoltativo): per materia, il peso delle unità usato nella prova; `mode`
-`pacchetto` (i `cfu`), `caso` (estratti per questa prova) o `mano` (scelti da chi studia).
+`pacchetto` (`cfu` o `exam_weight`), `caso` (estratti per questa prova) o `mano` (scelti da chi
+studia). `units` vale per le crocette e, se `fill` manca, anche per i completamenti; `fill`
+(facoltativo) è il peso delle unità per i completamenti quando è diverso. Lo stesso formato si usa
+nelle impostazioni (`sim_weights`).
 
 `kind`: `practice` · `exam` · `review` · `flashcards` (item con `grade` 0–3) · `flags` (item con `flag` true/false).
 `contested: true` su un item: completamento giusto grazie a una contestazione (vedi sotto).

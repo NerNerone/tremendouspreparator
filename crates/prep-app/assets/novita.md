@@ -5,6 +5,7 @@ l'aggiornamento che lo porta.
 
 ## 11 dicembre 2026
 
+- Simulazioni, peso delle unità per tipo di domanda: in «A mano» spegni «Stessi pesi per crocette e completamenti» e regoli a parte le due schede, per esempio più completamenti su un'unità che all'esame ne ha avuti tanti. Anche il pacchetto può indicare pesi diversi per i due tipi. «A caso» ora estrae i pesi separatamente per crocette e completamenti.
 - Gruppi con l'amministratore su più dispositivi: se un tuo dispositivo rimasto spento a lungo toglie o riaccetta qualcuno senza sapere cosa hanno fatto gli altri, non nascono più due chiavi del gruppo che dividono i membri (chi ne ha una non vede i punti di chi ha l'altra). Tutti tornano su una sola chiave, scelta allo stesso modo ovunque, e le rimozioni fatte da un dispositivo non vengono più annullate da un altro: chi è stato tolto da uno qualsiasi resta fuori e riceve la chiave nuova solo se lo riaccetti. Se nel gruppo gira una chiave che può essere arrivata a qualcuno che hai tolto, il tuo dispositivo la cambia da solo; chi resta senza la richiede e lo trovi tra le richieste da accettare.
 
 ## 10 dicembre 2026

@@ -3,6 +3,7 @@
 //! impostazioni, «Annulla» le scarta. La logica è in `prep_core::simweights`.
 
 use super::*;
+use prep_core::model::QKind;
 use prep_core::simweights::{self as sw, Mode, Weights};
 
 /// Pesi in vigore per una materia (salvati o di base).
@@ -60,7 +61,12 @@ impl Ctrl {
                 Mode::Caso => {
                     format!("un peso da {} a {} per unità, nuovo a ogni prova", sw::RANDOM_MIN, sw::RANDOM_MAX)
                 }
-                Mode::Mano => list(s, &sw::manual(s, &w.units)),
+                Mode::Mano if w.split() => format!(
+                    "crocette {} · completamenti {}",
+                    list(s, &sw::manual(s, &w.units, QKind::Mcq)),
+                    list(s, &sw::manual(s, &w.fill, QKind::Fill))
+                ),
+                Mode::Mano => list(s, &sw::manual(s, &w.units, QKind::Mcq)),
             }));
         }
         let ui = self.ui();
@@ -72,22 +78,35 @@ impl Ctrl {
         let rules = self.content.syllabus().exam.clone();
         let w = drafts.get(&sid).cloned().unwrap_or_else(|| current(&set, &sub));
         let pkg = sw::package_has(&sub);
-        let shown: BTreeMap<String, f64> = match w.mode {
-            Mode::Pacchetto => sub.units.iter().map(|u| (u.id.clone(), u.cfu)).collect(),
-            // a caso: in media tutte uguali
-            Mode::Caso => sub.units.iter().map(|u| (u.id.clone(), 1.0)).collect(),
-            Mode::Mano => sw::manual(&sub, &w.units),
+        // pesi che si vedono: a caso, in media tutti uguali
+        let shown: Weights = match w.mode {
+            Mode::Pacchetto => sw::resolve(&sub, &Weights::default()),
+            Mode::Caso => Weights {
+                mode: Mode::Caso,
+                units: sub.units.iter().map(|u| (u.id.clone(), 1.0)).collect(),
+                fill: BTreeMap::new(),
+            },
+            Mode::Mano => sw::resolve(&sub, &w),
         };
+        // schede «Crocette» / «Completamenti» quando i due tipi hanno pesi diversi
+        let tabs = shown.split() && w.mode != Mode::Caso;
+        let kind = if tabs && self.sim_w_kind == 1 { QKind::Fill } else { QKind::Mcq };
+        let ws = shown.for_kind(kind);
         let counts = sw::preview(&sub, &shown, &rules);
         // a caso: in media ogni unità ha la stessa parte della prova
         let per_unit_avg = num(((rules.mcq + rules.fill) as f64 / sub.units.len().max(1) as f64 * 10.0).round() / 10.0);
-        let max = shown.values().copied().fold(0.0_f64, f64::max).max(1.0);
+        let max = ws.values().copied().fold(0.0_f64, f64::max).max(1.0);
         let rows: Vec<SwRowVM> = sub
             .units
             .iter()
             .zip(counts)
-            .map(|(u, n)| {
-                let x = shown.get(&u.id).copied().unwrap_or(0.0);
+            .map(|(u, (a, b))| {
+                let x = ws.get(&u.id).copied().unwrap_or(0.0);
+                let n = match (tabs, kind) {
+                    (false, _) => a + b,
+                    (true, QKind::Mcq) => a,
+                    (true, QKind::Fill) => b,
+                };
                 SwRowVM {
                     id: ss(&u.id),
                     name: ss(format!("{} · {}", u.n, u.name)),
@@ -100,32 +119,36 @@ impl Ctrl {
                     count: ss(match (w.mode, n) {
                         (Mode::Caso, _) if !sub.units.is_empty() => format!("in media ≈ {per_unit_avg}"),
                         (_, 0) => "nessuna domanda".to_string(),
+                        _ if !tabs => format!("≈ {a} + {b}"),
                         (_, 1) => "≈ 1 domanda".to_string(),
                         (_, n) => format!("≈ {n} domande"),
                     }),
                 }
             })
             .collect();
+        let pkg_list = |k: QKind| list(&sub, &sw::package(&sub, k));
+        let pkg_txt = if sw::package_split(&sub) {
+            format!("crocette {} e completamenti {}", pkg_list(QKind::Mcq), pkg_list(QKind::Fill))
+        } else {
+            pkg_list(QKind::Mcq)
+        };
+        let legend = if tabs { "" } else { " «≈ 7 + 4»: crocette + completamenti." };
         let hint = match w.mode {
-            Mode::Pacchetto => format!(
-                "Il pacchetto dà {}: più domande dove ci sono più CFU.",
-                list(&sub, &sub.units.iter().map(|u| (u.id.clone(), u.cfu)).collect())
-            ),
+            Mode::Pacchetto => format!("Il pacchetto dà {pkg_txt}: più domande dove il peso è più alto.{legend}"),
             Mode::Caso if pkg => format!(
-                "A ogni simulazione l'app estrae un peso da {} a {} per unità, così ogni prova ha una forma diversa. I pesi usati restano nel registro.",
+                "A ogni simulazione l'app estrae un peso da {} a {} per unità, a parte per crocette e completamenti, così ogni prova ha una forma diversa. I pesi usati restano nel registro.",
                 sw::RANDOM_MIN,
                 sw::RANDOM_MAX
             ),
             Mode::Caso => format!(
-                "Il pacchetto non indica quanto pesa ogni unità: a ogni simulazione l'app estrae un peso da {} a {} per unità, così ogni prova ha una forma diversa. I pesi usati restano nel registro.",
+                "Il pacchetto non indica quanto pesa ogni unità: a ogni simulazione l'app estrae un peso da {} a {} per unità, a parte per crocette e completamenti, così ogni prova ha una forma diversa. I pesi usati restano nel registro.",
                 sw::RANDOM_MIN,
                 sw::RANDOM_MAX
             ),
-            Mode::Mano if pkg => format!(
-                "Il pacchetto dà {}. Con − e + scegli tu; peso 0 esclude l'unità.",
-                list(&sub, &sub.units.iter().map(|u| (u.id.clone(), u.cfu)).collect())
-            ),
-            Mode::Mano => "Si parte da 1 per tutte: con − e + scegli tu; peso 0 esclude l'unità.".to_string(),
+            Mode::Mano if pkg => {
+                format!("Il pacchetto dà {pkg_txt}. Con − e + scegli tu; peso 0 esclude l'unità.{legend}")
+            }
+            Mode::Mano => format!("Si parte da 1 per tutte: con − e + scegli tu; peso 0 esclude l'unità.{legend}"),
         };
         let all_subs: Vec<SwSubVM> = subs
             .iter()
@@ -146,6 +169,13 @@ impl Ctrl {
             Mode::Mano => 2,
         });
         st.set_sw_pkg(pkg);
+        st.set_sw_same(!w.split());
+        st.set_sw_tabs(tabs);
+        st.set_sw_kind(if kind == QKind::Fill { 1 } else { 0 });
+        st.set_sw_kind_labels(model(vec![
+            ss(format!("Crocette · {}", rules.mcq)),
+            ss(format!("Completamenti · {}", rules.fill)),
+        ]));
         st.set_sw_hint(ss(hint));
         st.set_sw_rows(model(rows));
     }
@@ -157,6 +187,7 @@ impl Ctrl {
         let set = self.store.settings();
         let drafts: BTreeMap<String, Weights> = subs.iter().map(|s| (s.id.clone(), current(&set, s))).collect();
         self.sim_w = Some((first.id.clone(), drafts));
+        self.sim_w_kind = 0;
         let ui = self.ui();
         let st = ui.global::<AppState>();
         st.set_sw_open(true);
@@ -186,27 +217,66 @@ impl Ctrl {
                 1 => Mode::Caso,
                 _ => Mode::Mano,
             };
-            if mode == Mode::Mano {
-                // a mano si parte da quello che si vedeva: i CFU del pacchetto (o 1)
-                w.units = sw::manual(&sub, &w.units);
+            if mode == Mode::Mano && w.mode != Mode::Mano {
+                // a mano si parte da quello che si vedeva: i pesi del pacchetto (o 1), oppure
+                // quelli scelti prima in questo foglio
+                if w.units.is_empty() {
+                    *w = sw::manual_start(&sub);
+                } else {
+                    w.fill = if w.split() { sw::manual(&sub, &w.fill, QKind::Fill) } else { BTreeMap::new() };
+                    w.units = sw::manual(&sub, &w.units, QKind::Mcq);
+                }
             }
             w.mode = mode;
         }
         self.refresh_sim_w();
     }
 
-    /// − e + su un'unità (si passa ad «A mano»).
+    /// − e + su un'unità (si passa ad «A mano»), per il tipo di domanda della scheda aperta.
     pub(super) fn sim_w_step(&mut self, unit: &str, delta: i32) {
+        let fill = self.sim_w_kind == 1;
         if let Some((sub, w)) = self.sim_w_draft() {
             if w.mode != Mode::Mano {
-                w.units = sw::manual(&sub, &BTreeMap::new());
-                w.mode = Mode::Mano;
+                *w = sw::manual_start(&sub);
             }
-            let x = w.units.get(unit).copied().unwrap_or(1.0);
+            w.units = sw::manual(&sub, &w.units, QKind::Mcq);
+            if w.split() {
+                w.fill = sw::manual(&sub, &w.fill, QKind::Fill);
+            }
+            let map = if fill && w.split() { &mut w.fill } else { &mut w.units };
+            let x = map.get(unit).copied().unwrap_or(1.0);
             // da un peso con la virgola si va all'intero vicino
             let next = if delta > 0 { x.floor() + 1.0 } else { x.ceil() - 1.0 };
-            w.units.insert(unit.to_string(), next.clamp(0.0, sw::MAX_WEIGHT));
+            map.insert(unit.to_string(), next.clamp(0.0, sw::MAX_WEIGHT));
         }
+        self.refresh_sim_w();
+    }
+
+    /// «Stessi pesi per crocette e completamenti»: spento, i completamenti partono dai pesi
+    /// delle crocette e si apre la loro scheda; acceso, tornano uguali alle crocette.
+    pub(super) fn sim_w_same(&mut self, same: bool) {
+        let mut kind = 0;
+        if let Some((sub, w)) = self.sim_w_draft() {
+            if w.mode != Mode::Mano {
+                *w = sw::manual_start(&sub);
+            }
+            w.units = sw::manual(&sub, &w.units, QKind::Mcq);
+            if same {
+                w.fill.clear();
+            } else {
+                if !w.split() {
+                    w.fill = w.units.clone();
+                }
+                kind = 1;
+            }
+        }
+        self.sim_w_kind = kind;
+        self.refresh_sim_w();
+    }
+
+    /// Scheda «Crocette» (0) o «Completamenti» (1).
+    pub(super) fn sim_w_kind(&mut self, k: i32) {
+        self.sim_w_kind = usize::from(k == 1);
         self.refresh_sim_w();
     }
 
@@ -215,6 +285,7 @@ impl Ctrl {
         if let Some((sub, w)) = self.sim_w_draft() {
             *w = sw::current(&sub, None);
         }
+        self.sim_w_kind = 0;
         self.refresh_sim_w();
     }
 
@@ -227,8 +298,10 @@ impl Ctrl {
                 if w == sw::current(sub, None) {
                     s.sim_weights.remove(&sid);
                 } else {
-                    let units = if w.mode == Mode::Mano { w.units } else { BTreeMap::new() };
-                    s.sim_weights.insert(sid, Weights { mode: w.mode, units });
+                    let mano = w.mode == Mode::Mano;
+                    let units = if mano { w.units } else { BTreeMap::new() };
+                    let fill = if mano { w.fill } else { BTreeMap::new() };
+                    s.sim_weights.insert(sid, Weights { mode: w.mode, units, fill });
                 }
             }
             let _ = self.store.save_settings(&s);
