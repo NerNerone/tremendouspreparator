@@ -618,7 +618,9 @@ impl Ctrl {
                 }
                 p2p::Event::GroupMsg { from, msg, ts, stored } if k == Sess::Group => {
                     self.gdiag.envelope(&from, ts, stored);
-                    self.group_msg_in(from, msg)
+                    self.group_live = !stored;
+                    self.group_msg_in(from, msg);
+                    self.group_live = false;
                 }
                 p2p::Event::GroupMsg { .. } => {}
                 p2p::Event::GroupPhoto { .. } if k == Sess::Group && self.group_closed() => {}

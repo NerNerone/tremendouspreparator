@@ -1225,6 +1225,14 @@ impl Ctrl {
                     } else if e > mine.0 {
                         "chiave più nuova della mia"
                     } else if e < mine.0 {
+                        // dal vivo: gli si ripete la consegna dell'epoca corrente (la apre solo
+                        // chi ne ha una casella), anche se l'amministratore non c'è
+                        if self.group_live {
+                            if let Some(k) = self.groups.active_mut().and_then(|g| g.catch_up(now)) {
+                                let _ = self.groups.save(&self.store.base);
+                                self.with_engine(Sess::Group, move |e, _| vec![e.group_msg(k, false)]);
+                            }
+                        }
                         "chiave vecchia (epoca precedente alla mia)"
                     } else {
                         "sigillato che non si apre"

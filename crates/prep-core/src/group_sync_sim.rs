@@ -43,6 +43,8 @@ struct Dev {
     heals: usize,
     /// messaggi ricevuti già visti (i relay ripetono quelli conservati a ogni collegamento)
     toasts: Vec<String>,
+    /// versione di prima dell'8 dicembre: non chiede la chiave quando vede un'epoca più nuova
+    old: bool,
 }
 
 impl Dev {
@@ -59,6 +61,7 @@ impl Dev {
             online: true,
             heals: 0,
             toasts: vec![],
+            old: false,
         }
     }
     fn g(&self) -> &Group {
@@ -141,7 +144,7 @@ impl Dev {
     fn ask_key(&mut self, now: i64) -> Vec<Out> {
         let (uid, name) = (self.uid.clone(), self.name.clone());
         let Some(g) = self.gs.active_mut() else { return vec![] };
-        if !g.wants_join() || now - self.join_sent < 60 {
+        if !g.wants_join() || now - self.join_sent < 60 || (self.old && !g.key.is_empty()) {
             return vec![];
         }
         let first = self.join_sent == 0;
@@ -251,8 +254,14 @@ impl Dev {
             Wire::Msg(m) => {
                 let me = self.uid.clone();
                 let mut v = vec![];
+                // `group_msg_in`: sigillato dal vivo di un'epoca più vecchia (non dai relay)
+                let behind = from != "relay" && matches!(m, GroupMsg::Sealed { epoch, .. } if *epoch < g.epoch);
                 match self.gs.control_in(&me, m.clone(), now) {
-                    Reaction::None => {}
+                    Reaction::None => {
+                        if behind {
+                            v.extend(self.gm().catch_up(now).map(|k| out(k, false)));
+                        }
+                    }
                     Reaction::Applied { gone } => {
                         self.toasts.extend(gone);
                         if let Some(i) = self.g().info_msg() {
@@ -272,6 +281,7 @@ impl Dev {
                         self.reconnect = true;
                         v.extend(self.on_joined(now));
                     }
+                    Reaction::AskKey if self.old => {}
                     Reaction::AskKey => v.extend(self.tick(now)),
                     Reaction::Heal(ms) => {
                         self.heals += 1;
@@ -1532,4 +1542,52 @@ fn repair_soon_after_kick_with_member_offline() {
     let keys = key_ids(&net, &["da", "db", "dc", "dd"]);
     assert!(keys.windows(2).all(|w| (w[0].1, &w[0].2) == (w[1].1, &w[1].2)), "una sola chiave: {keys:?}");
     assert!(net.dv("da").g().removed.is_empty());
+}
+
+/// Chi è rimasto con la chiave vecchia (versione che non la chiede, consegna non più sui
+/// relay) la riceve da un altro membro che lo sente, anche senza l'amministratore; chi è stato
+/// tolto invece no.
+#[test]
+fn member_passes_new_key_to_one_left_behind_but_not_to_removed() {
+    let (mut net, _code) = closed_group();
+    net.d("dc").online = false;
+    net.d("dc").old = true;
+    let outs = net.d("da").repair(T0 + 100);
+    net.send("da", outs, T0 + 100);
+    net.tick_all(T0 + 130);
+    let e = net.dv("da").g().epoch;
+    assert_eq!(net.dv("db").g().epoch, e, "B ha la chiave nuova");
+    // giorni dopo: l'amministratore non c'è e i relay non hanno più la consegna
+    net.d("da").online = false;
+    let t = T0 + STORED_TTL + 1000;
+    net.connect("dc", t);
+    for k in 0..4 {
+        net.tick_all(t + 10 + k * 30);
+    }
+    assert_eq!(net.dv("dc").g().epoch, e, "C ha avuto la chiave da B");
+    assert_eq!(net.dv("dc").g().key, net.dv("db").g().key);
+    let now = t + 200;
+    net.tick_all(now);
+    assert!(net.dv("db").sees("uc") && net.dv("dc").sees("ub"));
+    assert!(net.dv("db").g().events.iter().any(|e| e.1.contains("chiave vecchia")), "B lo annota");
+
+    // C viene tolto mentre è via: tornando con la chiave vecchia non riceve quella nuova
+    let (mut net, _code) = closed_group();
+    net.d("dc").online = false;
+    net.d("dc").old = true;
+    let outs = net.d("da").kick("uc", T0 + 100);
+    net.send("da", outs, T0 + 100);
+    net.tick_all(T0 + 130);
+    let e = net.dv("da").g().epoch;
+    net.d("da").online = false;
+    let t = T0 + STORED_TTL + 1000;
+    net.connect("dc", t);
+    for k in 0..4 {
+        net.tick_all(t + 10 + k * 30);
+    }
+    let c = net.dv("dc");
+    assert!(
+        c.gs.active().is_none_or(|g| g.epoch < e && g.key != net.dv("db").g().key),
+        "C tolto resta senza chiave nuova"
+    );
 }

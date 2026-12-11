@@ -528,6 +528,8 @@ pub struct Ctrl {
     twin_stop: Option<(String, i64)>,
     /// diagnostica del gruppo attivo: messaggi arrivati, accettati e scartati (ultima ora)
     gdiag: prep_core::group_diag::Diag,
+    /// il messaggio del gruppo che si sta trattando arriva dal vivo (non conservato dai relay)
+    group_live: bool,
     /// ultimo stato di ciascun altro proprio dispositivo (e quando è arrivato): il suo studio
     /// si conta in diretta anche senza essere nello stesso gruppo
     own_devs: BTreeMap<String, (prep_core::group::Status, i64)>,
@@ -1486,6 +1488,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         twin: None,
         twin_stop: None,
         gdiag: Default::default(),
+        group_live: false,
         own_devs: BTreeMap::new(),
         heat_back: [0; 3],
         heat_member: String::new(),

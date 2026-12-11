@@ -1107,6 +1107,9 @@ pub struct Group {
     /// dopo un sigillato della propria epoca che non si apre: chiedere di nuovo la chiave
     #[serde(skip)]
     pub heal_ask: bool,
+    /// ultima consegna ripetuta a chi è rimasto con una chiave vecchia (vedi [`Group::catch_up`])
+    #[serde(skip)]
+    pub catch_at: i64,
     /// ultimi eventi del gruppo su questo dispositivo (chiavi, impostazioni, richieste), per
     /// la diagnostica: (quando, cosa, quante volte di fila). Solo sigle e conteggi
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1739,12 +1742,15 @@ impl Group {
         }
         self.heal_ask = true;
         self.note(now, "sigillato della mia epoca che non si apre: richiedo la chiave");
-        let me = self.my_pk();
+        Some(self.full_delivery().into_iter().collect())
+    }
+
+    /// Membro: la consegna firmata dell'epoca corrente con più caselle (il cambio di chiave,
+    /// che ha anche quella dei dispositivi dell'amministratore) da cui si è avuta la propria.
+    fn full_delivery(&self) -> Option<GroupMsg> {
+        let me = crate::gate::public_of(&self.my_sk)?;
         let (code, sk, key, epoch) = (&self.code, &self.my_sk, &self.key, self.epoch);
-        // la consegna con più caselle (il cambio di chiave, che ha anche quella dei dispositivi
-        // dell'amministratore)
-        let mine = self
-            .keys_log
+        self.keys_log
             .iter()
             .filter(|k| {
                 k.epoch == epoch
@@ -1754,8 +1760,34 @@ impl Group {
                         .is_some_and(|b| crate::gate::open_box(code, sk, epoch, b).as_deref() == Some(key.as_str()))
             })
             .max_by_key(|k| k.boxes.len())
-            .map(|k| GroupMsg::Keys { epoch: k.epoch, at: k.at, boxes: k.boxes.clone(), sig: k.sig.clone() });
-        Some(mine.into_iter().collect())
+            .map(|k| GroupMsg::Keys { epoch: k.epoch, at: k.at, boxes: k.boxes.clone(), sig: k.sig.clone() })
+    }
+
+    /// Qualcuno manda dal vivo sigillati di un'epoca più vecchia della propria: non ha la
+    /// chiave nuova (era via quando è cambiata e i relay non conservano più la consegna, o ha
+    /// una versione che non la chiede). Gli si ripete la consegna completa dell'epoca
+    /// corrente: firmata dall'amministratore e cifrata per ogni chiave personale, la apre solo
+    /// chi c'è (mai chi è stato tolto), quindi la può passare chiunque l'abbia, anche senza
+    /// l'amministratore. Al più ogni [`HEAL_EVERY`].
+    pub fn catch_up(&mut self, now: i64) -> Option<GroupMsg> {
+        if !self.closed() || self.key.is_empty() || now - self.catch_at < HEAL_EVERY {
+            return None;
+        }
+        let msg = if self.admin_sk.is_empty() {
+            self.full_delivery()?
+        } else {
+            let pks: Vec<String> = self.member_pks.keys().cloned().collect();
+            self.keys_msg(&pks, now)?
+        };
+        self.catch_at = now;
+        if let GroupMsg::Keys { epoch, boxes, .. } = &msg {
+            let (e, n) = (*epoch, boxes.len());
+            self.note(
+                now,
+                format!("qualcuno ha ancora una chiave vecchia: ripetuta la consegna dell'epoca {e} ({n} caselle)"),
+            );
+        }
+        Some(msg)
     }
 
     /// Membro: a chi chiede di entrare con una chiave a cui l'amministratore ha già dato la
