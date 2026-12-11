@@ -848,7 +848,14 @@ pub enum GroupMsg {
     /// dall'amministratore: a chi viene accettato o, cambiando chiave, ai membri rimasti
     Keys { epoch: u32, at: i64, boxes: Vec<crate::gate::KeyBox>, sig: String },
     /// messaggio per i soli membri, cifrato con la chiave del gruppo di `epoch` (vedi [`Inner`])
-    Sealed { epoch: u32, data: String },
+    Sealed {
+        epoch: u32,
+        data: String,
+        /// impronta corta della chiave usata (solo per la diagnostica: non autenticata, non
+        /// decide niente; le versioni di prima non la mandano)
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        kid: String,
+    },
     /// richiesta di una foto che non si ha (la manda chi ce l'ha)
     PhotoGet { hash: String },
     /// una foto (JPEG in base64; le versioni nuove usano `p2p::Msg::GroupPhoto`)
@@ -1100,6 +1107,10 @@ pub struct Group {
     /// dopo un sigillato della propria epoca che non si apre: chiedere di nuovo la chiave
     #[serde(skip)]
     pub heal_ask: bool,
+    /// ultimi eventi del gruppo su questo dispositivo (chiavi, impostazioni, richieste), per
+    /// la diagnostica: (quando, cosa, quante volte di fila). Solo sigle e conteggi
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<(i64, String, u32)>,
 }
 
 /// Decisione dell'amministratore su un utente (vedi [`Group::roster`]).
@@ -1135,6 +1146,8 @@ pub struct KeysLog {
 
 /// Consegne ricordate per epoca (ognuna ha poche chiavi; il cambio di chiave le ha tutte).
 const MAX_KEYS_LOG: usize = 16;
+/// Eventi ricordati per la diagnostica (vedi [`Group::events`]).
+const MAX_EVENTS: usize = 60;
 /// Ogni quanto si ripete al più una consegna alla stessa chiave.
 const REPLAY_EVERY: i64 = 300;
 
@@ -1183,6 +1196,23 @@ pub enum Reaction {
 }
 
 impl Group {
+    /// Diagnostica: un evento del gruppo (sigle e conteggi, mai chiavi). Lo stesso evento di
+    /// fila aumenta solo il conteggio.
+    pub fn note(&mut self, now: i64, what: impl Into<String>) {
+        let what = what.into();
+        if let Some(last) = self.events.last_mut() {
+            if last.1 == what {
+                last.0 = now;
+                last.2 = last.2.saturating_add(1);
+                return;
+            }
+        }
+        if self.events.len() >= MAX_EVENTS {
+            self.events.remove(0);
+        }
+        self.events.push((now, what, 1));
+    }
+
     /// Gruppo creato prima che esistesse l'amministratore: nessuno lo è, e chi lo rinomina per
     /// primo lo diventa. Non vale per chi entra adesso in un gruppo il cui amministratore non
     /// si è ancora fatto sentire.
@@ -1259,7 +1289,7 @@ impl Group {
         }
         let plain = serde_json::to_vec(inner).ok()?;
         let data = crate::gate::seal(&self.code, &self.key, self.epoch, &plain)?;
-        Some(GroupMsg::Sealed { epoch: self.epoch, data })
+        Some(GroupMsg::Sealed { epoch: self.epoch, data, kid: crate::group_diag::key_tag(&self.key) })
     }
 
     /// Apre un messaggio sigillato della propria epoca.
@@ -1280,6 +1310,7 @@ impl Group {
             self.key_hint = 0;
         }
         self.heal_ask = false;
+        self.note(now, "chiesta la chiave all'amministratore");
         let name: String = name.trim().chars().take(40).collect();
         let (pk, sig) = crate::gate::sign_join(&self.my_sk, &self.code, uid, &name, photo, now)?;
         Some(GroupMsg::JoinReq { pk, uid: uid.to_string(), name, photo: photo.to_string(), at: now, sig })
@@ -1319,6 +1350,8 @@ impl Group {
         self.info_at = self.info_at.max(now - 1) + 1;
         self.sign_current_info();
         let pks: Vec<String> = self.member_pks.keys().cloned().collect();
+        let t = crate::group_diag::key_tag(&self.key);
+        self.note(now, format!("chiave nuova creata: epoca {} · impronta {t} · per {} chiavi", self.epoch, pks.len()));
         self.keys_msg(&pks, now)
     }
 
@@ -1476,6 +1509,8 @@ impl Group {
         // nuovo): l'identità è la chiave, non l'utente dichiarato
         if let Some(member) = self.member_pks.get(pk) {
             if !self.excluded(member) {
+                let who = crate::group_diag::short(member);
+                self.note(now, format!("chiave rimandata a {name} ({who}): è già membro"));
                 return self.keys_msg(&[pk.to_string()], now).map_or(RequestResult::Ignored, RequestResult::Grant);
             }
             // chiave di chi è stato tolto rimasta da un altro proprio dispositivo: non vale più,
@@ -1525,6 +1560,7 @@ impl Group {
             since,
             at: since,
         });
+        self.note(now, format!("richiesta di entrare da {name} ({})", crate::group_diag::short(uid)));
         RequestResult::Pending(true)
     }
 
@@ -1546,6 +1582,7 @@ impl Group {
         self.out_pks.retain(|_, u| *u != r.uid);
         self.member_pks.insert(r.pk.clone(), r.uid.clone());
         self.refused.retain(|x| *x != r.pk);
+        self.note(now, format!("accettato {} ({})", r.name, crate::group_diag::short(&r.uid)));
         self.keys_msg(&[r.pk], now)
     }
 
@@ -1570,6 +1607,7 @@ impl Group {
         }
         // la firma si verifica sempre: le caselle arrivano con il messaggio, non dal registro
         if !crate::gate::verify_boxes(&self.admin_pk, &self.code, epoch, at, boxes, sig) {
+            self.note(now, format!("consegna di chiave epoca {epoch} con firma non valida: scartata"));
             return false;
         }
         let me = self.my_pk();
@@ -1578,6 +1616,14 @@ impl Group {
         let same = epoch == self.epoch && !self.key.is_empty();
         // consegna perdente della stessa epoca: non la si tiene (né la si ripete ad altri)
         if same && mine.as_ref().is_some_and(|k| *k != self.key && !key_wins(k, &self.key)) {
+            let (t, m) = (
+                mine.as_deref().map(crate::group_diag::key_tag).unwrap_or_default(),
+                crate::group_diag::key_tag(&self.key),
+            );
+            self.note(
+                now,
+                format!("consegna di chiave epoca {epoch} · impronta {t} scartata: stessa epoca, vince la mia {m}"),
+            );
             return false;
         }
         let known = self.keys_log.iter().any(|k| k.epoch == epoch && k.at == at && k.sig == sig);
@@ -1588,7 +1634,19 @@ impl Group {
             }
             self.keys_log.push(KeysLog { epoch, at, boxes: boxes.to_vec(), sig: sig.to_string() });
         }
-        let Some(key) = mine else { return false };
+        let Some(key) = mine else {
+            if epoch > self.epoch {
+                self.note(
+                    now,
+                    format!(
+                        "consegna di chiave epoca {epoch} (la mia è {}) per {} chiavi, nessuna per me",
+                        self.epoch,
+                        boxes.len()
+                    ),
+                );
+            }
+            return false;
+        };
         if same {
             if key == self.key {
                 return false;
@@ -1627,6 +1685,14 @@ impl Group {
             if self.reached_excluded(boxes.iter().map(|b| &b.to)) || blind {
                 if !self.rekey_due {
                     self.rekey_due_at = now;
+                    self.note(
+                        now,
+                        if blind {
+                            "cambio di chiave da fare: consegna con chiavi sconosciute mentre c'è un tolto senza chiave nota"
+                        } else {
+                            "cambio di chiave da fare: la consegna è arrivata anche a chi è tolto"
+                        },
+                    );
                 }
                 self.rekey_due = true;
                 if blind {
@@ -1640,6 +1706,12 @@ impl Group {
                 self.rekey_due = false;
             }
         }
+        let (t, old) = (crate::group_diag::key_tag(&key), crate::group_diag::key_tag(&self.key));
+        let was = if same { format!(" · sostituisce l'impronta {old} della stessa epoca") } else { String::new() };
+        self.note(
+            now,
+            format!("chiave ricevuta: epoca {epoch} · impronta {t} · consegna per {} chiavi{was}", boxes.len()),
+        );
         self.key = key;
         self.epoch = epoch;
         self.info_epoch = self.info_epoch.max(epoch);
@@ -1659,9 +1731,14 @@ impl Group {
         self.heal_at = now;
         if !self.admin_sk.is_empty() {
             let pks: Vec<String> = self.member_pks.keys().cloned().collect();
+            self.note(
+                now,
+                format!("sigillato della mia epoca che non si apre: ripetuta la consegna a {} chiavi", pks.len()),
+            );
             return Some(self.keys_msg(&pks, now).into_iter().collect());
         }
         self.heal_ask = true;
+        self.note(now, "sigillato della mia epoca che non si apre: richiedo la chiave");
         let me = self.my_pk();
         let (code, sk, key, epoch) = (&self.code, &self.my_sk, &self.key, self.epoch);
         // la consegna con più caselle (il cambio di chiave, che ha anche quella dei dispositivi
@@ -2207,6 +2284,14 @@ impl Group {
             return None;
         }
         let (back, _) = self.repair_preview();
+        let names: Vec<String> = back.iter().map(|u| crate::group_diag::short(u)).collect();
+        self.note(
+            now,
+            format!(
+                "gruppo riparato: rientrano {}",
+                if names.is_empty() { "nessuno".into() } else { names.join(", ") }
+            ),
+        );
         self.info_at = self.info_at.max(now - 1) + 1;
         for u in &back {
             self.mark(u, self.info_at, false);
@@ -2252,6 +2337,7 @@ impl Group {
             self.removed.push(uid.to_string());
         }
         self.info_at = now.max(self.info_at + 1);
+        self.note(now, format!("tolto {}", crate::group_diag::short(uid)));
         // con l'istante delle impostazioni: si confronta con quello di impostazioni altrui
         self.mark(uid, self.info_at, true);
         self.sign_current_info();
@@ -2433,12 +2519,14 @@ impl Groups {
             return Reaction::None;
         }
         match msg {
-            GroupMsg::Sealed { epoch, data } => {
+            GroupMsg::Sealed { epoch, data, .. } => {
                 if epoch > g.epoch {
                     // chiave cambiata mentre si era via (o messaggio falso: non cambia niente,
                     // si chiede soltanto)
                     if g.closed() && !g.key.is_empty() && epoch > g.key_hint {
                         g.key_hint = epoch;
+                        let mine = g.epoch;
+                        g.note(now, format!("visto un sigillato di epoca {epoch} (la mia è {mine}): chiedo la chiave"));
                         return Reaction::AskKey;
                     }
                     return Reaction::None;
@@ -2498,6 +2586,7 @@ impl Groups {
                         let had: Vec<String> = g.member_pks.values().filter(|u| !g.excluded(u)).cloned().collect();
                         let lim = now + MAX_INFO_SKEW;
                         if g.merge_roster(&log.marks, |t| t.min(lim)) {
+                            g.note(now, "decisioni di un altro mio dispositivo da amministratore applicate");
                             // il cambio di chiave in sospeso si rivede con le decisioni nuove
                             if g.rekey_due && !g.key_pks.is_empty() {
                                 let pks = g.key_pks.clone();
@@ -2516,7 +2605,16 @@ impl Groups {
                 }
                 match g.apply_info(me, &admin, &name, &photo, &removed, at, &pk, &sig, circuit, epoch, now) {
                     InfoResult::Ignored => Reaction::None,
-                    InfoResult::Applied => Reaction::Applied { gone },
+                    InfoResult::Applied => {
+                        g.note(
+                            now,
+                            format!(
+                                "impostazioni dell'amministratore applicate: epoca {epoch} · rimossi {}",
+                                removed.len()
+                            ),
+                        );
+                        Reaction::Applied { gone }
+                    }
                     InfoResult::Removed => {
                         // l'uscita vale da quando è stata decisa: un rientro successivo con
                         // l'invito (da un altro proprio dispositivo) resta valido
@@ -4963,7 +5061,7 @@ mod tests {
         assert!(b.keys_in(e, at, &boxes, &sig, now));
         let st = Status { uid: "ub".into(), name: "Bea".into(), ..Default::default() };
         let sealed = b.seal(&Inner::Status { status: st.clone() }).unwrap();
-        let GroupMsg::Sealed { epoch, data } = &sealed else { panic!() };
+        let GroupMsg::Sealed { epoch, data, .. } = &sealed else { panic!() };
         assert_eq!(admin.open(*epoch, data), Some(Inner::Status { status: st }));
 
         // C ha solo il codice: non legge i messaggi sigillati
@@ -5006,7 +5104,7 @@ mod tests {
         assert_eq!(e2, 2);
         assert!(!c.keys_in(e2, at2, &boxes2, &sig2, now + 5));
         let s2 = admin.seal(&Inner::Msg { msg: GroupMsg::PhotoGet { hash: "h".into() } }).unwrap();
-        let GroupMsg::Sealed { epoch: ep2, data: d2 } = &s2 else { panic!() };
+        let GroupMsg::Sealed { epoch: ep2, data: d2, .. } = &s2 else { panic!() };
         assert!(c.open(*ep2, d2).is_none());
         // C non riceve più la chiave in automatico: la sua richiesta torna all'amministratore
         let GroupMsg::JoinReq { pk, uid, name, photo, at, sig } = c.join_req("uc", "Carlo", "", now + 6).unwrap()

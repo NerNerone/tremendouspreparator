@@ -595,25 +595,31 @@ impl Ctrl {
                 p2p::Event::Profile { from, profile } if k == Sess::Sync => self.profile_in(from, profile),
                 p2p::Event::Profile { .. } => {}
                 // gruppo su approvazione: gli stati in chiaro non contano (arrivano sigillati)
-                p2p::Event::Group { from, .. } if k == Sess::Group && self.group_closed() => {
+                p2p::Event::Group { from, ts, stored, .. } if k == Sess::Group && self.group_closed() => {
                     let now = Self::now_secs();
+                    self.gdiag.envelope(&from, ts, stored);
                     self.gdiag.heard(&from, now);
+                    self.gdiag.kind(&from, "stato in chiaro".into(), now);
                     self.gdiag.drop(&from, "stato in chiaro (il gruppo è su approvazione)", now);
                 }
-                p2p::Event::Group { from, status } if matches!(k, Sess::Group | Sess::Sync) => {
+                p2p::Event::Group { from, status, ts, stored } if matches!(k, Sess::Group | Sess::Sync) => {
                     if k == Sess::Group {
+                        self.gdiag.envelope(&from, ts, stored);
                         self.gdiag.heard(&from, Self::now_secs());
                     }
                     self.group_status_in(k, from, status);
                 }
                 p2p::Event::Group { .. } => {}
                 // tra i propri dispositivi passano solo le richieste di foto; mai su Sess::Share
-                p2p::Event::GroupMsg { from, msg } if k == Sess::Sync => {
+                p2p::Event::GroupMsg { from, msg, .. } if k == Sess::Sync => {
                     if let prep_core::group::GroupMsg::PhotoGet { hash } = msg {
                         self.photo_send(k, from, hash);
                     }
                 }
-                p2p::Event::GroupMsg { from, msg } if k == Sess::Group => self.group_msg_in(from, msg),
+                p2p::Event::GroupMsg { from, msg, ts, stored } if k == Sess::Group => {
+                    self.gdiag.envelope(&from, ts, stored);
+                    self.group_msg_in(from, msg)
+                }
                 p2p::Event::GroupMsg { .. } => {}
                 p2p::Event::GroupPhoto { .. } if k == Sess::Group && self.group_closed() => {}
                 p2p::Event::GroupPhoto { from, hash, bytes } if matches!(k, Sess::Group | Sess::Sync) => {

@@ -1209,6 +1209,7 @@ impl Ctrl {
             prep_core::group::GroupMsg::Sealed { epoch, .. } => Some(*epoch),
             _ => None,
         };
+        self.gdiag.kind(&from, msg_kind(&msg), now);
         let mine = self.groups.active().map(|g| (g.epoch, g.key.is_empty())).unwrap_or((0, true));
         let info = matches!(msg, prep_core::group::GroupMsg::Info { .. });
         match self.groups.control_in(&me, msg, now) {
@@ -3667,6 +3668,24 @@ fn fmt_tile(s: u64) -> String {
         format!("{m} min")
     } else {
         format!("{s} s")
+    }
+}
+
+/// Per la diagnostica: che messaggio del gruppo è (epoca e impronta della chiave dei sigillati,
+/// mai il contenuto).
+fn msg_kind(msg: &prep_core::group::GroupMsg) -> String {
+    use prep_core::group::GroupMsg;
+    match msg {
+        GroupMsg::Sealed { epoch, kid, .. } if kid.is_empty() => {
+            format!("sigillato epoca {epoch} (versione senza impronta)")
+        }
+        GroupMsg::Sealed { epoch, kid, .. } => format!("sigillato epoca {epoch} · chiave {kid}"),
+        GroupMsg::Info { epoch, removed, .. } => format!("impostazioni epoca {epoch} · rimossi {}", removed.len()),
+        GroupMsg::Keys { epoch, boxes, .. } => format!("consegna di chiave epoca {epoch} · {} caselle", boxes.len()),
+        GroupMsg::JoinReq { name, .. } => format!("richiesta di entrare ({name})"),
+        GroupMsg::PhotoGet { .. } | GroupMsg::Photo { .. } => "foto".into(),
+        GroupMsg::Ping { .. } => "avviso".into(),
+        _ => "altro".into(),
     }
 }
 

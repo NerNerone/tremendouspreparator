@@ -598,15 +598,20 @@ pub enum Event {
         kind: String,
         sdp: String,
     },
-    /// stato di un membro del gruppo di studio
+    /// stato di un membro del gruppo di studio (`ts` quando è stato scritto, `stored` se arriva
+    /// conservato dai relay: per la diagnostica)
     Group {
         from: String,
         status: crate::group::Status,
+        ts: i64,
+        stored: bool,
     },
-    /// altro messaggio del gruppo di studio
+    /// altro messaggio del gruppo di studio (`ts` e `stored` come sopra)
     GroupMsg {
         from: String,
         msg: crate::group::GroupMsg,
+        ts: i64,
+        stored: bool,
     },
     /// foto ricevuta (profilo o gruppo)
     GroupPhoto {
@@ -1287,10 +1292,10 @@ impl Engine {
                 }
             }
             Msg::Group(status) => {
-                self.events.push(Event::Group { from, status });
+                self.events.push(Event::Group { from, status, ts: env.ts, stored: env.stored });
             }
             Msg::GroupMsg(msg) => {
-                self.events.push(Event::GroupMsg { from, msg });
+                self.events.push(Event::GroupMsg { from, msg, ts: env.ts, stored: env.stored });
             }
             Msg::GroupPhoto { hash } => {
                 if payload.len() <= CHUNK {

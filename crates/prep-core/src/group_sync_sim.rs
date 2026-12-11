@@ -649,7 +649,7 @@ fn bogus_sealed_epoch_does_not_close_group() {
     net.send("da", outs, T0);
     net.d("db").join(&invite_link(&code, "Aperto"), T0 + 1);
     net.connect("db", T0 + 1);
-    let fake = Wire::Msg(GroupMsg::Sealed { epoch: 9, data: "AAAA".into() });
+    let fake = Wire::Msg(GroupMsg::Sealed { epoch: 9, data: "AAAA".into(), kid: String::new() });
     net.d("db").recv("x", &fake, T0 + 2);
     assert!(!net.dv("db").g().closed(), "resta aperto");
     let g = net.d("da").gm();
@@ -802,7 +802,7 @@ fn two_devices_waiting_do_not_flip() {
 #[test]
 fn bogus_sealed_asks_once() {
     let (mut net, _code) = closed_group();
-    let fake = Wire::Msg(GroupMsg::Sealed { epoch: 99, data: "AAAA".into() });
+    let fake = Wire::Msg(GroupMsg::Sealed { epoch: 99, data: "AAAA".into(), kid: String::new() });
     let mut reqs = 0;
     for i in 0..5 {
         let outs = net.d("dc").recv("x", &fake, T0 + 100 + 70 * i);
@@ -1307,7 +1307,7 @@ fn bogus_same_epoch_sealed_changes_nothing() {
     let before = key_ids(&net, &["da", "db", "dc"]);
     let ep = net.dv("da").g().epoch;
     for k in 0..20 {
-        let w = Wire::Msg(GroupMsg::Sealed { epoch: ep, data: format!("spazzatura{k}") });
+        let w = Wire::Msg(GroupMsg::Sealed { epoch: ep, data: format!("spazzatura{k}"), kid: String::new() });
         for x in ["da", "db"] {
             let outs = net.d(x).recv("estraneo", &w, T0 + 100 + k);
             net.send(x, outs, T0 + 100 + k);
