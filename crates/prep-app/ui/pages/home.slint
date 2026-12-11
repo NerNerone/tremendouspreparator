@@ -883,6 +883,10 @@ export component HomePage inherits Page {
         }
         // giorni al prossimo appello: grandi a destra, poi «21 g» accanto alla percentuale
         if AppState.hero-days >= 0: VerticalLayout {
+            // misura propria: senza, il blocco prende l'altezza della fascia e le righe si
+            // allargano fino a finire sotto la barra
+            width: self.preferred-width;
+            height: self.preferred-height;
             x: root.width - 20px - self.width;
             y: 76px - root.t * 40px;
             opacity: max(0, 1 - root.t * 3);

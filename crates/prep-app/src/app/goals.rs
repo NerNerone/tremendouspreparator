@@ -782,7 +782,10 @@ impl Ctrl {
                 st.set_hero_days_label(ss(""));
             }
         }
-        st.set_hero_days_sub(ss(upcoming.get(1).map(|(d, _, l)| format!("{l} tra {d}")).unwrap_or_default()));
+        st.set_hero_days_sub(ss(upcoming
+            .get(1)
+            .map(|(d, _, l)| format!("{l} tra {d} {}", if *d == 1 { "giorno" } else { "giorni" }))
+            .unwrap_or_default()));
         // punteggio atteso in tutto e soglia per materia
         let rules = &self.content.syllabus().exam;
         let max_points = rules.questions as f64 * rules.correct;
