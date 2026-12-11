@@ -357,6 +357,7 @@ impl Ctrl {
         if !in_group {
             return;
         }
+        self.group_rekey_due(now);
         // la mappa di calore viaggia al più una volta al minuto
         let hist = now - self.hist_sent >= 60;
         if hist {
@@ -463,6 +464,24 @@ impl Ctrl {
             let _ = self.groups.save(&self.store.base);
         }
         self.with_engine(Sess::Group, move |e, _| vec![e.group_msg(req, first)]);
+    }
+
+    /// Amministratore: chiave da cambiare (quella che si ha è arrivata, da un altro proprio
+    /// dispositivo, anche a chi qui risulta tolto): la si cambia appena si è nella stanza.
+    fn group_rekey_due(&mut self, now: i64) {
+        let me = self.user_id();
+        let Some(g) = self.groups.active_mut() else { return };
+        if !g.rekey_due || g.admin_sk.is_empty() || !g.closed() {
+            return;
+        }
+        let keys = g.rekey(&me, &[], now);
+        let _ = self.groups.save(&self.store.base);
+        self.group_send_info();
+        self.group_send_info_stored();
+        if let Some(k) = keys {
+            self.with_engine(Sess::Group, move |e, _| vec![e.group_msg(k, true)]);
+        }
+        self.refresh_group();
     }
 
     /// Amministratore: accetta o rifiuta la richiesta della chiave `pk`.
@@ -1246,6 +1265,18 @@ impl Ctrl {
                 self.group_connect();
                 self.group_joined_closed();
                 self.refresh_group();
+            }
+            // qualcuno ha un'altra chiave con la stessa epoca: si ripete la propria consegna e si
+            // richiede la chiave (vince ovunque la stessa, vedi `Group::keys_in`)
+            Reaction::Heal(msgs) => {
+                self.gdiag.drop(&from, "sigillato che non si apre", now);
+                let _ = self.groups.save(&self.store.base);
+                if !msgs.is_empty() {
+                    self.with_engine(Sess::Group, move |e, _| {
+                        msgs.into_iter().map(|m| e.group_msg(m, false)).collect()
+                    });
+                }
+                self.group_request_key(now);
             }
             // chiave cambiata mentre si era via: la si chiede di nuovo (al più una volta al minuto)
             Reaction::AskKey => {

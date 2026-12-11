@@ -1016,6 +1016,44 @@ pub struct Group {
     /// riammettono arrivano dopo, valgono di nuovo
     #[serde(skip)]
     pub parked: Vec<Card>,
+    /// solo amministratore: per ogni utente l'ultima decisione presa (tolto o riammesso) e
+    /// quando, uguale sui suoi dispositivi. Le impostazioni firmate dicono solo chi è tolto
+    /// adesso: senza i tempi un dispositivo rimasto indietro annullerebbe le rimozioni fatte
+    /// da un altro
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub roster: BTreeMap<String, Mark>,
+    /// solo amministratore: la chiave va cambiata appena si è nella stanza (si è adottata
+    /// quella di un altro proprio dispositivo con la stessa epoca, data forse a chi è tolto)
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub rekey_due: bool,
+    /// solo amministratore: chiavi personali di chi è stato tolto (chiave → utente), per
+    /// accorgersi se una chiave del gruppo data da un altro proprio dispositivo è arrivata a loro
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub out_pks: BTreeMap<String, String>,
+    /// ultimo tentativo di rimettere d'accordo le chiavi (sigillato della propria epoca che
+    /// non si apre: vedi [`Reaction::Heal`])
+    #[serde(skip)]
+    pub heal_at: i64,
+    /// dopo un sigillato della propria epoca che non si apre: chiedere di nuovo la chiave
+    #[serde(skip)]
+    pub heal_ask: bool,
+}
+
+/// Decisione dell'amministratore su un utente (vedi [`Group::roster`]).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Mark {
+    pub at: i64,
+    /// `true` = tolto, `false` = riammesso
+    pub out: bool,
+}
+
+/// Ogni quanto al più si prova a rimettere d'accordo le chiavi.
+const HEAL_EVERY: i64 = 120;
+
+/// Tra due chiavi diverse della stessa epoca vince sempre la stessa, ovunque: quella con
+/// l'impronta più alta.
+fn key_wins(new: &str, old: &str) -> bool {
+    crate::p2p::sha256_hex(new.as_bytes()) > crate::p2p::sha256_hex(old.as_bytes())
 }
 
 /// Schede di chi risultava tolto tenute da parte (vedi [`Group::parked`]).
@@ -1070,6 +1108,9 @@ pub enum Reaction {
     },
     /// la chiave è cambiata mentre si era via: richiederla
     AskKey,
+    /// sigillato della propria epoca che non si apre: da mandare (non conservati) le consegne
+    /// per rimettere d'accordo le chiavi, poi richiedere la chiave (vedi [`Group::heal`])
+    Heal(Vec<GroupMsg>),
     /// messaggio sigillato aperto
     Open(Inner),
     /// messaggio in chiaro di un gruppo aperto (schede, foto, avvisi…)
@@ -1173,6 +1214,7 @@ impl Group {
         if !self.key.is_empty() {
             self.key_hint = 0;
         }
+        self.heal_ask = false;
         let name: String = name.trim().chars().take(40).collect();
         let (pk, sig) = crate::gate::sign_join(&self.my_sk, &self.code, uid, &name, photo, now)?;
         Some(GroupMsg::JoinReq { pk, uid: uid.to_string(), name, photo: photo.to_string(), at: now, sig })
@@ -1200,9 +1242,11 @@ impl Group {
             return None;
         }
         let my_pk = self.my_pk();
-        let removed = &self.removed;
-        self.member_pks.retain(|_, uid| !drop.contains(uid) && !removed.contains(uid));
+        // le rimozioni decise sugli altri propri dispositivi valgono anche qui
+        self.reconcile_removed();
+        self.drop_excluded_pks(drop);
         self.member_pks.insert(my_pk, me.to_string());
+        self.rekey_due = false;
         self.key = crate::gate::new_group_key();
         self.epoch = self.epoch.max(self.info_epoch) + 1;
         self.info_epoch = self.epoch;
@@ -1210,6 +1254,100 @@ impl Group {
         self.sign_current_info();
         let pks: Vec<String> = self.member_pks.keys().cloned().collect();
         self.keys_msg(&pks, now)
+    }
+
+    /// Amministratore: `uid` è tolto, per le impostazioni firmate o per una decisione presa su
+    /// un altro proprio dispositivo (non deve avere la chiave).
+    pub fn excluded(&self, uid: &str) -> bool {
+        self.removed.iter().any(|r| r == uid) || self.roster.get(uid).is_some_and(|m| m.out)
+    }
+
+    /// Amministratore: impostazioni firmate da un altro proprio dispositivo (anche vecchie): chi
+    /// elencano come tolto lo resta, salvo una riammissione decisa dopo. Una riammissione non
+    /// si deduce mai dall'assenza dall'elenco (potrebbe solo non averlo saputo).
+    pub fn note_removed(&mut self, removed: &[String], at: i64) {
+        if self.admin_sk.is_empty() {
+            return;
+        }
+        for u in removed.iter().take(MAX_REMOVED) {
+            let newer = self.roster.get(u).is_none_or(|m| m.at < at);
+            if newer {
+                // tolto altrove ma qui aveva ancora la chiave: la si cambia
+                if !self.excluded(u) && self.member_pks.values().any(|x| x == u) && self.closed() {
+                    self.rekey_due = true;
+                }
+                self.mark(u, at, true);
+            }
+        }
+    }
+
+    /// Amministratore: le chiavi personali di chi è tolto lasciano i membri (le si ricorda a parte).
+    fn drop_excluded_pks(&mut self, drop: &[String]) {
+        let gone: Vec<(String, String)> = self
+            .member_pks
+            .iter()
+            .filter(|(_, u)| drop.contains(u) || self.excluded(u))
+            .map(|(k, u)| (k.clone(), u.clone()))
+            .collect();
+        for (k, u) in gone {
+            self.member_pks.remove(&k);
+            self.note_out_pk(&k, &u);
+        }
+    }
+
+    fn note_out_pk(&mut self, pk: &str, uid: &str) {
+        if self.admin_sk.is_empty() {
+            return;
+        }
+        if self.out_pks.len() >= MAX_REMOVED && !self.out_pks.contains_key(pk) {
+            if let Some(k) = self.out_pks.keys().next().cloned() {
+                self.out_pks.remove(&k);
+            }
+        }
+        self.out_pks.insert(pk.to_string(), uid.to_string());
+    }
+
+    /// Amministratore: una chiave del gruppo arrivata (anche) a queste chiavi personali è
+    /// arrivata a qualcuno che qui risulta tolto.
+    fn reached_excluded<'a>(&self, pks: impl IntoIterator<Item = &'a String>) -> bool {
+        pks.into_iter().any(|k| {
+            self.out_pks.get(k).is_some_and(|u| self.excluded(u))
+                || self.member_pks.get(k).is_some_and(|u| self.excluded(u))
+        })
+    }
+
+    fn mark(&mut self, uid: &str, at: i64, out: bool) {
+        if self.roster.len() >= MAX_REMOVED && !self.roster.contains_key(uid) {
+            if let Some(old) = self.roster.iter().min_by_key(|(_, m)| m.at).map(|(u, _)| u.clone()) {
+                self.roster.remove(&old);
+            }
+        }
+        self.roster.insert(uid.to_string(), Mark { at, out });
+    }
+
+    /// Amministratore: l'elenco dei rimossi secondo le decisioni ricordate (chi vi è segnato
+    /// tolto c'è, chi vi è segnato riammesso no; gli altri come nelle impostazioni). `true` se
+    /// è cambiato (le impostazioni vanno firmate di nuovo).
+    pub fn reconcile_removed(&mut self) -> bool {
+        if self.admin_sk.is_empty() || self.roster.is_empty() {
+            return false;
+        }
+        let mut next: Vec<String> =
+            self.removed.iter().filter(|u| self.roster.get(*u).is_none_or(|m| m.out)).cloned().collect();
+        let mut add: Vec<(&String, &Mark)> = self.roster.iter().filter(|(u, m)| m.out && !next.contains(u)).collect();
+        add.sort_by_key(|(_, m)| m.at);
+        next.extend(add.into_iter().map(|(u, _)| u.clone()));
+        while next.len() > MAX_REMOVED {
+            next.remove(0);
+        }
+        if next == self.removed {
+            return false;
+        }
+        for u in &next {
+            self.members.remove(u);
+        }
+        self.removed = next;
+        true
     }
 
     /// Richiesta di entrare ricevuta (conta solo per l'amministratore).
@@ -1236,12 +1374,14 @@ impl Group {
         // chiave di un membro già accettato (ha perso un cambio di chiave, o un suo dispositivo
         // nuovo): l'identità è la chiave, non l'utente dichiarato
         if let Some(member) = self.member_pks.get(pk) {
-            if !self.removed.contains(member) {
+            if !self.excluded(member) {
                 return self.keys_msg(&[pk.to_string()], now).map_or(RequestResult::Ignored, RequestResult::Grant);
             }
             // chiave di chi è stato tolto rimasta da un altro proprio dispositivo: non vale più,
             // la richiesta si decide di nuovo
-            self.member_pks.remove(pk);
+            if let Some(u) = self.member_pks.remove(pk) {
+                self.note_out_pk(pk, &u);
+            }
         }
         if self.refused.iter().any(|r| r == pk) {
             return RequestResult::Ignored;
@@ -1260,7 +1400,7 @@ impl Group {
         // chiave nuova; quella di prima può aver chiesto un attimo prima di sapere di essere
         // stato tolto). Si sostituisce in silenzio, tenendo da quando aspetta. Per gli altri
         // ogni chiave resta una riga a sé (l'utente è dichiarato, non verificato).
-        if self.removed.iter().any(|r| r == uid) {
+        if self.excluded(uid) {
             if let Some(r) = self.requests.iter_mut().find(|r| r.uid == uid) {
                 if at > r.at {
                     r.pk = pk.to_string();
@@ -1291,12 +1431,18 @@ impl Group {
     pub fn accept(&mut self, pk: &str, now: i64) -> Option<GroupMsg> {
         let i = self.requests.iter().position(|r| r.pk == pk)?;
         let r = self.requests.remove(i);
+        let back = self.excluded(&r.uid);
         // chi era stato tolto e viene riaccettato non è più tra i rimossi (cambia l'Info)
         if self.removed.contains(&r.uid) {
             self.removed.retain(|x| *x != r.uid);
             self.info_at = self.info_at.max(now - 1) + 1;
             self.sign_current_info();
         }
+        // riammesso: lo sanno anche gli altri propri dispositivi
+        if back {
+            self.mark(&r.uid, self.info_at.max(now), false);
+        }
+        self.out_pks.retain(|_, u| *u != r.uid);
         self.member_pks.insert(r.pk.clone(), r.uid.clone());
         self.refused.retain(|x| *x != r.pk);
         self.keys_msg(&[r.pk], now)
@@ -1314,13 +1460,23 @@ impl Group {
     }
 
     /// Chiavi ricevute: se c'è quella per noi, firmata dall'amministratore e di un'epoca
-    /// nuova, la si prende. `true` se ora si ha una chiave nuova.
+    /// nuova, la si prende. Con la stessa epoca ma una chiave diversa (due dispositivi
+    /// dell'amministratore l'hanno cambiata ognuno per conto suo) si tiene quella che vince
+    /// ovunque (vedi [`key_wins`]). `true` se ora si ha una chiave diversa.
     pub fn keys_in(&mut self, epoch: u32, at: i64, boxes: &[crate::gate::KeyBox], sig: &str, now: i64) -> bool {
         if self.admin_pk.is_empty() || epoch == 0 || at > now + MAX_INFO_SKEW || epoch < self.epoch {
             return false;
         }
         // la firma si verifica sempre: le caselle arrivano con il messaggio, non dal registro
         if !crate::gate::verify_boxes(&self.admin_pk, &self.code, epoch, at, boxes, sig) {
+            return false;
+        }
+        let me = self.my_pk();
+        let mine =
+            boxes.iter().find(|b| b.to == me).and_then(|b| crate::gate::open_box(&self.code, &self.my_sk, epoch, b));
+        let same = epoch == self.epoch && !self.key.is_empty();
+        // consegna perdente della stessa epoca: non la si tiene (né la si ripete ad altri)
+        if same && mine.as_ref().is_some_and(|k| *k != self.key && !key_wins(k, &self.key)) {
             return false;
         }
         let known = self.keys_log.iter().any(|k| k.epoch == epoch && k.at == at && k.sig == sig);
@@ -1331,17 +1487,66 @@ impl Group {
             }
             self.keys_log.push(KeysLog { epoch, at, boxes: boxes.to_vec(), sig: sig.to_string() });
         }
-        if epoch == self.epoch && !self.key.is_empty() {
-            return false;
+        let Some(key) = mine else { return false };
+        if same {
+            if key == self.key {
+                return false;
+            }
+            // le consegne della chiave perdente non si ripetono più
+            let (code, sk) = (self.code.clone(), self.my_sk.clone());
+            self.keys_log.retain(|k| {
+                k.epoch != epoch
+                    || k.boxes
+                        .iter()
+                        .find(|b| b.to == me)
+                        .is_none_or(|b| crate::gate::open_box(&code, &sk, epoch, b).as_deref() == Some(key.as_str()))
+            });
         }
-        let me = self.my_pk();
-        let Some(b) = boxes.iter().find(|b| b.to == me) else { return false };
-        let Some(key) = crate::gate::open_box(&self.code, &self.my_sk, epoch, b) else { return false };
+        // dispositivo dell'amministratore: la consegna con la propria casella è quella completa
+        // (cambio di chiave di un altro proprio dispositivo). Se è arrivata anche a chi qui
+        // risulta tolto la si cambia; altrimenti la chiave di prima, ora superata, non conta più
+        if !self.admin_sk.is_empty() {
+            self.rekey_due = self.closed() && self.reached_excluded(boxes.iter().map(|b| &b.to));
+        }
         self.key = key;
         self.epoch = epoch;
         self.info_epoch = self.info_epoch.max(epoch);
         self.keys_log.retain(|k| k.epoch >= epoch);
         true
+    }
+
+    /// Sigillato della propria epoca che non si apre: qualcuno ha un'altra chiave con lo
+    /// stesso numero. Il messaggio non è autenticato, quindi non cambia niente: si ripete
+    /// soltanto la propria consegna (l'amministratore la rifà per tutti i membri) e si chiede
+    /// di nuovo la chiave, al più ogni [`HEAL_EVERY`]. Chi ha la chiave che vince la tiene,
+    /// l'altro la adotta (vedi [`Group::keys_in`]).
+    pub fn heal(&mut self, now: i64) -> Option<Vec<GroupMsg>> {
+        if !self.closed() || self.key.is_empty() || now - self.heal_at < HEAL_EVERY {
+            return None;
+        }
+        self.heal_at = now;
+        if !self.admin_sk.is_empty() {
+            let pks: Vec<String> = self.member_pks.keys().cloned().collect();
+            return Some(self.keys_msg(&pks, now).into_iter().collect());
+        }
+        self.heal_ask = true;
+        let me = self.my_pk();
+        let (code, sk, key, epoch) = (&self.code, &self.my_sk, &self.key, self.epoch);
+        // la consegna con più caselle (il cambio di chiave, che ha anche quella dei dispositivi
+        // dell'amministratore)
+        let mine = self
+            .keys_log
+            .iter()
+            .filter(|k| {
+                k.epoch == epoch
+                    && k.boxes
+                        .iter()
+                        .find(|b| b.to == me)
+                        .is_some_and(|b| crate::gate::open_box(code, sk, epoch, b).as_deref() == Some(key.as_str()))
+            })
+            .max_by_key(|k| k.boxes.len())
+            .map(|k| GroupMsg::Keys { epoch: k.epoch, at: k.at, boxes: k.boxes.clone(), sig: k.sig.clone() });
+        Some(mine.into_iter().collect())
     }
 
     /// Membro: a chi chiede di entrare con una chiave a cui l'amministratore ha già dato la
@@ -1385,7 +1590,7 @@ impl Group {
         if crate::gate::public_of(&self.my_sk).as_deref() == Some(gpk) {
             return;
         }
-        if self.removed.iter().any(|r| r == uid) || gpk.len() != 64 {
+        if self.excluded(uid) || gpk.len() != 64 {
             return;
         }
         if self.member_pks.contains_key(gpk) {
@@ -1816,7 +2021,7 @@ impl Group {
             return self.joined_at > 0;
         }
         (self.needs_key() && !(self.admin_pk.is_empty() && self.info_epoch == 0))
-            || (self.closed() && !self.key.is_empty() && self.key_hint > self.epoch)
+            || (self.closed() && !self.key.is_empty() && (self.key_hint > self.epoch || self.heal_ask))
     }
 
     /// Amministratore: `uid` era già nel gruppo (per segnalarlo nelle richieste).
@@ -1838,6 +2043,8 @@ impl Group {
             self.removed.push(uid.to_string());
         }
         self.info_at = now.max(self.info_at + 1);
+        // con l'istante delle impostazioni: si confronta con quello di impostazioni altrui
+        self.mark(uid, self.info_at, true);
         self.sign_current_info();
         self.rekey(me, &[uid.to_string()], now)
     }
@@ -1898,6 +2105,10 @@ pub struct GroupRef {
     pub requests: Vec<JoinRequest>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub roster: BTreeMap<String, Mark>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub out_pks: BTreeMap<String, String>,
 }
 
 impl GroupRef {
@@ -1925,6 +2136,8 @@ impl GroupRef {
         self.member_pks.clear();
         self.requests.clear();
         self.refused.clear();
+        self.roster.clear();
+        self.out_pks.clear();
         self
     }
 }
@@ -2028,8 +2241,9 @@ impl Groups {
                             | GroupMsg::Keys { .. }
                             | GroupMsg::JoinReq { .. }
                             | GroupMsg::Info { .. },
-                    })
-                    | None => Reaction::None,
+                    }) => Reaction::None,
+                    None if epoch == g.epoch => g.heal(now).map_or(Reaction::None, Reaction::Heal),
+                    None => Reaction::None,
                     Some(inner) => Reaction::Open(inner),
                 }
             }
@@ -2062,6 +2276,15 @@ impl Groups {
                     .collect();
                 let gname = g.name.clone();
                 let code = g.code.clone();
+                // amministratore: le rimozioni decise su un altro proprio dispositivo restano
+                // (anche da impostazioni più vecchie delle proprie)
+                if !g.admin_sk.is_empty()
+                    && pk == g.admin_pk
+                    && at <= now + MAX_INFO_SKEW
+                    && verify_info_sig(&g.code, &admin, &name, &photo, &removed, at, circuit, epoch, &pk, &sig)
+                {
+                    g.note_removed(&removed, at);
+                }
                 match g.apply_info(me, &admin, &name, &photo, &removed, at, &pk, &sig, circuit, epoch, now) {
                     InfoResult::Ignored => Reaction::None,
                     InfoResult::Applied => Reaction::Applied { gone },
@@ -2109,6 +2332,8 @@ impl Groups {
                 removed: g.removed.clone(),
                 requests: g.requests.clone(),
                 refused: g.refused.clone(),
+                roster: g.roster.clone(),
+                out_pks: g.out_pks.clone(),
             })
             .collect()
     }
@@ -2181,6 +2406,8 @@ impl Groups {
                         removed: if ok { r.removed.clone() } else { Vec::new() },
                         requests: if allow_admin_sk { r.requests.clone() } else { Vec::new() },
                         refused: if allow_admin_sk { r.refused.clone() } else { Vec::new() },
+                        roster: if allow_admin_sk { r.roster.clone() } else { BTreeMap::new() },
+                        out_pks: if allow_admin_sk { r.out_pks.clone() } else { BTreeMap::new() },
                         ..Default::default()
                     });
                 }
@@ -2233,12 +2460,19 @@ impl Groups {
                     }
                     // chiave del gruppo: quella dell'epoca più recente, con la chiave personale a
                     // cui era stata data (così tutti i propri dispositivi aprono le stesse)
-                    if allow_admin_sk && !r.key.is_empty() && (g.key.is_empty() || r.epoch > g.epoch) {
+                    // (a parità di epoca, con chiavi diverse, vince ovunque la stessa, vedi
+                    // `Group::keys_in`; la si cambia solo se è arrivata a chi qui risulta tolto)
+                    let tie = r.epoch == g.epoch && !g.key.is_empty() && r.key != g.key && key_wins(&r.key, &g.key);
+                    // chi aveva la chiave da qui prima di sapere delle rimozioni decise altrove
+                    let had: Vec<String> = g.member_pks.values().filter(|u| !g.excluded(u)).cloned().collect();
+                    let mut adopted = false;
+                    if allow_admin_sk && !r.key.is_empty() && (g.key.is_empty() || r.epoch > g.epoch || tie) {
                         g.key = r.key.clone();
                         g.epoch = r.epoch;
                         if !r.my_sk.is_empty() {
                             g.my_sk = r.my_sk.clone();
                         }
+                        adopted = true;
                     }
                     if allow_admin_sk && g.my_sk.is_empty() && !r.my_sk.is_empty() {
                         g.my_sk = r.my_sk.clone();
@@ -2269,11 +2503,42 @@ impl Groups {
                                 g.requests.push(q.clone());
                             }
                         }
+                        // decisioni su chi è tolto: per ognuno la più recente (a pari istante
+                        // vince la rimozione); l'elenco firmato si rifà se cambia
+                        for (u, m) in &r.roster {
+                            let m = Mark { at: cap_ts(m.at), out: m.out };
+                            let take = g.roster.get(u).is_none_or(|x| m.at > x.at || (m.at == x.at && m.out && !x.out));
+                            if take && u.len() <= 64 {
+                                g.mark(u, m.at, m.out);
+                            }
+                        }
+                        for (k, u) in &r.out_pks {
+                            if !g.out_pks.contains_key(k) && !g.member_pks.contains_key(k) {
+                                g.note_out_pk(k, u);
+                            }
+                        }
+                        if g.reconcile_removed() {
+                            g.info_at += 1;
+                            g.sign_current_info();
+                        }
+                        if !g.admin_sk.is_empty() && g.closed() {
+                            // la chiave che si ha (o quella appena presa) è arrivata a chi ora
+                            // risulta tolto: va cambiata
+                            if adopted {
+                                g.rekey_due = r.member_pks.values().any(|u| g.excluded(u));
+                            } else if had.iter().any(|u| g.excluded(u)) {
+                                g.rekey_due = true;
+                            }
+                        }
                     }
                     // chi è tra i rimossi non ha più chiavi; le richieste già decise (accettate
                     // o rifiutate su un altro dispositivo) non restano in attesa
-                    let removed = g.removed.clone();
-                    g.member_pks.retain(|_, u| !removed.contains(u));
+                    if allow_admin_sk {
+                        g.drop_excluded_pks(&[]);
+                    } else {
+                        let removed = g.removed.clone();
+                        g.member_pks.retain(|_, u| !removed.contains(u));
+                    }
                     let (pks, refused) = (g.member_pks.clone(), g.refused.clone());
                     g.requests.retain(|q| !pks.contains_key(&q.pk) && !refused.contains(&q.pk));
                 }

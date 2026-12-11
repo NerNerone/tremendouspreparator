@@ -3,6 +3,10 @@
 Le novità più recenti in alto. Ogni punto compare una volta sola, alla prima apertura dopo
 l'aggiornamento che lo porta.
 
+## 11 dicembre 2026
+
+- Gruppi con l'amministratore su più dispositivi: se un tuo dispositivo rimasto spento a lungo toglie o riaccetta qualcuno senza sapere cosa hanno fatto gli altri, non nascono più due chiavi del gruppo che dividono i membri (chi ne ha una non vede i punti di chi ha l'altra). Tutti tornano su una sola chiave, scelta allo stesso modo ovunque, e le rimozioni fatte da un dispositivo non vengono più annullate da un altro: chi è stato tolto da uno qualsiasi resta fuori e riceve la chiave nuova solo se lo riaccetti.
+
 ## 10 dicembre 2026
 
 - Simulazioni, peso delle unità: nella card «Nuova simulazione» scegli per ogni materia quante domande pesca ogni unità. Di base vale il peso del pacchetto (i CFU); se il pacchetto non lo indica, a ogni prova si estrae a caso da 1 a 3. Puoi regolarlo a mano con − e + (0 esclude l'unità) e vedi subito quante domande avrà ognuna. I pesi usati restano nel registro della prova; piano e stima della preparazione restano sui CFU.

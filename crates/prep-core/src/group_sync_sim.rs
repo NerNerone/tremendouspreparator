@@ -39,6 +39,8 @@ struct Dev {
     /// da ricollegare (chiave appena ricevuta)
     reconnect: bool,
     online: bool,
+    /// tentativi di rimettere d'accordo le chiavi
+    heals: usize,
     /// messaggi ricevuti già visti (i relay ripetono quelli conservati a ogni collegamento)
     toasts: Vec<String>,
 }
@@ -55,6 +57,7 @@ impl Dev {
             status_sent: 0,
             reconnect: false,
             online: true,
+            heals: 0,
             toasts: vec![],
         }
     }
@@ -117,6 +120,12 @@ impl Dev {
         let mut v = vec![];
         let (uid, name, dev) = (self.uid.clone(), self.name.clone(), self.dev.clone());
         let Some(g) = self.gs.active_mut() else { return v };
+        // `group_send`: chiave da cambiare (adottata quella di un altro proprio dispositivo)
+        if g.rekey_due && !g.admin_sk.is_empty() && g.closed() {
+            let keys = g.rekey(&uid, &[], now);
+            v.push(out(g.info_msg().unwrap(), true));
+            v.extend(keys.map(|k| out(k, true)));
+        }
         let mut st = Status { uid: uid.clone(), name: name.clone(), dev, at: now, ..Default::default() };
         if !g.closed() {
             st.gpk = g.my_pk();
@@ -124,14 +133,20 @@ impl Dev {
         } else if let Some(s) = g.seal(&Inner::Status { status: st }) {
             v.push(out(s, false));
         }
-        if g.wants_join() && now - self.join_sent >= 60 {
-            let first = self.join_sent == 0;
-            self.join_sent = now;
-            if let Some(r) = g.join_req(&uid, &name, "", now) {
-                v.push(out(r, first));
-            }
-        }
+        v.extend(self.ask_key(now));
         v
+    }
+
+    /// `group_request_key`: senza chiave (o con una da rifare) la si chiede, al più ogni 60 s.
+    fn ask_key(&mut self, now: i64) -> Vec<Out> {
+        let (uid, name) = (self.uid.clone(), self.name.clone());
+        let Some(g) = self.gs.active_mut() else { return vec![] };
+        if !g.wants_join() || now - self.join_sent < 60 {
+            return vec![];
+        }
+        let first = self.join_sent == 0;
+        self.join_sent = now;
+        g.join_req(&uid, &name, "", now).map(|r| out(r, first)).into_iter().collect()
     }
 
     /// Arrivo nella stanza di qualcuno (`Joined`).
@@ -258,6 +273,11 @@ impl Dev {
                         v.extend(self.on_joined(now));
                     }
                     Reaction::AskKey => v.extend(self.tick(now)),
+                    Reaction::Heal(ms) => {
+                        self.heals += 1;
+                        v.extend(ms.into_iter().map(|m| out(m, false)));
+                        v.extend(self.ask_key(now));
+                    }
                     Reaction::Open(inner) => match inner {
                         Inner::Status { status } => v.extend(self.status_in(from, status, now)),
                         Inner::Msg { msg: GroupMsg::Cards { cards } } => {
@@ -1029,4 +1049,299 @@ fn kicked_readmitted_left_readmitted_is_seen_live() {
     net.connect("da", T0 + 700);
     net.tick_all(T0 + 710);
     assert_eq!(at(&net, "da", "ub", "db"), T0 + 710);
+}
+
+/// Caso reale (diagnostica): l'amministratore usa telefono e PC. Il PC, rimasto spento per giorni,
+/// toglie e riammette con impostazioni e chiave vecchie: nascono due chiavi diverse con la stessa
+/// epoca e un elenco dei rimossi che, sul telefono, riporta tra i rimossi chi era stato riammesso.
+/// Quando tutti tornano in rete i dispositivi devono ritrovarsi su una sola chiave e vedersi.
+#[test]
+fn two_admin_devices_acting_apart_converge_on_one_key() {
+    let (mut net, code) = closed_group();
+    let link = net.dv("da").invite();
+    let mut d = Dev::new("ud", "dd", "Dario");
+    d.online = false;
+    net.devs.push(d);
+    net.d("dd").join(&link, T0 + 40);
+    net.connect("dd", T0 + 40);
+    let outs = net.d("da").accept("ud", T0 + 45);
+    net.send("da", outs, T0 + 45);
+    // il PC dell'amministratore, allineato col telefono, poi spento
+    let mut pc = Dev::new("ua", "pc", "Anna");
+    sync_own(&mut net.devs[0], &mut pc);
+    pc.online = false;
+    net.devs.push(pc);
+    net.tick_all(T0 + 50);
+    // dal telefono: tolto D (epoca 2)
+    let outs = net.d("da").kick("ud", T0 + 100);
+    net.send("da", outs, T0 + 100);
+    // giorni dopo (i relay hanno dimenticato tutto): telefono spento, PC acceso
+    let t = T0 + STORED_TTL + 1000;
+    net.d("da").online = false;
+    net.connect("pc", t);
+    net.tick_all(t + 10);
+    // B esce da solo e chiede di rientrare: lo accetta il PC
+    net.d("db").gs.leave_at(&code, t + 20);
+    net.d("db").join(&link, t + 30);
+    net.connect("db", t + 30);
+    assert!(net.dv("pc").g().requests.iter().any(|r| r.uid == "ub"), "il PC riceve la richiesta di B");
+    let outs = net.d("pc").accept("ub", t + 40);
+    net.send("pc", outs, t + 40);
+    // dal PC (che non sa del telefono) tolto anche C, poi il PC si spegne
+    let outs = net.d("pc").kick("uc", t + 50);
+    net.send("pc", outs, t + 50);
+    net.tick_all(t + 60);
+    net.d("pc").online = false;
+    // il telefono torna (senza ancora allinearsi col PC) e toglie D di nuovo per sicurezza
+    net.connect("da", t + 100);
+    let outs = net.d("da").kick("ud", t + 110);
+    net.send("da", outs, t + 110);
+    // poi tutti in rete; telefono e PC si allineano
+    net.connect("pc", t + 200);
+    let (i, j) = (net.idx("da"), net.idx("pc"));
+    let (x, y) = net.devs.split_at_mut(j);
+    sync_own(&mut x[i], &mut y[0]);
+    for k in 0..6 {
+        net.tick_all(t + 300 + k * 60);
+        let (i, j) = (net.idx("da"), net.idx("pc"));
+        let (x, y) = net.devs.split_at_mut(j);
+        sync_own(&mut x[i], &mut y[0]);
+    }
+    let now = t + 700;
+    net.tick_all(now);
+    let keys: Vec<(String, u32, String)> = ["da", "pc", "db"]
+        .iter()
+        .map(|d| {
+            (d.to_string(), net.dv(d).g().epoch, crate::p2p::sha256_hex(net.dv(d).g().key.as_bytes())[..8].to_string())
+        })
+        .collect();
+    assert!(keys.windows(2).all(|w| w[0].1 == w[1].1 && w[0].2 == w[1].2), "una sola chiave: {keys:?}");
+    assert!(!net.dv("da").g().removed.contains(&"ub".to_string()), "B riammesso non è tra i rimossi");
+    let seen = |net: &Net, d: &str, u: &str, dev: &str| {
+        net.dv(d).g().members.get(u).and_then(|m| m.devices.get(dev)).map(|x| x.status.at).unwrap_or(0)
+    };
+    assert_eq!(seen(&net, "da", "ub", "db"), now, "il telefono vede B dal vivo");
+    assert_eq!(seen(&net, "db", "ua", "da"), now, "B vede il telefono dal vivo");
+}
+
+/// Come sopra, ma il PC toglie qualcuno appena acceso, quando nessun membro è in rete: non ha
+/// ancora saputo dell'epoca del telefono e ne crea una con lo stesso numero.
+#[test]
+fn admin_device_acting_alone_does_not_fork_key_or_removed_list() {
+    let (mut net, _code) = closed_group();
+    let link = net.dv("da").invite();
+    let mut d = Dev::new("ud", "dd", "Dario");
+    d.online = false;
+    net.devs.push(d);
+    net.d("dd").join(&link, T0 + 40);
+    net.connect("dd", T0 + 40);
+    let outs = net.d("da").accept("ud", T0 + 45);
+    net.send("da", outs, T0 + 45);
+    let mut pc = Dev::new("ua", "pc", "Anna");
+    sync_own(&mut net.devs[0], &mut pc);
+    pc.online = false;
+    net.devs.push(pc);
+    net.tick_all(T0 + 50);
+    // telefono: tolto D (epoca 2)
+    let outs = net.d("da").kick("ud", T0 + 100);
+    net.send("da", outs, T0 + 100);
+    // giorni dopo: tutti spenti, il PC si accende da solo e toglie C
+    let t = T0 + STORED_TTL + 1000;
+    for x in ["da", "db", "dc", "dd"] {
+        net.d(x).online = false;
+    }
+    net.connect("pc", t);
+    let outs = net.d("pc").kick("uc", t + 10);
+    net.send("pc", outs, t + 10);
+    // poi tornano telefono e B; più tardi il PC; telefono e PC si allineano
+    net.connect("da", t + 100);
+    net.connect("db", t + 100);
+    net.connect("pc", t + 200);
+    for k in 0..6 {
+        let (i, j) = (net.idx("da"), net.idx("pc"));
+        let (x, y) = net.devs.split_at_mut(j);
+        sync_own(&mut x[i], &mut y[0]);
+        net.tick_all(t + 300 + k * 60);
+    }
+    let now = t + 700;
+    net.tick_all(now);
+    let keys: Vec<(String, u32, String)> = ["da", "pc", "db"]
+        .iter()
+        .map(|d| {
+            (d.to_string(), net.dv(d).g().epoch, crate::p2p::sha256_hex(net.dv(d).g().key.as_bytes())[..8].to_string())
+        })
+        .collect();
+    assert!(keys.windows(2).all(|w| w[0].1 == w[1].1 && w[0].2 == w[1].2), "una sola chiave: {keys:?}");
+    for x in ["da", "pc"] {
+        let r = &net.dv(x).g().removed;
+        assert!(r.contains(&"ud".to_string()) && r.contains(&"uc".to_string()), "{x}: restano tolti D e C: {r:?}");
+    }
+    let seen = |net: &Net, d: &str, u: &str, dev: &str| {
+        net.dv(d).g().members.get(u).and_then(|m| m.devices.get(dev)).map(|x| x.status.at).unwrap_or(0)
+    };
+    assert_eq!(seen(&net, "da", "ub", "db"), now, "il telefono vede B dal vivo");
+    assert_eq!(seen(&net, "db", "ua", "da"), now, "B vede il telefono dal vivo");
+    assert_eq!(seen(&net, "pc", "ub", "db"), now, "il PC vede B dal vivo");
+    // chi è stato tolto (da un dispositivo o dall'altro) non ha la chiave finale, nemmeno
+    // tornando in rete e leggendo quello che i relay conservano
+    let fin = net.dv("da").g().key.clone();
+    for x in ["dc", "dd"] {
+        net.connect(x, now + 10);
+    }
+    net.tick_all(now + 70);
+    for x in ["dc", "dd"] {
+        assert!(!holds(&net, x, &fin), "{x} non deve avere la chiave finale");
+    }
+    assert_eq!(net.dv("db").g().key, fin, "B ha ancora la chiave finale");
+}
+
+fn holds(net: &Net, dev: &str, key: &str) -> bool {
+    net.dv(dev).gs.groups.iter().any(|g| g.key == key)
+}
+
+fn key_ids(net: &Net, devs: &[&str]) -> Vec<(String, u32, String)> {
+    devs.iter()
+        .map(|d| {
+            let g = net.dv(d).g();
+            (d.to_string(), g.epoch, crate::p2p::sha256_hex(g.key.as_bytes())[..8].to_string())
+        })
+        .collect()
+}
+
+fn sync_pair(net: &mut Net, a: &str, b: &str) {
+    let (i, j) = (net.idx(a), net.idx(b));
+    let (lo, hi) = (i.min(j), i.max(j));
+    let (x, y) = net.devs.split_at_mut(hi);
+    sync_own(&mut x[lo], &mut y[0]);
+}
+
+/// Tre dispositivi dell'amministratore che agiscono ognuno per conto suo con la stessa epoca:
+/// due perdono e cambiano chiave insieme, ma si arriva comunque a una chiave sola (e chi è
+/// stato tolto da uno qualsiasi resta fuori).
+#[test]
+fn three_admin_devices_settle_on_one_key() {
+    let (mut net, _code) = closed_group();
+    let link = net.dv("da").invite();
+    let mut d = Dev::new("ud", "dd", "Dario");
+    d.online = false;
+    net.devs.push(d);
+    net.d("dd").join(&link, T0 + 40);
+    net.connect("dd", T0 + 40);
+    let outs = net.d("da").accept("ud", T0 + 45);
+    net.send("da", outs, T0 + 45);
+    for x in ["pc", "tab"] {
+        let mut o = Dev::new("ua", x, "Anna");
+        sync_own(&mut net.devs[0], &mut o);
+        o.online = false;
+        net.devs.push(o);
+    }
+    let t = T0 + STORED_TTL + 1000;
+    for x in ["da", "db", "dc", "dd"] {
+        net.d(x).online = false;
+    }
+    // ognuno da solo, giorni diversi: il telefono toglie D, il PC C, il tablet nessuno ma
+    // cambia la chiave chiudendo di nuovo
+    net.connect("da", t);
+    let outs = net.d("da").kick("ud", t + 10);
+    net.send("da", outs, t + 10);
+    net.d("da").online = false;
+    let t2 = t + STORED_TTL + 1000;
+    net.connect("pc", t2);
+    let outs = net.d("pc").kick("uc", t2 + 10);
+    net.send("pc", outs, t2 + 10);
+    net.d("pc").online = false;
+    let t3 = t2 + STORED_TTL + 1000;
+    net.connect("tab", t3);
+    let outs = net.d("tab").kick("ux", t3 + 10);
+    net.send("tab", outs, t3 + 10);
+    // tutti in rete (senza allinearsi tra loro), poi un giro di allineamenti
+    for x in ["da", "pc", "db"] {
+        net.connect(x, t3 + 100);
+    }
+    for k in 0..8 {
+        net.tick_all(t3 + 200 + k * 60);
+        if k == 3 {
+            sync_pair(&mut net, "da", "pc");
+            sync_pair(&mut net, "pc", "tab");
+            sync_pair(&mut net, "da", "tab");
+        }
+    }
+    let now = t3 + 800;
+    net.tick_all(now);
+    let keys = key_ids(&net, &["da", "pc", "tab", "db"]);
+    assert!(
+        keys.windows(2).all(|w| w[1..] == w[..1] || (w[0].1, &w[0].2) == (w[1].1, &w[1].2)),
+        "una sola chiave: {keys:?}"
+    );
+    assert!(keys[0].1 <= 8, "l'epoca si ferma presto: {keys:?}");
+    for x in ["da", "pc", "tab"] {
+        let r = &net.dv(x).g().removed;
+        assert!(r.contains(&"ud".to_string()) && r.contains(&"uc".to_string()), "{x}: restano tolti D e C: {r:?}");
+    }
+    let fin = net.dv("da").g().key.clone();
+    for x in ["dc", "dd"] {
+        net.connect(x, now + 10);
+    }
+    net.tick_all(now + 70);
+    for x in ["dc", "dd"] {
+        assert!(!holds(&net, x, &fin), "{x} non deve avere la chiave finale");
+    }
+    assert_eq!(net.dv("db").g().key, fin, "B ha la chiave finale");
+}
+
+/// Un sigillato falso della propria epoca non cambia niente: al più una consegna ripetuta e
+/// una richiesta ogni tanto, mai un cambio di chiave.
+#[test]
+fn bogus_same_epoch_sealed_changes_nothing() {
+    let (mut net, _code) = closed_group();
+    let before = key_ids(&net, &["da", "db", "dc"]);
+    let ep = net.dv("da").g().epoch;
+    for k in 0..20 {
+        let w = Wire::Msg(GroupMsg::Sealed { epoch: ep, data: format!("spazzatura{k}") });
+        for x in ["da", "db"] {
+            let outs = net.d(x).recv("estraneo", &w, T0 + 100 + k);
+            net.send(x, outs, T0 + 100 + k);
+        }
+    }
+    assert_eq!(key_ids(&net, &["da", "db", "dc"]), before, "nessuna chiave cambia");
+    assert!(!net.dv("da").g().rekey_due);
+    assert_eq!(net.dv("da").heals, 1, "l'amministratore ripete la consegna una volta sola");
+    assert_eq!(net.dv("db").heals, 1);
+}
+
+/// Riammissione decisa sul PC: arriva al telefono con l'allineamento e le impostazioni vecchie
+/// del telefono (che lo elencano ancora tra i rimossi), ripetute dai membri, non la annullano.
+#[test]
+fn readmission_on_other_admin_device_survives_old_info() {
+    let (mut net, code) = closed_group();
+    let mut pc = Dev::new("ua", "pc", "Anna");
+    sync_own(&mut net.devs[0], &mut pc);
+    net.devs.push(pc);
+    let outs = net.d("da").kick("ub", T0 + 100);
+    net.send("da", outs, T0 + 100);
+    sync_pair(&mut net, "da", "pc");
+    let old_info = net.dv("da").g().info_msg().unwrap();
+    // il telefono si spegne; B chiede di rientrare e il PC lo accetta
+    net.d("da").online = false;
+    let link = net.dv("pc").invite();
+    net.d("db").gs.leave_at(&code, T0 + 200);
+    net.d("db").join(&link, T0 + 210);
+    net.connect("db", T0 + 210);
+    let outs = net.d("pc").accept("ub", T0 + 220);
+    net.send("pc", outs, T0 + 220);
+    assert!(net.dv("db").reads(), "B riammesso ha la chiave");
+    // il telefono torna e riceve prima le sue impostazioni vecchie, poi si allinea col PC
+    net.connect("da", T0 + 300);
+    let outs = net.d("da").recv("relay", &Wire::Msg(old_info.clone()), T0 + 301);
+    net.send("da", outs, T0 + 301);
+    sync_pair(&mut net, "da", "pc");
+    let outs = net.d("da").recv("relay", &Wire::Msg(old_info), T0 + 302);
+    net.send("da", outs, T0 + 302);
+    net.tick_all(T0 + 400);
+    for x in ["da", "pc"] {
+        let g = net.dv(x).g();
+        assert!(!g.excluded("ub"), "{x}: B resta riammesso ({:?}, {:?})", g.removed, g.roster);
+    }
+    assert_eq!(net.dv("db").g().key, net.dv("da").g().key, "B ha la chiave del telefono");
+    assert!(net.dv("da").sees("ub") && net.dv("db").sees("ua"));
 }
