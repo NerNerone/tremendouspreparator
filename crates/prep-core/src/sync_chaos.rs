@@ -270,10 +270,8 @@ fn chaos_run(seed: u64) {
     }
     // calma: tutti accesi e rete pulita
     m.chaos = CALM;
-    for i in 0..n {
-        if !m.devs[i].online {
-            m.devs[i].online = true;
-        }
+    for d in &mut m.devs {
+        d.online = true;
     }
     let mut waited = 0;
     while !m.converged() && waited < 3600 {
