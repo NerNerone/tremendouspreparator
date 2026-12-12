@@ -6,6 +6,7 @@ l'aggiornamento che lo porta.
 ## 12 dicembre 2026
 
 - Sincronizzazione tra i tuoi dispositivi più tenace: mentre sono collegati si scambiano di tanto in tanto un riepilogo dei progressi. Se uno si è perso un aggiornamento (rete instabile, app chiusa al momento sbagliato), se ne accorgono e lo recuperano da soli, senza toccare ↻. Il riepilogo è un'impronta breve: non contiene i progressi e non va agli altri membri dei gruppi. Se il recupero non riesce, riprovano sempre più di rado.
+- Android: tornando all'app dopo averla lasciata in sottofondo, il collegamento ai relay riparte da solo in pochi secondi. Prima poteva restare bloccato finché non chiudevi e riaprivi l'app, perché in sottofondo il sistema taglia la rete senza chiudere i collegamenti.
 
 ## 11 dicembre 2026
 

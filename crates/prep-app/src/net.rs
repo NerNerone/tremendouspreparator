@@ -31,6 +31,13 @@ mod imp {
     /// Senza niente dal relay per tanto (nemmeno la risposta al ping) il collegamento è morto
     /// anche se il sistema non se n'è accorto (rete cambiata, NAT scaduto): ci si ricollega.
     const SILENCE_MAX: Duration = Duration::from_secs(70);
+    /// Una scrittura che non avanza per tanto vuol dire collegamento morto: senza limite il
+    /// thread resterebbe fermo per molti minuti (rete tagliata all'app in sottofondo, NAT
+    /// scaduto) e il relay non tornerebbe finché l'app non viene chiusa.
+    const WRITE_MAX: Duration = Duration::from_secs(15);
+    /// Dopo una sveglia (`Link::check`, app tornata in primo piano) il relay deve rispondere
+    /// al ping entro tanto, altrimenti ci si ricollega subito.
+    const CHECK_MAX: Duration = Duration::from_secs(10);
 
     enum Conn {
         Plain(TcpStream),
@@ -82,7 +89,7 @@ mod imp {
         )
     }
 
-    fn connect(url: &str) -> Result<tungstenite::WebSocket<Conn>, String> {
+    fn connect(url: &str, write_max: Duration) -> Result<tungstenite::WebSocket<Conn>, String> {
         let (tls, rest) = if let Some(r) = url.strip_prefix("wss://") {
             (true, r)
         } else if let Some(r) = url.strip_prefix("ws://") {
@@ -114,6 +121,7 @@ mod imp {
         let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(10)).map_err(|e| e.to_string())?;
         tcp.set_nodelay(true).ok();
         tcp.set_read_timeout(Some(Duration::from_secs(15))).ok();
+        tcp.set_write_timeout(Some(write_max)).ok();
         let conn = if tls {
             let name = rustls::pki_types::ServerName::try_from(host.clone()).map_err(|e| e.to_string())?;
             let c = rustls::ClientConnection::new(tls_config(), name).map_err(|e| e.to_string())?;
@@ -130,41 +138,69 @@ mod imp {
         Ok(ws)
     }
 
+    enum Cmd {
+        Send(String),
+        /// sveglia: riprova subito se in attesa, se aperto verifica che il relay risponda
+        Check,
+        Close,
+    }
+
     pub struct Link {
-        tx: Sender<Option<String>>,
+        tx: Sender<Cmd>,
     }
 
     impl Link {
         pub fn open(idx: usize, url: &str) -> Link {
-            let (tx, rx) = channel::<Option<String>>();
+            let (tx, rx) = channel::<Cmd>();
             let url = url.to_string();
-            std::thread::spawn(move || run(idx, url, rx));
+            std::thread::spawn(move || run(idx, url, rx, &TIMING, &deliver));
             Link { tx }
         }
 
         pub fn send(&self, frame: &str) {
-            let _ = self.tx.send(Some(frame.to_string()));
+            let _ = self.tx.send(Cmd::Send(frame.to_string()));
+        }
+
+        /// Dopo che l'app è stata ferma (sottofondo, schermo spento): il collegamento può
+        /// essere morto senza che il sistema lo dica, o in attesa di riprovare fra un minuto.
+        pub fn check(&self) {
+            let _ = self.tx.send(Cmd::Check);
         }
 
         pub fn close(&self) {
-            let _ = self.tx.send(None);
+            let _ = self.tx.send(Cmd::Close);
         }
     }
 
-    fn run(idx: usize, url: String, rx: Receiver<Option<String>>) {
+    /// Tempi del collegamento (più corti nei test).
+    struct Timing {
+        ping: Duration,
+        silence: Duration,
+        write: Duration,
+        check: Duration,
+    }
+
+    const TIMING: Timing = Timing { ping: PING_EVERY, silence: SILENCE_MAX, write: WRITE_MAX, check: CHECK_MAX };
+
+    fn run(idx: usize, url: String, rx: Receiver<Cmd>, t: &Timing, deliver: &dyn Fn(NetEvent)) {
         let mut wait = 2u64;
         loop {
-            match connect(&url) {
+            match connect(&url, t.write) {
                 Ok(mut ws) => {
                     let opened = Instant::now();
                     deliver(NetEvent::Open(idx));
                     let mut last_rx = Instant::now();
                     let mut last_ping = Instant::now();
+                    // dopo una sveglia: entro quando deve arrivare qualcosa dal relay
+                    let mut check: Option<Instant> = None;
                     let why = loop {
-                        if last_rx.elapsed() > SILENCE_MAX {
+                        if last_rx.elapsed() > t.silence {
                             break "il relay non risponde: mi ricollego".to_string();
                         }
-                        if last_ping.elapsed() > PING_EVERY {
+                        if check.is_some_and(|c| c.elapsed() > t.check) {
+                            break "il relay non risponde dopo la pausa: mi ricollego".to_string();
+                        }
+                        if last_ping.elapsed() > t.ping {
                             last_ping = Instant::now();
                             if let Err(e) = ws.send(Message::Ping(Vec::new().into())) {
                                 break e.to_string();
@@ -174,14 +210,25 @@ mod imp {
                         let mut closed = false;
                         loop {
                             match rx.try_recv() {
-                                Ok(Some(f)) => {
+                                Ok(Cmd::Send(f)) => {
                                     if let Err(e) = ws.send(Message::text(f)) {
                                         closed = true;
                                         deliver(NetEvent::Closed(idx, e.to_string()));
                                         break;
                                     }
                                 }
-                                Ok(None) | Err(TryRecvError::Disconnected) => {
+                                Ok(Cmd::Check) => {
+                                    if check.is_none() {
+                                        check = Some(Instant::now());
+                                        last_ping = Instant::now();
+                                        if let Err(e) = ws.send(Message::Ping(Vec::new().into())) {
+                                            closed = true;
+                                            deliver(NetEvent::Closed(idx, e.to_string()));
+                                            break;
+                                        }
+                                    }
+                                }
+                                Ok(Cmd::Close) | Err(TryRecvError::Disconnected) => {
                                     let _ = ws.close(None);
                                     let _ = ws.flush();
                                     return;
@@ -193,13 +240,17 @@ mod imp {
                             break String::new();
                         }
                         match ws.read() {
-                            Ok(Message::Text(t)) => {
+                            Ok(Message::Text(text)) => {
                                 last_rx = Instant::now();
-                                deliver(NetEvent::Frame(idx, t.to_string()))
+                                check = None;
+                                deliver(NetEvent::Frame(idx, text.to_string()))
                             }
                             Ok(Message::Close(_)) => break "chiuso dal relay".to_string(),
                             // pong, ping del relay, binari: il collegamento è vivo
-                            Ok(_) => last_rx = Instant::now(),
+                            Ok(_) => {
+                                last_rx = Instant::now();
+                                check = None;
+                            }
                             Err(tungstenite::Error::Io(e))
                                 if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) =>
                             {
@@ -219,15 +270,166 @@ mod imp {
                 }
                 Err(e) => deliver(NetEvent::Closed(idx, e)),
             }
-            // attesa prima di riprovare, interrotta se il collegamento viene chiuso
+            // attesa prima di riprovare, interrotta se il collegamento viene chiuso; una sveglia
+            // (app tornata in primo piano) fa riprovare subito e riparte dall'attesa breve
+            let mut woken = false;
             for _ in 0..wait * 10 {
                 std::thread::sleep(Duration::from_millis(100));
                 match rx.try_recv() {
-                    Ok(None) | Err(TryRecvError::Disconnected) => return,
-                    _ => {}
+                    Ok(Cmd::Close) | Err(TryRecvError::Disconnected) => return,
+                    Ok(Cmd::Check) => {
+                        woken = true;
+                        break;
+                    }
+                    // quello che arriva mentre il relay è giù si perde (il motore ripete)
+                    Ok(Cmd::Send(_)) | Err(TryRecvError::Empty) => {}
                 }
             }
-            wait = (wait * 2).min(60);
+            wait = if woken { 2 } else { (wait * 2).min(60) };
+        }
+    }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::net::TcpListener;
+        use std::sync::mpsc::RecvTimeoutError;
+
+        /// Relay finto: accetta e poi non legge più niente (rete tagliata senza avviso, come
+        /// su Android con l'app in sottofondo).
+        fn deaf_relay(srv: TcpListener) {
+            std::thread::spawn(move || {
+                let mut keep = Vec::new();
+                for s in srv.incoming().flatten() {
+                    if let Ok(ws) = tungstenite::accept(s) {
+                        keep.push(ws);
+                    }
+                }
+            });
+        }
+
+        fn start(url: String, t: Timing) -> (Sender<Cmd>, impl Fn(u64) -> NetEvent) {
+            let (ev_tx, ev_rx) = channel::<NetEvent>();
+            let (tx, rx) = channel::<Cmd>();
+            let ev_tx = std::sync::Mutex::new(ev_tx);
+            std::thread::spawn(move || {
+                run(0, url, rx, &t, &move |e| {
+                    let _ = ev_tx.lock().unwrap().send(e);
+                })
+            });
+            let next = move |secs| match ev_rx.recv_timeout(Duration::from_secs(secs)) {
+                Ok(e) => e,
+                Err(RecvTimeoutError::Timeout) => panic!("nessun evento in {secs} s: collegamento bloccato"),
+                Err(e) => panic!("{e}"),
+            };
+            (tx, next)
+        }
+
+        fn url_of(srv: &TcpListener) -> String {
+            format!("ws://127.0.0.1:{}/", srv.local_addr().unwrap().port())
+        }
+
+        fn reopens(next: &impl Fn(u64) -> NetEvent, secs: u64) {
+            loop {
+                match next(secs) {
+                    NetEvent::Open(0) => return,
+                    NetEvent::Closed(..) => {}
+                    e => panic!("{e:?}"),
+                }
+            }
+        }
+
+        /// Le scritture si bloccano (buffer pieni): il collegamento va dato per morto e
+        /// riaperto, non restare fermo finché l'app non viene chiusa.
+        #[test]
+        fn blocked_writes_drop_the_link_and_it_reconnects() {
+            let srv = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = url_of(&srv);
+            deaf_relay(srv);
+            let t = Timing {
+                ping: Duration::from_millis(500),
+                silence: Duration::from_secs(3),
+                write: Duration::from_secs(2),
+                check: CHECK_MAX,
+            };
+            let (tx, next) = start(url, t);
+            assert!(matches!(next(10), NetEvent::Open(0)));
+            let big = "x".repeat(200 * 1024);
+            for _ in 0..300 {
+                tx.send(Cmd::Send(big.clone())).unwrap();
+            }
+            assert!(matches!(next(30), NetEvent::Closed(0, _)));
+            reopens(&next, 30);
+            let _ = tx.send(Cmd::Close);
+        }
+
+        /// Dopo una sveglia un relay che non risponde al ping viene lasciato subito, senza
+        /// aspettare il minuto di silenzio.
+        #[test]
+        fn check_drops_a_silent_relay_quickly() {
+            let srv = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = url_of(&srv);
+            deaf_relay(srv);
+            let t = Timing {
+                ping: Duration::from_secs(3600),
+                silence: Duration::from_secs(3600),
+                write: WRITE_MAX,
+                check: Duration::from_secs(1),
+            };
+            let (tx, next) = start(url, t);
+            assert!(matches!(next(10), NetEvent::Open(0)));
+            tx.send(Cmd::Check).unwrap();
+            assert!(matches!(next(5), NetEvent::Closed(0, _)));
+            reopens(&next, 10);
+            let _ = tx.send(Cmd::Close);
+        }
+
+        /// Un relay che risponde resta aperto dopo la sveglia.
+        #[test]
+        fn check_keeps_a_live_relay() {
+            let srv = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = url_of(&srv);
+            std::thread::spawn(move || {
+                for s in srv.incoming().flatten() {
+                    std::thread::spawn(move || {
+                        if let Ok(mut ws) = tungstenite::accept(s) {
+                            while ws.read().is_ok() {} // risponde ai ping da solo
+                        }
+                    });
+                }
+            });
+            let t = Timing {
+                ping: Duration::from_secs(3600),
+                silence: Duration::from_secs(3600),
+                write: WRITE_MAX,
+                check: Duration::from_secs(1),
+            };
+            let (tx, next) = start(url, t);
+            assert!(matches!(next(10), NetEvent::Open(0)));
+            tx.send(Cmd::Check).unwrap();
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| next(3)));
+            assert!(r.is_err(), "nessun evento atteso, arrivato {:?}", r.ok());
+            let _ = tx.send(Cmd::Close);
+        }
+
+        /// In attesa di riprovare (relay irraggiungibile, attese cresciute): la sveglia fa
+        /// riprovare subito.
+        #[test]
+        fn check_retries_now_while_waiting() {
+            let srv = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = srv.local_addr().unwrap();
+            drop(srv);
+            let t = Timing { ping: PING_EVERY, silence: SILENCE_MAX, write: WRITE_MAX, check: CHECK_MAX };
+            let (tx, next) = start(format!("ws://{addr}/"), t);
+            // rifiutato due volte: ora aspetta 8 s
+            for _ in 0..2 {
+                assert!(matches!(next(10), NetEvent::Closed(0, _)));
+            }
+            let srv = TcpListener::bind(addr).unwrap();
+            deaf_relay(srv);
+            std::thread::sleep(Duration::from_millis(300));
+            tx.send(Cmd::Check).unwrap();
+            assert!(matches!(next(3), NetEvent::Open(0)));
+            let _ = tx.send(Cmd::Close);
         }
     }
 }
@@ -278,6 +480,9 @@ mod imp {
         pub fn send(&self, frame: &str) {
             ws_send(self.id, frame);
         }
+
+        /// Nel browser i collegamenti si verificano da soli (`web/net.js`).
+        pub fn check(&self) {}
 
         pub fn close(&self) {
             ws_close(self.id);

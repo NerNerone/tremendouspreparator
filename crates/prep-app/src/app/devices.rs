@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static NEXT_SESS_GEN: AtomicU64 = AtomicU64::new(1);
 const MAX_RELAY_QUEUE: usize = 512;
 const MAX_DIRECT_OTHER: usize = 8;
+/// Secondi senza giri della pompa oltre i quali si verificano i relay.
+const PUMP_GAP: i64 = 20;
 
 fn is_debug_loopback_ws(url: &str) -> bool {
     for prefix in ["ws://localhost", "ws://127.0.0.1", "ws://[::1]"] {
@@ -126,6 +128,7 @@ impl Ctrl {
             queue: Default::default(),
             timer,
             ticks: 0,
+            pumped: 0,
             dirty: false,
             received: 0,
             notice: String::new(),
@@ -141,6 +144,18 @@ impl Ctrl {
             Sess::Group => self.group = Some(sess),
         }
         self.refresh_sessions();
+    }
+
+    /// App tornata in primo piano: ogni relay verifica il collegamento (o riprova subito se
+    /// era in attesa) invece di aspettare il minuto di silenzio o la prossima prova.
+    pub(super) fn relays_wake(&mut self) {
+        for k in [Sess::Sync, Sess::Share, Sess::Group] {
+            if let Some(p) = self.sess(k) {
+                for l in &p.links {
+                    l.check();
+                }
+            }
+        }
     }
 
     pub(super) fn close_session(&mut self, k: Sess) {
@@ -463,6 +478,14 @@ impl Ctrl {
         let now = Self::now_secs();
         let Some(p) = self.sess_mut(k) else { return };
         p.ticks += 1;
+        // la pompa era ferma (app congelata in sottofondo, telefono addormentato): i
+        // collegamenti possono essere morti senza saperlo o in una lunga attesa
+        if p.pumped > 0 && now - p.pumped > PUMP_GAP {
+            for l in &p.links {
+                l.check();
+            }
+        }
+        p.pumped = now;
         if let Some(e) = p.engine.as_mut() {
             e.nearby = bt_on;
         }

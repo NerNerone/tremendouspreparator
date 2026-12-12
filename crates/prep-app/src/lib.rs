@@ -413,7 +413,15 @@ fn android_main(android_app: slint::android::AndroidApp) {
         .internal_data_path()
         .unwrap_or_else(|| std::path::PathBuf::from(format!("/data/data/{}/files", android_package())));
     install_fonts(&dir);
-    slint::android::init(android_app).expect("init backend Android");
+    // tornata in primo piano: i collegamenti ai relay si verificano subito (in sottofondo il
+    // sistema può aver tagliato la rete senza chiuderli)
+    slint::android::init_with_event_listener(android_app, |e| {
+        use slint::android::android_activity::{MainEvent, PollEvent};
+        if matches!(e, PollEvent::Main(MainEvent::Resume { .. })) {
+            crate::app::on_resumed();
+        }
+    })
+    .expect("init backend Android");
     if let Err(e) = run(dir) {
         eprintln!("errore: {e}");
     }

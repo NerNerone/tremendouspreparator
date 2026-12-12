@@ -649,6 +649,8 @@ struct P2p {
     queue: std::collections::VecDeque<String>,
     timer: Timer,
     ticks: u32,
+    /// ultimo giro della pompa (secondi): un salto vuol dire app ferma in sottofondo
+    pumped: i64,
     /// progressi ricevuti per l'esame attivo, da ricaricare
     dirty: bool,
     received: usize,
@@ -883,6 +885,12 @@ pub(crate) fn demo_photo(kind: &str, bytes: &[u8]) {
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub(crate) fn on_bt_event(kind: i32, text: String, data: Vec<u8>) {
     with_ctrl(|c| c.bt_event(kind, text, data));
+}
+
+/// L'app torna in primo piano (Android): i relay si verificano subito (vedi `Ctrl::relays_wake`).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn on_resumed() {
+    let _ = slint::invoke_from_event_loop(|| with_ctrl(|c| c.relays_wake()));
 }
 
 /// Evento di rete consegnato sul thread dell'interfaccia (vedi `net`).
