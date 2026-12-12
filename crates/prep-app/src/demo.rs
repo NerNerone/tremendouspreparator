@@ -201,6 +201,7 @@ pub fn maybe_run(ui: &AppWindow) {
                     st.invoke_group_invite();
                     let _ = std::fs::write(arg, st.get_group_link().as_str());
                 }
+                "gcircuit" => st.invoke_group_set_circuit(arg.parse().unwrap_or(-1)),
                 "fxdemo" => crate::app::demo_fx(arg.parse().unwrap_or(1)),
                 "pdftools" => st.invoke_open_pdf_tools(),
                 "creator" => st.invoke_open_creator(arg == "new"),
