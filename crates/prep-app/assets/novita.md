@@ -3,6 +3,10 @@
 Le novità più recenti in alto. Ogni punto compare una volta sola, alla prima apertura dopo
 l'aggiornamento che lo porta.
 
+## 12 dicembre 2026
+
+- Sincronizzazione tra i tuoi dispositivi più tenace: mentre sono collegati si scambiano di tanto in tanto un riepilogo dei progressi. Se uno si è perso un aggiornamento (rete instabile, app chiusa al momento sbagliato), se ne accorgono e lo recuperano da soli, senza toccare ↻. Il riepilogo è un'impronta breve: non contiene i progressi e non va agli altri membri dei gruppi. Se il recupero non riesce, riprovano sempre più di rado.
+
 ## 11 dicembre 2026
 
 - Simulazioni, peso delle unità per tipo di domanda: in «A mano» spegni «Stessi pesi per crocette e completamenti» e regoli a parte le due schede, per esempio più completamenti su un'unità che all'esame ne ha avuti tanti. Anche il pacchetto può indicare pesi diversi per i due tipi. «A caso» ora estrae i pesi separatamente per crocette e completamenti.

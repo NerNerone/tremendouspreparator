@@ -374,11 +374,19 @@ fn sync_own(a: &mut Dev, b: &mut Dev) {
 struct Net {
     devs: Vec<Dev>,
     stored: Vec<(i64, String, Wire)>,
+    /// rete disturbata: messaggi dal vivo persi, doppi e in ordine sparso (vedi `group_chaos`)
+    chaos: Option<NetChaos>,
+}
+
+struct NetChaos {
+    rng: fastrand::Rng,
+    loss: f64,
+    dup: f64,
 }
 
 impl Net {
     fn new(devs: Vec<Dev>) -> Net {
-        Net { devs, stored: vec![] }
+        Net { devs, stored: vec![], chaos: None }
     }
     fn idx(&self, dev: &str) -> usize {
         self.devs.iter().position(|d| d.dev == dev).unwrap()
@@ -395,20 +403,41 @@ impl Net {
         let code = self.dv(from).gs.active.clone();
         let mut q: Vec<(String, String, Out)> = outs.into_iter().map(|o| (from.to_string(), code.clone(), o)).collect();
         let mut guard = 0;
-        while let Some((src, code, o)) = q.pop() {
+        loop {
+            // con la rete disturbata i messaggi arrivano in ordine sparso
+            let next = match &mut self.chaos {
+                Some(c) if !q.is_empty() => Some(q.remove(c.rng.usize(0..q.len()))),
+                _ => q.pop(),
+            };
+            let Some((src, code, o)) = next else { break };
             guard += 1;
             assert!(guard < 10_000, "messaggi in ciclo");
             if o.stored {
                 self.stored.push((now, code.clone(), o.wire.clone()));
             }
             for i in 0..self.devs.len() {
-                let d = &mut self.devs[i];
-                if d.dev == src || !d.online || d.gs.active != code {
+                if self.devs[i].dev == src || !self.devs[i].online || self.devs[i].gs.active != code {
                     continue;
                 }
-                let replies = d.recv(&src, &o.wire, now);
-                let me = d.dev.clone();
-                q.extend(replies.into_iter().map(|r| (me.clone(), code.clone(), r)));
+                let copies = match &mut self.chaos {
+                    Some(c) => {
+                        let (x, y) = (c.rng.f64(), c.rng.f64());
+                        if x < c.loss {
+                            0
+                        } else if y < c.dup {
+                            2
+                        } else {
+                            1
+                        }
+                    }
+                    None => 1,
+                };
+                for _ in 0..copies {
+                    let d = &mut self.devs[i];
+                    let replies = d.recv(&src, &o.wire, now);
+                    let me = d.dev.clone();
+                    q.extend(replies.into_iter().map(|r| (me.clone(), code.clone(), r)));
+                }
             }
         }
         let again: Vec<String> = self.devs.iter().filter(|d| d.reconnect && d.online).map(|d| d.dev.clone()).collect();
@@ -1590,4 +1619,146 @@ fn member_passes_new_key_to_one_left_behind_but_not_to_removed() {
         c.gs.active().is_none_or(|g| g.epoch < e && g.key != net.dv("db").g().key),
         "C tolto resta senza chiave nuova"
     );
+}
+
+/// Prova sotto disturbi con un seme: l'amministratore (telefono e PC) toglie, riaccetta e
+/// ripara mentre i membri vanno e vengono, con messaggi persi, doppi e in ordine sparso. Dopo
+/// la calma: chi è membro ha la chiave dell'amministratore, chi è tolto o aspetta di essere
+/// accettato non ha quella attuale, l'epoca non sale senza motivo.
+fn group_chaos(seed: u64) {
+    let (mut net, _code) = closed_group();
+    let link = net.dv("da").invite();
+    let mut d = Dev::new("ud", "dd", "Dario");
+    d.online = false;
+    net.devs.push(d);
+    net.d("dd").join(&link, T0 + 40);
+    net.connect("dd", T0 + 40);
+    let outs = net.d("da").accept("ud", T0 + 45);
+    net.send("da", outs, T0 + 45);
+    // D ha una versione vecchia: con una chiave in mano non la richiede più da solo
+    net.d("dd").old = true;
+    let mut pc = Dev::new("ua", "pc", "Anna");
+    sync_own(&mut net.devs[0], &mut pc);
+    net.devs.push(pc);
+    net.tick_all(T0 + 60);
+    net.chaos = Some(NetChaos { rng: fastrand::Rng::with_seed(seed), loss: 0.25, dup: 0.1 });
+    let rng = |net: &mut Net| net.chaos.as_mut().unwrap().rng.clone();
+    let members = ["db", "dc", "dd"];
+    let uid = |d: &str| format!("u{}", &d[1..]);
+    let mut t = T0 + 100;
+    let mut changes = 0u32;
+    for _ in 0..40 {
+        let mut r = rng(&mut net);
+        // pause fino a due ore: in tutto più di 48 ore, quindi i relay perdono gli avvisi più
+        // vecchi e conta come si recupera dal vivo
+        t += r.i64(5..=7200);
+        let act = r.u8(0..12);
+        let m = members[r.usize(0..members.len())];
+        let admin = if r.bool() { "da" } else { "pc" };
+        net.chaos.as_mut().unwrap().rng = r;
+        match act {
+            0..=2 => {
+                if net.dv(m).online {
+                    net.d(m).online = false;
+                } else {
+                    net.connect(m, t);
+                }
+            }
+            3 => {
+                if net.dv("pc").online {
+                    net.d("pc").online = false;
+                } else {
+                    net.connect("pc", t);
+                }
+            }
+            4 if net.dv(admin).online => {
+                let u = uid(m);
+                if !net.dv(admin).g().excluded(&u) {
+                    let outs = net.d(admin).kick(&u, t);
+                    net.send(admin, outs, t);
+                    changes += 1;
+                }
+            }
+            5 if net.dv(admin).online => {
+                let req = net.dv(admin).g().requests.first().map(|r| r.uid.clone());
+                if let Some(u) = req {
+                    let outs = net.d(admin).accept(&u, t);
+                    net.send(admin, outs, t);
+                }
+            }
+            6 => {
+                // chi è uscito dal gruppo rientra con l'invito
+                if net.dv(m).gs.active().is_none() {
+                    net.d(m).join(&link, t);
+                    net.connect(m, t);
+                }
+            }
+            7 if net.dv(admin).online => {
+                let outs = net.d(admin).repair(t);
+                net.send(admin, outs, t);
+                changes += 1;
+            }
+            8 if net.dv("da").online && net.dv("pc").online => {
+                let (i, j) = (net.idx("da"), net.idx("pc"));
+                let (a, b) = if i < j {
+                    let (x, y) = net.devs.split_at_mut(j);
+                    (&mut x[i], &mut y[0])
+                } else {
+                    let (x, y) = net.devs.split_at_mut(i);
+                    (&mut y[0], &mut x[j])
+                };
+                sync_own(a, b);
+            }
+            _ => {}
+        }
+        net.tick_all(t);
+    }
+    // calma: rete pulita, tutti collegati, i due dispositivi dell'amministratore si allineano
+    net.chaos = None;
+    for d in ["da", "pc", "db", "dc", "dd"] {
+        if !net.dv(d).online {
+            net.connect(d, t);
+        }
+    }
+    for k in 0..30 {
+        t += 30;
+        if k % 10 == 0 {
+            let (i, j) = (net.idx("da"), net.idx("pc"));
+            let (x, y) = net.devs.split_at_mut(j.max(i));
+            sync_own(&mut x[i.min(j)], &mut y[0]);
+        }
+        net.tick_all(t);
+    }
+    let g = net.dv("da").g().clone();
+    assert_eq!(net.dv("pc").g().key, g.key, "seme {seed}: i due dispositivi dell'amministratore hanno chiavi diverse");
+    for m in members {
+        let u = uid(m);
+        let Some(mg) = net.dv(m).gs.active() else { continue };
+        // membro = la chiave personale di questo dispositivo è tra quelle accettate (chi rientra
+        // con l'invito ha una chiave nuova: va accettato di nuovo, anche se l'utente è riammesso)
+        let pk = crate::gate::public_of(&mg.my_sk).unwrap_or_default();
+        let accepted = g.member_pks.get(&pk).is_some_and(|x| *x == u) && !g.excluded(&u);
+        if accepted {
+            assert!(
+                mg.key == g.key && mg.epoch == g.epoch,
+                "seme {seed}: {m} è membro ma non ha la chiave dell'amministratore (epoca {} contro {})",
+                mg.epoch,
+                g.epoch
+            );
+        } else {
+            assert!(mg.key != g.key, "seme {seed}: {m} non è membro ma ha la chiave attuale");
+        }
+    }
+    assert!(g.epoch <= 2 + 2 * changes + 4, "seme {seed}: epoca {} con {changes} cambi", g.epoch);
+}
+
+#[test]
+fn group_sync_survives_chaos() {
+    for seed in [1, 2, 3, 180] {
+        group_chaos(seed);
+    }
+    let extra: u64 = std::env::var("PREP_CHAOS_RUNS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    for seed in 100..100 + extra {
+        group_chaos(seed);
+    }
 }

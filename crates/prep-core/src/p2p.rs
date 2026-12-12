@@ -40,6 +40,13 @@ pub const CHUNK: usize = 32 * 1024;
 /// Pezzi di pacchetto chiesti alla volta.
 const WINDOW: u32 = 8;
 const HELLO_EVERY: i64 = 20;
+/// Riepilogo diverso da quello di un altro proprio dispositivo: primo nuovo invio dell'elenco
+/// dopo questo tempo, poi a intervalli doppi fino a [`DIGEST_RETRY_MAX`] finché le differenze
+/// restano le stesse (un file che non può passare non fa ripetere l'elenco ogni 20 s).
+const DIGEST_RETRY_MIN: i64 = 40;
+const DIGEST_RETRY_MAX: i64 = 1800;
+/// Coppie (dispositivo, esame) ricordate per i nuovi invii.
+const MAX_DIGEST_RETRY: usize = 256;
 const PEER_TTL: i64 = 75;
 const MAX_FILE: usize = 4 << 20;
 const MAX_PACK: u64 = 300 << 20;
@@ -411,6 +418,11 @@ pub enum Msg {
         /// dei progressi, senza trattarla come un nuovo arrivo (il collegamento resta com'è)
         #[serde(default, skip_serializing_if = "is_false")]
         again: bool,
+        /// riepilogo dei progressi (solo tra i propri dispositivi): per esame un'impronta dei
+        /// percorsi dei file posseduti. Se è diversa dalla propria si rimanda l'elenco: così un
+        /// annuncio o un file perso si recupera anche restando collegati
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        digest: BTreeMap<String, String>,
     },
     /// file di progressi posseduti per un esame: (percorso, sha256)
     Inv {
@@ -558,6 +570,11 @@ pub trait Host {
     fn offers(&self) -> Vec<ExamOffer>;
     /// file di progressi (percorso, sha256) di un esame; `None` se non è installato
     fn progress_files(&self, exam: &str) -> Option<Vec<(String, String)>>;
+    /// solo i percorsi dei file di progressi (per il riepilogo, a ogni presentazione: senza
+    /// leggere i file); di base da [`Host::progress_files`]
+    fn progress_paths(&self, exam: &str) -> Option<Vec<String>> {
+        self.progress_files(exam).map(|v| v.into_iter().map(|(p, _)| p).collect())
+    }
     fn read_file(&self, exam: &str, path: &str) -> Option<Vec<u8>>;
     /// salva un file di progressi ricevuto; `false` se rifiutato
     fn write_file(&mut self, exam: &str, path: &str, bytes: &[u8]) -> bool;
@@ -716,6 +733,32 @@ pub struct Engine {
     /// messaggi scartati per tempo o replay (dispositivo, motivo): l'app li conta nella
     /// diagnostica dei gruppi e svuota l'elenco (al più 64)
     pub dropped: Vec<(String, &'static str)>,
+    /// riepiloghi diversi: (dispositivo, esame) → (le due impronte, prossimo invio, attesa)
+    digest_retry: BTreeMap<(String, String), DigestRetry>,
+}
+
+/// Nuovi invii dell'elenco a un dispositivo con un riepilogo diverso (vedi [`Msg::Hello`]).
+#[derive(Debug, Clone, Default)]
+struct DigestRetry {
+    pair: (String, String),
+    next: i64,
+    wait: i64,
+}
+
+/// Impronta dei percorsi dei file che si possono passare (ordinati): uguale su due dispositivi
+/// che hanno gli stessi file. Solo i percorsi: i file non si sovrascrivono mai, quindi conta
+/// solo quali ci sono.
+pub fn progress_digest(paths: &[String]) -> String {
+    let mut v: Vec<&str> = paths.iter().map(String::as_str).filter(|p| shareable_path(p)).collect();
+    v.sort_unstable();
+    v.dedup();
+    let mut h = Sha256::new();
+    h.update((v.len() as u64).to_be_bytes());
+    for p in v {
+        h.update(p.as_bytes());
+        h.update([0]);
+    }
+    hex(&h.finalize())[..16].to_string()
 }
 
 impl Engine {
@@ -741,6 +784,7 @@ impl Engine {
             nearby: false,
             profile_ts: BTreeMap::new(),
             dropped: vec![],
+            digest_retry: BTreeMap::new(),
         }
     }
 
@@ -789,7 +833,59 @@ impl Engine {
         let exams = host.offers().into_iter().filter(|e| self.allowed(&e.id)).collect();
         let profile = if self.profile && profile { host.profile() } else { None };
         let (name, platform) = (self.name.clone(), self.platform.clone());
-        Out::new(to, Msg::Hello { name, platform, exams, reply, profile, again: false })
+        let digest = self.digests(host);
+        Out::new(to, Msg::Hello { name, platform, exams, reply, profile, again: false, digest })
+    }
+
+    /// Riepilogo dei progressi per esame (vuoto se non si scambiano progressi: nella stanza del
+    /// gruppo non si dice niente dei propri file).
+    fn digests(&self, host: &dyn Host) -> BTreeMap<String, String> {
+        if !self.progress {
+            return BTreeMap::new();
+        }
+        host.offers()
+            .into_iter()
+            .filter(|e| self.allowed(&e.id))
+            .filter_map(|e| host.progress_paths(&e.id).map(|p| (e.id, progress_digest(&p))))
+            .collect()
+    }
+
+    /// Riepilogo di un altro proprio dispositivo: per ogni esame in comune con un'impronta
+    /// diversa gli si rimanda l'elenco (chiederà i file che non ha; a parti invertite fa lo
+    /// stesso lui). Con le stesse differenze di prima si aspetta sempre di più.
+    fn digest_in(&mut self, host: &dyn Host, from: &str, theirs: &BTreeMap<String, String>, now: i64) -> Vec<Out> {
+        let mut out = Vec::new();
+        if !self.progress || theirs.is_empty() {
+            return out;
+        }
+        let mine = self.digests(host);
+        for (exam, d) in theirs.iter().take(64) {
+            let Some(m) = mine.get(exam) else { continue };
+            let key = (from.to_string(), exam.clone());
+            if m == d {
+                self.digest_retry.remove(&key);
+                continue;
+            }
+            if !self.digest_retry.contains_key(&key) && self.digest_retry.len() >= MAX_DIGEST_RETRY {
+                if let Some(old) = self.digest_retry.iter().min_by_key(|(_, r)| r.next).map(|(k, _)| k.clone()) {
+                    self.digest_retry.remove(&old);
+                }
+            }
+            let pair = (m.clone(), d.clone());
+            let r = self.digest_retry.entry(key).or_default();
+            if r.pair != pair {
+                // differenze nuove: si rimanda subito l'elenco
+                *r = DigestRetry { pair, next: now, wait: DIGEST_RETRY_MIN };
+            }
+            if now >= r.next {
+                r.next = now + r.wait;
+                r.wait = (r.wait * 2).min(DIGEST_RETRY_MAX);
+                if let Some(files) = host.progress_files(exam) {
+                    out.push(Out::new(Some(from), Msg::Inv { exam: exam.clone(), files }));
+                }
+            }
+        }
+        out
     }
 
     /// Ripresentazione dopo un cambio degli esami (vedi `Msg::Hello::again`).
@@ -1080,7 +1176,7 @@ impl Engine {
             p.last_seen = now;
         }
         match env.msg {
-            Msg::Hello { name, platform, exams, reply, profile, again } => {
+            Msg::Hello { name, platform, exams, reply, profile, again, digest } => {
                 let known = self.peers.contains_key(&from);
                 if !known && self.peers.len() >= MAX_TRACKED_PEERS {
                     self.peers.retain(|_, p| now - p.last_seen < PEER_TTL);
@@ -1106,6 +1202,12 @@ impl Engine {
                         out.push(self.hello(host, Some(&from), true));
                     }
                     out.extend(self.inventories(host, Some(&from), Some(&exams)));
+                    // elenco appena mandato: il riepilogo si confronta dalla prossima volta
+                    for exam in digest.keys() {
+                        self.digest_retry.remove(&(from.clone(), exam.clone()));
+                    }
+                } else {
+                    out.extend(self.digest_in(host, &from, &digest, now));
                 }
             }
             Msg::Inv { .. } | Msg::Get { .. } | Msg::File { .. } if !self.progress => {}
@@ -1508,6 +1610,7 @@ mod tests {
             reply: false,
             profile: None,
             again: false,
+            digest: BTreeMap::new(),
         };
         let env =
             |msg: Msg, seq: u64, ts: i64| Envelope { v: 1, from: "A".into(), to: None, ts, seq, stored: false, msg };
@@ -1993,3 +2096,7 @@ mod tests {
         assert!(dst.events.is_empty(), "una copia ri-firmata dal relay non deve essere rieseguita");
     }
 }
+
+#[cfg(test)]
+#[path = "sync_chaos.rs"]
+mod sync_chaos;

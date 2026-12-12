@@ -754,6 +754,19 @@ impl p2p::Host for Ctrl {
         Some(v)
     }
 
+    /// Solo i percorsi (riepilogo a ogni presentazione): senza leggere i file.
+    fn progress_paths(&self, exam: &str) -> Option<Vec<String>> {
+        self.exams.get(exam)?;
+        let mirror = self.exam_store(exam).root.join("mirror");
+        Some(
+            vfs::walk_files(&mirror.join("progress"))
+                .into_iter()
+                .filter_map(|f| f.strip_prefix(&mirror).ok().map(|r| r.to_string_lossy().replace('\\', "/")))
+                .filter(|rel| p2p::shareable_path(rel))
+                .collect(),
+        )
+    }
+
     fn read_file(&self, exam: &str, path: &str) -> Option<Vec<u8>> {
         self.exams.get(exam)?;
         vfs::read(&self.exam_store(exam).mirror_path(path)?).ok()
