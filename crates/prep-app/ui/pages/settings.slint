@@ -229,6 +229,7 @@ export component SettingsPage inherits Page {
                 }
                 GItem {
                     first: false;
+                    last: false;
                     ItemTitle {
                         text: "Colore dell'app";
                     }
@@ -254,6 +255,20 @@ export component SettingsPage inherits Page {
                     }
                     ItemText {
                         text: AppState.theme-swatches.length > 0 && AppState.theme-swatches[0].auto ? "Il primo («A») segue l'accento di sistema (Material You); il blu è il predefinito." : "Il blu è il predefinito.";
+                        font-size: 12px;
+                    }
+                }
+                GItem {
+                    first: false;
+                    SwitchLine {
+                        text: "Animazioni ridotte";
+                        checked: AppState.reduce-motion;
+                        toggled(v) => {
+                            AppState.reduce-motion-set(v);
+                        }
+                    }
+                    ItemText {
+                        text: "Solo dissolvenze brevi; in gara le monoposto avanzano senza carrellate e gli effetti restano fermi. Di base segue «Rimuovi animazioni» di Android.";
                         font-size: 12px;
                     }
                 }

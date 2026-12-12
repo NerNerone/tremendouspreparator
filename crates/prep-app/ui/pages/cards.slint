@@ -1,4 +1,4 @@
-import { M3, Icons, Type, Shape } from "../theme.slint";
+import { M3, Icons, Type, Shape, Motion } from "../theme.slint";
 import { AppState, CarVM, CrewVM, FocusAppVM, RankVM, GroupVM, GoalVM, SubjectVM, UnitVM, TopicVM, OptionVM, NavRowVM, ResultItemVM, FlagVM, QzOptVM, BlockVM, TocVM, FeedbackVM } from "../state.slint";
 import { Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, RingProgress, WavyProgress, MorphLoader, Card, Section, Hint, SectionTitle, TopBar, ListRow, OptionTile, Pill, RefBox, StarRating, Scroller, FigureBox } from "../components.slint";
 
@@ -118,7 +118,7 @@ export component CardsPage inherits Page {
             spacing: 14px;
             property <float> flip: AppState.c-flipped ? 1 : 0;
             animate flip {
-                duration: 420ms;
+                duration: Motion.reduce ? 0ms : 380ms;
                 easing: ease-in-out;
             }
             property <bool> show-back: self.flip > 0.5;
@@ -145,7 +145,9 @@ export component CardsPage inherits Page {
                     background: cv.show-back ? M3.surface-container : M3.primary-container;
                     border-width: cv.show-back ? 2px : 0px;
                     border-color: M3.primary;
-                    transform-scale-x: max(0.02, abs(1 - 2 * cv.flip)) * 100%;
+                    // si gira sollevandosi un poco a metà, come una carta presa in mano
+                    transform-scale-x: max(0.02, abs(1 - 2 * cv.flip)) * (1 + 0.06 * sin(cv.flip * 180deg));
+                    transform-scale-y: 1 + 0.06 * sin(cv.flip * 180deg);
                     clip: true;
                     TouchArea {
                         clicked => {

@@ -3,7 +3,7 @@
 // d'occhio con i traguardi; il foglio di un giorno (sposta ⇄, togli, + Aggiungi) e il foglio
 // «Il tuo tempo». Le modifiche le fa anche l'AI che cura il repository (vale la versione più
 // recente del piano).
-import { M3, Icons, Type } from "../theme.slint";
+import { M3, Icons, Type, Motion } from "../theme.slint";
 import { AppState, PlChipVM, PlDayVM, PlCellVM, PlItemVM } from "../state.slint";
 import { Icon, IconButton, M3Button, M3Switch, SubjectIcon } from "../components.slint";
 
@@ -413,11 +413,25 @@ export component PlMonth inherits VerticalLayout {
 export component PlDaySheet inherits Rectangle {
     callback add();
     property <int> moving: -1;
-    property <float> k: AppState.pl-day-open ? 1 : 0;
-    animate k {
-        duration: 320ms;
-        easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
-    }
+    // foglio: 400 ms entrando (decelerata), 200 ms uscendo (accelerata)
+    property <float> k: 0;
+    states [
+        k-open when AppState.pl-day-open: {
+            k: 1;
+            in {
+                animate k {
+                    duration: Motion.reduce ? 150ms : 400ms;
+                    easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+                }
+            }
+            out {
+                animate k {
+                    duration: Motion.reduce ? 100ms : 200ms;
+                    easing: cubic-bezier(0.3, 0.0, 0.8, 0.15);
+                }
+            }
+        }
+    ]
     if root.k > 0.01: Rectangle {
         background: M3.scrim.with-alpha(0.5 * root.k);
         TouchArea {
@@ -630,11 +644,25 @@ export component PlDaySheet inherits Rectangle {
 
 // «Il tuo tempo»: minuti per giorno della settimana, ripianificazione, giorni di simulazione
 export component PlTimeSheet inherits Rectangle {
-    property <float> k: AppState.pl-time-open ? 1 : 0;
-    animate k {
-        duration: 320ms;
-        easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
-    }
+    // foglio: 400 ms entrando (decelerata), 200 ms uscendo (accelerata)
+    property <float> k: 0;
+    states [
+        k-open when AppState.pl-time-open: {
+            k: 1;
+            in {
+                animate k {
+                    duration: Motion.reduce ? 150ms : 400ms;
+                    easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+                }
+            }
+            out {
+                animate k {
+                    duration: Motion.reduce ? 100ms : 200ms;
+                    easing: cubic-bezier(0.3, 0.0, 0.8, 0.15);
+                }
+            }
+        }
+    ]
     if root.k > 0.01: Rectangle {
         background: M3.scrim.with-alpha(0.5 * root.k);
         TouchArea {

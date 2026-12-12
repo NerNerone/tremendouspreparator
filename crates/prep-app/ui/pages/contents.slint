@@ -1,6 +1,6 @@
 // Traguardo: «Gestisci contenuti». I file dell'esame uno per uno, con filtri e scelta multipla:
 // aggiungere, togliere, esportare; sotto, gli strumenti per crearne di nuovi.
-import { M3, Icons, Type } from "../theme.slint";
+import { M3, Icons, Type, Motion } from "../theme.slint";
 import { AppState, ContentFileVM, ToolItemVM } from "../state.slint";
 import { Page, Icon, IconButton, M3Button, Scroller, VIcon, LlmCopy, CheckBox, GroupLabel, GRow } from "../components.slint";
 
@@ -616,11 +616,25 @@ export component ContentsPage inherits Page {
     }
 
     // foglio degli strumenti: aggiungi (1), azioni su uno (2), in quale pacchetto (3)
-    property <float> sheet: AppState.ct-sheet != 0 ? 1 : 0;
-    animate sheet {
-        duration: 280ms;
-        easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
-    }
+    // foglio: 400 ms entrando (decelerata), 200 ms uscendo (accelerata)
+    property <float> sheet: 0;
+    states [
+        sheet-open when AppState.ct-sheet != 0: {
+            sheet: 1;
+            in {
+                animate sheet {
+                    duration: Motion.reduce ? 150ms : 400ms;
+                    easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+                }
+            }
+            out {
+                animate sheet {
+                    duration: Motion.reduce ? 100ms : 200ms;
+                    easing: cubic-bezier(0.3, 0.0, 0.8, 0.15);
+                }
+            }
+        }
+    ]
     if root.sheet > 0.01: Rectangle {
         background: M3.scrim.with-alpha(0.5 * root.sheet);
         TouchArea {

@@ -1,7 +1,7 @@
 // «Come vuoi studiarlo?»: il foglio che si apre dal ▶ di un obiettivo (Home, Obiettivi,
 // Modifica il piano) e propone la sezione del libro, i quiz o le flashcard. Sta sopra tutte le
 // pagine (anche sopra la plancia della concentrazione).
-import { M3, Icons, Type } from "theme.slint";
+import { M3, Icons, Type, Motion } from "theme.slint";
 import { AppState, GpBookVM } from "state.slint";
 import { Icon, SubjectIcon } from "components.slint";
 
@@ -110,11 +110,25 @@ component GpOption inherits Rectangle {
 
 export component StudyChoiceSheet inherits Rectangle {
     // ▶: «Come vuoi studiarlo?» — sezioni dei libri, quiz, flashcard
-    property <float> gp: AppState.gp-open ? 1 : 0;
-    animate gp {
-        duration: 320ms;
-        easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
-    }
+    // foglio: 400 ms entrando (decelerata), 200 ms uscendo (accelerata)
+    property <float> gp: 0;
+    states [
+        gp-open when AppState.gp-open: {
+            gp: 1;
+            in {
+                animate gp {
+                    duration: Motion.reduce ? 150ms : 400ms;
+                    easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+                }
+            }
+            out {
+                animate gp {
+                    duration: Motion.reduce ? 100ms : 200ms;
+                    easing: cubic-bezier(0.3, 0.0, 0.8, 0.15);
+                }
+            }
+        }
+    ]
     if root.gp > 0.01: Rectangle {
         background: M3.scrim.with-alpha(0.5 * root.gp);
         TouchArea {

@@ -441,6 +441,30 @@ pub fn wasm_start() {
     });
 }
 
+/// «Rimuovi animazioni» delle opzioni di Android (durata delle animazioni a zero).
+#[cfg(target_os = "android")]
+pub(crate) fn system_reduce_motion() -> bool {
+    with_android_jni(|env, activity| {
+        let cr = env.call_method(activity, "getContentResolver", "()Landroid/content/ContentResolver;", &[])?.l()?;
+        let name = env.new_string("animator_duration_scale")?;
+        let v = env
+            .call_static_method(
+                "android/provider/Settings$Global",
+                "getFloat",
+                "(Landroid/content/ContentResolver;Ljava/lang/String;F)F",
+                &[(&cr).into(), (&name).into(), 1.0f32.into()],
+            )?
+            .f()?;
+        Ok(v == 0.0)
+    })
+    .unwrap_or(false)
+}
+
+#[cfg(not(target_os = "android"))]
+pub(crate) fn system_reduce_motion() -> bool {
+    false
+}
+
 /// Passa l'APK all'installatore di sistema (classe Java `Updater`).
 #[cfg(target_os = "android")]
 pub(crate) fn install_apk(path: &std::path::Path) -> Result<(), String> {

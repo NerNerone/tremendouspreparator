@@ -42,6 +42,7 @@ pub const SETTINGS_KEYS: &[&str] = &[
     "car_color",
     "theme_color",
     "theme_mode",
+    "reduce_motion",
     "photo",
     "photo_at",
     "focus_allowed",

@@ -5,7 +5,7 @@ import "../fonts/Roboto-SemiBold.ttf";
 import "../fonts/Roboto-Bold.ttf";
 import "../fonts/DejaVuSans.ttf";
 import "../fonts/DejaVuSans-Bold.ttf";
-import { M3, Icons, Type } from "theme.slint";
+import { M3, Icons, Type, Motion } from "theme.slint";
 import { Palette } from "std-widgets.slint";
 import { AppState } from "state.slint";
 import { NavItem, M3Button, Scroller, FabMenu, SessionBar, WavyProgress, Icon, OutlinedField } from "components.slint";
@@ -19,7 +19,7 @@ import { InviteSheet } from "invitesheet.slint";
 import { GroupDiagSheet } from "groupdiag.slint";
 import { HomePage, StudyPage, UnitPage, QuizPage, ResultsPage, CardsPage, DecksPage, QuizHubPage, SettingsPage, ReaderPage, FeedbackPage, GoalsPage, ToolPage, GroupPage, ContentsPage, PdfToolsPage, CreatorPage, SimLogPage, TuPage, BesideMaterial, FocusSheet } from "pages.slint";
 
-export { AppState, M3, FocusPill }
+export { AppState, M3, FocusPill, Motion }
 
 export component AppWindow inherits Window {
     title: "Tremendous Preparator";
@@ -199,32 +199,91 @@ export component AppWindow inherits Window {
                     height: 48px;
                     background: M3.primary-container;
                 }
+                // pagina chiusa all'indietro: scivola via sopra quella sotto, poi sparisce
+                Timer {
+                    interval: 220ms;
+                    running: AppState.leaving-page >= 0;
+                    triggered => {
+                        AppState.leaving-page = -1;
+                    }
+                }
+                // la cascata delle card solo alla prima apertura dell'app
+                Timer {
+                    interval: 1500ms;
+                    running: Motion.cascade;
+                    triggered => {
+                        Motion.cascade = false;
+                    }
+                }
                 if AppState.page == 0: HomePage { }
                 if AppState.page == 1: StudyPage { }
-                if AppState.page == 2: UnitPage { }
-                if AppState.page == 3: QuizPage { }
-                if AppState.page == 4: ResultsPage { }
-                if AppState.page == 5: CardsPage { }
-                if AppState.page == 6: QuizHubPage { }
-                if AppState.page == 7: SettingsPage { }
-                if AppState.page == 8: DecksPage { }
+                if AppState.page == 2 || AppState.leaving-page == 2: UnitPage {
+                    exiting: AppState.leaving-page == 2;
+                    z: AppState.leaving-page == 2 ? 1 : 0;
+                }
+                if AppState.page == 3 || AppState.leaving-page == 3: QuizPage {
+                    exiting: AppState.leaving-page == 3;
+                    z: AppState.leaving-page == 3 ? 1 : 0;
+                }
+                if AppState.page == 4 || AppState.leaving-page == 4: ResultsPage {
+                    exiting: AppState.leaving-page == 4;
+                    z: AppState.leaving-page == 4 ? 1 : 0;
+                }
+                if AppState.page == 5 || AppState.leaving-page == 5: CardsPage {
+                    exiting: AppState.leaving-page == 5;
+                    z: AppState.leaving-page == 5 ? 1 : 0;
+                }
+                if AppState.page == 6 || AppState.leaving-page == 6: QuizHubPage {
+                    exiting: AppState.leaving-page == 6;
+                    z: AppState.leaving-page == 6 ? 1 : 0;
+                }
+                if AppState.page == 7 || AppState.leaving-page == 7: SettingsPage {
+                    exiting: AppState.leaving-page == 7;
+                    z: AppState.leaving-page == 7 ? 1 : 0;
+                }
+                if AppState.page == 8 || AppState.leaving-page == 8: DecksPage {
+                    exiting: AppState.leaving-page == 8;
+                    z: AppState.leaving-page == 8 ? 1 : 0;
+                }
                 // lettore e strumenti hanno i comandi in fondo: sopra c'è la plancia della
                 // concentrazione (o la sessione in pausa), che li coprirebbe
-                if AppState.page == 9: ReaderPage {
+                if AppState.page == 9 || AppState.leaving-page == 9: ReaderPage {
+                    exiting: AppState.leaving-page == 9;
+                    z: AppState.leaving-page == 9 ? 1 : 0;
                     y: 0px;
                     height: parent.height - root.bottom-inset;
                 }
-                if AppState.page == 10: FeedbackPage { }
-                if AppState.page == 11: GoalsPage { }
-                if AppState.page == 12: ToolPage {
+                if AppState.page == 10 || AppState.leaving-page == 10: FeedbackPage {
+                    exiting: AppState.leaving-page == 10;
+                    z: AppState.leaving-page == 10 ? 1 : 0;
+                }
+                if AppState.page == 11 || AppState.leaving-page == 11: GoalsPage {
+                    exiting: AppState.leaving-page == 11;
+                    z: AppState.leaving-page == 11 ? 1 : 0;
+                }
+                if AppState.page == 12 || AppState.leaving-page == 12: ToolPage {
+                    exiting: AppState.leaving-page == 12;
+                    z: AppState.leaving-page == 12 ? 1 : 0;
                     y: 0px;
                     height: parent.height - root.bottom-inset;
                 }
                 if AppState.page == 13: GroupPage { }
-                if AppState.page == 14: ContentsPage { }
-                if AppState.page == 15: PdfToolsPage { }
-                if AppState.page == 16: CreatorPage { }
-                if AppState.page == 17: SimLogPage { }
+                if AppState.page == 14 || AppState.leaving-page == 14: ContentsPage {
+                    exiting: AppState.leaving-page == 14;
+                    z: AppState.leaving-page == 14 ? 1 : 0;
+                }
+                if AppState.page == 15 || AppState.leaving-page == 15: PdfToolsPage {
+                    exiting: AppState.leaving-page == 15;
+                    z: AppState.leaving-page == 15 ? 1 : 0;
+                }
+                if AppState.page == 16 || AppState.leaving-page == 16: CreatorPage {
+                    exiting: AppState.leaving-page == 16;
+                    z: AppState.leaving-page == 16 ? 1 : 0;
+                }
+                if AppState.page == 17 || AppState.leaving-page == 17: SimLogPage {
+                    exiting: AppState.leaving-page == 17;
+                    z: AppState.leaving-page == 17 ? 1 : 0;
+                }
                 if AppState.page == 18: TuPage { }
                 if root.show-fab && AppState.fab-open: Rectangle {
                     background: #000000.with-alpha(0.32);
@@ -441,20 +500,38 @@ export component AppWindow inherits Window {
         }
     }
 
-    // snackbar
-    if AppState.toast != "": Rectangle {
-        property <float> enter: 0;
-        init => {
-            enter = 1;
+    // snackbar: entra in 300 ms ed esce in 150 ms scendendo un poco (resta sempre, nascosto)
+    property <string> toast-now: AppState.toast;
+    property <string> toast-last;
+    changed toast-now => {
+        if (root.toast-now != "") {
+            root.toast-last = root.toast-now;
         }
-        animate enter {
-            duration: 350ms;
-            easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
-        }
-        opacity: self.enter;
+    }
+    Rectangle {
+        property <float> k: 0;
+        states [
+            shown when AppState.toast != "": {
+                k: 1;
+                in {
+                    animate k {
+                        duration: Motion.reduce ? 150ms : 300ms;
+                        easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+                    }
+                }
+                out {
+                    animate k {
+                        duration: 150ms;
+                        easing: cubic-bezier(0.3, 0.0, 0.8, 0.15);
+                    }
+                }
+            }
+        ]
+        visible: self.k > 0.01;
+        opacity: self.k;
         x: root.main-x + 16px;
         width: root.main-w - 32px;
-        y: root.height - max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height) - (root.show-nav && !root.wide ? 80px : 72px) - self.height - 8px + (1 - self.enter) * 40px;
+        y: root.height - max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height) - (root.show-nav && !root.wide ? 80px : 72px) - self.height - 8px + (Motion.reduce ? 0px : (1 - self.k) * 24px);
         height: max(48px, tt.preferred-height + 24px);
         border-radius: 8px;
         background: M3.inverse-surface;
@@ -463,13 +540,14 @@ export component AppWindow inherits Window {
         tt := Text {
             x: 16px;
             width: parent.width - 32px;
-            text: AppState.toast;
+            text: AppState.toast != "" ? AppState.toast : root.toast-last;
             color: M3.inverse-on-surface;
             wrap: word-wrap;
             vertical-alignment: center;
         }
 
         TouchArea {
+            enabled: AppState.toast != "";
             clicked => {
                 AppState.toast = "";
             }
@@ -684,7 +762,7 @@ export component AppWindow inherits Window {
             enter = 1;
         }
         animate enter {
-            duration: 300ms;
+            duration: Motion.reduce ? 150ms : 400ms;
             easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
         }
         background: M3.scrim.with-alpha(0.6 * self.enter);
@@ -865,7 +943,7 @@ export component AppWindow inherits Window {
             enter = 1;
         }
         animate enter {
-            duration: 300ms;
+            duration: Motion.reduce ? 150ms : 400ms;
             easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
         }
         background: M3.scrim.with-alpha(0.6 * self.enter);

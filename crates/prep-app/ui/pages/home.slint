@@ -1,5 +1,5 @@
 import { ScrollView, LineEdit, Spinner, TextEdit, Switch } from "std-widgets.slint";
-import { M3, Icons, Type, Shape } from "../theme.slint";
+import { M3, Icons, Type, Shape, Motion } from "../theme.slint";
 import { AppState, CarVM, CrewVM, FocusAppVM, RankVM, GroupVM, GoalVM, SubjectVM, UnitVM, TopicVM, OptionVM, NavRowVM, ResultItemVM, FlagVM, QzOptVM, BlockVM, TocVM, FeedbackVM } from "../state.slint";
 import { Avatar } from "group.slint";
 import { SubjectIcon, Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, RingProgress, WavyProgress, MorphLoader, Card, Section, Hint, SectionTitle, TopBar, ListRow, OptionTile, Pill, RefBox, StarRating, Scroller, OutlinedField } from "../components.slint";
@@ -1262,11 +1262,25 @@ export component HomePage inherits Page {
     }
 
     // «Tutta la revisione»: priorità, piano giorno per giorno e note, in un foglio che scorre
-    property <float> ai-k: AppState.ai-open ? 1 : 0;
-    animate ai-k {
-        duration: 320ms;
-        easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
-    }
+    // foglio: 400 ms entrando (decelerata), 200 ms uscendo (accelerata)
+    property <float> ai-k: 0;
+    states [
+        ai-k-open when AppState.ai-open: {
+            ai-k: 1;
+            in {
+                animate ai-k {
+                    duration: Motion.reduce ? 150ms : 400ms;
+                    easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+                }
+            }
+            out {
+                animate ai-k {
+                    duration: Motion.reduce ? 100ms : 200ms;
+                    easing: cubic-bezier(0.3, 0.0, 0.8, 0.15);
+                }
+            }
+        }
+    ]
     // trascinato in basso dalla maniglia (o dal titolo): oltre 100 px si chiude, sennò torna su
     property <length> ai-drag: 0px;
     property <bool> ai-dragging: false;

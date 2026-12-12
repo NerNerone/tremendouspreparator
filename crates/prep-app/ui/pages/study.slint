@@ -1,5 +1,5 @@
 import { ScrollView, LineEdit, Spinner, TextEdit, Switch } from "std-widgets.slint";
-import { M3, Icons, Type, Shape } from "../theme.slint";
+import { M3, Icons, Type, Shape, Motion } from "../theme.slint";
 import { AppState, CarVM, CrewVM, FocusAppVM, RankVM, GroupVM, GoalVM, SubjectVM, UnitVM, TopicVM, OptionVM, NavRowVM, ResultItemVM, FlagVM, QzOptVM, BlockVM, TocVM, FeedbackVM } from "../state.slint";
 import { ChipStrip } from "hub.slint";
 import { GRow, SubjectIcon, Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, RingProgress, WavyProgress, MorphLoader, Card, Section, Hint, SectionTitle, TopBar, ListRow, OptionTile, Pill, RefBox, StarRating, Scroller } from "../components.slint";
@@ -44,11 +44,25 @@ component ToolTile inherits Rectangle {
 export component StudyPage inherits Page {
     // foglio «Strumenti» della materia
     in-out property <bool> tools-open;
-    property <float> sheet: root.tools-open ? 1 : 0;
-    animate sheet {
-        duration: 320ms;
-        easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
-    }
+    // foglio: 400 ms entrando (decelerata), 200 ms uscendo (accelerata)
+    property <float> sheet: 0;
+    states [
+        sheet-open when root.tools-open: {
+            sheet: 1;
+            in {
+                animate sheet {
+                    duration: Motion.reduce ? 150ms : 400ms;
+                    easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+                }
+            }
+            out {
+                animate sheet {
+                    duration: Motion.reduce ? 100ms : 200ms;
+                    easing: cubic-bezier(0.3, 0.0, 0.8, 0.15);
+                }
+            }
+        }
+    ]
     VerticalLayout {
         // intestazione (Traguardo): titolo grande, esame e materie
         VerticalLayout {

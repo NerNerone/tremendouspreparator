@@ -1,4 +1,4 @@
-import { M3, Type } from "theme.slint";
+import { M3, Type, Motion } from "theme.slint";
 import { AppState } from "state.slint";
 import { M3Button } from "components.slint";
 
@@ -10,7 +10,7 @@ export component CropDialog inherits Rectangle {
         enter = 1;
     }
     animate enter {
-        duration: 300ms;
+        duration: Motion.reduce ? 150ms : 400ms;
         easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
     }
     background: M3.scrim.with-alpha(0.6 * self.enter);

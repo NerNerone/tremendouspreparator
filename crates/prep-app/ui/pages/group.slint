@@ -1,5 +1,5 @@
 import { ScrollView, LineEdit, Spinner, TextEdit, Switch } from "std-widgets.slint";
-import { M3, Icons, Type, Shape } from "../theme.slint";
+import { M3, Icons, Type, Shape, Motion } from "../theme.slint";
 import { AppState, CarVM, CrewVM, FocusAppVM, RankVM, HeatVM, GHeatVM, GroupVM, GoalVM, SubjectVM, UnitVM, TopicVM, OptionVM, NavRowVM, ResultItemVM, FlagVM, QzOptVM, BlockVM, TocVM, FeedbackVM } from "../state.slint";
 import { Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, RingProgress, WavyProgress, MorphLoader, Card, Section, Hint, SectionTitle, TopBar, ListRow, OptionTile, Pill, RefBox, StarRating, Scroller, BigHeader, GroupLabel, OutlinedField, M3Switch } from "../components.slint";
 
@@ -99,26 +99,32 @@ component Car inherits Rectangle {
     // di nuovo sulla carreggiata (dopo un pit stop la scia normale torna solo qui)
     in property <bool> on-road: true;
     // la piazzola e i meccanici compaiono quando la macchina è ferma sulla piazzola e
-    // spariscono in fretta quando riparte
+    // spariscono quando riparte: prima la piazzola, poi i meccanici uno dopo l'altro
     in property <bool> arrived;
-    property <float> crew: 0;
-    states [
-        stopped when root.arrived: {
-            crew: 1;
-            in {
-                animate crew {
-                    duration: 900ms;
-                    easing: ease-out;
-                }
-            }
-            out {
-                animate crew {
-                    duration: 250ms;
-                    easing: ease-in;
-                }
-            }
+    property <float> arr-t: -100000;
+    property <float> dep-t: -100000;
+    property <bool> leaving;
+    changed arrived => {
+        if (root.arrived) {
+            root.arr-t = animation-tick() / 1ms;
+        } else {
+            root.dep-t = animation-tick() / 1ms;
+            root.leaving = true;
         }
-    ]
+    }
+    Timer {
+        interval: 260ms;
+        running: root.leaving;
+        triggered => {
+            root.leaving = false;
+        }
+    }
+    // piazzola: 200 ms all'arrivo, 150 ms alla partenza
+    property <float> padk: Motion.reduce ? (root.arrived ? 1 : 0) : root.arrived ? 1 - pow(1 - clamp((root.ms - root.arr-t) / 200, 0, 1), 3) : root.leaving ? 1 - pow(clamp((root.ms - root.dep-t) / 150, 0, 1), 3) : 0;
+    // meccanico i: arriva 180 + 60 × i ms dopo la macchina (350 ms), se ne va in 200 ms
+    pure function crew-k(i: int) -> float {
+        return Motion.reduce ? (root.arrived ? 1 : 0) : root.arrived ? 1 - pow(1 - clamp((root.ms - root.arr-t - 180 - 60 * i) / 350, 0, 1), 3) : root.leaving ? 1 - pow(clamp((root.ms - root.dep-t) / 200, 0, 1), 3) : 0;
+    }
     property <float> w: 0;
     animate w {
         duration: 230ms;
@@ -126,7 +132,7 @@ component Car inherits Rectangle {
     }
     Timer {
         interval: 260ms;
-        running: root.car.pit;
+        running: root.car.pit && !Motion.reduce;
         triggered => {
             root.w = root.w > 0.5 ? 0 : 1;
         }
@@ -134,219 +140,286 @@ component Car inherits Rectangle {
     property <color> suit: root.road.darker(0.45);
     width: 36px;
     height: 20px;
-    // effetti (vedi CarVM.fx), come nel mockup approvato: coordinate in unità della monoposto
+    // effetti (vedi CarVM.fx), come nei mockup approvati: coordinate in unità della monoposto
     // (36 × 20), quindi in pixel prima dello zoom
-    property <bool> fx-flame: root.car.racing && mod(root.car.fx, 2) == 1;
+    // concentrazione rotta a forza: paracadute frenante (×0,5 al posto di tutto: spegne fiamme,
+    // nastri e vento dei compagni)
+    property <bool> fx-chute: root.car.chute && !root.car.parked;
+    property <bool> fx-flame: root.car.racing && !root.fx-chute && mod(root.car.fx, 2) == 1;
     property <bool> fx-tyres: root.car.racing && mod(floor(root.car.fx / 2), 2) == 1;
     // bandiera gialla («Termina» col blocco attivo): cortocircuito, anche nel paddock
     property <bool> fx-flag: root.car.zap || (!root.car.parked && mod(floor(root.car.fx / 32), 2) == 1);
-    // concentrazione rotta a forza: paracadute frenante
-    property <bool> fx-chute: root.car.chute && !root.car.parked;
-    property <bool> fx-focus: root.car.racing && mod(floor(root.car.fx / 4), 2) == 1;
+    property <bool> fx-focus: root.car.racing && !root.fx-chute && mod(floor(root.car.fx / 4), 2) == 1;
     property <bool> fx-smoke: !root.car.parked && mod(floor(root.car.fx / 8), 2) == 1;
-    property <bool> fx-draft: root.car.racing && mod(floor(root.car.fx / 16), 2) == 1;
+    property <bool> fx-draft: root.car.racing && !root.fx-chute && mod(floor(root.car.fx / 16), 2) == 1;
     property <bool> fx-plan: root.car.racing && mod(floor(root.car.fx / 64), 2) == 1;
     property <bool> fx-pb: root.car.racing && mod(floor(root.car.fx / 128), 2) == 1;
     property <bool> fx-lead: root.car.racing && mod(floor(root.car.fx / 256), 2) == 1;
-    property <bool> fx-up: mod(floor(root.car.fx / 512), 2) == 1;
-    property <bool> fx-down: mod(floor(root.car.fx / 1024), 2) == 1;
     // il paddock: solo il contorno della macchina
     property <bool> outline: root.car.parked;
     property <color> wheel: root.fx-tyres ? #e8322b : root.c;
     // primo in classifica: alettoni d'oro con il bordo scuro (si vedono anche su una macchina gialla)
     property <color> wing: root.fx-lead ? #f5c542 : root.c;
-    // orologio (ms) per i movimenti continui: solo se c'è qualcosa da muovere
-    property <bool> live: root.car.racing || root.fx-flag || root.fx-chute || root.fx-smoke || root.fx-up || root.fx-down;
+    // orologio (ms) per i movimenti continui: solo se c'è qualcosa da muovere. `mo` è l'orologio
+    // dei movimenti che si ripetono: fermo su una posa con le animazioni ridotte
+    property <bool> live: root.car.racing || root.fx-flag || root.fx-chute || root.chute-out || root.fx-smoke || root.arrived || root.leaving;
+    property <float> ms: root.live && !Motion.reduce ? animation-tick() / 1ms : 0;
+    property <float> mo: Motion.reduce ? 1000 : root.ms;
     // cortocircuito: la livrea sfarfalla
-    property <float> zap-o: !root.fx-flag ? 1 : mod(root.ms, 1300) < 100 || (mod(root.ms, 1300) > 550 && mod(root.ms, 1300) < 580) || (mod(root.ms, 1300) > 920 && mod(root.ms, 1300) < 950) ? 0.35 : 1;
-    // paracadute: si gonfia e ondeggia
-    property <float> cq: sin(mod(root.ms, 1100) / 1100 * 360deg);
-    property <float> ms: root.live ? animation-tick() / 1ms : 0;
-    property <float> tk: mod(root.ms, 1200) / 1200;
-    // gradini del ritmo: una fiamma per livello (gialla, arancio, rossa)
+    property <float> zap-o: !root.fx-flag ? 1 : mod(root.mo, 1300) < 100 || (mod(root.mo, 1300) > 550 && mod(root.mo, 1300) < 580) || (mod(root.mo, 1300) > 920 && mod(root.mo, 1300) < 950) ? 0.35 : 1;
+    // gradini del ritmo: una fiamma in più per livello (gialla, arancio, rossa); quando il livello
+    // sale la nuova fiamma esce con un piccolo slancio
     property <int> lv: root.car.level < 0.34 ? 1 : root.car.level < 0.67 ? 2 : 3;
-    property <float> flick: mod(root.ms, 180) < 90 ? 1 : 0.84;
-    // DRS: alettone posteriore che si apre e si chiude (chiuso con la bandiera gialla)
-    property <float> drs-q: mod(root.ms, 2600) / 2600;
-    property <length> drs: root.fx-focus && !root.fx-flag ? -1.8px * (root.drs-q < 0.12 ? 0 : root.drs-q < 0.3 ? (root.drs-q - 0.12) / 0.18 : root.drs-q < 0.85 ? 1 : (1 - root.drs-q) / 0.15) : 0px;
-    // bloccaggio: la macchina trema appena
-    property <float> sh: root.fx-smoke ? sin(mod(root.ms, 200) / 200 * 360deg) : 0;
-    // giro completato: bandierina e numero del giro per un attimo
-    property <int> lap: floor(root.car.f);
-    property <float> lap-t: -10000;
-    changed lap => {
-        if (root.car.racing && root.lap > 0) {
-            root.lap-t = animation-tick() / 1ms;
-        }
+    property <float> f2: root.lv >= 2 ? 1 : 0;
+    property <float> f3: root.lv >= 3 ? 1 : 0;
+    animate f2, f3 {
+        duration: Motion.reduce ? 0ms : 320ms;
+        easing: ease-out-back;
     }
-    property <float> lap-p: root.car.racing ? (root.ms - root.lap-t) / 2000 : 2;
-    // record personale: la raggiera e la medaglia partono quando arriva l'effetto
-    property <float> pb-t;
+    // guizzo morbido: due onde lente, mai a scatti
+    property <float> flx: 1 + 0.05 * sin(root.mo / 41 * 1rad) + 0.035 * sin((root.mo / 23 + 1) * 1rad);
+    property <float> fly: 1 + 0.04 * sin((root.mo / 33 + 2) * 1rad);
+    // DRS: l'alettone posteriore scatta aperto in 200 ms, resta aperto e si richiude (chiuso con
+    // la bandiera gialla)
+    property <float> drs-q: mod(root.mo, 2600) / 2600;
+    property <length> drs: root.fx-focus && !root.fx-flag ? -2.6px * (root.drs-q < 0.12 ? 0 : root.drs-q < 0.2 ? 1 - pow(1 - (root.drs-q - 0.12) / 0.08, 3) : root.drs-q < 0.85 ? 1 : root.drs-q < 0.95 ? pow(1 - (root.drs-q - 0.85) / 0.1, 3) : 0) : 0px;
+    property <bool> dark: M3.dark;
+    // nastro della concentrazione: ondeggia verso la coda (più ampio in fondo)
+    pure function ribbon(y0: float, s: float, t: float) -> string {
+        return "M-0.5 " + (y0 + s * 0.0179 + 0.0161 * sin((-0.0312 - t / 700) * 360deg)) + " L-3.9375 " + (y0 + s * 0.1406 + 0.1266 * sin((-0.2461 - t / 700) * 360deg)) + " L-7.375 " + (y0 + s * 0.2634 + 0.2371 * sin((-0.4609 - t / 700) * 360deg)) + " L-10.8125 " + (y0 + s * 0.3862 + 0.3475 * sin((-0.6758 - t / 700) * 360deg)) + " L-14.25 " + (y0 + s * 0.5089 + 0.458 * sin((-0.8906 - t / 700) * 360deg)) + " L-17.6875 " + (y0 + s * 0.6317 + 0.5685 * sin((-1.1055 - t / 700) * 360deg)) + " L-21.125 " + (y0 + s * 0.7545 + 0.679 * sin((-1.3203 - t / 700) * 360deg)) + " L-24.5625 " + (y0 + s * 0.8772 + 0.7895 * sin((-1.5352 - t / 700) * 360deg)) + " L-28 " + (y0 + s * 1 + 0.9 * sin((-1.75 - t / 700) * 360deg));
+    }
+    // linea d'aria: 8 punti che seguono la carrozzeria (gobba tra il muso e l'alettone)
+    pure function air(p: float, side: float) -> string {
+        return "M" + (44 - 70 * p + 0) + " " + root.air-y((44 - 70 * p + 0), side) + " L" + (44 - 70 * p + 1.8) + " " + root.air-y((44 - 70 * p + 1.8), side) + " L" + (44 - 70 * p + 3.6) + " " + root.air-y((44 - 70 * p + 3.6), side) + " L" + (44 - 70 * p + 5.4) + " " + root.air-y((44 - 70 * p + 5.4), side) + " L" + (44 - 70 * p + 7.2) + " " + root.air-y((44 - 70 * p + 7.2), side) + " L" + (44 - 70 * p + 9) + " " + root.air-y((44 - 70 * p + 9), side) + " L" + (44 - 70 * p + 10.8) + " " + root.air-y((44 - 70 * p + 10.8), side) + " L" + (44 - 70 * p + 12.6) + " " + root.air-y((44 - 70 * p + 12.6), side);
+    }
+    pure function air-y(cx: float, side: float) -> float {
+        return side < 0 ? -1.2 - 2.2 * (cx > -2 && cx < 36 ? sin((cx + 2) / 38 * 180deg) : 0) : 21.2 + 2.2 * (cx > -2 && cx < 36 ? sin((cx + 2) / 38 * 180deg) : 0);
+    }
+    // raffica di un compagno: arriva dritta e si apre attorno all'alettone anteriore
+    pure function gust(g: float, y0: float, yo: float) -> string {
+        return "M" + (74 - 86 * clamp(g - 0.22 + 0, 0, 1)) + " " + root.gust-y(74 - 86 * clamp(g - 0.22 + 0, 0, 1), y0, yo) + " L" + (74 - 86 * clamp(g - 0.22 + 0.022, 0, 1)) + " " + root.gust-y(74 - 86 * clamp(g - 0.22 + 0.022, 0, 1), y0, yo) + " L" + (74 - 86 * clamp(g - 0.22 + 0.044, 0, 1)) + " " + root.gust-y(74 - 86 * clamp(g - 0.22 + 0.044, 0, 1), y0, yo) + " L" + (74 - 86 * clamp(g - 0.22 + 0.066, 0, 1)) + " " + root.gust-y(74 - 86 * clamp(g - 0.22 + 0.066, 0, 1), y0, yo) + " L" + (74 - 86 * clamp(g - 0.22 + 0.088, 0, 1)) + " " + root.gust-y(74 - 86 * clamp(g - 0.22 + 0.088, 0, 1), y0, yo) + " L" + (74 - 86 * clamp(g - 0.22 + 0.11, 0, 1)) + " " + root.gust-y(74 - 86 * clamp(g - 0.22 + 0.11, 0, 1), y0, yo) + " L" + (74 - 86 * clamp(g - 0.22 + 0.132, 0, 1)) + " " + root.gust-y(74 - 86 * clamp(g - 0.22 + 0.132, 0, 1), y0, yo) + " L" + (74 - 86 * clamp(g - 0.22 + 0.154, 0, 1)) + " " + root.gust-y(74 - 86 * clamp(g - 0.22 + 0.154, 0, 1), y0, yo) + " L" + (74 - 86 * clamp(g - 0.22 + 0.176, 0, 1)) + " " + root.gust-y(74 - 86 * clamp(g - 0.22 + 0.176, 0, 1), y0, yo) + " L" + (74 - 86 * clamp(g - 0.22 + 0.198, 0, 1)) + " " + root.gust-y(74 - 86 * clamp(g - 0.22 + 0.198, 0, 1), y0, yo);
+    }
+    pure function gust-y(x: float, y0: float, yo: float) -> float {
+        return x < 36 ? y0 + (yo - y0) * (0.5 - 0.5 * cos(clamp((36 - x) / 16, 0, 1) * 180deg)) : y0;
+    }
+    // bloccaggio: la macchina trema appena
+    property <float> sh: root.fx-smoke ? sin(mod(root.mo, 200) / 200 * 360deg) : 0;
+    // record personale: onde viola e strisce viola dietro le ruote quando arriva l'effetto
+    property <float> pb-t: -100000;
     changed fx-pb => {
         root.pb-t = animation-tick() / 1ms;
     }
-    property <float> pb-p: root.fx-pb ? clamp((root.ms - root.pb-t) / 2200, 0, 1) : 1;
-
-    // gomme soft: due strisce di gomma sull'asfalto dietro le ruote
-    if root.fx-tyres: Rectangle { x: -30px; y: 1.6px; width: 34px; height: 1.6px; background: #16171a; opacity: 0.55; }
-    if root.fx-tyres: Rectangle { x: -30px; y: 16.8px; width: 34px; height: 1.6px; background: #16171a; opacity: 0.55; }
-    // record: raggiera viola dietro la macchina
-    if root.fx-pb && root.pb-p < 1: Rectangle {
-        x: 18px;
-        y: 10px;
-        width: 0px;
-        height: 0px;
-        Rectangle {
-            x: -26px;
-            y: -26px;
-            width: 52px;
-            height: 52px;
-            opacity: root.pb-p < 0.2 ? root.pb-p / 0.2 * 0.55 : 0.55 * (1 - root.pb-p) / 0.8;
-            transform-rotation: 40deg * root.pb-p;
-            transform-scale-x: 0.2 + 0.8 * root.pb-p;
-            transform-scale-y: 0.2 + 0.8 * root.pb-p;
-            Path {
-                width: 52px;
-                height: 52px;
-                viewbox-x: -26;
-                viewbox-y: -26;
-                viewbox-width: 52;
-                viewbox-height: 52;
-                fill: #c79bff;
-                commands: "M0 0 L25.81 -3.11 L25.81 3.11 Z M0 0 L15.61 20.79 L10.22 23.91 Z M0 0 L-10.19 23.92 L-15.58 20.82 Z M0 0 L-25.81 3.15 L-25.82 -3.07 Z M0 0 L-15.65 -20.77 L-10.26 -23.89 Z M0 0 L10.15 -23.94 L15.55 -20.84 Z";
-            }
-            Path {
-                width: 52px;
-                height: 52px;
-                viewbox-x: -26;
-                viewbox-y: -26;
-                viewbox-width: 52;
-                viewbox-height: 52;
-                fill: #a259ff;
-                commands: "M0 0 L23.91 10.2 L20.8 15.6 Z M0 0 L3.13 25.81 L-3.09 25.82 Z M0 0 L-20.78 15.63 L-23.9 10.24 Z M0 0 L-23.93 -10.17 L-20.83 -15.56 Z M0 0 L-3.17 -25.81 L3.05 -25.82 Z M0 0 L20.75 -15.66 L23.88 -10.28 Z";
-            }
+    property <float> pbm: root.fx-pb && !Motion.reduce ? root.ms - root.pb-t : 100000;
+    // piano fatto: un lancio di coriandoli appena completi un obiettivo, poi ogni 12 s
+    property <float> plan-t: -100000;
+    property <float> plan-v: root.car.plan;
+    property <float> plan-prev: root.car.plan;
+    changed plan-v => {
+        if (root.plan-v > root.plan-prev) {
+            root.plan-t = animation-tick() / 1ms;
+        }
+        root.plan-prev = root.plan-v;
+    }
+    property <float> pm: mod(root.ms - root.plan-t, 12000);
+    // paracadute: si apre (corde 150 ms, calotta 350 ms con uno slancio), ondeggia; alla fine si
+    // stacca e resta indietro svanendo (500 ms)
+    property <float> chute-t: -100000;
+    property <float> chute-off: -100000;
+    property <bool> chute-out;
+    changed fx-chute => {
+        if (root.fx-chute) {
+            root.chute-t = animation-tick() / 1ms;
+        } else {
+            root.chute-off = animation-tick() / 1ms;
+            root.chute-out = !Motion.reduce;
         }
     }
-    // concentrazione: due nastri blu tesi dietro l'alettone (DRS)...
-    if root.fx-focus: Rectangle {
+    Timer {
+        interval: 520ms;
+        running: root.chute-out;
+        triggered => {
+            root.chute-out = false;
+        }
+    }
+    property <float> cm: Motion.reduce ? 100000 : root.ms - root.chute-t;
+    property <float> c-lines: root.cm < 150 ? max(0, root.cm / 150) : 1;
+    property <float> c-x: root.cm < 150 ? 0 : root.cm < 500 ? (root.cm - 150) / 350 - 1 : 0;
+    property <float> c-open: root.cm < 150 ? 0.15 : root.cm < 500 ? 0.15 + 0.85 * (1 + 2.9 * root.c-x * root.c-x * root.c-x + 1.9 * root.c-x * root.c-x) : 1;
+    property <float> c-off: root.fx-chute ? 0 : clamp((root.ms - root.chute-off) / 500, 0, 1);
+    property <float> cq: root.cm < 500 && root.fx-chute ? 0 : sin(mod(root.mo, 1100) / 1100 * 360deg);
+
+    // gomme soft: strisce di gomma corte dietro le ruote posteriori, che sfumano
+    if root.fx-tyres: Rectangle {
+        x: -16px;
+        y: 1.7px;
+        width: 21px;
+        height: 1.6px;
+        background: @linear-gradient(90deg, #16171a00 0%, root.dark ? #05060899 : #16171a80 100%);
+    }
+    if root.fx-tyres: Rectangle {
+        x: -16px;
+        y: 16.7px;
+        width: 21px;
+        height: 1.6px;
+        background: @linear-gradient(90deg, #16171a00 0%, root.dark ? #05060899 : #16171a80 100%);
+    }
+    // record: due onde viola che si allargano...
+    for d in (root.pbm < 900 ? 2 : 0): Rectangle {
+        property <float> p: clamp((root.pbm - d * 200) / 650, 0, 1);
+        property <length> r: (7 + 29 * (1 - pow(1 - self.p, 3))) * 1px;
+        x: 18px - self.r;
+        y: 10px - self.r;
+        width: 2 * self.r;
+        height: 2 * self.r;
+        border-radius: self.r;
+        border-width: (1.6 - 1.1 * self.p) * 1px;
+        border-color: #a259ff;
+        opacity: self.p <= 0 || self.p >= 1 ? 0 : 0.75 * (1 - self.p);
+    }
+    // ...e le strisce viola dietro le ruote per 3 s (il «settore viola»)
+    for d in (root.pbm < 3000 ? 2 : 0): Rectangle {
+        x: -14px;
+        y: d == 0 ? 1.7px : 16.7px;
+        width: 18px;
+        height: 1.6px;
+        background: #a259ff;
+        opacity: 0.6 * (root.pbm < 2600 ? 1 : 1 - (root.pbm - 2600) / 400);
+    }
+    // concentrazione: due nastri blu che ondeggiano dietro l'alettone (DRS)...
+    if root.fx-focus: Path {
         x: -28px;
         y: 0px;
         width: 28px;
         height: 20px;
-        transform-origin: { x: 28px, y: 10px };
-        transform-scale-x: 1 + 0.06 * (0.5 - 0.5 * cos(root.tk * 360deg));
-        Path {
-            width: 28px;
-            height: 20px;
-            viewbox-x: -28;
-            viewbox-y: 0;
-            viewbox-width: 28;
-            viewbox-height: 20;
-            fill: #4f8df5;
-            commands: "M-0.5 3 L-28 4.3 L-28 5.3 L-0.5 4.7 Z M-0.5 17 L-28 15.7 L-28 14.7 L-0.5 15.3 Z";
-        }
+        viewbox-x: -28;
+        viewbox-y: 0;
+        viewbox-width: 28;
+        viewbox-height: 20;
+        stroke: #4f8df5;
+        stroke-width: 1.1px;
+        stroke-line-cap: round;
+        commands: root.ribbon(4, -1, root.mo) + " " + root.ribbon(16, 1, root.mo);
     }
-    // ...e una linea d'aria per lato che scorre liscia attorno alla macchina
-    for i in (root.fx-focus ? 8 : 0): Rectangle {
-        property <float> p: mod(root.ms / 1300 + mod(i, 4) / 4, 1);
-        property <length> cx: 48px - 100px * self.p;
-        property <float> bump: self.cx > 0px && self.cx < 32px ? sin(self.cx / 32px * 180deg) : 0;
-        x: self.cx - 9px;
-        y: i < 4 ? -3.4px - 1.4px * self.bump : 22.6px + 1.4px * self.bump;
-        width: 18px;
-        height: 0.8px;
-        background: #5b9bff;
-        opacity: self.cx < -36px ? 0 : 1;
+    // ...e due linee d'aria per lato, attaccate alla carrozzeria
+    for i in (root.fx-focus ? 4 : 0): Path {
+        property <float> p: Motion.reduce ? (mod(i, 2) == 1 ? 0.35 : 0.75) : mod(root.mo / 1300 + mod(i, 2) / 2, 1);
+        x: -30px;
+        y: -6px;
+        width: 90px;
+        height: 32px;
+        viewbox-x: -30;
+        viewbox-y: -6;
+        viewbox-width: 90;
+        viewbox-height: 32;
+        stroke: root.dark ? #7fa8ff : #2f6fe0;
+        stroke-width: 1px;
+        stroke-line-cap: round;
+        opacity: self.p < 0.12 ? self.p / 0.12 : self.p > 0.8 ? (1 - self.p) / 0.2 : 1;
+        commands: root.air(self.p, i < 2 ? -1 : 1);
     }
-    // ritmo: fiamme piatte dallo scarico, una per livello, che guizzano
+    // ritmo: fiamme piatte dallo scarico (rossa, arancio, gialla e al livello 3 un cuore chiaro)
     if root.fx-flame: Rectangle {
         x: -20px;
         y: 0px;
         width: 20px;
         height: 20px;
         transform-origin: { x: 20px, y: 10px };
-        transform-scale-x: root.flick;
-        transform-scale-y: root.flick < 1 ? 0.9 : 1;
-        if root.lv == 1: Path {
+        transform-scale-x: root.flx;
+        transform-scale-y: root.fly;
+        Rectangle {
             width: 20px;
             height: 20px;
-            viewbox-x: -20;
-            viewbox-width: 20;
-            viewbox-height: 20;
-            fill: #ffd23f;
-            commands: "M0 8.2 C-3.15 7.4 -6.75 9 -9 10 C-6.75 11 -3.15 12.6 0 11.8 Z";
+            transform-origin: { x: 20px, y: 10px };
+            transform-scale-x: max(0, root.f3);
+            Path {
+                width: 20px;
+                height: 20px;
+                viewbox-x: -20;
+                viewbox-width: 20;
+                viewbox-height: 20;
+                fill: #ff3b1f;
+                commands: "M0 8.2 C-6.65 7.4 -14.25 9 -19 10 C-14.25 11 -6.65 12.6 0 11.8 Z";
+            }
         }
-        if root.lv == 2: Path {
+        Rectangle {
             width: 20px;
             height: 20px;
-            viewbox-x: -20;
-            viewbox-width: 20;
-            viewbox-height: 20;
-            fill: #ff8a1f;
-            commands: "M0 8.2 C-4.9 7.4 -10.5 9 -14 10 C-10.5 11 -4.9 12.6 0 11.8 Z";
+            transform-origin: { x: 20px, y: 10px };
+            transform-scale-x: max(0, root.f2);
+            Path {
+                width: 20px;
+                height: 20px;
+                viewbox-x: -20;
+                viewbox-width: 20;
+                viewbox-height: 20;
+                fill: #ff8a1f;
+                commands: "M0 7.5 C-4.9 6.7 -10.5 9 -14 10 C-10.5 11 -4.9 13.3 0 12.5 Z";
+            }
         }
-        if root.lv == 2: Path {
+        Rectangle {
             width: 20px;
             height: 20px;
-            viewbox-x: -20;
-            viewbox-width: 20;
-            viewbox-height: 20;
-            fill: #ffd23f;
-            commands: "M0 7.5 C-3.15 6.8 -6.75 9 -9 10 C-6.75 11 -3.15 13.2 0 12.5 Z";
+            transform-origin: { x: 20px, y: 10px };
+            transform-scale-x: 1;
+            Path {
+                width: 20px;
+                height: 20px;
+                viewbox-x: -20;
+                viewbox-width: 20;
+                viewbox-height: 20;
+                fill: #ffd23f;
+                commands: "M0 6.8 C-3.15 6 -6.75 9 -9 10 C-6.75 11 -3.15 14 0 13.2 Z";
+            }
         }
-        if root.lv == 3: Path {
+        Rectangle {
             width: 20px;
             height: 20px;
-            viewbox-x: -20;
-            viewbox-width: 20;
-            viewbox-height: 20;
-            fill: #ff3b1f;
-            commands: "M0 8.2 C-6.65 7.4 -14.25 9 -19 10 C-14.25 11 -6.65 12.6 0 11.8 Z";
-        }
-        if root.lv == 3: Path {
-            width: 20px;
-            height: 20px;
-            viewbox-x: -20;
-            viewbox-width: 20;
-            viewbox-height: 20;
-            fill: #ff8a1f;
-            commands: "M0 7.5 C-4.9 6.8 -10.5 9 -14 10 C-10.5 11 -4.9 13.2 0 12.5 Z";
-        }
-        if root.lv == 3: Path {
-            width: 20px;
-            height: 20px;
-            viewbox-x: -20;
-            viewbox-width: 20;
-            viewbox-height: 20;
-            fill: #ffd23f;
-            commands: "M0 6.8 C-3.15 6.2 -6.75 9 -9 10 C-6.75 11 -3.15 13.8 0 13.2 Z";
+            transform-origin: { x: 20px, y: 10px };
+            transform-scale-x: max(0, root.f3);
+            Path {
+                width: 20px;
+                height: 20px;
+                viewbox-x: -20;
+                viewbox-width: 20;
+                viewbox-height: 20;
+                fill: #fff4c4;
+                commands: "M0 9 C-1.575 8.2 -3.375 9 -4.5 10 C-3.375 11 -1.575 11.8 0 11 Z";
+            }
         }
     }
-    // paracadute frenante: corde dal retro e calotta a strisce che si gonfia e ondeggia
-    if root.fx-chute: Rectangle {
-        x: -40px;
+    // paracadute frenante: corde dal retro e calotta a strisce
+    if root.fx-chute || root.chute-out: Rectangle {
+        x: -40px - 30px * (1 - pow(1 - root.c-off, 3));
         y: -6px;
         width: 40px;
         height: 32px;
+        opacity: 1 - root.c-off;
         transform-origin: { x: 40px, y: 16px };
         transform-rotation: 4deg * root.cq;
-        Path {
-            width: 40px;
-            height: 32px;
-            viewbox-x: -40;
-            viewbox-y: -6;
-            viewbox-width: 40;
-            viewbox-height: 32;
-            stroke: #cfd3da;
-            stroke-width: 0.45px;
-            commands: "M0 5 L-24 -3.4 M0 15 L-24 23.4 M0 8 L-25 4 M0 12 L-25 16";
-        }
         Rectangle {
             width: 40px;
             height: 32px;
+            transform-origin: { x: 40px, y: 16px };
+            transform-scale-x: root.c-lines;
+            Path {
+                width: 40px;
+                height: 32px;
+                viewbox-x: -40;
+                viewbox-y: -6;
+                viewbox-width: 40;
+                viewbox-height: 32;
+                stroke: #cfd3da;
+                stroke-width: 0.45px;
+                commands: "M0 5 L-24 -3.4 M0 15 L-24 23.4 M0 8 L-25 4 M0 12 L-25 16";
+            }
+        }
+        Rectangle {
+            x: 24px * (1 - root.c-lines);
+            width: 40px;
+            height: 32px;
             transform-origin: { x: 16px, y: 16px };
-            transform-scale-x: 1 + 0.06 * root.cq;
-            transform-scale-y: 1 - 0.05 * root.cq;
+            transform-scale-x: root.c-open * (1 + 0.06 * root.cq);
+            transform-scale-y: root.c-open * (1 - 0.05 * root.cq);
             Path {
                 width: 40px;
                 height: 32px;
@@ -373,7 +446,7 @@ component Car inherits Rectangle {
     }
     // bloccaggio: sbuffi grigi da dietro il motore (dallo scarico)
     for i in (root.fx-smoke ? 6 : 0): Rectangle {
-        property <float> p: mod(root.ms / 1400 + i / 6, 1);
+        property <float> p: mod(root.mo / 1400 + i / 6, 1);
         property <length> r: 2.2px * (0.5 + 1.7 * self.p);
         x: -1px - 24px * self.p - self.r;
         y: 10px + (mod(i, 3) - 1) * 1.6px + (mod(i, 2) == 1 ? 1px : -1px) * (1 + i * 0.8) * self.p - self.r;
@@ -385,14 +458,14 @@ component Car inherits Rectangle {
     }
     // piazzola del box: un fondo arrotondato poco più grande della monoposto, senza bordi né
     // segni; compare quando la macchina si ferma e sparisce quando riparte
-    if root.crew > 0.01: Rectangle {
+    if root.padk > 0.01: Rectangle {
         x: -7px;
         y: -4px;
         width: 50px;
         height: 28px;
         border-radius: 9px;
         background: root.road;
-        opacity: root.crew;
+        opacity: root.padk;
     }
     // scia corta nel colore della macchina, in pista e senza fiamme né nastri
     property <bool> trail: root.car.racing && root.on-road && !(root.fx-flame || root.fx-focus);
@@ -428,11 +501,39 @@ component Car inherits Rectangle {
         Rectangle { x: 4px; y: 15px; width: 7px; height: 5px; border-radius: 1.5px; background: root.outline ? transparent : root.wheel; border-width: root.outline ? 0.7px : 0px; border-color: root.c; }
         Rectangle { x: 23px; y: 1px; width: 6px; height: 4px; border-radius: 1.5px; background: root.outline ? transparent : root.wheel; border-width: root.outline ? 0.7px : 0px; border-color: root.c; }
         Rectangle { x: 23px; y: 15px; width: 6px; height: 4px; border-radius: 1.5px; background: root.outline ? transparent : root.wheel; border-width: root.outline ? 0.7px : 0px; border-color: root.c; }
+        // gomme soft: gomma scura con la fascia rossa (si vede su ogni colore)
+        for w in (root.fx-tyres ? 4 : 0): Rectangle {
+            x: (w < 2 ? 4px : 23px) + 1.3px;
+            y: (w == 0 ? 0px : w == 1 ? 15px : w == 2 ? 1px : 15px) + 1.1px;
+            width: (w < 2 ? 7px : 6px) - 2.6px;
+            height: (w < 2 ? 5px : 4px) - 2.2px;
+            border-radius: 0.8px;
+            background: #232428;
+        }
         // scocca con le pance laterali
         Rectangle { x: 6px; y: 6px; width: 16px; height: 8px; border-radius: 4px; background: root.outline ? transparent : root.c; border-width: root.outline ? 0.7px : 0px; border-color: root.c; }
         // muso affilato e alettone anteriore
         Rectangle { x: 20px; y: 8.5px; width: 13px; height: 3px; border-radius: 1.5px; background: root.outline ? transparent : root.c; border-width: root.outline ? 0.7px : 0px; border-color: root.c; }
         Rectangle { x: 32px; y: 2px; width: 3px; height: 16px; border-radius: 1px; background: root.outline ? transparent : root.wing; border-width: root.outline || root.fx-lead ? 0.7px : 0px; border-color: root.fx-lead ? #7a5600 : root.c; }
+        // primo in classifica: un riflesso attraversa gli alettoni ogni 3,5 s
+        if root.fx-lead && !Motion.reduce && mod(root.mo, 3500) < 380: Rectangle {
+            x: root.drs + 0.4px;
+            y: 3px + mod(root.mo, 3500) / 380 * 12px;
+            width: 2.2px;
+            height: 2px;
+            border-radius: 0.6px;
+            background: #fffbe6;
+            opacity: 0.85;
+        }
+        if root.fx-lead && !Motion.reduce && mod(root.mo, 3500) < 380: Rectangle {
+            x: 32.4px;
+            y: 2px + mod(root.mo, 3500) / 380 * 14px;
+            width: 2.2px;
+            height: 2px;
+            border-radius: 0.6px;
+            background: #fffbe6;
+            opacity: 0.85;
+        }
         // abitacolo (halo): nel colore della strada, della stessa misura su tutte le monoposto
         if !root.outline: Rectangle {
             x: 15.5px;
@@ -443,53 +544,39 @@ component Car inherits Rectangle {
             background: root.road;
         }
     }
-    // scia dei compagni: per ogni compagno (fino a 3) una coppia di raffiche simmetriche, sopra
-    // e sotto la mezzeria, che arrivano contro l'alettone anteriore e si aprono ognuna dal suo lato
-    property <int> gusts: root.fx-draft ? 2 * max(1, min(3, root.car.others)) : 0;
-    for i in root.gusts: Rectangle {
-        property <int> pair: floor(i / 2);
+    // scia dei compagni: per ogni compagno (fino a 3) una raffica per lato che arriva dritta e
+    // si apre attorno all'alettone anteriore; blu sulla strada chiara, azzurra sulla scura
+    for i in (root.fx-draft ? 2 * max(1, min(3, root.car.others)) : 0): Path {
+        property <int> m: floor(i / 2);
         property <bool> up: mod(i, 2) == 0;
-        property <length> gy: self.pair == 0 ? (self.up ? 4px : 16px) : self.pair == 1 ? (self.up ? 7px : 13px) : (self.up ? 2px : 18px);
-        property <float> g: mod(root.ms / 1400 - self.pair * 0.33, 1);
-        x: 38px + 26px * (1 - self.g * self.g);
-        y: self.gy - 0.5px;
-        width: 10px;
-        height: 1px;
-        border-radius: 0.5px;
-        background: #9fe6ff;
-        opacity: self.g < 0.15 ? self.g / 0.15 : 1;
+        property <float> g: Motion.reduce ? 0.45 + self.m * 0.12 : mod(root.mo / 1400 - self.m * 0.33, 1);
+        x: -14px;
+        y: -10px;
+        width: 90px;
+        height: 40px;
+        viewbox-x: -14;
+        viewbox-y: -10;
+        viewbox-width: 90;
+        viewbox-height: 40;
+        stroke: root.dark ? #9fe6ff : #2b7fd4;
+        stroke-width: 1.2px;
+        stroke-line-cap: round;
+        opacity: Motion.reduce ? 0.9 : self.g < 0.1 ? self.g / 0.1 : self.g > 0.85 ? (1 - self.g) / 0.15 : 1;
+        commands: root.gust(self.g, self.up ? (self.m == 0 ? 5 : self.m == 1 ? 7.5 : 3) : (self.m == 0 ? 15 : self.m == 1 ? 12.5 : 17), self.up ? -2.5 - 2 * self.m : 22.5 + 2 * self.m);
     }
-    for j in root.gusts * 3: Rectangle {
-        property <int> i: floor(j / 3);
-        property <int> pair: floor(self.i / 2);
-        property <bool> up: mod(self.i, 2) == 0;
-        property <length> y0: self.pair == 0 ? (self.up ? 4px : 16px) : self.pair == 1 ? (self.up ? 7px : 13px) : (self.up ? 2px : 18px);
-        property <float> s: clamp(mod(root.ms / 1400 - self.pair * 0.33 - 0.64, 1) - mod(j, 3) * 0.07, 0, 1);
-        property <float> u: 1 - self.s;
-        // curva da (36, y) verso il proprio lato, fin dietro la macchina
-        property <length> bx: 36px * self.u * self.u * self.u + 3 * 30px * self.u * self.u * self.s + 3 * 18px * self.u * self.s * self.s - 8px * self.s * self.s * self.s;
-        property <length> by: self.y0 * self.u * self.u * self.u + 3 * (self.up ? -3px : 23px) * self.u * self.u * self.s + 3 * (self.up ? -5px : 25px) * self.u * self.s * self.s + (self.up ? -6px : 26px) * self.s * self.s * self.s;
-        x: self.bx - 2px;
-        y: self.by - 0.4px;
-        width: 4px;
-        height: 0.8px;
-        border-radius: 0.4px;
-        background: #9fe6ff;
-        opacity: (self.s <= 0 ? 0 : self.s < 0.1 ? self.s / 0.1 : 1 - self.s) * (mod(j, 3) == 0 ? 1 : mod(j, 3) == 1 ? 0.65 : 0.35);
-    }
-    // piano fatto: ogni tanto un lancio di coriandoli nei colori delle materie
-    property <float> cf: mod(root.ms, 8000) / 2400;
-    // tanti coriandoli quanti gli obiettivi fatti: il lancio pieno con il piano completato
-    for i in (root.fx-plan && root.cf < 1 ? max(6, round(22 * min(1, root.car.plan > 0 ? root.car.plan : 1))) : 0): Rectangle {
-        property <angle> a: i / 22 * 360deg;
-        property <float> e: 1 - (1 - root.cf) * (1 - root.cf) * (1 - root.cf);
-        x: 17px + cos(self.a) * (22 + mod(i, 4) * 5) * 1px * self.e;
-        y: 9px + (sin(self.a) * (13 + mod(i, 3) * 3) - 6) * 1px * self.e;
-        width: mod(i, 3) != 0 ? 1.4px : 2px;
-        height: mod(i, 3) != 0 ? 0.8px : 1px;
+    // piano fatto: coriandoli nei colori delle materie, tanti quanti gli obiettivi fatti; escono
+    // verso l'esterno, si posano sull'asfalto e svaniscono
+    for i in (root.fx-plan && !Motion.reduce && root.pm < 2200 ? max(6, round(22 * min(1, root.car.plan > 0 ? root.car.plan : 1))) : 0): Rectangle {
+        property <angle> a: -90deg + (i / 22 - 0.5) * 342deg;
+        property <float> v: 14 + mod(i, 4) * 4;
+        property <float> fl: 1 - pow(1 - min(root.pm, 420) / 420, 3);
+        x: 17px + cos(self.a) * self.v * self.fl * 1px;
+        y: 9.45px + sin(self.a) * self.v * 0.7 * self.fl * 1px;
+        width: 2px;
+        height: 1.1px;
         background: mod(i, 5) == 0 ? #ff4d6d : mod(i, 5) == 1 ? #ffd23f : mod(i, 5) == 2 ? #2fd27a : mod(i, 5) == 3 ? #38c6e8 : #a259ff;
-        transform-rotation: (mod(i, 2) == 1 ? 1 : -1) * (240 + i * 20) * 1deg * self.e;
-        opacity: root.cf < 0.06 ? root.cf / 0.06 : root.cf > 0.7 ? (1 - root.cf) / 0.3 : 1;
+        transform-rotation: (mod(i, 2) == 1 ? 1 : -1) * (i * 0.7 + 6 * self.fl + 0.6 * min(max(0, root.pm - 420), 900) / 900) * 1rad;
+        opacity: root.pm < 1600 ? 1 : 1 - (root.pm - 1600) / 600;
     }
     // bandiera gialla: cortocircuito, archi elettrici azzurri che saltano sulla carrozzeria
     for k in (root.fx-flag ? 4 : 0): Path {
@@ -499,11 +586,11 @@ component Car inherits Rectangle {
         viewbox-height: 20;
         stroke: #9fe6ff;
         stroke-width: 0.7px;
-        opacity: mod(root.ms + k * 170, 700 + k * 130) < 0.3 * (700 + k * 130) ? 1 : 0;
+        opacity: mod(root.mo + k * 170, 700 + k * 130) < 0.3 * (700 + k * 130) ? 1 : 0;
         commands: k == 0 ? "M6 3 L9 1 L11 4 L14 1.5 L17 4 L20 2" : k == 1 ? "M8 17 L11 19 L13 16 L16 18.5 L19 16 L22 18" : k == 2 ? "M21 7 L24 5 L26 8.5 L29 6 L31 9" : "M2 7 L4 9.5 L1.5 11 L4 13";
     }
     for k in (root.fx-flag ? 6 : 0): Rectangle {
-        property <float> p: mod(root.ms / 350 + k / 6, 1);
+        property <float> p: mod(root.mo / 350 + k / 6, 1);
         x: 10px + k * 3.5px + (mod(k, 2) == 1 ? 3px : -3px) * self.p;
         y: (mod(k, 2) == 1 ? 18px : 2px) + (mod(k, 2) == 1 ? 3px : -3px) * self.p;
         width: 0.9px;
@@ -512,65 +599,9 @@ component Car inherits Rectangle {
         background: #e8fbff;
         opacity: 1 - self.p;
     }
-    // record: medaglia «PB» che scende sopra la macchina
-    if root.fx-pb && root.pb-p < 1: Rectangle {
-        property <float> k: root.pb-p < 0.12 ? root.pb-p / 0.12 : 1;
-        x: 13.8px;
-        y: -11.2px - 6px * (1 - self.k);
-        width: 8.4px;
-        height: 12px;
-        opacity: root.pb-p < 0.12 ? self.k : root.pb-p < 0.8 ? 1 : (1 - root.pb-p) / 0.2;
-        Rectangle { x: 1.6px; y: 7.6px; width: 0.8px; height: 3.4px; background: #a259ff; transform-rotation: 16deg; }
-        Rectangle { x: 6px; y: 7.6px; width: 0.8px; height: 3.4px; background: #a259ff; transform-rotation: -16deg; }
-        Rectangle {
-            width: 8.4px;
-            height: 8.4px;
-            y: 0px;
-            border-radius: 4.2px;
-            background: #a259ff;
-            Rectangle { width: 6.4px; height: 6.4px; border-radius: 3.2px; border-width: 0.5px; border-color: #e3ccff; }
-            Text {
-                text: "PB";
-                font-size: 3.2px;
-                font-weight: 900;
-                color: #ffffff;
-            }
-        }
-    }
-    // giro completato: bandierina a scacchi con il numero del giro
-    if root.lap-p >= 0 && root.lap-p < 1: Rectangle {
-        x: 10px;
-        y: -9px + 3px * (root.lap-p < 0.15 ? 1 - root.lap-p / 0.15 : 0);
-        width: 16px;
-        height: 4px;
-        opacity: root.lap-p < 0.15 ? root.lap-p / 0.15 : root.lap-p < 0.7 ? 1 : (1 - root.lap-p) / 0.3;
-        for q in 8: Rectangle {
-            x: mod(q, 4) * 1.5px;
-            y: floor(q / 4) * 1.5px;
-            width: 1.5px;
-            height: 1.5px;
-            background: mod(mod(q, 4) + floor(q / 4), 2) == 1 ? #111111 : #f2f2f2;
-        }
-        Text {
-            x: 7px;
-            y: -0.6px;
-            text: root.lap;
-            font-size: 3px;
-            font-weight: 800;
-            color: #ffffff;
-        }
-    }
-    // sorpasso: «+1» o «−1» sopra la propria macchina
-    if root.fx-up || root.fx-down: Text {
-        x: 38px;
-        y: -12px;
-        text: root.fx-up ? "+1" : "−1";
-        font-size: 4px;
-        font-weight: 800;
-        color: root.fx-up ? #38c6e8 : #ff8a80;
-    }
     // squadra dei box: numero e posti a caso (fissi per ogni sosta), sempre sul lato esterno
-    for m in root.car.crew: Crew {
+    for m[i] in root.car.crew: Crew {
+        property <float> k: root.crew-k(i);
         c: root.suit;
         helmet: root.c;
         work: m.alt ? 1 - root.w : root.w;
@@ -578,12 +609,184 @@ component Car inherits Rectangle {
         tire: m.tire;
         sign: m.sign;
         x: m.x * 1px;
-        y: m.y * 1px + 24px * (1 - root.crew);
+        y: m.y * 1px + 24px * (1 - self.k);
         transform-rotation: m.rot * 1deg;
         transform-scale-x: 0.72;
         transform-scale-y: 0.72;
-        opacity: root.crew;
-        visible: root.crew > 0.01;
+        opacity: self.k;
+        visible: self.k > 0.01;
+    }
+}
+
+// etichetta dritta sopra una monoposto («PB», sorpasso, giro): sale di 6 px in 200 ms, resta
+// e svanisce in 300 ms; il testo non scende mai sotto gli 11 px
+component TagChip inherits Rectangle {
+    in property <bool> show;
+    in property <string> text;
+    in property <color> bg;
+    in property <color> fg;
+    // 0 niente, 1 medaglia, 2 scacchi, 3 freccia su, 4 freccia giù
+    in property <int> kind;
+    in property <length> px: 11px;
+    property <float> o: 0;
+    property <length> dy: 6px;
+    states [
+        on when root.show: {
+            o: 1;
+            dy: 0px;
+            in {
+                animate o, dy {
+                    duration: Motion.reduce ? 0ms : 200ms;
+                    easing: cubic-bezier(0.05, 0.7, 0.1, 1);
+                }
+            }
+            out {
+                animate o { duration: Motion.reduce ? 0ms : 300ms; }
+                animate dy {
+                    delay: 300ms;
+                    duration: 1ms;
+                }
+            }
+        }
+    ]
+    property <length> h: root.px * 1.7;
+    property <length> lead: root.kind == 1 || root.kind == 2 ? root.h * 0.8 : 0px;
+    property <length> tail: root.kind >= 3 ? root.px * 0.9 : 0px;
+    property <length> q: root.h * 0.17;
+    width: t.preferred-width + root.px * 1.2 + root.lead + root.tail;
+    height: root.h;
+    visible: root.o > 0.01;
+    Rectangle {
+        y: root.dy;
+        opacity: root.o;
+        border-radius: root.h / 2;
+        background: root.bg;
+        if root.kind == 1: Rectangle {
+            x: root.h * 0.27;
+            y: root.h * 0.22;
+            width: root.h * 0.56;
+            height: root.h * 0.56;
+            border-radius: root.h * 0.28;
+            background: #e3ccff;
+            Rectangle {
+                width: root.h * 0.36;
+                height: root.h * 0.36;
+                border-radius: root.h * 0.18;
+                background: #a259ff;
+            }
+        }
+        if root.kind == 2: Rectangle {
+            x: root.h * 0.28;
+            y: root.h / 2 - 1.5 * root.q;
+            width: 3 * root.q;
+            height: 3 * root.q;
+            for i in 9: Rectangle {
+                x: mod(i, 3) * root.q;
+                y: floor(i / 3) * root.q;
+                width: root.q;
+                height: root.q;
+                background: mod(mod(i, 3) + floor(i / 3), 2) == 1 ? #111111 : #f2f2f2;
+            }
+        }
+        t := Text {
+            x: root.px * 0.6 + root.lead;
+            height: root.h;
+            text: root.text;
+            color: root.fg;
+            font-size: root.px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+        if root.kind >= 3: Path {
+            x: t.x + t.preferred-width + root.px * 0.25;
+            y: (root.h - root.px * 0.6) / 2;
+            width: root.px * 0.6;
+            height: root.px * 0.6;
+            viewbox-width: 10;
+            viewbox-height: 10;
+            fill: root.fg;
+            commands: root.kind == 3 ? "M5 1 L9.5 9 L0.5 9 Z" : "M0.5 1 L9.5 1 L5 9 Z";
+        }
+    }
+}
+
+// etichette di una monoposto, fuori dalla macchina (che gira e si specchia): giro in basso,
+// sorpasso sopra, record in cima; se capitano insieme si impilano
+component CarTags inherits Rectangle {
+    in property <CarVM> car;
+    in property <float> k;
+    property <length> px: max(11px, 3.4px * root.k);
+    property <bool> fx-pb: root.car.racing && mod(floor(root.car.fx / 128), 2) == 1;
+    property <bool> fx-up: mod(floor(root.car.fx / 512), 2) == 1;
+    property <bool> fx-down: mod(floor(root.car.fx / 1024), 2) == 1;
+    property <bool> pb-show;
+    changed fx-pb => {
+        if (root.fx-pb) {
+            root.pb-show = true;
+        }
+    }
+    Timer {
+        interval: 2100ms;
+        running: root.pb-show;
+        triggered => {
+            root.pb-show = false;
+        }
+    }
+    property <bool> up: true;
+    changed fx-up => {
+        if (root.fx-up) {
+            root.up = true;
+        }
+    }
+    changed fx-down => {
+        if (root.fx-down) {
+            root.up = false;
+        }
+    }
+    property <int> lap: floor(root.car.f);
+    property <bool> lap-show;
+    changed lap => {
+        if (root.car.racing && root.lap > 0) {
+            root.lap-show = true;
+        }
+    }
+    Timer {
+        interval: 1200ms;
+        running: root.lap-show;
+        triggered => {
+            root.lap-show = false;
+        }
+    }
+    property <length> base: root.height / 2 - max(12px * root.k, 14px) - 4px;
+    lap-c := TagChip {
+        show: root.lap-show;
+        text: "Giro " + root.lap;
+        kind: 2;
+        bg: M3.dark ? #e3e6ec : #1b1d22;
+        fg: M3.dark ? #1b1d22 : #ffffff;
+        px: root.px;
+        x: (root.width - self.width) / 2;
+        y: root.base - self.height;
+    }
+    pass-c := TagChip {
+        show: root.fx-up || root.fx-down;
+        text: root.up ? "+1" : "−1";
+        kind: root.up ? 3 : 4;
+        bg: root.up ? #1c7c43 : #b3261e;
+        fg: #ffffff;
+        px: root.px;
+        x: (root.width - self.width) / 2;
+        y: (lap-c.visible ? lap-c.y - 4px : root.base) - self.height;
+    }
+    TagChip {
+        show: root.pb-show;
+        text: "PB";
+        kind: 1;
+        bg: #7b2fd6;
+        fg: #ffffff;
+        px: root.px;
+        x: (root.width - self.width) / 2;
+        y: (pass-c.visible ? pass-c.y - 4px : lap-c.visible ? lap-c.y - 4px : root.base) - self.height;
     }
 }
 
@@ -692,9 +895,26 @@ component RaceView inherits Rectangle {
         root.cl-stack = root.cam-stack;
         root.cl-run = root.cam-run;
     }
+    // salto della telecamera («Segui» un'altra macchina, o di nuovo la propria): invece di
+    // saltare scorre lungo la pista in 600 ms; le piccole correzioni restano immediate
+    property <float> cf-prev: root.cam-f;
+    property <float> cv-prev: root.cam-v;
+    property <float> pan-d: 0;
+    property <duration> pan-t: -3600s;
     changed cf0 => {
+        let old = root.cf-prev + root.cv-prev * ((animation-tick() - root.ct0) / 1s) + root.pan-d * (1 - root.pan-e);
+        let d = old - root.cf0;
+        let wd = d - round(d);
+        if (abs(wd) > 0.02 && !Motion.reduce) {
+            root.pan-d = wd;
+            root.pan-t = animation-tick();
+        }
+        root.cf-prev = root.cf0;
+        root.cv-prev = root.cam-v;
         root.ct0 = animation-tick();
     }
+    property <float> pan-k: clamp((animation-tick() - root.pan-t) / 600ms, 0, 1);
+    property <float> pan-e: root.pan-k < 0.5 ? 4 * root.pan-k * root.pan-k * root.pan-k : 1 - pow(2 - 2 * root.pan-k, 3) / 2;
     in property <bool> cam-pit;
     // velocità di gara (giri al secondo): l'uscita di pista dura quanto basta a frenare da lì
     in property <float> lap-v: 1 / 60;
@@ -721,7 +941,7 @@ component RaceView inherits Rectangle {
     property <duration> cT: max(0.5s, 2 * root.cl-run / max(0.001, root.lap-v) * 1s);
     property <float> clin: clamp((animation-tick() - root.ctp) / root.cT, 0, 1);
     property <float> cq: root.cam-pit ? 1 - (1 - root.clin) * (1 - root.clin) : (1 - root.clin) * (1 - root.clin);
-    property <float> cf: (root.cam-v > 0 ? root.cf0 + root.cam-v * ((animation-tick() - root.ct0) / 1s) : root.cf0) + root.cl-run * root.cq;
+    property <float> cf: (root.cam-v > 0 ? root.cf0 + root.cam-v * ((animation-tick() - root.ct0) / 1s) : root.cf0) + root.cl-run * root.cq + root.pan-d * (1 - root.pan-e);
     // direzione della strada nel punto `f`: dalla corda tra due punti vicini del tracciato DISEGNATO
     // (stirato in larghezza e altezza). La tangente del tracciato di partenza (angle-at) non tiene
     // conto dello stiramento e alle giunzioni delle curve può saltare: la monoposto girava su sé stessa.
@@ -828,6 +1048,17 @@ component RaceView inherits Rectangle {
                 height: parent.sq;
                 background: mod(i + floor(i / 2), 2) == 0 ? root.bg : root.road.darker(0.35);
             }
+            // giro completato: il traguardo si illumina e si spegne in 450 ms
+            Rectangle {
+                x: -max(2px, parent.sq * 0.25);
+                y: -max(2px, parent.sq * 0.25);
+                width: parent.width + 2 * max(2px, parent.sq * 0.25);
+                height: parent.height + 2 * max(2px, parent.sq * 0.25);
+                border-width: max(2px, parent.sq * 0.25);
+                border-radius: max(2px, parent.sq * 0.25);
+                border-color: M3.primary;
+                opacity: root.glow;
+            }
         }
         for car in root.cars: slot := Rectangle {
             // moto continuo: ultimo valore ricevuto più velocità × tempo trascorso (calcolato a
@@ -882,7 +1113,13 @@ component RaceView inherits Rectangle {
             property <float> f: (car.v > 0 ? self.f0 + car.v * ((animation-tick() - self.t0) / 1s) : self.f0) + self.l-run * self.q;
             // scostamento dal centro della strada: dalla corsia alla piazzola con uno smoothstep
             // (calcolato a ogni zoom: niente animazioni che rincorrono)
-            property <length> lane-off: car.lane * root.lane-w;
+            // cambio di corsia: la macchina scivola in 500 ms
+            property <float> lane-a: car.lane;
+            animate lane-a {
+                duration: Motion.reduce ? 0ms : 500ms;
+                easing: ease-in-out;
+            }
+            property <length> lane-off: self.lane-a * root.lane-w;
             property <length> pad-off: self.l-side * (root.pit-off + self.l-stack * 50px * root.k);
             property <length> off: self.lane-off + (self.pad-off - self.lane-off) * self.sp * self.sp * (3 - 2 * self.sp);
             // muso tangente alla curva: pendenza = spostamento laterale / strada percorsa (il
@@ -931,6 +1168,13 @@ component RaceView inherits Rectangle {
                     // la piazzola e i meccanici dalla parte del pit
                     transform-scale-y: slot.l-side < 0 ? -1 : 1;
                 }
+            }
+            // etichette dritte sopra la macchina
+            if !car.parked: CarTags {
+                width: parent.width;
+                height: parent.height;
+                car: car;
+                k: root.k;
             }
             TouchArea {
                 clicked => {
@@ -1027,25 +1271,22 @@ component RaceView inherits Rectangle {
             }
         }
     }
-    // giro completato: un breve lampo della strada
-    lap := Rectangle {
-        property <int> seen: root.flash;
-        background: root.road;
-        opacity: 0;
-        states [
-            fired when root.flash != self.seen: {
-                opacity: 0.35;
-                in {
-                    animate opacity { duration: 120ms; }
-                }
+    // giro completato: il traguardo si accende subito e si spegne piano
+    property <int> seen: root.flash;
+    property <float> glow: 0;
+    states [
+        fired when root.flash != root.seen && !Motion.reduce: {
+            glow: 1;
+            out {
+                animate glow { duration: 450ms; easing: ease-out; }
             }
-        ]
-    }
+        }
+    ]
     Timer {
-        interval: 300ms;
-        running: root.flash != lap.seen;
+        interval: 120ms;
+        running: root.flash != root.seen;
         triggered => {
-            lap.seen = root.flash;
+            root.seen = root.flash;
         }
     }
 }
@@ -3363,14 +3604,14 @@ export component GroupPage inherits Page {
                     for e[i] in [
                         { c: #FF8A1F, t: "Fiamme · ritmo", d: "+0,25 ogni 25 minuti di studio senza pause lunghe, fino a ×3: una fiamma in più a ogni livello." },
                         { c: #4F8DF5, t: "DRS e nastri blu · concentrazione", d: "Blocco delle altre app attivo: +1,0 al ritmo (subito ×2); +0,1 per ogni altro tuo dispositivo in concentrazione." },
-                        { c: #E8322B, t: "Ruote rosse · gomme soft ×1,2", d: "Pit stop entro 10 minuti dopo almeno 25 di studio: per 25 minuti, con le strisce di gomma dietro." },
+                        { c: #E8322B, t: "Gomme con la fascia rossa · gomme soft ×1,2", d: "Pit stop entro 10 minuti dopo almeno 25 di studio: per 25 minuti, con le strisce di gomma dietro." },
                         { c: #9FE6FF, t: "Raffiche · scia dei compagni", d: "+0,1 per ogni compagno in pista, fino a ×1,4: il loro vento si infrange sull'alettone." },
                         { c: #2FD27A, t: "Coriandoli · piano del giorno", d: "Fino a +0,5 al ritmo in proporzione agli obiettivi di oggi fatti (tutti: +0,5), con più coriandoli man mano." },
                         { c: #F5C542, t: "Alettoni d'oro · primo in classifica", d: "Chi è in testa oggi. Solo da vedere: il punteggio non cambia." },
                         { c: #9FE6FF, t: "Cortocircuito · bandiera gialla", d: "«Termina» con il blocco della concentrazione ancora attivo: bonus sospeso fino alla fine del blocco (si vede anche nel paddock e in classifica). Se non rientri in pista, il bonus dei punti del blocco vale solo per la parte fatta." },
                         { c: #E53935, t: "Paracadute · concentrazione rotta ×0,5", d: "Blocco interrotto a forza (app chiusa a forza, permessi tolti, dati cancellati, disinstallata): ×0,5 al posto di tutto per 30 minuti e i punti del blocco valgono fino alla metà." },
                         { c: #A3A8B1, t: "Fumo dallo scarico · bloccaggio ×0,8", d: "Più di 2 pause in 30 minuti, per 15 minuti: la macchina trema." },
-                        { c: #A259FF, t: "Raggiera e «PB» · record", d: "Hai superato il tuo miglior giorno. Poi la bandierina a ogni giro e «+1»/«−1» a ogni sorpasso." },
+                        { c: #A259FF, t: "Onda viola e «PB» · record", d: "Hai superato il tuo miglior giorno. Poi la bandierina a ogni giro e «+1»/«−1» a ogni sorpasso." },
                     ]: Rectangle {
                         border-top-left-radius: i == 0 ? 24px : 6px;
                         border-top-right-radius: i == 0 ? 24px : 6px;

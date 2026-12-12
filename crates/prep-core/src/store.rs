@@ -89,6 +89,9 @@ pub struct Settings {
     /// chiaro o scuro: 0 = come il sistema, 1 = chiaro, 2 = scuro
     #[serde(default)]
     pub theme_mode: u8,
+    /// animazioni ridotte: 0 = come il sistema («Rimuovi animazioni» di Android), 1 = sì, 2 = no
+    #[serde(default)]
+    pub reduce_motion: u8,
     /// foto profilo (hash del file in `photos/`), vuoto = nessuna
     #[serde(default)]
     pub photo: String,
@@ -193,6 +196,7 @@ impl Default for Settings {
             car_color: 0,
             theme_color: 0,
             theme_mode: 0,
+            reduce_motion: 0,
             photo: String::new(),
             photo_at: 0,
             user_id: String::new(),

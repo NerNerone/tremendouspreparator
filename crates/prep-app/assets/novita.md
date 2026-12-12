@@ -5,6 +5,20 @@ l'aggiornamento che lo porta.
 
 ## 12 dicembre 2026
 
+- Animazioni riviste in tutta l'app. Cambiando scheda la pagina compare con una dissolvenza breve; la cascata delle card resta solo alla prima apertura. Le pagine aperte da dentro (unità, lettore, quiz, impostazioni) entrano da destra e, tornando indietro, scivolano via a destra. Tutti i fogli dal basso si aprono e si chiudono allo stesso modo, con il velo scuro dietro, e l'avviso in basso esce scendendo invece di sparire di colpo. Barre e anelli di progresso non superano più il valore e si animano anche quando cambia. Nel quiz la domanda nuova scorre da destra, la risposta giusta si gonfia appena e quella sbagliata fa una breve scossa. La flashcard si gira sollevandosi un poco.
+- Animazioni ridotte: in Impostazioni › Tu e l'aspetto c'è un interruttore. Di base segue «Rimuovi animazioni» di Android. Restano solo dissolvenze brevi; in gara le monoposto avanzano lo stesso, ma senza carrellate e con gli effetti fermi.
+- Squadra, la gara: le monoposto scivolano da una corsia all'altra invece di saltare. «Segui» porta la telecamera sull'altra monoposto con una carrellata lungo la pista. A ogni giro si accende il traguardo, al posto del lampo su tutta la pista.
+- Squadra, gli effetti delle monoposto:
+  - «PB», sorpasso («+1 ▲» verde, «−1 ▼» rosso) e giro («Giro 5» con gli scacchi) sono etichette dritte e leggibili sopra la macchina, che non girano più con le curve. Se capitano insieme si impilano.
+  - Le fiamme del ritmo guizzano morbide. Quando il livello sale, la fiamma nuova esce con uno slancio.
+  - Con la concentrazione il DRS si apre di più, i nastri ondeggiano e restano due linee d'aria per lato.
+  - Le gomme soft sono nere con la fascia rossa: si vedono su ogni colore.
+  - Il vento dei compagni ha una linea per compagno, blu sulla strada chiara.
+  - I coriandoli escono appena completi un obiettivo e si posano sull'asfalto.
+  - Gli alettoni d'oro hanno un riflesso.
+  - Il paracadute si apre gonfiandosi e alla fine si stacca. Finché è aperto spegne fiamme, nastri e vento.
+  - Il record lancia due onde viola e lascia strisce viola dietro le ruote.
+  - Al pit stop i meccanici arrivano uno dopo l'altro.
 - Sincronizzazione tra i tuoi dispositivi più tenace: mentre sono collegati si scambiano di tanto in tanto un riepilogo dei progressi. Se uno si è perso un aggiornamento (rete instabile, app chiusa al momento sbagliato), se ne accorgono e lo recuperano da soli, senza toccare ↻. Il riepilogo è un'impronta breve: non contiene i progressi e non va agli altri membri dei gruppi. Se il recupero non riesce, riprovano sempre più di rado.
 - Android: tornando all'app dopo averla lasciata in sottofondo, il collegamento ai relay riparte da solo in pochi secondi. Prima poteva restare bloccato finché non chiudevi e riaprivi l'app, perché in sottofondo il sistema taglia la rete senza chiudere i collegamenti.
 

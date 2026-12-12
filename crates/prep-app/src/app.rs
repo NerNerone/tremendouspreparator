@@ -498,6 +498,8 @@ pub struct Ctrl {
     gcal_sel: Option<i64>,
     /// modalità dimostrativa: vetrina degli effetti sulle monoposto
     fx_demo: bool,
+    /// passo della vetrina degli effetti (il secondo accende record, paracadute e altro)
+    fx_stage: u8,
     /// ricerca tra le app da permettere nella concentrazione
     focus_query: String,
     /// telecamera della gara su un altro membro («Mostra nel circuito»)
@@ -868,9 +870,10 @@ pub(crate) fn demo_profile_me() {
 
 /// Modalità dimostrativa: vetrina degli effetti delle monoposto.
 #[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
-pub(crate) fn demo_fx() {
+pub(crate) fn demo_fx(stage: u8) {
     with_ctrl(|c| {
         c.fx_demo = true;
+        c.fx_stage = stage;
         c.refresh_group();
     });
 }
@@ -890,7 +893,13 @@ pub(crate) fn on_bt_event(kind: i32, text: String, data: Vec<u8>) {
 /// L'app torna in primo piano (Android): i relay si verificano subito (vedi `Ctrl::relays_wake`).
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub(crate) fn on_resumed() {
-    let _ = slint::invoke_from_event_loop(|| with_ctrl(|c| c.relays_wake()));
+    let _ = slint::invoke_from_event_loop(|| {
+        with_ctrl(|c| {
+            c.relays_wake();
+            // «Rimuovi animazioni» può essere cambiata mentre l'app era in sottofondo
+            c.apply_reduce_motion();
+        })
+    });
 }
 
 /// Evento di rete consegnato sul thread dell'interfaccia (vedi `net`).
@@ -1493,6 +1502,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         gcal_off: 0,
         gcal_sel: None,
         fx_demo: false,
+        fx_stage: 0,
         focus_query: String::new(),
         cam_follow: None,
         profile_sel: None,
@@ -1592,12 +1602,36 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     }
 
     let st = ui.global::<AppState>();
-    st.on_go_tab(|t| with_ctrl(|c| c.go_tab(t)));
+    // ingresso delle pagine (vedi Page in components.slint): scheda dalla barra, avanti o indietro
+    st.on_go_tab(|t| {
+        with_ctrl(|c| {
+            let ui = c.ui();
+            let st = ui.global::<AppState>();
+            let before = st.get_page();
+            st.set_nav_dir(0);
+            c.go_tab(t);
+            if st.get_page() == before {
+                st.set_nav_dir(1);
+            }
+        })
+    });
     st.on_open_sub(|p| with_ctrl(|c| c.open_sub(p)));
     st.on_open_setting(|s| with_ctrl(|c| c.open_setting(s)));
     st.on_back(|| {
         let mut r = false;
-        with_ctrl(|c| r = c.back());
+        with_ctrl(|c| {
+            let ui = c.ui();
+            let st = ui.global::<AppState>();
+            let before = st.get_page();
+            r = c.back();
+            if st.get_page() != before {
+                st.set_nav_dir(-1);
+                // le schede restano ferme; le altre pagine scivolano via a destra
+                if !matches!(before, P_HOME | P_STUDY | P_GROUP | P_TU) {
+                    st.set_leaving_page(before);
+                }
+            }
+        });
         r
     });
     st.on_select_subject(|s| {
@@ -2094,6 +2128,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_car_color(|v| with_ctrl(|c| c.set_car_color(v as u32)));
     st.on_theme_color(|v| with_ctrl(|c| c.set_theme_color(v as u32)));
     st.on_theme_set_mode(|v| with_ctrl(|c| c.set_theme_mode(v)));
+    st.on_reduce_motion_set(|v| with_ctrl(|c| c.set_reduce_motion(v)));
     st.on_focus_extend(|m| with_ctrl(|c| c.focus_extend(m as i64)));
     st.on_focus_break(|| with_ctrl(|c| c.focus_break_ask()));
     st.on_group_set_circuit(|i| with_ctrl(|c| c.group_set_circuit(i)));

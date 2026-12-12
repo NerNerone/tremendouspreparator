@@ -92,6 +92,31 @@ impl Ctrl {
         self.ui().global::<AppState>().set_theme_mode(s.theme_mode as i32);
     }
 
+    /// Animazioni ridotte: la scelta in Aspetto, oppure (di base) quella di Android.
+    pub(super) fn set_reduce_motion(&mut self, on: bool) {
+        let mut s = self.store.settings();
+        s.reduce_motion = if on == crate::system_reduce_motion() {
+            0
+        } else if on {
+            1
+        } else {
+            2
+        };
+        let _ = self.store.save_settings(&s);
+        self.apply_reduce_motion();
+    }
+
+    pub(super) fn apply_reduce_motion(&self) {
+        let on = match self.store.settings().reduce_motion {
+            1 => true,
+            2 => false,
+            _ => crate::system_reduce_motion(),
+        };
+        let ui = self.ui();
+        ui.global::<crate::Motion>().set_reduce(on);
+        ui.global::<AppState>().set_reduce_motion(on);
+    }
+
     pub(super) fn set_car_color(&mut self, c: u32) {
         let mut s = self.store.settings();
         s.car_color = c;
@@ -2240,7 +2265,7 @@ impl Ctrl {
         }
         // modalità dimostrativa degli effetti: altre monoposto attorno alla propria
         if self.fx_demo {
-            fx_showcase(&mut cars);
+            fx_showcase(&mut cars, self.fx_stage);
         }
         // telecamera sulla propria macchina mentre si studia; altrimenti tutto il circuito
         let auto = self.study_state != State::Studying;
@@ -3289,7 +3314,10 @@ fn smooth_step(f0: f64, v0: f64, dt: f64, target: f64, vt: f64, racing: bool) ->
 
 /// Vetrina degli effetti (solo modalità dimostrativa): la propria macchina con ritmo al massimo e
 /// concentrazione, e attorno una macchina per effetto.
-fn fx_showcase(cars: &mut Vec<CarVM>) {
+/// Al passo 2 cambiano alcuni effetti (record, paracadute, piano, ritmo, compagni), per vedere
+/// come partono.
+fn fx_showcase(cars: &mut Vec<CarVM>, stage: u8) {
+    let two = stage >= 2;
     let Some(me) = cars.iter_mut().find(|c| c.me) else { return };
     // la propria: ritmo al massimo, concentrazione e primo in classifica; attorno gli altri
     me.fx = 1 | 4 | 256;
@@ -3302,7 +3330,7 @@ fn fx_showcase(cars: &mut Vec<CarVM>) {
         ("C", 0xff8e24aa, 0.024, 1.0, 8, 0.8, 0.0),
         ("D", 0xfffb8c00, -0.024, -1.0, 16, 1.1, 0.0),
         ("E", 0xff00acc1, 0.036, 0.0, 32, 1.0, 0.0),
-        ("F", 0xff6d4c41, -0.036, 0.0, 128 | 512, 1.0, 0.0),
+        ("F", 0xff6d4c41, -0.036, 0.0, if two { 128 | 512 } else { 512 }, 1.0, 0.0),
     ];
     for (label, color, df, lane, fx, mult, level) in list {
         let mut c = base.clone();
@@ -3314,10 +3342,11 @@ fn fx_showcase(cars: &mut Vec<CarVM>) {
         c.lane = lane;
         c.fx = fx;
         // la scia dei compagni come con un solo compagno in pista; il piano fatto a metà
-        c.others = 1;
-        c.plan = 0.5;
+        c.others = if two { 3 } else { 1 };
+        c.plan = if two { 0.75 } else { 0.5 };
         c.mult = mult;
-        c.level = level;
+        c.level = if two && label == "A" { 1.0 } else { level };
+        c.chute = two && label == "E";
         cars.push(c);
     }
 }

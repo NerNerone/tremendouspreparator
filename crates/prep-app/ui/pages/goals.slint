@@ -2,7 +2,7 @@
 // raggruppate con il simbolo della materia e un solo comando per riga, in basso una barra fissa
 // con l'unico pulsante principale («Conferma» sulla proposta, «Continua» sul piano).
 // «Aggiungi un argomento» apre un foglio con ricerca e materie.
-import { M3, Icons, Type } from "../theme.slint";
+import { M3, Icons, Type, Motion } from "../theme.slint";
 import { AppState, GoalVM, GpBookVM } from "../state.slint";
 import { Page, Icon, IconButton, M3Button, M3Switch, RingProgress, Scroller, SubjectIcon, OutlinedField } from "../components.slint";
 import { PlWeek, PlMonth, PlDaySheet, PlTimeSheet } from "plan.slint";
@@ -177,11 +177,25 @@ export component GoalsPage inherits Page {
     // foglio «Aggiungi un argomento» e spiegazione del piano (dal pulsante ⓘ)
     property <bool> add-open;
     property <bool> info-open;
-    property <float> sheet: root.add-open ? 1 : 0;
-    animate sheet {
-        duration: 320ms;
-        easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
-    }
+    // foglio: 400 ms entrando (decelerata), 200 ms uscendo (accelerata)
+    property <float> sheet: 0;
+    states [
+        sheet-open when root.add-open: {
+            sheet: 1;
+            in {
+                animate sheet {
+                    duration: Motion.reduce ? 150ms : 400ms;
+                    easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+                }
+            }
+            out {
+                animate sheet {
+                    duration: Motion.reduce ? 100ms : 200ms;
+                    easing: cubic-bezier(0.3, 0.0, 0.8, 0.15);
+                }
+            }
+        }
+    ]
     property <string> query;
     VerticalLayout {
         // testata: indietro, titolo, ⓘ (proposta) o matita (piano confermato)

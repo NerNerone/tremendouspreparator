@@ -1,7 +1,7 @@
 // Strumento della materia: la tavola periodica inclusa e quelli dei pacchetti, tutti disegnati
 // da questa pagina. Tre tipi: griglia di caselle con famiglie e scheda di dettaglio, elenco con
 // ricerca, calcolatore con campi e risultati.
-import { M3, Icons, Type } from "../theme.slint";
+import { M3, Icons, Type, Motion } from "../theme.slint";
 import { AppState, ToolCellVM } from "../state.slint";
 import { Page, Icon, IconButton, M3Button, Scroller, BigHeader, GroupLabel, OutlinedField } from "../components.slint";
 
@@ -407,11 +407,25 @@ export component ToolPage inherits Page {
     // schermo largo: aperto come seconda scheda accanto a una principale (← lo chiude)
     in property <bool> docked;
     // foglio dal basso: scheda della casella (tl-sel ≥ 0) o «come si usa» (−2)
-    property <float> sheet: AppState.tl-sel != -1 ? 1 : 0;
-    animate sheet {
-        duration: 320ms;
-        easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
-    }
+    // foglio: 400 ms entrando (decelerata), 200 ms uscendo (accelerata)
+    property <float> sheet: 0;
+    states [
+        sheet-open when AppState.tl-sel != -1: {
+            sheet: 1;
+            in {
+                animate sheet {
+                    duration: Motion.reduce ? 150ms : 400ms;
+                    easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+                }
+            }
+            out {
+                animate sheet {
+                    duration: Motion.reduce ? 100ms : 200ms;
+                    easing: cubic-bezier(0.3, 0.0, 0.8, 0.15);
+                }
+            }
+        }
+    ]
     VerticalLayout {
         HorizontalLayout {
             padding-right: 4px;
@@ -466,7 +480,7 @@ export component ToolPage inherits Page {
 
     // velo: toccandolo il foglio si chiude
     if root.sheet > 0.01: Rectangle {
-        background: M3.scrim.with-alpha(0.45 * root.sheet);
+        background: M3.scrim.with-alpha(0.5 * root.sheet);
         TouchArea {
             clicked => {
                 AppState.tl-sel = -1;

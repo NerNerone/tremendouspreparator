@@ -1282,6 +1282,14 @@ export global AppState {
     // menu del pulsante «Studia ora»
     in-out property <bool> fab-open;
     callback back() -> bool;
+    // animazioni ridotte (Impostazioni › Aspetto; di base come «Rimuovi animazioni» di Android)
+    in property <bool> reduce-motion;
+    callback reduce-motion-set(bool);
+    // come si arriva alla pagina che si apre (la legge Page alla creazione e la rimette a 1):
+    // 0 scheda dalla barra, 1 avanti, −1 indietro
+    in-out property <int> nav-dir: 0;
+    // pagina che si sta chiudendo all'indietro (−1 nessuna): resta 200 ms per scivolare via
+    in-out property <int> leaving-page: -1;
     callback open-unit(string);
     callback select-subject(string);
     /// swipe in Studio: materia successiva (+1) o precedente (-1)

@@ -193,4 +193,10 @@ export global Motion {
     out property <duration> slow-spatial: 650ms;
     out property <duration> fast-effects: 150ms;
     out property <duration> effects: 200ms;
+    // pagine e cambio scheda: decelerata, senza rimbalzo
+    out property <duration> page: 300ms;
+    // cascata delle card: solo alla prima apertura dell'app (poi le card arrivano con la pagina)
+    in-out property <bool> cascade: true;
+    // animazioni ridotte: da Android («Rimuovi animazioni») o da Impostazioni › Aspetto
+    in-out property <bool> reduce: false;
 }
