@@ -1071,6 +1071,11 @@ pub struct Group {
     /// chiavi a cui si è appena ripetuta una consegna (per non farlo a ogni richiesta)
     #[serde(skip)]
     pub replayed: BTreeMap<String, i64>,
+    /// richieste di entrare già servite (chiave → ora della richiesta): i relay ripropongono la
+    /// stessa richiesta a ogni avvio per una settimana, e senza ricordarla la chiave si
+    /// rimanderebbe ogni volta. Chi la perde davvero chiede di nuovo, con un'ora nuova.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub answered: BTreeMap<String, i64>,
     /// schede (gruppo su approvazione) di chi risultava tolto: se le impostazioni che lo
     /// riammettono arrivano dopo, valgono di nuovo
     #[serde(skip)]
@@ -1153,6 +1158,8 @@ const MAX_KEYS_LOG: usize = 16;
 const MAX_EVENTS: usize = 60;
 /// Ogni quanto si ripete al più una consegna alla stessa chiave.
 const REPLAY_EVERY: i64 = 300;
+/// Richieste servite ricordate (vedi [`Group::answered`]).
+const MAX_ANSWERED: usize = 256;
 
 /// Cosa fare con un `Info` ricevuto.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1331,6 +1338,21 @@ impl Group {
         }
         let sig = crate::gate::sign_boxes(&self.admin_sk, &self.code, self.epoch, now, &boxes)?;
         Some(GroupMsg::Keys { epoch: self.epoch, at: now, boxes, sig })
+    }
+
+    /// La richiesta di `pk` fatta all'ora `at` è già stata servita (o ce n'è una più nuova)?
+    fn answered_already(&self, pk: &str, at: i64) -> bool {
+        self.answered.get(pk).is_some_and(|t| at <= *t)
+    }
+
+    /// Ricorda di aver servito la richiesta di `pk` fatta all'ora `at`.
+    fn mark_answered(&mut self, pk: &str, at: i64, now: i64) {
+        self.answered.retain(|_, t| *t >= now - REQUEST_TTL);
+        while self.answered.len() >= MAX_ANSWERED {
+            let Some(old) = self.answered.iter().min_by_key(|(_, t)| **t).map(|(k, _)| k.clone()) else { break };
+            self.answered.remove(&old);
+        }
+        self.answered.insert(pk.to_string(), at);
     }
 
     /// L'amministratore chiude il gruppo (d'ora in poi si entra su approvazione) o, se è già
@@ -1512,9 +1534,15 @@ impl Group {
         // nuovo): l'identità è la chiave, non l'utente dichiarato
         if let Some(member) = self.member_pks.get(pk) {
             if !self.excluded(member) {
+                // la stessa richiesta riproposta dai relay: servita già
+                if self.answered_already(pk, at) {
+                    return RequestResult::Ignored;
+                }
                 let who = crate::group_diag::short(member);
+                let Some(msg) = self.keys_msg(&[pk.to_string()], now) else { return RequestResult::Ignored };
                 self.note(now, format!("chiave rimandata a {name} ({who}): è già membro"));
-                return self.keys_msg(&[pk.to_string()], now).map_or(RequestResult::Ignored, RequestResult::Grant);
+                self.mark_answered(pk, at, now);
+                return RequestResult::Grant(msg);
             }
             // chiave di chi è stato tolto rimasta da un altro proprio dispositivo: non vale più,
             // la richiesta si decide di nuovo
@@ -1807,7 +1835,7 @@ impl Group {
         if self.key.is_empty() || at > now + MAX_INFO_SKEW || at < now - REQUEST_TTL {
             return None;
         }
-        if self.replayed.get(pk).is_some_and(|t| now - t < REPLAY_EVERY) {
+        if self.replayed.get(pk).is_some_and(|t| now - t < REPLAY_EVERY) || self.answered_already(pk, at) {
             return None;
         }
         let k = self.keys_log.iter().rev().find(|k| k.epoch == self.epoch && k.boxes.iter().any(|b| b.to == pk))?;
@@ -1819,6 +1847,7 @@ impl Group {
             self.replayed.clear();
         }
         self.replayed.insert(pk.to_string(), now);
+        self.mark_answered(pk, at, now);
         Some(msg)
     }
 
@@ -5654,6 +5683,17 @@ mod tests {
         let RequestResult::Grant(g) = admin.request_in(&pk, &uid, &name, &photo, at, &sig, now + 7) else {
             panic!("chi era già membro riceve la chiave in automatico")
         };
+        // la stessa richiesta riproposta dai relay (anche dopo un riavvio): non si rimanda
+        let mut again: Group = serde_json::from_str(&serde_json::to_string(&admin).unwrap()).unwrap();
+        assert_eq!(again.request_in(&pk, &uid, &name, &photo, at, &sig, now + 600), RequestResult::Ignored);
+        assert_eq!(admin.request_in(&pk, &uid, &name, &photo, at, &sig, now + 600), RequestResult::Ignored);
+        // una richiesta nuova (la chiave si è persa davvero) sì
+        let GroupMsg::JoinReq { pk: p2, uid: u2, name: n2, photo: f2, at: a2, sig: s2 } =
+            b.join_req("ub", "Bea", "", now + 9).unwrap()
+        else {
+            panic!()
+        };
+        assert!(matches!(again.request_in(&p2, &u2, &n2, &f2, a2, &s2, now + 600), RequestResult::Grant(_)));
         let (e3, at3, boxes3, sig3) = keys_of(&g);
         assert!(b.keys_in(e3, at3, &boxes3, &sig3, now + 7));
         assert!(b.open(*ep2, d2).is_some());
