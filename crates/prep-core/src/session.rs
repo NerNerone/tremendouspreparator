@@ -48,6 +48,22 @@ pub struct Item {
     /// flashcard: spiegazione scritta a parole prima di girare la carta
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// «Non lo so»: spiegazione aperta senza rispondere (`given` assente, `correct` false). Nel
+    /// punteggio è omessa; per la ripetizione conta come un errore; nel report è a parte
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dontknow: bool,
+}
+
+impl Item {
+    /// Domanda non saputa: «Non lo so», oppure (sessioni di prima del pulsante) un completamento
+    /// sbagliato con una risposta di uno o due caratteri, scritta solo per vedere la spiegazione.
+    /// `fill` = la domanda è un completamento (le crocette si registrano con una lettera sola).
+    pub fn dont_know(&self, fill: bool) -> bool {
+        self.dontknow
+            || (fill
+                && self.correct == Some(false)
+                && self.given.as_deref().is_some_and(|g| (1..=2).contains(&g.trim().chars().count())))
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -86,6 +102,16 @@ pub struct Session {
 }
 
 impl Session {
+    /// Sessione di allenamento scritta prima del pulsante «Non lo so» (data o nessun item con
+    /// `dontknow`): solo lì un completamento sbagliato di 1–2 caratteri vale come «Non lo so».
+    /// Nelle simulazioni no: lì la spiegazione non si vede rispondendo.
+    pub fn predates_dont_know(&self) -> bool {
+        let since = DateTime::parse_from_rfc3339(DONTKNOW_SINCE).map(|d| d.with_timezone(&Utc));
+        self.kind != SessionKind::Exam
+            && since.is_ok_and(|d| self.started_at < d)
+            && !self.items.iter().any(|i| i.dontknow)
+    }
+
     pub fn new_id(kind: SessionKind, subject: Option<&str>, at: DateTime<Utc>) -> String {
         let k = match kind {
             SessionKind::Practice => "practice",
@@ -136,6 +162,9 @@ impl Session {
 }
 
 /// Calcola il punteggio con le regole d'esame (+1 / -0.1 / 0).
+/// Da quando le sessioni hanno il campo `dontknow` (vedi [`Session::predates_dont_know`]).
+pub const DONTKNOW_SINCE: &str = "2026-12-14T00:00:00Z";
+
 pub fn score_items(items: &[Item], correct_pts: f64, wrong_pts: f64, omitted_pts: f64) -> Score {
     let mut s = Score::default();
     for it in items {

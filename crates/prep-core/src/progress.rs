@@ -62,7 +62,7 @@ pub struct Assessment {
     pub plan: Vec<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Attempt {
     pub at: DateTime<Utc>,
     pub score: f64,
@@ -70,6 +70,10 @@ pub struct Attempt {
     pub unsure: bool,
     /// secondi impiegati (0 = non misurato)
     pub secs: u32,
+    /// domande: «Non lo so», o un completamento sbagliato di uno o due caratteri (vedi
+    /// [`Item::dont_know`]: chi distingue crocette e completamenti è [`compute`])
+    pub dontknow: bool,
+    pub short: bool,
 }
 
 /// Storia ricostruita da tutte le sessioni.
@@ -100,6 +104,7 @@ pub fn build_history(sessions: &[Session]) -> History {
     let mut h = History { sessions: sorted.len(), ..Default::default() };
     for s in sorted {
         h.last_activity = Some(h.last_activity.map_or(s.ended_at, |t| t.max(s.ended_at)));
+        let old = s.predates_dont_know();
         for it in &s.items {
             if s.kind == SessionKind::Flags {
                 match it.flag {
@@ -125,6 +130,7 @@ pub fn build_history(sessions: &[Session]) -> History {
                     grade: Some(g),
                     unsure: it.unsure,
                     secs: it.secs,
+                    ..Default::default()
                 });
                 if it.unsure {
                     h.flagged.insert(it.id.clone());
@@ -148,6 +154,8 @@ pub fn build_history(sessions: &[Session]) -> History {
                     grade: None,
                     unsure: it.unsure,
                     secs: it.secs,
+                    dontknow: it.dontknow,
+                    short: old && it.dont_know(true) && !it.dontknow,
                 });
                 if it.unsure {
                     h.flagged.insert(it.id.clone());
@@ -163,6 +171,13 @@ pub fn build_history(sessions: &[Session]) -> History {
         }
     }
     h
+}
+
+/// L'ultima risposta alla domanda è un «Non lo so» (o, nelle sessioni di prima del pulsante, un
+/// completamento sbagliato di uno o due caratteri: vedi [`crate::session::Item::dont_know`]).
+pub fn last_dont_know(content: &Content, h: &History, id: &str) -> bool {
+    let fill = content.question(id).is_some_and(|q| q.kind == crate::model::QKind::Fill);
+    h.questions.get(id).and_then(|a| a.last()).is_some_and(|a| a.dontknow || (fill && a.short))
 }
 
 /// forza di un elemento: media pesata delle ultime 3 prove (più recente = più peso)
@@ -200,6 +215,8 @@ pub struct TopicProgress {
     pub attempts: u32,
     pub flagged: u32,
     pub wrong: u32,
+    /// ultima risposta «Non lo so» (a parte dalle sbagliate)
+    pub dontknow: u32,
     /// tempo medio per domanda (secondi), sulle risposte cronometrate
     pub avg_secs: f64,
     pub timed: u32,
@@ -290,6 +307,7 @@ pub fn compute(content: &Content, h: &History, assessment: Option<&Assessment>) 
                 let mut attempts = 0;
                 let mut flagged = 0;
                 let mut wrong = 0;
+                let mut dontknow = 0;
                 let mut t_sum = 0u64;
                 let mut t_n = 0u32;
                 let mut total = 0u64;
@@ -301,7 +319,11 @@ pub fn compute(content: &Content, h: &History, assessment: Option<&Assessment>) 
                         flagged += 1;
                     }
                     if h.last_wrong.contains(*id) {
-                        wrong += 1;
+                        if last_dont_know(content, h, id) {
+                            dontknow += 1;
+                        } else {
+                            wrong += 1;
+                        }
                     }
                     if let Some(a) = h.questions.get(*id) {
                         for x in a.iter().filter(|x| x.secs > 0 && x.secs < 1800) {
@@ -366,6 +388,7 @@ pub fn compute(content: &Content, h: &History, assessment: Option<&Assessment>) 
                     attempts,
                     flagged,
                     wrong,
+                    dontknow,
                     avg_secs: if t_n > 0 { t_sum as f64 / t_n as f64 } else { 0.0 },
                     timed: t_n,
                     total_secs: total,
@@ -477,6 +500,7 @@ mod tests {
                     flag: None,
                     secs: 0,
                     note: None,
+                    dontknow: false,
                     contested: false,
                 })
                 .collect(),
@@ -487,6 +511,73 @@ mod tests {
 
     fn topic(p: &Progress) -> &TopicProgress {
         &p.subjects[0].units[0].topics[0]
+    }
+
+    #[test]
+    fn dont_know_is_an_error_for_review_but_counted_apart() {
+        // vecchia sessione senza il campo: si legge come prima
+        let old: Item =
+            serde_json::from_str(r#"{"id":"a","topic":"t","kind":"q","given":"B","correct":false,"secs":9}"#).unwrap();
+        assert!(!old.dontknow && !old.dont_know(false));
+        // «Non lo so»: niente risposta, omessa nel punteggio, salvata con dontknow
+        let mut s = session(0, vec![("a", false, false), ("b", false, false)]);
+        s.items[0].given = None;
+        s.items[0].dontknow = true;
+        let j = serde_json::to_string(&s.items[0]).unwrap();
+        assert!(j.contains(r#""dontknow":true"#) && !j.contains("given"), "{j}");
+        assert!(!serde_json::to_string(&s.items[1]).unwrap().contains("dontknow"));
+        let sc = crate::session::score_items(&s.items, 1.0, -0.1, 0.0);
+        assert_eq!((sc.omitted, sc.wrong), (1, 1));
+        // per la ripetizione è un errore: torna nel ripasso
+        let c = content();
+        let h = build_history(&[s]);
+        assert!(h.last_wrong.contains("a"));
+        let r = crate::select::review(&c, &h, &crate::select::Scope::Topic("mat-u1-t1".into()), 10);
+        assert!(r.contains(&"a".to_string()));
+        // nel report: una non saputa e una sbagliata
+        let p = compute(&c, &h, None);
+        assert_eq!((topic(&p).dontknow, topic(&p).wrong), (1, 1));
+        assert!(last_dont_know(&c, &h, "a") && !last_dont_know(&c, &h, "b"));
+        // poi giusta: non è più tra le non sapute
+        let h = build_history(&[session(0, vec![("a", false, false)]), session(10, vec![("a", true, false)])]);
+        assert!(!last_dont_know(&c, &h, "a"));
+    }
+
+    #[test]
+    fn short_wrong_fill_counts_as_dont_know() {
+        let it = |given: &str, ok: bool| Item {
+            id: "f".into(),
+            topic: "t".into(),
+            kind: "q".into(),
+            given: Some(given.into()),
+            correct: Some(ok),
+            unsure: false,
+            grade: None,
+            flag: None,
+            secs: 3,
+            note: None,
+            dontknow: false,
+            contested: false,
+        };
+        // completamento «a» sbagliato: scritto solo per vedere la spiegazione
+        assert!(it("a", false).dont_know(true));
+        assert!(it(" x ", false).dont_know(true));
+        // risposta vera sbagliata, o giusta, o crocetta: no
+        assert!(!it("cloro", false).dont_know(true));
+        assert!(!it("Na", true).dont_know(true));
+        assert!(!it("B", false).dont_know(false));
+        // solo nelle sessioni di allenamento di prima del pulsante
+        let mut old = session(0, vec![("f", false, false)]);
+        old.items[0] = it("a", false);
+        assert!(old.predates_dont_know());
+        assert!(build_history(std::slice::from_ref(&old)).questions["f"][0].short);
+        let mut new = old.clone();
+        new.started_at = Utc.timestamp_opt(1_800_000_000, 0).unwrap(); // gennaio 2027
+        assert!(!new.predates_dont_know());
+        assert!(!build_history(&[new]).questions["f"][0].short);
+        let mut exam = old.clone();
+        exam.kind = SessionKind::Exam;
+        assert!(!exam.predates_dont_know());
     }
 
     #[test]

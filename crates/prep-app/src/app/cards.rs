@@ -140,6 +140,7 @@ impl Ctrl {
                 st.set_c_note_shown(ss(""));
                 (!n.is_empty()).then_some(n)
             },
+            dontknow: false,
         });
         if g == 0 {
             let n = r.requeued.entry(id.clone()).or_insert(0);

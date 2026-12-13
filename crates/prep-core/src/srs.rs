@@ -77,8 +77,8 @@ mod tests {
     #[test]
     fn grows() {
         let r = vec![
-            Attempt { at: at(0), score: 0.8, grade: Some(2), unsure: false, secs: 0 },
-            Attempt { at: at(1), score: 0.8, grade: Some(2), unsure: false, secs: 0 },
+            Attempt { at: at(0), score: 0.8, grade: Some(2), unsure: false, secs: 0, ..Default::default() },
+            Attempt { at: at(1), score: 0.8, grade: Some(2), unsure: false, secs: 0, ..Default::default() },
         ];
         let st = replay(&r).unwrap();
         assert_eq!(st.interval_days, 3.0);
@@ -88,8 +88,8 @@ mod tests {
     #[test]
     fn lapse() {
         let r = vec![
-            Attempt { at: at(0), score: 0.8, grade: Some(3), unsure: false, secs: 0 },
-            Attempt { at: at(3), score: 0.0, grade: Some(0), unsure: false, secs: 0 },
+            Attempt { at: at(0), score: 0.8, grade: Some(3), unsure: false, secs: 0, ..Default::default() },
+            Attempt { at: at(3), score: 0.0, grade: Some(0), unsure: false, secs: 0, ..Default::default() },
         ];
         let st = replay(&r).unwrap();
         assert_eq!(st.reps, 0);

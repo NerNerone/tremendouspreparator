@@ -169,6 +169,7 @@ mod tests {
             flag: None,
             secs: 10,
             note: None,
+            dontknow: false,
             contested: false,
         }
     }

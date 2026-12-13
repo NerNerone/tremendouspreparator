@@ -217,6 +217,8 @@ struct Quiz {
     banner: Option<(String, usize)>,
     /// dopo un errore «Avanti» si attiva da qui
     next_at: Option<Instant>,
+    /// «Non lo so»: lacuna dichiarata, nessuna risposta data
+    dontknow: Vec<bool>,
 }
 
 impl Quiz {
@@ -251,6 +253,8 @@ struct SavedQuiz {
     perm: Vec<Vec<usize>>,
     #[serde(default)]
     ans_secs: Vec<f64>,
+    #[serde(default)]
+    dontknow: Vec<bool>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     weights: BTreeMap<String, prep_core::simweights::Weights>,
 }
@@ -1829,6 +1833,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_fill_edited(|t| with_ctrl(|c| c.fill_edited(t.to_string())));
     st.on_toggle_unsure(|| with_ctrl(|c| c.toggle_unsure()));
     st.on_confirm(|| with_ctrl(|c| c.confirm()));
+    st.on_dont_know(|| with_ctrl(|c| c.dont_know()));
     st.on_next(|| with_ctrl(|c| c.next()));
     st.on_skip(|| with_ctrl(|c| c.skip()));
     st.on_prev(|| with_ctrl(|c| c.prev()));

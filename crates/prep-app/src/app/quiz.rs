@@ -34,6 +34,7 @@ impl Ctrl {
             perm: q.perm.clone(),
             weights: q.weights.clone(),
             ans_secs: q.ans_secs.clone(),
+            dontknow: q.dontknow.clone(),
         };
         if let Ok(j) = serde_json::to_string(&saved) {
             let _ = vfs::write(&self.saved_quiz_path(), j.as_bytes());
@@ -83,6 +84,7 @@ impl Ctrl {
         let mut checked = Vec::new();
         let mut secs = Vec::new();
         let mut ans_secs = Vec::new();
+        let mut dontknow = Vec::new();
         let mut idx = 0;
         for (k, id) in sq.ids.iter().enumerate() {
             if let Some(q) = self.content.question(id) {
@@ -95,6 +97,7 @@ impl Ctrl {
                 checked.push(sq.checked[k]);
                 secs.push(sq.secs[k]);
                 ans_secs.push(sq.ans_secs.get(k).copied().unwrap_or(sq.secs[k]));
+                dontknow.push(sq.dontknow.get(k).copied().unwrap_or(false));
             }
         }
         if questions.is_empty() {
@@ -115,7 +118,7 @@ impl Ctrl {
         let mut pace = prep_core::pace::Pace::default();
         for (k, q) in questions.iter().enumerate() {
             if checked[k] && sq.kind != SessionKind::Exam {
-                pace.push(!is_correct(q, &given[k]), prep_core::pace::rushed(q, ans_secs[k]));
+                pace.push(!is_correct(q, &given[k]), !dontknow[k] && prep_core::pace::rushed(q, ans_secs[k]));
             }
         }
         self.quiz = Some(Quiz {
@@ -138,6 +141,7 @@ impl Ctrl {
             pace,
             banner: None,
             next_at: None,
+            dontknow,
         });
         self.tick.start(TimerMode::Repeated, Duration::from_millis(500), || {
             with_ctrl(|c| c.on_tick());
@@ -281,6 +285,7 @@ impl Ctrl {
             pace: Default::default(),
             banner: None,
             next_at: None,
+            dontknow: vec![false; n],
         });
         // cronometro: per domanda in tutte le modalità, tempo residuo in simulazione
         self.tick.start(TimerMode::Repeated, Duration::from_millis(500), || {
@@ -410,6 +415,7 @@ impl Ctrl {
         st.set_q_unsure(q.unsure[i]);
         st.set_q_answered(answered);
         st.set_q_correct(correct);
+        st.set_q_dontknow(answered && q.dontknow[i]);
         let typed = match &q.given[i] {
             Given::Text(t) => t.trim(),
             _ => "",
@@ -509,10 +515,32 @@ impl Ctrl {
     }
 
     pub(super) fn confirm(&mut self) {
+        let Some(q) = &self.quiz else { return };
+        if q.given[q.idx].is_none() {
+            return;
+        }
+        self.check(false);
+    }
+
+    /// «Non lo so»: come una conferma senza risposta. Mostra subito risposta giusta e
+    /// spiegazione; nel registro è un errore (torna in ripasso) ma contato a parte, e non è
+    /// mai una risposta «di fretta».
+    pub(super) fn dont_know(&mut self) {
+        let Some(q) = &mut self.quiz else { return };
+        let i = q.idx;
+        if q.is_exam() || q.checked[i] {
+            return;
+        }
+        q.given[i] = Given::None;
+        q.dontknow[i] = true;
+        self.check(true);
+    }
+
+    fn check(&mut self, dontknow: bool) {
         let Some(q) = &mut self.quiz else { return };
         let i = q.idx;
         // già confermata (doppio tocco, Invio): niente tempo né ritmo contati due volte
-        if q.given[i].is_none() || q.is_exam() || q.checked[i] {
+        if q.is_exam() || q.checked[i] {
             return;
         }
         q.account_time();
@@ -520,8 +548,9 @@ impl Ctrl {
         // ritmo: fretta, banner e attesa prima di «Avanti» dopo un errore
         q.ans_secs[i] = q.secs[i];
         let question = &q.questions[i];
-        let wrong = !is_correct(question, &q.given[i]);
-        if let Some(n) = q.pace.push(wrong, prep_core::pace::rushed(question, q.ans_secs[i])) {
+        let wrong = dontknow || !is_correct(question, &q.given[i]);
+        let rushed = !dontknow && prep_core::pace::rushed(question, q.ans_secs[i]);
+        if let Some(n) = q.pace.push(wrong, rushed) {
             q.banner = Some((prep_core::pace::banner(n), i + 1));
         }
         // nelle prove automatiche (PREP_DEMO) «Avanti» resta subito attivo, salvo PREP_DEMO_PAUSE
@@ -609,7 +638,7 @@ impl Ctrl {
         let exam = q.is_exam();
         // risposte date di fretta (tempo fino alla conferma, non con la lettura della spiegazione)
         let answers: Vec<(f64, bool, f64)> = (0..q.questions.len())
-            .filter(|&k| !exam && q.checked[k])
+            .filter(|&k| !exam && q.checked[k] && !q.dontknow[k])
             .map(|k| {
                 let x = &q.questions[k];
                 (q.ans_secs[k], is_correct(x, &q.given[k]), prep_core::pace::threshold(x))
@@ -635,6 +664,7 @@ impl Ctrl {
                 flag: None,
                 secs: q.secs[k].round() as u32,
                 note: None,
+                dontknow: q.dontknow[k],
             });
         }
         if items.is_empty() {
@@ -777,7 +807,9 @@ impl Ctrl {
                 ResultItemVM {
                     n: k as i32 + 1,
                     text: tx(&q.map(|q| q.text.clone()).unwrap_or(it.id.clone())),
+                    // «Non lo so» è un errore (torna in ripasso), non un'omessa
                     status: match (&it.given, it.correct) {
+                        _ if it.dontknow => 1,
                         (None, _) => 2,
                         (_, Some(true)) => 0,
                         _ => 1,
@@ -789,7 +821,11 @@ impl Ctrl {
                             .as_deref()
                             .is_some_and(|g| prep_core::contest::can_contest(&self.content, &it.id, g.trim())),
                     contested: it.contested,
-                    given: tx(&self.shown_answer(q, it.given.as_deref())),
+                    given: tx(&if it.dontknow {
+                        "non lo so".to_string()
+                    } else {
+                        self.shown_answer(q, it.given.as_deref())
+                    }),
                     correct_text: tx(&q
                         .map(|q| match q.answer {
                             Some(a) if q.kind == QKind::Mcq => {
@@ -904,6 +940,7 @@ impl Ctrl {
                     flag: Some(on),
                     secs: 0,
                     note: None,
+                    dontknow: false,
                     contested: false,
                 }
             })

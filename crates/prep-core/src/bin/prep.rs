@@ -514,11 +514,13 @@ fn main() {
             let p = compute(&content, &h, assessment.as_ref());
             if json {
                 let flagged: Vec<_> = h.flagged.iter().collect();
-                let wrong: Vec<_> = h.last_wrong.iter().collect();
+                let (dontknow, wrong): (Vec<&String>, Vec<&String>) =
+                    h.last_wrong.iter().partition(|id| prep_core::progress::last_dont_know(&content, &h, id));
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&serde_json::json!({
-                        "progress": p, "flagged": flagged, "last_wrong": wrong, "sessions": sessions.len()
+                        "progress": p, "flagged": flagged, "last_wrong": wrong, "last_dontknow": dontknow,
+                        "sessions": sessions.len()
                     }))
                     .unwrap()
                 );
@@ -541,11 +543,11 @@ fn main() {
                     content.syllabus().exam.questions as f64 * content.syllabus().exam.correct,
                     s.flagged
                 );
-                println!("| Unità/argomento | mostrato | auto | AI | acc | cop | viste q/c | prove | insic. | err. | t medio | t totale |");
-                println!("|---|---|---|---|---|---|---|---|---|---|---|---|");
+                println!("| Unità/argomento | mostrato | auto | AI | acc | cop | viste q/c | prove | insic. | err. | non s. | t medio | t totale |");
+                println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
                 for u in &s.units {
                     println!(
-                        "| **U{} {}** (CFU {}) | **{}** | | | | | | | {} | | {} | {} |",
+                        "| **U{} {}** (CFU {}) | **{}** | | | | | | | {} | | | {} | {} |",
                         u.n,
                         u.name,
                         u.cfu,
@@ -556,7 +558,7 @@ fn main() {
                     );
                     for t in &u.topics {
                         println!(
-                            "| {} {} | {} | {} | {} | {} | {} | {}/{} · {}/{} | {} | {} | {} | {} | {} |",
+                            "| {} {} | {} | {} | {} | {} | {} | {}/{} · {}/{} | {} | {} | {} | {} | {} | {} |",
                             t.id,
                             t.name,
                             pct(t.mastery),
@@ -571,6 +573,7 @@ fn main() {
                             t.attempts,
                             t.flagged,
                             t.wrong,
+                            t.dontknow,
                             mmss(t.avg_secs),
                             hm(t.total_secs)
                         );
@@ -627,12 +630,19 @@ fn main() {
                     println!("- `{id}` (non più nei contenuti)");
                 }
             }
-            println!("\n## Ultima risposta sbagliata/omessa\n");
-            let mut wr: Vec<&String> = h.last_wrong.iter().collect();
-            wr.sort();
-            for id in wr {
-                if let Some(q) = content.question(id) {
-                    println!("- `{id}` ({}) {}", q.topic, q.text.replace('\n', " "));
+            // «non sapute» (lacune) a parte dalle sbagliate (errori veri o distrazioni)
+            let (mut dk, mut wr): (Vec<&String>, Vec<&String>) =
+                h.last_wrong.iter().partition(|id| prep_core::progress::last_dont_know(&content, &h, id));
+            for (title, list) in [
+                ("Ultima risposta sbagliata/omessa", &mut wr),
+                ("Non sapute (ultima risposta «Non lo so»: lacune, non distrazioni)", &mut dk),
+            ] {
+                println!("\n## {title}\n");
+                list.sort();
+                for id in list.iter() {
+                    if let Some(q) = content.question(id) {
+                        println!("- `{id}` ({}) {}", q.topic, q.text.replace('\n', " "));
+                    }
                 }
             }
             println!("\n## Spiegazioni scritte sulle flashcard (ultime 30)\n");

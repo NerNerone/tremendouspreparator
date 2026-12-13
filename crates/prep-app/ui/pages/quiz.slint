@@ -327,7 +327,7 @@ export component QuizPage inherits Page {
                             }
 
                             Text {
-                                text: AppState.q-correct ? "Corretto" : "Sbagliato";
+                                text: AppState.q-correct ? "Corretto" : AppState.q-dontknow ? "Da imparare" : "Sbagliato";
                                 font-size: Type.title;
                                 font-weight: 700;
                                 vertical-alignment: center;
@@ -417,10 +417,12 @@ export component QuizPage inherits Page {
         }
         }
 
-        // barra in basso: «Non sono sicuro», Salta, Conferma (poi fonte, Avanti)
-        HorizontalLayout {
+        // barra in basso: «Non sono sicuro», Salta e sotto «Non lo so», Conferma (poi fonte, Avanti)
+        VerticalLayout {
             padding: 14px;
             padding-top: 8px;
+            spacing: 8px;
+        HorizontalLayout {
             spacing: 10px;
             if !AppState.q-answered || AppState.quiz-mode == 1: Rectangle {
                 height: 36px;
@@ -488,17 +490,9 @@ export component QuizPage inherits Page {
             if AppState.quiz-mode != 1 && !AppState.q-answered: M3Button {
                 text: "Salta";
                 kind: 3;
+                compact: true;
                 clicked => {
                     AppState.skip();
-                }
-            }
-            if AppState.quiz-mode != 1 && !AppState.q-answered: M3Button {
-                text: "Conferma";
-                has-icon: true;
-                icon: Icons.check;
-                enabled: AppState.q-can-confirm;
-                clicked => {
-                    AppState.confirm();
                 }
             }
             if AppState.quiz-mode != 1 && AppState.q-answered: M3Button {
@@ -511,6 +505,29 @@ export component QuizPage inherits Page {
                     AppState.next();
                 }
             }
+        }
+        if AppState.quiz-mode != 1 && !AppState.q-answered: HorizontalLayout {
+            spacing: 10px;
+            // lacuna dichiarata: mostra subito risposta e spiegazione, anche senza risposta
+            M3Button {
+                text: "Non lo so";
+                kind: 1;
+                horizontal-stretch: 1;
+                clicked => {
+                    AppState.dont-know();
+                }
+            }
+            M3Button {
+                text: "Conferma";
+                has-icon: true;
+                icon: Icons.check;
+                horizontal-stretch: 1;
+                enabled: AppState.q-can-confirm;
+                clicked => {
+                    AppState.confirm();
+                }
+            }
+        }
         }
     }
 }
@@ -733,7 +750,8 @@ export component ResultsPage inherits Page {
                 }
                 StatBox {
                     value: AppState.r-skipped;
-                    label: "saltate";
+                    // nell'allenamento le senza risposta sono solo le «Non lo so»
+                    label: AppState.r-is-exam ? "saltate" : "non lo so";
                     bg: M3.surface-container-high;
                     fg: M3.on-surface;
                 }
@@ -885,7 +903,7 @@ export component ResultsPage inherits Page {
             padding: 14px;
             padding-top: 8px;
             spacing: 10px;
-            if AppState.r-wrong > 0: M3Button {
+            if AppState.r-wrong + AppState.r-skipped > 0: M3Button {
                 text: "Rivedi gli errori";
                 kind: 1;
                 has-icon: true;
