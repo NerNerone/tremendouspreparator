@@ -367,7 +367,11 @@ impl Ctrl {
         let shown = self.reader.as_ref().filter(|_| st.get_page() == P_READER || st.get_side_study() == P_READER);
         let Some(r) = shown.filter(|_| !self.read_hidden) else {
             self.read_key = None;
-            self.reading_flush();
+            if !self.reading_pending.is_empty() {
+                self.reading_flush();
+                // chiuso il libro: «teoria ✓» e primo passo degli obiettivi
+                self.refresh_goals();
+            }
             return;
         };
         let key = (r.pos, st.get_rd_scroll() as i32);

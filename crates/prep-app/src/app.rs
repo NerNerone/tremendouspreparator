@@ -224,6 +224,11 @@ struct Quiz {
     instant: bool,
 }
 
+/// «Prima la teoria»: sotto questa padronanza un argomento senza domande oggi parte dalla lettura…
+const THEORY_BELOW: f64 = 0.2;
+/// …finché oggi non lo si è letto per almeno questi secondi («teoria ✓»).
+const THEORY_SECS: u32 = 120;
+
 /// Lettore dei libri fermo (stessa sezione, stesso punto) da più di così: non si conta.
 const READ_IDLE: Duration = Duration::from_secs(180);
 

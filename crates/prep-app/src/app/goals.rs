@@ -89,6 +89,7 @@ impl Ctrl {
                     target: r.target as i32,
                     selected: false,
                     sn: self.subject_n(&r.topic),
+                    theory: false,
                 })
                 .collect();
         let ui = self.ui();
@@ -149,6 +150,7 @@ impl Ctrl {
         let st = ui.global::<AppState>();
         if let Some(g) = self.today_goals() {
             let done = plan::done_on(&self.content, &self.history, today);
+            let read = self.readings();
             let items: Vec<GoalVM> = g
                 .topics
                 .iter()
@@ -164,6 +166,7 @@ impl Ctrl {
                         target: target as i32,
                         selected: true,
                         sn: self.subject_n(t),
+                        theory: read.topic_secs(today, t) >= THEORY_SECS,
                     }
                 })
                 .collect();
@@ -268,6 +271,7 @@ impl Ctrl {
                 target: x.target as i32,
                 selected: sel,
                 sn: self.subject_n(&x.topic),
+                theory: false,
             })
             .collect();
         st.set_goals_note(ss(format!(
@@ -342,6 +346,7 @@ impl Ctrl {
                 target: 0,
                 selected: chosen.contains(&t.id),
                 sn: self.subject_n(&t.id),
+                theory: false,
             })
             .collect();
         if let Some(m) = sync_model(st.get_goal_topics(), items) {
@@ -437,6 +442,24 @@ impl Ctrl {
             (subject, "Domande sull'argomento".to_string())
         };
         let cards = self.content.cards.iter().filter(|c| c.topic == topic).count();
+        // argomento mai studiato (padronanza sotto il 20%, nessuna domanda oggi, teoria non
+        // ancora letta): il primo passo è la lettura, o le flashcard se non c'è un libro
+        let mastery = self
+            .progress
+            .subjects
+            .iter()
+            .flat_map(|s| s.units.iter())
+            .flat_map(|u| u.topics.iter())
+            .find(|t| t.id == topic)
+            .map_or(0.0, |t| t.mastery);
+        let fresh =
+            !review && mastery < THEORY_BELOW && done == 0 && self.readings().topic_secs(today, &topic) < THEORY_SECS;
+        let first = match () {
+            _ if !fresh => 0,
+            _ if !self.gp_refs.is_empty() => 1,
+            _ if cards > 0 => 2,
+            _ => 0,
+        };
         let tools = self.subject_tools(self.content.subject_of_topic(&topic)).len();
         let ui = self.ui();
         let st = ui.global::<AppState>();
@@ -448,6 +471,11 @@ impl Ctrl {
         st.set_gp_quiz_sub(ss(quiz_sub));
         st.set_gp_cards(cards as i32);
         st.set_gp_tools(tools as i32);
+        st.set_gp_first(first);
+        let mut books = books;
+        if first == 1 {
+            st.set_gp_lead(books.remove(0));
+        }
         st.set_gp_books(model(books));
         st.set_gp_src_open(false);
         self.refresh_gp_src();

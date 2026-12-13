@@ -70,7 +70,7 @@ component GoalRow inherits Rectangle {
                 wrap: word-wrap;
             }
             Text {
-                text: root.progress ? root.g.done + " / " + root.g.target + (root.done ? " · fatto" : " domande") : root.g.info;
+                text: root.progress ? root.g.done + " / " + root.g.target + (root.done ? " · fatto" : " domande") + (root.g.theory ? " · teoria ✓" : "") : root.g.info;
                 font-size: 12.5px;
                 color: M3.on-surface-variant;
                 wrap: word-wrap;
@@ -468,7 +468,7 @@ export component GoalsPage inherits Page {
                         } else if (AppState.goals-confirmed) {
                             // con un libro sull'argomento si sceglie come studiarlo
                             AppState.goals-play(g.topic, false);
-                            if (AppState.gp-books.length == 0) {
+                            if (AppState.gp-books.length == 0 && AppState.gp-first == 0) {
                                 AppState.goals-train(g.topic);
                             } else {
                                 AppState.gp-open = true;
@@ -492,7 +492,7 @@ export component GoalsPage inherits Page {
                     review: true;
                     act => {
                         AppState.goals-play(r.topic, true);
-                        if (AppState.gp-books.length == 0) {
+                        if (AppState.gp-books.length == 0 && AppState.gp-first == 0) {
                             AppState.goals-review(r.topic);
                         } else {
                             AppState.gp-open = true;

@@ -513,7 +513,7 @@ export component HomePage inherits Page {
                                     clicked => {
                                         // con un libro sull'argomento si sceglie come studiarlo
                                         AppState.goals-play(g.topic, false);
-                                        if (AppState.gp-books.length == 0) {
+                                        if (AppState.gp-books.length == 0 && AppState.gp-first == 0) {
                                             AppState.goals-train(g.topic);
                                         } else {
                                             AppState.gp-open = true;

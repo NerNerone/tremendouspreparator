@@ -587,6 +587,8 @@ export struct GoalVM {
     selected: bool,
     // posizione della materia in `subjects` (simbolo e colore), -1 se sconosciuta
     sn: int,
+    // oggi letto nel libro per almeno 2 minuti
+    theory: bool,
 }
 
 // una riga del foglio «Peso delle unità»
@@ -1497,6 +1499,11 @@ export global AppState {
     in property <string> gp-sub;
     in property <int> gp-sn: -1;
     in property <bool> gp-review;
+    // primo passo in evidenza: 0 quiz, 1 «Leggi prima» (argomento mai studiato), 2 flashcard
+    // (mai studiato e senza libro)
+    in property <int> gp-first;
+    // con gp-first 1: la sezione consigliata (tolta da gp-books)
+    in property <GpBookVM> gp-lead;
     in property <string> gp-quiz-sub;
     in property <int> gp-cards;
     // fonti dei quiz dal foglio dell'argomento: link «Eserciziari · 38» e foglio
