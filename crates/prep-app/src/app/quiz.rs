@@ -33,6 +33,7 @@ impl Ctrl {
             saved_at: Utc::now(),
             perm: q.perm.clone(),
             weights: q.weights.clone(),
+            ans_secs: q.ans_secs.clone(),
         };
         if let Ok(j) = serde_json::to_string(&saved) {
             let _ = vfs::write(&self.saved_quiz_path(), j.as_bytes());
@@ -81,6 +82,7 @@ impl Ctrl {
         let mut unsure = Vec::new();
         let mut checked = Vec::new();
         let mut secs = Vec::new();
+        let mut ans_secs = Vec::new();
         let mut idx = 0;
         for (k, id) in sq.ids.iter().enumerate() {
             if let Some(q) = self.content.question(id) {
@@ -92,6 +94,7 @@ impl Ctrl {
                 unsure.push(sq.unsure[k]);
                 checked.push(sq.checked[k]);
                 secs.push(sq.secs[k]);
+                ans_secs.push(sq.ans_secs.get(k).copied().unwrap_or(sq.secs[k]));
             }
         }
         if questions.is_empty() {
@@ -108,6 +111,13 @@ impl Ctrl {
                 _ => (0..q.options.len()).collect(),
             })
             .collect();
+        // ritmo: si rifà con le risposte già date, nell'ordine
+        let mut pace = prep_core::pace::Pace::default();
+        for (k, q) in questions.iter().enumerate() {
+            if checked[k] && sq.kind != SessionKind::Exam {
+                pace.push(!is_correct(q, &given[k]), prep_core::pace::rushed(q, ans_secs[k]));
+            }
+        }
         self.quiz = Some(Quiz {
             kind: sq.kind,
             subject: sq.subject,
@@ -124,6 +134,10 @@ impl Ctrl {
             shown_at: Instant::now(),
             deadline: sq.remaining_secs.map(|r| Instant::now() + Duration::from_secs(r)),
             weights: sq.weights,
+            ans_secs,
+            pace,
+            banner: None,
+            next_at: None,
         });
         self.tick.start(TimerMode::Repeated, Duration::from_millis(500), || {
             with_ctrl(|c| c.on_tick());
@@ -263,6 +277,10 @@ impl Ctrl {
             shown_at: Instant::now(),
             deadline,
             weights: std::mem::take(&mut self.next_weights),
+            ans_secs: vec![0.0; n],
+            pace: Default::default(),
+            banner: None,
+            next_at: None,
         });
         // cronometro: per domanda in tutte le modalità, tempo residuo in simulazione
         self.tick.start(TimerMode::Repeated, Duration::from_millis(500), || {
@@ -278,6 +296,7 @@ impl Ctrl {
             return;
         }
         self.update_elapsed();
+        self.update_next_wait();
         if self.last_save.elapsed() > Duration::from_secs(10) {
             self.autosave_quiz();
             self.last_save = Instant::now();
@@ -308,6 +327,16 @@ impl Ctrl {
         let st = ui.global::<AppState>();
         st.set_q_elapsed(ss(mmss(secs)));
         st.set_q_slow(secs > pace);
+    }
+
+    /// Secondi che mancano prima che «Avanti» si attivi dopo un errore (0 = attivo).
+    fn update_next_wait(&mut self) {
+        let Some(q) = &mut self.quiz else { return };
+        let left = q.next_at.map(|t| t.saturating_duration_since(Instant::now()).as_secs_f64().ceil() as i32);
+        if left == Some(0) {
+            q.next_at = None;
+        }
+        self.ui().global::<AppState>().set_q_next_wait(left.unwrap_or(0));
     }
 
     pub(super) fn render_question(&mut self) {
@@ -414,6 +443,10 @@ impl Ctrl {
             .map(|r| self.content.ref_label(&r))
             .unwrap_or_default()));
         st.set_q_can_confirm(!q.given[i].is_none());
+        st.set_q_rush(ss(match &q.banner {
+            Some((t, until)) if i <= *until => t.as_str(),
+            _ => "",
+        }));
         let answered_count = q.given.iter().filter(|g| !g.is_none()).count();
         st.set_answered_count(answered_count as i32);
         if exam {
@@ -429,6 +462,7 @@ impl Ctrl {
             st.set_nav_rows(model(rows));
         }
         self.update_elapsed();
+        self.update_next_wait();
         self.autosave_quiz();
         self.last_save = Instant::now();
     }
@@ -477,11 +511,25 @@ impl Ctrl {
     pub(super) fn confirm(&mut self) {
         let Some(q) = &mut self.quiz else { return };
         let i = q.idx;
-        if q.given[i].is_none() || q.is_exam() {
+        // già confermata (doppio tocco, Invio): niente tempo né ritmo contati due volte
+        if q.given[i].is_none() || q.is_exam() || q.checked[i] {
             return;
         }
         q.account_time();
         q.checked[i] = true;
+        // ritmo: fretta, banner e attesa prima di «Avanti» dopo un errore
+        q.ans_secs[i] = q.secs[i];
+        let question = &q.questions[i];
+        let wrong = !is_correct(question, &q.given[i]);
+        if let Some(n) = q.pace.push(wrong, prep_core::pace::rushed(question, q.ans_secs[i])) {
+            q.banner = Some((prep_core::pace::banner(n), i + 1));
+        }
+        // nelle prove automatiche (PREP_DEMO) «Avanti» resta subito attivo, salvo PREP_DEMO_PAUSE
+        let demo = std::env::var_os("PREP_DEMO").is_some() && std::env::var_os("PREP_DEMO_PAUSE").is_none();
+        if wrong && self.store.settings().pause_after_wrong && !demo {
+            let wait = prep_core::pace::wait_after_wrong(question.explanation.chars().count());
+            q.next_at = Some(Instant::now() + Duration::from_secs_f64(wait));
+        }
         self.render_question();
     }
 
@@ -492,11 +540,16 @@ impl Ctrl {
         }
         q.account_time();
         q.idx = k;
+        q.next_at = None;
         self.render_question();
     }
 
     pub(super) fn next(&mut self) {
         let Some(q) = &self.quiz else { return };
+        // dopo un errore si legge la spiegazione: «Avanti» aspetta qualche secondo
+        if q.next_at.is_some_and(|t| t > Instant::now()) {
+            return;
+        }
         let (i, n, exam) = (q.idx, q.questions.len(), q.is_exam());
         if i + 1 < n {
             self.goto(i + 1);
@@ -554,6 +607,15 @@ impl Ctrl {
         self.result_perm = q.questions.iter().map(|x| x.id.clone()).zip(q.perm.iter().cloned()).collect();
         let rules = self.content.syllabus().exam.clone();
         let exam = q.is_exam();
+        // risposte date di fretta (tempo fino alla conferma, non con la lettura della spiegazione)
+        let answers: Vec<(f64, bool, f64)> = (0..q.questions.len())
+            .filter(|&k| !exam && q.checked[k])
+            .map(|k| {
+                let x = &q.questions[k];
+                (q.ans_secs[k], is_correct(x, &q.given[k]), prep_core::pace::threshold(x))
+            })
+            .collect();
+        self.rush_line = prep_core::pace::summary(&answers);
         let mut items = Vec::new();
         for (k, question) in q.questions.iter().enumerate() {
             if !exam && !q.checked[k] {
@@ -653,6 +715,10 @@ impl Ctrl {
             )
         };
         st.set_r_passed(sc.passed.unwrap_or(false));
+        st.set_r_rush(ss(match (&self.rush_line, self.results_from_log || exam) {
+            (Some(l), false) => l.as_str(),
+            _ => "",
+        }));
         if exam {
             st.set_r_points(ss(format!("{} / {}", it1(sc.points), it1(sc.max))));
             st.set_r_summary(ss(format!(

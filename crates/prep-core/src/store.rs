@@ -136,6 +136,9 @@ pub struct Settings {
     /// da parte per le prove intere, e le domande scritte dall'AI)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sim_off_sources: Option<Vec<String>>,
+    /// allenamento e ripasso: dopo un errore «Avanti» si attiva dopo qualche secondo
+    #[serde(default = "d_true")]
+    pub pause_after_wrong: bool,
     /// quiz del piano, delle unità, degli argomenti e personalizzato: gruppi di fonti spenti
     /// (vuoto = tutte accese)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -219,6 +222,7 @@ impl Default for Settings {
             news_init: false,
             sim_off_sources: None,
             quiz_off_sources: vec![],
+            pause_after_wrong: true,
             sim_unseen_first: true,
             sim_fill_others: true,
             sim_weights: Default::default(),

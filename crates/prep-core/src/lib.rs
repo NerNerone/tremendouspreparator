@@ -20,6 +20,7 @@ pub mod markdown;
 pub mod model;
 pub mod ocr;
 pub mod p2p;
+pub mod pace;
 pub mod pack;
 pub mod pdf;
 pub mod plan;

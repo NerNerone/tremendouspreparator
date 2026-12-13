@@ -738,6 +738,35 @@ export component SettingsPage inherits Page {
                 }
             }
             if grp == 6: GroupLabel {
+                text: "Allenamento";
+            }
+            if grp == 6: GItem {
+                pad: 14px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        ItemTitle {
+                            text: "Pausa dopo un errore";
+                        }
+                        ItemText {
+                            text: "Dopo una risposta sbagliata «Avanti» si attiva dopo qualche secondo, il tempo di leggere la spiegazione. Mai nelle simulazioni.";
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        M3Switch {
+                            checked: AppState.pause-after-wrong;
+                            toggled(v) => {
+                                AppState.set-pause-after-wrong(v);
+                            }
+                        }
+                    }
+                }
+            }
+            if grp == 6: GroupLabel {
                 text: "Promemoria";
             }
             if grp == 6: VerticalLayout {

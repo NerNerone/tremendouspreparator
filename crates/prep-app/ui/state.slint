@@ -769,6 +769,12 @@ export global AppState {
     in property <string> q-ref;
     in property <string> q-elapsed;
     in property <bool> q-slow;
+    // «Stai andando veloce…» (allenamento e ripasso) e secondi prima che «Avanti» si attivi
+    in property <string> q-rush;
+    in property <int> q-next-wait;
+    // Impostazioni › Studio › Allenamento
+    in property <bool> pause-after-wrong: true;
+    callback set-pause-after-wrong(bool);
     in property <string> time-left;
     in property <bool> time-warning;
     in property <[NavRowVM]> nav-rows;
@@ -786,6 +792,8 @@ export global AppState {
     in property <int> r-skipped;
     in property <string> r-avg;
     in property <string> r-summary;
+    // allenamento appena finito: «N risposte date in meno di X s, di cui M sbagliate»
+    in property <string> r-rush;
     in property <bool> r-is-exam;
     in property <bool> r-passed;
     in property <[ResultItemVM]> r-items;

@@ -164,6 +164,35 @@ export component QuizPage inherits Page {
             }
         }
 
+        // «Stai andando veloce»: non blocca, resta anche sulla domanda dopo
+        if AppState.q-rush != "" && AppState.quiz-mode != 1: Rectangle {
+            height: rbl.preferred-height + 8px;
+            Rectangle {
+                x: 16px;
+                y: 0px;
+                width: parent.width - 32px;
+                height: rbl.preferred-height;
+                border-radius: 16px;
+                background: M3.warn-container;
+                rbl := HorizontalLayout {
+                    padding: 12px;
+                    spacing: 10px;
+                    VIcon {
+                        source: Icons.timer;
+                        size: 20px;
+                        tint: M3.on-warn-container;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: AppState.q-rush;
+                        font-size: 13px;
+                        color: M3.on-warn-container;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
         Swap {
             key: "" + AppState.q-index;
             vertical-stretch: 1;
@@ -473,7 +502,9 @@ export component QuizPage inherits Page {
                 }
             }
             if AppState.quiz-mode != 1 && AppState.q-answered: M3Button {
-                text: AppState.q-index + 1 < AppState.q-total ? "Avanti" : "Fine";
+                // dopo un errore si attiva dopo qualche secondo: prima si legge la spiegazione
+                text: (AppState.q-index + 1 < AppState.q-total ? "Avanti" : "Fine") + (AppState.q-next-wait > 0 ? " (" + AppState.q-next-wait + ")" : "");
+                enabled: AppState.q-next-wait <= 0;
                 has-icon: true;
                 icon: Icons.chevron;
                 clicked => {
@@ -714,6 +745,27 @@ export component ResultsPage inherits Page {
                 }
             }
 
+            // risposte date di fretta (solo l'allenamento appena finito)
+            if AppState.r-rush != "": Rectangle {
+                border-radius: 24px;
+                background: M3.warn-container;
+                height: rrl.preferred-height;
+                rrl := HorizontalLayout {
+                    padding: 16px;
+                    spacing: 14px;
+                    VIcon {
+                        source: Icons.timer;
+                        tint: M3.on-warn-container;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: AppState.r-rush;
+                        font-size: 14px;
+                        color: M3.on-warn-container;
+                        wrap: word-wrap;
+                    }
+                }
+            }
             // piano di oggi e serie
             if AppState.goals-confirmed: Rectangle {
                 border-radius: 24px;

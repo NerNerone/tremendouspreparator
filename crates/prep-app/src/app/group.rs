@@ -92,6 +92,14 @@ impl Ctrl {
         self.ui().global::<AppState>().set_theme_mode(s.theme_mode as i32);
     }
 
+    /// Impostazioni › Studio › Allenamento: «Pausa dopo un errore».
+    pub(super) fn set_pause_after_wrong(&mut self, on: bool) {
+        let mut s = self.store.settings();
+        s.pause_after_wrong = on;
+        let _ = self.store.save_settings(&s);
+        self.ui().global::<AppState>().set_pause_after_wrong(on);
+    }
+
     /// Animazioni ridotte: la scelta in Aspetto, oppure (di base) quella di Android.
     pub(super) fn set_reduce_motion(&mut self, on: bool) {
         let mut s = self.store.settings();

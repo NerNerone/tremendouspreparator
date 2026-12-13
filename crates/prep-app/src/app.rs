@@ -209,6 +209,14 @@ struct Quiz {
     deadline: Option<Instant>,
     /// simulazioni: peso delle unità usato per materia (finisce nel registro)
     weights: BTreeMap<String, prep_core::simweights::Weights>,
+    /// secondi fino alla conferma (in `secs` c'è anche la lettura della spiegazione)
+    ans_secs: Vec<f64>,
+    /// allenamento e ripasso: ritmo delle risposte e banner «Stai andando veloce»
+    pace: prep_core::pace::Pace,
+    /// banner e domanda fino alla quale resta (quella dopo l'avviso compresa)
+    banner: Option<(String, usize)>,
+    /// dopo un errore «Avanti» si attiva da qui
+    next_at: Option<Instant>,
 }
 
 impl Quiz {
@@ -241,6 +249,8 @@ struct SavedQuiz {
     saved_at: DateTime<Utc>,
     #[serde(default)]
     perm: Vec<Vec<usize>>,
+    #[serde(default)]
+    ans_secs: Vec<f64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     weights: BTreeMap<String, prep_core::simweights::Weights>,
 }
@@ -539,6 +549,8 @@ pub struct Ctrl {
     groups_sig: String,
     /// risultati aperti dal registro delle simulazioni (si torna lì)
     results_from_log: bool,
+    /// riepilogo dell'allenamento appena finito: risposte date di fretta (vedi `pace`)
+    rush_line: Option<String>,
     /// titolo dei risultati mostrati (per ricalcolarli dopo una contestazione)
     results_title: String,
     /// completamenti contestati e non respinti
@@ -1522,6 +1534,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         setting_from_tu: false,
         ocr_stop: Default::default(),
         results_from_log: false,
+        rush_line: None,
         results_title: String::new(),
         accepted: Default::default(),
         groups_sig: String::new(),
@@ -1802,6 +1815,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_start_cards(|kind, id| with_ctrl(|c| c.start_cards(&kind, &id)));
     st.on_qz_toggle(|kind, id| with_ctrl(|c| c.qz_toggle(&kind, &id)));
     st.on_gp_src_show(|| with_ctrl(|c| c.gp_src_show()));
+    st.on_set_pause_after_wrong(|v| with_ctrl(|c| c.set_pause_after_wrong(v)));
     st.on_gp_src_close(|| with_ctrl(|c| c.gp_src_close()));
     st.on_gp_src_set_preset(|p| with_ctrl(|c| c.gp_src_preset(p)));
     st.on_gh_toggle(|on| with_ctrl(|c| c.gh_toggle(on)));
