@@ -128,6 +128,10 @@ nelle impostazioni (`sim_weights`).
 
 `kind`: `practice` · `exam` · `review` · `flashcards` (item con `grade` 0–3) · `flags` (item con `flag` true/false).
 `contested: true` su un item: completamento giusto grazie a una contestazione (vedi sotto).
+`dontknow: true` su un item (allenamento e ripasso, facoltativo): «Non lo so», nessuna risposta
+data (`given` null, `correct` false). Conta come errore per il ripasso ma a parte: è una lacuna,
+non una distrazione, e non è mai una risposta «di fretta». Nelle sessioni scritte prima di questo
+campo un completamento sbagliato di 1–2 caratteri vale come «Non lo so».
 
 ## Feedback — `progress/feedback/AAAA-MM/<id>.json` (scritti dall'app) e `progress/feedback_status.json`
 
