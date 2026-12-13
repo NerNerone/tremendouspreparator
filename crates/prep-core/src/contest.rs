@@ -15,7 +15,7 @@ use crate::answer::{compact, is_correct, normalize, Given};
 use crate::content::Content;
 use crate::feedback::{Feedback, FeedbackStatus};
 use crate::model::{ExamRules, QKind};
-use crate::session::{score_items, Session, SessionKind};
+use crate::session::Session;
 use std::collections::BTreeMap;
 
 pub const KIND: &str = "contest";
@@ -98,12 +98,8 @@ impl Accepted {
                 changed += 1;
             }
             if touched && s.score.is_some() {
-                let passed = s.score.as_ref().and_then(|x| x.passed);
-                let mut sc = score_items(&s.items, rules.correct, rules.wrong, rules.omitted);
-                if s.kind == SessionKind::Exam || passed.is_some() {
-                    sc.passed = Some(sc.points >= rules.pass);
-                }
-                s.score = Some(sc);
+                let keep = s.score.as_ref().and_then(|x| x.passed).is_some();
+                s.rescore(content, rules, keep);
             }
         }
         changed
@@ -126,7 +122,7 @@ pub fn can_contest(content: &Content, id: &str, given: &str) -> bool {
 mod tests {
     use super::*;
     use crate::feedback::FeedbackReply;
-    use crate::session::Item;
+    use crate::session::{score_items, Item, SessionKind};
     use chrono::Utc;
 
     fn content() -> Content {
@@ -191,6 +187,7 @@ mod tests {
             items,
             score: Some(sc),
             weights: Default::default(),
+            scores: Default::default(),
         }
     }
 

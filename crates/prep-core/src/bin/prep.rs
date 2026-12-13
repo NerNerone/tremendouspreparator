@@ -666,6 +666,27 @@ fn main() {
             }
             println!("\n## Simulazioni d'esame\n");
             for s in sessions.iter().filter(|s| s.kind == SessionKind::Exam) {
+                // più materie: una riga per materia, con la soglia applicata a ciascuna
+                let subj = s.by_subject(&content, &content.syllabus().exam);
+                if subj.len() > 1 {
+                    for x in &subj {
+                        let sc = &x.score;
+                        println!(
+                            "- {} {}: {:.1}/{:.0} punti, {} ({} ok / {} err / {} omesse, {} insicure, {} min)",
+                            s.ended_at.format("%Y-%m-%d %H:%M"),
+                            x.subject,
+                            sc.points,
+                            sc.max,
+                            if sc.passed == Some(true) { "superata" } else { "non superata" },
+                            sc.correct,
+                            sc.wrong,
+                            sc.omitted,
+                            sc.unsure,
+                            (x.secs + 30) / 60
+                        );
+                    }
+                    continue;
+                }
                 if let Some(sc) = &s.score {
                     println!(
                         "- {} {}: {:.1} punti ({} ok / {} err / {} omesse, {} insicure)",

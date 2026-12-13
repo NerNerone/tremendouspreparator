@@ -179,6 +179,7 @@ impl Ctrl {
             items: r.items.clone(),
             score: None,
             weights: Default::default(),
+            scores: Default::default(),
         };
         let sname = r.subject.as_deref().and_then(|x| self.content.subject(x)).map(|x| x.name.clone());
         let msg = s.commit_message(sname.as_deref());

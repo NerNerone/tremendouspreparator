@@ -1,6 +1,7 @@
 import { ScrollView, LineEdit, Spinner, TextEdit, Switch } from "std-widgets.slint";
 import { M3, Icons, Type, Shape } from "../theme.slint";
 import { AppState, CarVM, CrewVM, FocusAppVM, RankVM, GroupVM, GoalVM, SubjectVM, UnitVM, TopicVM, OptionVM, NavRowVM, ResultItemVM, FlagVM, QzOptVM, BlockVM, TocVM, FeedbackVM } from "../state.slint";
+import { SimRow } from "simlog.slint";
 import { Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, RingProgress, WavyProgress, MorphLoader, Card, Section, Hint, SectionTitle, TopBar, ListRow, OptionTile, Pill, RefBox, StarRating, Scroller, FigureBox, FullScroll } from "../components.slint";
 
 component NavCell inherits Rectangle {
@@ -729,10 +730,15 @@ export component ResultsPage inherits Page {
                 }
             }
             if AppState.r-is-exam: Text {
-                text: AppState.r-passed ? "Prova superata" : "Sotto la soglia: riprova dopo un ripasso";
+                text: AppState.r-passed ? "Prova superata" : AppState.r-subjects.length > 1 ? "Sotto la soglia in almeno una materia" : "Sotto la soglia: riprova dopo un ripasso";
                 horizontal-alignment: center;
                 font-weight: 700;
                 color: AppState.r-passed ? M3.success : M3.error;
+            }
+            // una riga per materia: ognuna con i suoi punti e la sua soglia, mai sommate
+            for r in AppState.r-subjects: SimRow {
+                r: r;
+                tap: false;
             }
             HorizontalLayout {
                 spacing: 6px;

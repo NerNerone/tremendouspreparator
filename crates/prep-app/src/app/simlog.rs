@@ -30,6 +30,42 @@ impl Ctrl {
         subject.unwrap_or_else(|| "Tutte le materie".into())
     }
 
+    /// Simulazione con più materie: una riga per materia, con i suoi punti, la sua soglia e il
+    /// tempo usato sulle sue domande (le materie non si sommano). Vuoto con una materia sola.
+    pub(super) fn subject_rows(&self, s: &Session) -> Vec<SimRowVM> {
+        let rules = self.content.syllabus().exam.clone();
+        let v = s.by_subject(&self.content, &rules);
+        if v.len() < 2 {
+            return Vec::new();
+        }
+        let at = s.ended_at.with_timezone(&Local);
+        v.iter()
+            .map(|x| {
+                let name =
+                    self.content.subject(&x.subject).map(|m| m.name.clone()).unwrap_or_else(|| x.subject.clone());
+                let sc = &x.score;
+                SimRowVM {
+                    id: ss(&s.id),
+                    date: ss(at.format("%d/%m/%Y · %H:%M").to_string()),
+                    title: ss(format!("{name} · prova completa")),
+                    points: ss(format!("{} / {}", it1(sc.points), it1(sc.max))),
+                    frac: (sc.points / sc.max.max(1.0)).clamp(0.0, 1.0) as f32,
+                    has_pass: true,
+                    passed: sc.passed == Some(true),
+                    sources: ss(""),
+                    detail: ss(format!(
+                        "{} corrette · {} errate · {} omesse · {} su {} min",
+                        sc.correct,
+                        sc.wrong,
+                        sc.omitted,
+                        hm(x.secs as f64),
+                        rules.minutes
+                    )),
+                }
+            })
+            .collect()
+    }
+
     pub(super) fn open_simlog(&mut self) {
         self.refresh_simlog();
         self.set_page(P_SIMLOG);
@@ -39,25 +75,61 @@ impl Ctrl {
     pub(super) fn refresh_simlog(&mut self) {
         let list = self.exam_sessions();
         let n = list.len();
-        let scores: Vec<(f64, f64)> =
-            list.iter().filter_map(|s| s.score.as_ref()).map(|sc| (sc.points, sc.max.max(1.0))).collect();
+        let rules = self.content.syllabus().exam.clone();
+        // una riga per prova; una prova con più materie dà una riga per materia, con la sua soglia
+        // (le materie non si sommano): medie, migliore e superate si contano sulle righe
+        let mut rows: Vec<SimRowVM> = Vec::new();
+        let mut scores: Vec<(f64, f64)> = Vec::new();
+        let mut passed = 0;
+        for s in &list {
+            let subj = s.by_subject(&self.content, &rules);
+            if subj.len() > 1 {
+                for x in &subj {
+                    scores.push((x.score.points, x.score.max.max(1.0)));
+                    passed += usize::from(x.score.passed == Some(true));
+                }
+                rows.extend(self.subject_rows(s));
+                continue;
+            }
+            let sc = s.score.clone().unwrap_or_default();
+            scores.push((sc.points, sc.max.max(1.0)));
+            passed += usize::from(sc.passed == Some(true));
+            let at = s.ended_at.with_timezone(&Local);
+            rows.push(SimRowVM {
+                id: ss(&s.id),
+                date: ss(at.format("%d/%m/%Y · %H:%M").to_string()),
+                title: ss(self.sim_title(s)),
+                points: ss(format!("{} / {}", it1(sc.points), it1(sc.max))),
+                frac: (sc.points / sc.max.max(1.0)).clamp(0.0, 1.0) as f32,
+                has_pass: sc.passed.is_some(),
+                passed: sc.passed == Some(true),
+                sources: ss(self.sim_sources_of(s)),
+                detail: ss(format!(
+                    "{} corrette · {} errate · {} omesse · {}{}",
+                    sc.correct,
+                    sc.wrong,
+                    sc.omitted,
+                    hm((s.ended_at - s.started_at).num_seconds().max(0) as f64),
+                    sim_weights_note(s)
+                )),
+            });
+        }
+        let m = scores.len();
         let same_max = scores.windows(2).all(|w| (w[0].1 - w[1].1).abs() < 1e-9);
-        let avg_frac = if n == 0 { 0.0 } else { scores.iter().map(|(p, m)| p / m).sum::<f64>() / n as f64 };
-        let avg = if n == 0 {
+        let avg_frac = if m == 0 { 0.0 } else { scores.iter().map(|(p, m)| p / m).sum::<f64>() / m as f64 };
+        let avg = if m == 0 {
             String::new()
         } else if same_max {
-            let mean = scores.iter().map(|(p, _)| p).sum::<f64>() / n as f64;
+            let mean = scores.iter().map(|(p, _)| p).sum::<f64>() / m as f64;
             format!("{} / {}", it1(mean), it1(scores[0].1))
         } else {
             format!("{:.0}%", avg_frac * 100.0)
         };
-        let best = list
+        let best = scores
             .iter()
-            .filter_map(|s| s.score.as_ref())
-            .max_by(|a, b| (a.points / a.max.max(1.0)).total_cmp(&(b.points / b.max.max(1.0))))
-            .map(|sc| format!("{} / {}", it1(sc.points), it1(sc.max)))
+            .max_by(|a, b| (a.0 / a.1).total_cmp(&(b.0 / b.1)))
+            .map(|(p, mx)| format!("{} / {}", it1(*p), it1(*mx)))
             .unwrap_or_default();
-        let passed = list.iter().filter(|s| s.score.as_ref().and_then(|sc| sc.passed) == Some(true)).count();
         let secs: Vec<i64> = list.iter().map(|s| (s.ended_at - s.started_at).num_seconds().max(0)).collect();
         let avg_time = if n == 0 { 0.0 } else { secs.iter().sum::<i64>() as f64 / n as f64 };
         let summary = if n == 0 {
@@ -69,39 +141,14 @@ impl Ctrl {
             String::new()
         } else {
             format!(
-                "Superate {passed} su {n} · media {:.0}% dei punti · durata media {}",
+                "Superate {passed} su {m}{} · media {:.0}% dei punti · durata media {}",
+                if m > n { " (per materia)" } else { "" },
                 avg_frac * 100.0,
                 hm(avg_time)
             )
         };
-        let rows: Vec<SimRowVM> = list
-            .iter()
-            .map(|s| {
-                let sc = s.score.clone().unwrap_or_default();
-                let at = s.ended_at.with_timezone(&Local);
-                SimRowVM {
-                    id: ss(&s.id),
-                    date: ss(at.format("%d/%m/%Y · %H:%M").to_string()),
-                    title: ss(self.sim_title(s)),
-                    points: ss(format!("{} / {}", it1(sc.points), it1(sc.max))),
-                    frac: (sc.points / sc.max.max(1.0)).clamp(0.0, 1.0) as f32,
-                    has_pass: sc.passed.is_some(),
-                    passed: sc.passed == Some(true),
-                    sources: ss(self.sim_sources_of(s)),
-                    detail: ss(format!(
-                        "{} corrette · {} errate · {} omesse · {}{}",
-                        sc.correct,
-                        sc.wrong,
-                        sc.omitted,
-                        hm((s.ended_at - s.started_at).num_seconds().max(0) as f64),
-                        sim_weights_note(s)
-                    )),
-                }
-            })
-            .collect();
         // andamento: dalla più vecchia alla più recente
         let bars: Vec<f32> = rows.iter().take(BARS).rev().map(|r| r.frac).collect();
-        let rules = self.content.syllabus().exam.clone();
         let pass_frac = if rules.questions > 0 {
             let max = rules.questions as f64 * rules.correct;
             if max > 0.0 {

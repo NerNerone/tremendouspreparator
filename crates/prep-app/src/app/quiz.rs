@@ -672,12 +672,8 @@ impl Ctrl {
             self.set_page(back);
             return;
         }
-        let mut score = score_items(&items, rules.correct, rules.wrong, rules.omitted);
-        if exam {
-            score.passed = Some(score.points >= rules.pass);
-        }
         let now = Utc::now();
-        let session = Session {
+        let mut session = Session {
             schema: 1,
             id: Session::new_id(q.kind, q.subject.as_deref(), q.started),
             kind: q.kind,
@@ -688,9 +684,12 @@ impl Ctrl {
             app_version: APP_VERSION.into(),
             device: device_name(),
             items,
-            score: Some(score.clone()),
+            score: None,
             weights: q.weights.clone(),
+            scores: Default::default(),
         };
+        // simulazione con più materie: la soglia vale per ciascuna, non per il totale
+        session.rescore(&self.content, &rules, false);
         let sname = q.subject.as_deref().and_then(|s| self.content.subject(s)).map(|s| s.name.clone());
         let msg = session.commit_message(sname.as_deref());
         if let Err(e) = self.store.record_session(&session, &msg) {
@@ -744,7 +743,12 @@ impl Ctrl {
                 timed.iter().filter(|x| **x as f64 > pace).count()
             )
         };
-        st.set_r_passed(sc.passed.unwrap_or(false));
+        // più materie: ognuna con i suoi punti e la sua soglia (anche nelle prove salvate prima,
+        // che avevano solo il totale)
+        let rules = self.content.syllabus().exam.clone();
+        let subjects = self.subject_rows(s);
+        let passed = s.exam_passed(&self.content, &rules);
+        st.set_r_passed(passed.unwrap_or(false));
         st.set_r_rush(ss(match (&self.rush_line, self.results_from_log || exam) {
             (Some(l), false) => l.as_str(),
             _ => "",
@@ -765,7 +769,13 @@ impl Ctrl {
         st.set_r_wrong(sc.wrong as i32);
         st.set_r_skipped(sc.omitted as i32);
         st.set_r_avg(ss(if timed.is_empty() { "—".to_string() } else { format!("{}″", avg.round()) }));
-        if exam && sc.max > 0.0 {
+        let multi = subjects.len() > 1;
+        if multi {
+            let ok = subjects.iter().filter(|r| r.passed).count();
+            st.set_r_big(ss(ok.to_string()));
+            st.set_r_big_sub(ss(format!("materie superate su {}", subjects.len())));
+            st.set_r_frac(ok as f32 / subjects.len() as f32);
+        } else if exam && sc.max > 0.0 {
             st.set_r_big(ss(it1(sc.points)));
             st.set_r_big_sub(ss(format!("punti su {}", it1(sc.max).trim_end_matches(",0"))));
             st.set_r_frac((sc.points / sc.max).clamp(0.0, 1.0) as f32);
@@ -774,6 +784,7 @@ impl Ctrl {
             st.set_r_big_sub(ss(format!("giuste su {total}")));
             st.set_r_frac(if total > 0 { sc.correct as f32 / total as f32 } else { 0.0 });
         }
+        st.set_r_subjects(model(if multi { subjects } else { Vec::new() }));
     }
 
     /// "C) testo" con la lettera mostrata nel quiz (le opzioni erano mescolate) per una
@@ -962,6 +973,7 @@ impl Ctrl {
             items,
             score: None,
             weights: Default::default(),
+            scores: Default::default(),
         };
         let msg = s.commit_message(None);
         if let Err(e) = self.store.record_session(&s, &msg) {

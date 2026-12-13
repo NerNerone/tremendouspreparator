@@ -3,11 +3,14 @@ import { AppState, SimRowVM, SimSrcVM, SwRowVM } from "../state.slint";
 import { Page, Icon, M3Button, Scroller, Card, BigHeader, GroupLabel, GRow, M3Switch, SheetDrag } from "../components.slint";
 
 // una riga del registro: data, punteggio con barra, esito; si tocca per rivederla
-component SimRow inherits Rectangle {
+export component SimRow inherits Rectangle {
     in property <SimRowVM> r;
+    // nei risultati (una materia della prova appena vista) non si apre niente
+    in property <bool> tap: true;
     border-radius: 16px;
-    background: ta.pressed ? M3.surface-container-high : M3.surface-container;
+    background: ta.pressed && root.tap ? M3.surface-container-high : M3.surface-container;
     ta := TouchArea {
+        enabled: root.tap;
         clicked => {
             AppState.simlog-open(root.r.id);
         }

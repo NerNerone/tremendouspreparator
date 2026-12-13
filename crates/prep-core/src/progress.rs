@@ -506,6 +506,7 @@ mod tests {
                 .collect(),
             score: None,
             weights: Default::default(),
+            scores: Default::default(),
         }
     }
 
@@ -541,6 +542,63 @@ mod tests {
         // poi giusta: non è più tra le non sapute
         let h = build_history(&[session(0, vec![("a", false, false)]), session(10, vec![("a", true, false)])]);
         assert!(!last_dont_know(&c, &h, "a"));
+    }
+
+    #[test]
+    fn full_simulation_scores_and_passes_each_subject_apart() {
+        let c = content();
+        let mut rules = c.syllabus().exam.clone();
+        (rules.correct, rules.wrong, rules.omitted, rules.pass) = (1.0, -0.1, 0.0, 3.0);
+        let it = |id: &str, topic: &str, given: Option<&str>, ok: bool| Item {
+            id: id.into(),
+            topic: topic.into(),
+            kind: "q".into(),
+            given: given.map(str::to_string),
+            correct: Some(ok),
+            unsure: false,
+            grade: None,
+            flag: None,
+            secs: 60,
+            note: None,
+            dontknow: false,
+            contested: false,
+        };
+        // prima materia 4 giuste (4 punti, sopra la soglia di 3); seconda 1 giusta, 2 sbagliate e
+        // 1 omessa (0,8). Il totale (4,8) supererebbe la soglia: non conta, le materie sono a parte
+        let mut s = session(0, vec![]);
+        s.kind = SessionKind::Exam;
+        for k in 0..4 {
+            s.items.push(it(&format!("m{k}"), "mat-u1-t1", Some("A"), true));
+        }
+        s.items.push(it("s0", "sci-u1-t1", Some("A"), true));
+        s.items.push(it("s1", "sci-u1-t1", Some("B"), false));
+        s.items.push(it("s2", "sci-u1-t2", Some("B"), false));
+        s.items.push(it("s3", "sci-u1-t2", None, false));
+        // come le prove salvate prima: solo il totale, segnato superato
+        let mut tot = crate::session::score_items(&s.items, 1.0, -0.1, 0.0);
+        tot.passed = Some(tot.points >= rules.pass);
+        s.score = Some(tot);
+        let v = s.by_subject(&c, &rules);
+        assert_eq!(v.iter().map(|x| x.subject.as_str()).collect::<Vec<_>>(), ["mat", "sci"]);
+        assert_eq!((v[0].score.points, v[0].score.passed, v[0].secs), (4.0, Some(true), 240));
+        assert!((v[1].score.points - 0.8).abs() < 1e-9);
+        assert_eq!((v[1].score.max, v[1].score.passed, v[1].score.omitted), (4.0, Some(false), 1));
+        assert_eq!(s.exam_passed(&c, &rules), Some(false));
+        // nel file nuovo: punteggio di ogni materia e superata solo se passano tutte
+        s.rescore(&c, &rules, false);
+        assert_eq!(s.scores.len(), 2);
+        assert_eq!(s.score.as_ref().unwrap().passed, Some(false));
+        let j = s.to_json();
+        assert!(j.contains("\"scores\""), "{j}");
+        assert!(s.commit_message(None).contains("mat 4.0/4") && s.commit_message(None).contains("non superata"));
+        // una materia sola: niente righe per materia, soglia sul suo punteggio
+        s.items.retain(|i| i.topic.starts_with("mat"));
+        s.rescore(&c, &rules, false);
+        assert!(s.scores.is_empty() && !s.to_json().contains("\"scores\""));
+        assert_eq!(s.exam_passed(&c, &rules), Some(true));
+        // fuori dalle simulazioni non c'è niente per materia
+        s.kind = SessionKind::Practice;
+        assert!(s.by_subject(&c, &rules).is_empty());
     }
 
     #[test]

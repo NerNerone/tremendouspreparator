@@ -17,7 +17,7 @@ use prep_core::model::{BookRef, QKind, Question};
 use prep_core::p2p;
 use prep_core::progress::{build_history, compute, exam_pace, Assessment, History, Progress};
 use prep_core::select::{self, Scope};
-use prep_core::session::{score_items, Item, Session, SessionKind};
+use prep_core::session::{Item, Session, SessionKind};
 use prep_core::store::Store;
 use prep_core::sync::{self, SyncReport};
 use prep_core::vfs;

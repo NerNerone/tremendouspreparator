@@ -99,9 +99,89 @@ pub struct Session {
     /// simulazioni: peso delle unità usato per ogni materia (vedi [`crate::simweights`])
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub weights: std::collections::BTreeMap<String, crate::simweights::Weights>,
+    /// simulazioni con più materie: punteggio di ciascuna, con la soglia applicata a ciascuna
+    /// (le materie non si sommano). `score` resta il totale delle risposte; il suo `passed` è
+    /// vero solo se tutte le materie passano. Vedi [`Session::by_subject`].
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub scores: std::collections::BTreeMap<String, Score>,
+}
+
+/// Una materia di una simulazione: punteggio (con `passed` sulla soglia della materia) e
+/// secondi usati sulle sue domande.
+#[derive(Debug, Clone)]
+pub struct SubjectScore {
+    pub subject: String,
+    pub score: Score,
+    pub secs: u32,
 }
 
 impl Session {
+    /// Simulazione: punteggio per materia, nell'ordine del programma. Si ricava sempre dalle
+    /// risposte (vale anche per le sessioni di prima, che hanno solo il totale). Una sola voce
+    /// se la prova è di una materia; vuoto se non è una simulazione.
+    pub fn by_subject(&self, content: &crate::content::Content, rules: &crate::model::ExamRules) -> Vec<SubjectScore> {
+        if self.kind != SessionKind::Exam {
+            return Vec::new();
+        }
+        let of = |it: &Item| {
+            content
+                .subject_of_topic(&it.topic)
+                .map(|s| s.id.clone())
+                .or_else(|| self.subject.clone())
+                .unwrap_or_default()
+        };
+        let mut order: Vec<String> = content.syllabus().subjects.iter().map(|s| s.id.clone()).collect();
+        for it in &self.items {
+            let s = of(it);
+            if !order.contains(&s) {
+                order.push(s);
+            }
+        }
+        order
+            .into_iter()
+            .filter_map(|sid| {
+                let items: Vec<Item> = self.items.iter().filter(|it| of(it) == sid).cloned().collect();
+                if items.is_empty() {
+                    return None;
+                }
+                let mut score = score_items(&items, rules.correct, rules.wrong, rules.omitted);
+                score.passed = Some(score.points >= rules.pass);
+                let secs = items.iter().map(|i| i.secs).sum();
+                Some(SubjectScore { subject: sid, score, secs })
+            })
+            .collect()
+    }
+
+    /// Simulazione superata: ogni materia sopra la soglia (con più materie), altrimenti il
+    /// `passed` registrato.
+    pub fn exam_passed(&self, content: &crate::content::Content, rules: &crate::model::ExamRules) -> Option<bool> {
+        let v = self.by_subject(content, rules);
+        if v.len() > 1 {
+            Some(v.iter().all(|s| s.score.passed == Some(true)))
+        } else {
+            self.score.as_ref().and_then(|s| s.passed)
+        }
+    }
+
+    /// Punteggio ricalcolato dalle risposte (fine prova, contestazioni): totale, materie e
+    /// superamento. `keep_pass` tiene `passed` anche fuori dalle simulazioni (se c'era).
+    pub fn rescore(&mut self, content: &crate::content::Content, rules: &crate::model::ExamRules, keep_pass: bool) {
+        let mut sc = score_items(&self.items, rules.correct, rules.wrong, rules.omitted);
+        let v = self.by_subject(content, rules);
+        self.scores =
+            if v.len() > 1 { v.into_iter().map(|s| (s.subject, s.score)).collect() } else { Default::default() };
+        if self.kind == SessionKind::Exam {
+            sc.passed = Some(if self.scores.is_empty() {
+                sc.points >= rules.pass
+            } else {
+                self.scores.values().all(|s| s.passed == Some(true))
+            });
+        } else if keep_pass {
+            sc.passed = Some(sc.points >= rules.pass);
+        }
+        self.score = Some(sc);
+    }
+
     /// Sessione di allenamento scritta prima del pulsante «Non lo so» (data o nessun item con
     /// `dontknow`): solo lì un completamento sbagliato di 1–2 caratteri vale come «Non lo so».
     /// Nelle simulazioni no: lì la spiegazione non si vede rispondendo.
@@ -136,6 +216,16 @@ impl Session {
     pub fn commit_message(&self, subject_name: Option<&str>) -> String {
         let who = subject_name.unwrap_or("misto");
         match (&self.kind, &self.score) {
+            // più materie: i punti di ciascuna, mai il totale
+            (SessionKind::Exam, Some(s)) if !self.scores.is_empty() => format!(
+                "simulazione {who}: {} ({})",
+                self.scores
+                    .iter()
+                    .map(|(m, x)| format!("{m} {:.1}/{:.0}", x.points, x.max))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                if s.passed == Some(true) { "superata" } else { "non superata" }
+            ),
             (SessionKind::Exam, Some(s)) => format!(
                 "simulazione {who}: {:.1}/31 ({} ok, {} err, {} omesse, {} insicure)",
                 s.points, s.correct, s.wrong, s.omitted, s.unsure

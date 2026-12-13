@@ -797,6 +797,8 @@ export global AppState {
     // allenamento appena finito: «N risposte date in meno di X s, di cui M sbagliate»
     in property <string> r-rush;
     in property <bool> r-is-exam;
+    // simulazione con più materie: una riga per materia (punti e soglia di ciascuna)
+    in property <[SimRowVM]> r-subjects;
     in property <bool> r-passed;
     in property <[ResultItemVM]> r-items;
     in property <string> r-sync;
