@@ -449,6 +449,8 @@ pub struct Ctrl {
     sim_src_sid: String,
     /// stato della sessione dell'altro proprio dispositivo già mandato al blocco nativo (-1 = nessuno)
     focus_twin_session: i32,
+    /// blocco fatto ripartire dopo un aggiornamento dell'app: quando (vedi `focus_watch`)
+    focus_resumed: Option<i64>,
     /// da quando la concentrazione accodata sembra senza sessione (vedi `focus_clear_orphan`)
     focus_orphan_since: i64,
     /// monoposto in gara: posizione e velocità mandate all'interfaccia e quando (secondi Unix
@@ -1500,6 +1502,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         fs_gen: 0,
         sim_src_sid: String::new(),
         focus_twin_session: -1,
+        focus_resumed: None,
         focus_orphan_since: 0,
         car_track: std::collections::HashMap::new(),
         pit_cache: None,

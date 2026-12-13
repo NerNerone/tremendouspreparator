@@ -4,6 +4,8 @@ use super::*;
 
 /// Righe dell'elenco delle app mostrate senza ricerca.
 const FOCUS_ROWS: usize = 40;
+/// dopo un aggiornamento dell'app: secondi per far ripartire il blocco, poi si chiude senza malus
+const FOCUS_RESUME_SECS: i64 = 15;
 
 impl Ctrl {
     // ---------- modalità concentrazione (Android) ----------
@@ -601,6 +603,36 @@ impl Ctrl {
                 }
                 changed |= self.study_log.focus_alive(now);
             }
+            // la versione dell'app che tiene il blocco (vedi `focus_cut_by_update`)
+            changed |= self.study_log.focus_stamp(APP_VERSION);
+            self.focus_resumed = None;
+        } else if let Some(t) = self.focus_resumed.filter(|_| self.study_log.focus.is_some()) {
+            // ripartito dopo un aggiornamento: si aspetta che il blocco nativo torni attivo
+            if now - t < FOCUS_RESUME_SECS {
+                return String::new();
+            }
+            // non è ripartito (permessi, sistema): si chiude senza malus, non è colpa di chi studia
+            self.focus_resumed = None;
+            self.focus_end(now);
+            self.group_send();
+            self.open_dialog(
+                Dialog::Notice,
+                "Concentrazione chiusa",
+                "Dopo l'aggiornamento dell'app il blocco non è ripartito: è chiuso senza malus. Puoi avviarne un altro dalla plancia.",
+                "Ho capito",
+            );
+            return String::new();
+        } else if self.study_log.focus_cut_by_update(now, APP_VERSION) {
+            // l'aggiornamento dell'app ha spento il blocco: riparte fino alla stessa fine, niente malus
+            // (niente refresh_focus qui: chiama questa funzione; il blocco si rilegge al giro dopo)
+            let until = self.study_log.focus.as_ref().map(|b| b.until).unwrap_or(0);
+            let allowed = self.store.settings().focus_allowed;
+            crate::focus::start(&self.focus_json(until * 1000, &allowed));
+            self.study_log.focus_stamp(APP_VERSION);
+            let _ = self.study_log.save(&self.store.base);
+            self.focus_resumed = Some(now);
+            self.toast("Concentrazione ripresa dopo l'aggiornamento dell'app");
+            return String::new();
         } else if let Some(b) = self.study_log.focus.clone() {
             if now < b.until - 30 {
                 self.study_flush(now);
@@ -830,6 +862,7 @@ impl Ctrl {
         let now = Self::now_secs();
         let total = self.focus_points(now).1;
         self.study_log.focus_begin(now, until / 1000, total);
+        self.study_log.focus_stamp(APP_VERSION);
         let _ = self.study_log.save(&self.store.base);
         self.ui().global::<AppState>().set_focus_open(false);
         // sessione già aperta su un altro proprio dispositivo: la concentrazione si somma a quella

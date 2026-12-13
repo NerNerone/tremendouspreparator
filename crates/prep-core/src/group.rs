@@ -3159,6 +3159,11 @@ pub struct FocusBlock {
     /// chiudono (erano di un blocco precedente)
     #[serde(default, skip_serializing_if = "is_zero")]
     pub seen: i64,
+    /// versione dell'app che teneva il blocco l'ultima volta che era attivo (vuoto: versione
+    /// precedente a questo campo). Se il blocco si spegne prima della fine e l'app ora è un'altra,
+    /// l'ha spento l'aggiornamento: riparte, senza malus.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub app: String,
 }
 
 impl FocusBlock {
@@ -3552,6 +3557,23 @@ impl StudyLog {
     }
 
     /// Il blocco è ancora attivo a `now`: lo si annota (al più ogni 30 s). `true` se è cambiato.
+    /// Segna la versione dell'app che tiene il blocco attivo; vero se è cambiata.
+    pub fn focus_stamp(&mut self, app: &str) -> bool {
+        match &mut self.focus {
+            Some(b) if b.app != app => {
+                b.app = app.to_string();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Blocco spento prima della fine mentre l'app veniva aggiornata: l'ultima volta che era
+    /// attivo lo teneva un'altra versione. Non è una rottura: va fatto ripartire.
+    pub fn focus_cut_by_update(&self, now: i64, app: &str) -> bool {
+        self.focus.as_ref().is_some_and(|b| now < b.until - 30 && b.app != app)
+    }
+
     pub fn focus_alive(&mut self, now: i64) -> bool {
         match &mut self.focus {
             Some(b) if now - b.alive >= 30 => {
@@ -5440,6 +5462,28 @@ mod tests {
         ok.focus_alive(t0 + 600);
         assert_eq!(ok.focus_break(t0 + 700, 500.0, &tz), 0.0);
         assert_eq!(ok.debuff_until, 0);
+    }
+
+    #[test]
+    fn focus_cut_by_an_app_update_is_not_a_break() {
+        let t0 = 1_800_000_000;
+        let mut log = StudyLog::default();
+        log.focus_begin(t0, t0 + 3600, 0.0);
+        // blocco tenuto da una versione senza il campo: spento all'aggiornamento
+        assert!(log.focus_cut_by_update(t0 + 600, "0.2.2"));
+        assert!(log.focus_stamp("0.2.2"));
+        assert!(!log.focus_stamp("0.2.2"));
+        // stessa versione: spento a forza, è una rottura
+        assert!(!log.focus_cut_by_update(t0 + 600, "0.2.2"));
+        // aggiornata durante il blocco
+        assert!(log.focus_cut_by_update(t0 + 600, "0.2.3"));
+        // finito (o quasi): niente da riprendere
+        assert!(!log.focus_cut_by_update(t0 + 3580, "0.2.3"));
+        // il campo resta facoltativo nel file
+        let j = serde_json::to_string(&FocusBlock::default()).unwrap();
+        assert!(!j.contains("app"));
+        let b: FocusBlock = serde_json::from_str(r#"{"start":1,"until":2,"pts0":0,"alive":1}"#).unwrap();
+        assert!(b.app.is_empty());
     }
 
     #[test]
