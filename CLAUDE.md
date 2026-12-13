@@ -107,7 +107,9 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
    segnate insicure (`unsure: true`) e le simulazioni. Le «Non lo so» (`dontknow: true`, sezione
    «Non sapute» del report) sono lacune, non distrazioni: per quegli argomenti proponi teoria e
    ripasso, non esercizi di attenzione. Una simulazione con più materie si giudica materia per
-   materia (`scores`, o la sezione Simulazioni del report): mai il totale. Guarda il testo delle domande in
+   materia (`scores`, o la sezione Simulazioni del report): mai il totale. Negli item `secs` è il
+   tempo fino alla risposta e `read_secs` quello passato poi a leggere la correzione: errori con
+   `read_secs` di pochi secondi vogliono dire spiegazione saltata, segnalalo. Guarda il testo delle domande in
    `content/questions/` per capire *che tipo* di errore è (concetto, calcolo, unità di misura,
    distrazione). Usa la sezione **Tempi** del report: segnala gli argomenti lenti rispetto al
    ritmo d'esame anche quando l'accuratezza è buona. Guarda anche gli obiettivi confermati in
