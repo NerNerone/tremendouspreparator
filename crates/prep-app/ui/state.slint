@@ -766,6 +766,9 @@ export global AppState {
     in property <bool> q-correct;
     // «Non lo so»: confermata senza risposta
     in property <bool> q-dontknow;
+    // dopo un errore: chip «Perché hai sbagliato?» e quella scelta (-1 nessuna)
+    in property <bool> q-why-shown;
+    in property <int> q-why: -1;
     in property <bool> q-can-contest;
     in property <bool> q-contested;
     in property <string> q-correct-text;
@@ -806,6 +809,8 @@ export global AppState {
     in property <string> r-summary;
     // allenamento appena finito: «N risposte date in meno di X s, di cui M sbagliate»
     in property <string> r-rush;
+    // conteggio dei tipi di errore segnati («Perché hai sbagliato: Distrazione 2 · …»)
+    in property <string> r-why;
     in property <bool> r-is-exam;
     // simulazione con più materie: una riga per materia (punti e soglia di ciascuna)
     in property <[SimRowVM]> r-subjects;
@@ -1406,6 +1411,7 @@ export global AppState {
     callback toggle-unsure();
     callback confirm();
     callback dont-know();
+    callback set-why(int);
     callback next();
     callback skip();
     callback prev();

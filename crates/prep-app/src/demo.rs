@@ -411,6 +411,7 @@ pub fn maybe_run(ui: &AppWindow) {
                 }
                 "unsure" => st.invoke_toggle_unsure(),
                 "confirm" => st.invoke_confirm(),
+                "why" => st.invoke_set_why(arg.parse().unwrap_or(0)),
                 "dontknow" => st.invoke_dont_know(),
                 "next" => st.invoke_next(),
                 "skip" => st.invoke_skip(),

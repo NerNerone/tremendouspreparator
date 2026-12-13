@@ -645,6 +645,44 @@ fn main() {
                     }
                 }
             }
+            // tipo di errore scelto da chi studia dopo l'errore (campo `why`)
+            println!("\n## Tipi di errore\n");
+            let why_items: Vec<&prep_core::session::Item> =
+                sessions.iter().flat_map(|s| s.items.iter()).filter(|i| i.why.is_some()).collect();
+            let fmt = |c: [u32; 4]| {
+                prep_core::session::WHY
+                    .iter()
+                    .zip(c)
+                    .filter(|(_, n)| *n > 0)
+                    .map(|((id, _), n)| format!("{id} {n}"))
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            };
+            if why_items.is_empty() {
+                println!("Nessun errore con il tipo segnato.");
+            } else {
+                println!("- Totale: {}", fmt(prep_core::session::why_counts(why_items.iter().copied())));
+                let mut by_subject: std::collections::BTreeMap<String, Vec<&prep_core::session::Item>> =
+                    Default::default();
+                let mut by_topic: std::collections::BTreeMap<String, Vec<&prep_core::session::Item>> =
+                    Default::default();
+                for it in &why_items {
+                    let sub = content.subject_of_topic(&it.topic).map(|x| x.name.clone()).unwrap_or_else(|| "?".into());
+                    by_subject.entry(sub).or_default().push(it);
+                    by_topic.entry(it.topic.clone()).or_default().push(it);
+                }
+                println!("\nPer materia:\n");
+                for (sub, v) in &by_subject {
+                    println!("- {sub}: {}", fmt(prep_core::session::why_counts(v.iter().copied())));
+                }
+                println!("\nPer argomento (i più frequenti):\n");
+                let mut topics: Vec<_> = by_topic.into_iter().collect();
+                topics.sort_by_key(|(t, v)| (std::cmp::Reverse(v.len()), t.clone()));
+                for (t, v) in topics.into_iter().take(20) {
+                    let name = content.topic(&t).map(|x| x.name.clone()).unwrap_or_else(|| t.clone());
+                    println!("- {name} (`{t}`): {}", fmt(prep_core::session::why_counts(v.iter().copied())));
+                }
+            }
             println!("\n## Spiegazioni scritte sulle flashcard (ultime 30)\n");
             let mut notes: Vec<(&Session, &prep_core::session::Item)> = sessions
                 .iter()

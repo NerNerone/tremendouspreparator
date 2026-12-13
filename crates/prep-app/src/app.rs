@@ -219,6 +219,8 @@ struct Quiz {
     next_at: Option<Instant>,
     /// «Non lo so»: lacuna dichiarata, nessuna risposta data
     dontknow: Vec<bool>,
+    /// dopo un errore: perché (uno di `prep_core::session::WHY`), facoltativo
+    why: Vec<Option<String>>,
     /// simulazione con la correzione a ogni domanda, come nei quiz (resta una simulazione:
     /// tempo, punteggio, registro)
     instant: bool,
@@ -288,6 +290,8 @@ struct SavedQuiz {
     read_secs: Vec<f64>,
     #[serde(default)]
     dontknow: Vec<bool>,
+    #[serde(default)]
+    why: Vec<Option<String>>,
     #[serde(default)]
     instant: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -1891,6 +1895,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_toggle_unsure(|| with_ctrl(|c| c.toggle_unsure()));
     st.on_confirm(|| with_ctrl(|c| c.confirm()));
     st.on_dont_know(|| with_ctrl(|c| c.dont_know()));
+    st.on_set_why(|k| with_ctrl(|c| c.set_why(k)));
     st.on_next(|| with_ctrl(|c| c.next()));
     st.on_skip(|| with_ctrl(|c| c.skip()));
     st.on_prev(|| with_ctrl(|c| c.prev()));

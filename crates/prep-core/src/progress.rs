@@ -77,6 +77,8 @@ pub struct Attempt {
     /// [`Item::dont_know`]: chi distingue crocette e completamenti è [`compute`])
     pub dontknow: bool,
     pub short: bool,
+    /// tipo di errore scelto dopo la risposta (vedi [`crate::session::WHY`])
+    pub why: Option<String>,
 }
 
 /// Storia ricostruita da tutte le sessioni.
@@ -90,6 +92,12 @@ pub struct History {
     pub last_wrong: HashSet<String>,
     pub sessions: usize,
     pub last_activity: Option<DateTime<Utc>>,
+}
+
+/// Ultima risposta sbagliata per una lacuna: «Non lo so» o errore segnato «Non lo sapevo».
+pub fn last_gap(h: &History, id: &str) -> bool {
+    h.last_wrong.contains(id)
+        && h.questions.get(id).and_then(|a| a.last()).is_some_and(|x| x.dontknow || x.why.as_deref() == Some("lacuna"))
 }
 
 impl Attempt {
@@ -167,6 +175,7 @@ pub fn build_history(sessions: &[Session]) -> History {
                     secs: it.secs,
                     read_secs: it.read_secs,
                     dontknow: it.dontknow,
+                    why: it.why.clone(),
                     short: old && it.dont_know(true) && !it.dontknow,
                 });
                 if it.unsure {
@@ -514,6 +523,7 @@ mod tests {
                     note: None,
                     dontknow: false,
                     read_secs: 0,
+                    why: None,
                     contested: false,
                 })
                 .collect(),
@@ -575,6 +585,7 @@ mod tests {
             note: None,
             dontknow: false,
             read_secs: 0,
+            why: None,
             contested: false,
         };
         // prima materia 4 giuste (4 punti, sopra la soglia di 3); seconda 1 giusta, 2 sbagliate e
@@ -630,6 +641,7 @@ mod tests {
             note: None,
             dontknow: false,
             read_secs: 0,
+            why: None,
             contested: false,
         };
         // completamento «a» sbagliato: scritto solo per vedere la spiegazione

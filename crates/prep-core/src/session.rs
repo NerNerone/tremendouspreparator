@@ -47,6 +47,9 @@ pub struct Item {
     /// secondi passati sulla domanda dopo la conferma, a leggere la correzione (al massimo 300)
     #[serde(default, skip_serializing_if = "is_zero")]
     pub read_secs: u32,
+    /// perché è sbagliata, scelto da chi studia dopo l'errore (facoltativo): uno di [`WHY`]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
     /// completamento contestato dall'utente durante il quiz ("la mia risposta era giusta")
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub contested: bool,
@@ -57,6 +60,26 @@ pub struct Item {
     /// punteggio è omessa; per la ripetizione conta come un errore; nel report è a parte
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dontknow: bool,
+}
+
+/// Tipi di errore di `Item::why`, con il nome mostrato: distrazione, lacuna (non lo sapevo),
+/// errore di calcolo, domanda a tranello.
+pub const WHY: [(&str, &str); 4] = [
+    ("distrazione", "Distrazione"),
+    ("lacuna", "Non lo sapevo"),
+    ("calcolo", "Errore di calcolo"),
+    ("tranello", "Domanda a tranello"),
+];
+
+/// Conteggio dei tipi di errore di `items`, nell'ordine di [`WHY`].
+pub fn why_counts<'a>(items: impl IntoIterator<Item = &'a Item>) -> [u32; 4] {
+    let mut out = [0; 4];
+    for it in items {
+        if let Some(k) = it.why.as_deref().and_then(|w| WHY.iter().position(|(id, _)| *id == w)) {
+            out[k] += 1;
+        }
+    }
+    out
 }
 
 fn is_zero(x: &u32) -> bool {
@@ -279,4 +302,28 @@ pub fn score_items(items: &[Item], correct_pts: f64, wrong_pts: f64, omitted_pts
     s.points = s.correct as f64 * correct_pts + s.wrong as f64 * wrong_pts + s.omitted as f64 * omitted_pts;
     s.max = items.len() as f64 * correct_pts;
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn why_is_optional_and_counted_by_kind() {
+        // sessioni di prima: niente `why`, si leggono come sempre
+        let old: Item =
+            serde_json::from_str(r#"{"id":"q1","topic":"t","kind":"q","given":"B","correct":false,"secs":12}"#)
+                .unwrap();
+        assert_eq!((old.why.as_deref(), old.read_secs), (None, 0));
+        assert!(!serde_json::to_string(&old).unwrap().contains("why"));
+        let mut a = old.clone();
+        a.why = Some("lacuna".into());
+        let j = serde_json::to_string(&a).unwrap();
+        assert!(j.contains(r#""why":"lacuna""#), "{j}");
+        let mut b = old.clone();
+        b.why = Some("tranello".into());
+        let mut c = old.clone();
+        c.why = Some("sconosciuto".into());
+        assert_eq!(why_counts([&a, &b, &old, &c, &a]), [0, 2, 0, 1]);
+    }
 }

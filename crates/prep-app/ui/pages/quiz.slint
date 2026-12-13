@@ -375,6 +375,46 @@ export component QuizPage inherits Page {
                     }
                 }
 
+                // perché hai sbagliato: un tocco, facoltativo
+                if AppState.q-why-shown: VerticalLayout {
+                    spacing: 8px;
+                    padding-top: 4px;
+                    Text {
+                        text: "Perché hai sbagliato? (facoltativo)";
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: M3.on-surface-variant;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Chip {
+                            text: "Distrazione";
+                            selected: AppState.q-why == 0;
+                            clicked => { AppState.set-why(0); }
+                        }
+                        Chip {
+                            text: "Non lo sapevo";
+                            selected: AppState.q-why == 1;
+                            clicked => { AppState.set-why(1); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Chip {
+                            text: "Errore di calcolo";
+                            selected: AppState.q-why == 2;
+                            clicked => { AppState.set-why(2); }
+                        }
+                        Chip {
+                            text: "Domanda a tranello";
+                            selected: AppState.q-why == 3;
+                            clicked => { AppState.set-why(3); }
+                        }
+                    }
+                }
+
                 fbend := Rectangle {
                     height: 0px;
                 }
@@ -769,6 +809,27 @@ export component ResultsPage inherits Page {
                 }
             }
 
+            // tipi di errore segnati dopo le risposte sbagliate
+            if AppState.r-why != "": Rectangle {
+                border-radius: 24px;
+                background: M3.surface-container-high;
+                height: rwl.preferred-height;
+                rwl := HorizontalLayout {
+                    padding: 16px;
+                    spacing: 14px;
+                    VIcon {
+                        source: Icons.lightbulb;
+                        tint: M3.on-surface-variant;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: AppState.r-why;
+                        font-size: 14px;
+                        color: M3.on-surface;
+                        wrap: word-wrap;
+                    }
+                }
+            }
             // risposte date di fretta (solo l'allenamento appena finito)
             if AppState.r-rush != "": Rectangle {
                 border-radius: 24px;

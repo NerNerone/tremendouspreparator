@@ -167,6 +167,7 @@ mod tests {
             note: None,
             dontknow: false,
             read_secs: 0,
+            why: None,
             contested: false,
         }
     }

@@ -36,6 +36,7 @@ impl Ctrl {
             ans_secs: Vec::new(),
             read_secs,
             dontknow: q.dontknow.clone(),
+            why: q.why.clone(),
             instant: q.instant,
         };
         if let Ok(j) = serde_json::to_string(&saved) {
@@ -92,6 +93,7 @@ impl Ctrl {
         let mut read_secs = Vec::new();
         let exam_mode = sq.kind == SessionKind::Exam && !sq.instant;
         let mut dontknow = Vec::new();
+        let mut why = Vec::new();
         let mut idx = 0;
         for (k, id) in sq.ids.iter().enumerate() {
             if let Some(q) = self.content.question(id) {
@@ -114,6 +116,7 @@ impl Ctrl {
                     }
                 }
                 dontknow.push(sq.dontknow.get(k).copied().unwrap_or(false));
+                why.push(sq.why.get(k).cloned().flatten());
             }
         }
         if questions.is_empty() {
@@ -158,6 +161,7 @@ impl Ctrl {
             banner: None,
             next_at: None,
             dontknow,
+            why,
             instant: sq.instant && sq.kind == SessionKind::Exam,
         });
         self.tick.start(TimerMode::Repeated, Duration::from_millis(500), || {
@@ -303,6 +307,7 @@ impl Ctrl {
             banner: None,
             next_at: None,
             dontknow: vec![false; n],
+            why: vec![None; n],
             instant: kind == SessionKind::Exam && self.store.settings().sim_instant,
         });
         // cronometro: per domanda in tutte le modalità, tempo residuo in simulazione
@@ -436,6 +441,14 @@ impl Ctrl {
         st.set_q_answered(answered);
         st.set_q_correct(correct);
         st.set_q_dontknow(answered && q.dontknow[i]);
+        // perché hai sbagliato: solo allenamento e ripasso, non per «Non lo so» (è già una lacuna)
+        st.set_q_why_shown(answered && !correct && !q.dontknow[i] && !q.is_sim());
+        st.set_q_why(
+            q.why[i]
+                .as_deref()
+                .and_then(|w| prep_core::session::WHY.iter().position(|(id, _)| *id == w))
+                .map_or(-1, |k| k as i32),
+        );
         let typed = match &q.given[i] {
             Given::Text(t) => t.trim(),
             _ => "",
@@ -554,6 +567,20 @@ impl Ctrl {
         q.given[i] = Given::None;
         q.dontknow[i] = true;
         self.check(true);
+    }
+
+    /// Chip «Perché hai sbagliato?»: `k` in `WHY`; di nuovo sulla stessa la toglie.
+    pub(super) fn set_why(&mut self, k: i32) {
+        let Some(q) = &mut self.quiz else { return };
+        let i = q.idx;
+        // solo dopo una risposta sbagliata (le chip si vedono solo lì)
+        let wrong = q.checked[i] && !q.dontknow[i] && !is_correct(&q.questions[i], &q.given[i]);
+        if !wrong || q.is_sim() {
+            return;
+        }
+        let Some((id, _)) = prep_core::session::WHY.get(k.max(0) as usize) else { return };
+        q.why[i] = if q.why[i].as_deref() == Some(*id) { None } else { Some(id.to_string()) };
+        self.render_question();
     }
 
     fn check(&mut self, dontknow: bool) {
@@ -688,6 +715,7 @@ impl Ctrl {
                 flag: None,
                 secs: q.secs[k].round() as u32,
                 read_secs: q.read_secs[k].round() as u32,
+                why: q.why[k].clone(),
                 note: None,
                 dontknow: q.dontknow[k],
             });
@@ -774,6 +802,18 @@ impl Ctrl {
         let subjects = self.subject_rows(s);
         let passed = s.exam_passed(&self.content, &rules);
         st.set_r_passed(passed.unwrap_or(false));
+        let why = prep_core::session::why_counts(&s.items);
+        st.set_r_why(ss(if exam || why.iter().all(|n| *n == 0) {
+            String::new()
+        } else {
+            let parts: Vec<String> = prep_core::session::WHY
+                .iter()
+                .zip(why)
+                .filter(|(_, n)| *n > 0)
+                .map(|((_, label), n)| format!("{label} {n}"))
+                .collect();
+            format!("Perché hai sbagliato: {}", parts.join(" · "))
+        }));
         st.set_r_rush(ss(match (&self.rush_line, self.results_from_log || exam) {
             (Some(l), false) => l.as_str(),
             _ => "",
@@ -978,6 +1018,7 @@ impl Ctrl {
                     note: None,
                     dontknow: false,
                     read_secs: 0,
+                    why: None,
                     contested: false,
                 }
             })

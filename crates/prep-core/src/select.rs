@@ -27,6 +27,10 @@ impl Scope {
 
 fn priority(h: &History, id: &str) -> f64 {
     let jitter = fastrand::f64() * 0.5;
+    // lacune («Non lo so», «Non lo sapevo»): prima di tutto il resto
+    if crate::progress::last_gap(h, id) {
+        return jitter - 0.5;
+    }
     if h.flagged.contains(id) {
         return jitter;
     }
@@ -369,6 +373,19 @@ mod tests {
         assert!(v.contains(&"f0".to_string()), "{v:?}");
         // e il resto dalle già fatte più deboli (punteggio 0), non dalle giuste
         assert_eq!((v.len(), count(&v, 'r')), (10, 0), "{v:?}");
+
+        // ripasso: le lacune («Non lo sapevo», «Non lo so») prima delle insicure e delle sbagliate
+        let mut gaps = h.clone();
+        gaps.questions.get_mut("w3").unwrap()[0].why = Some("lacuna".into());
+        gaps.questions.get_mut("w4").unwrap()[0].dontknow = true;
+        gaps.questions.get_mut("w0").unwrap()[0].why = Some("distrazione".into());
+        for _ in 0..20 {
+            let mut v = super::review(&c, &gaps, &unit, 2);
+            v.sort();
+            assert_eq!(v, ["w3", "w4"]);
+            // senza tipo di errore: prima le insicure, come prima
+            assert_eq!(count(&super::review(&c, &h, &unit, 3), 'f'), 3);
+        }
     }
 
     #[test]
