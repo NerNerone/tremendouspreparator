@@ -26,6 +26,7 @@ pub mod pdf;
 pub mod plan;
 pub mod progress;
 pub mod quality;
+pub mod reading;
 pub mod reminder;
 pub mod schedule;
 pub mod score;

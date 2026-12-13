@@ -141,6 +141,7 @@ impl Ctrl {
                 (!n.is_empty()).then_some(n)
             },
             dontknow: false,
+            read_secs: 0,
         });
         if g == 0 {
             let n = r.requeued.entry(id.clone()).or_insert(0);

@@ -323,7 +323,7 @@ pub fn usual_minutes(h: &History, today: NaiveDate) -> [u32; 7] {
     for a in h.questions.values().chain(h.cards.values()).flatten() {
         let d = a.at.with_timezone(&chrono::Local).date_naive();
         if d >= start && d < today {
-            *per_day.entry(d).or_default() += a.secs.min(600) as u64;
+            *per_day.entry(d).or_default() += a.spent(600);
         }
     }
     let mut out = [0u32; 7];

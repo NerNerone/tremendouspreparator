@@ -138,6 +138,12 @@ dagli item (materia dall'argomento), come fanno l'app e `prep report`.
 data (`given` null, `correct` false). Conta come errore per il ripasso ma a parte: è una lacuna,
 non una distrazione, e non è mai una risposta «di fretta». Nelle sessioni scritte prima di questo
 campo un completamento sbagliato di 1–2 caratteri vale come «Non lo so».
+`secs`: secondi fino alla risposta. `read_secs` (facoltativo): secondi passati sulla domanda dopo la
+conferma, a leggere la correzione (al massimo 300; 0 o assente nelle simulazioni con correzione alla
+consegna). Nelle sessioni scritte prima di `read_secs` la lettura è compresa in `secs`. Il tempo di
+studio di un giorno è `secs + read_secs` di domande e flashcard, al massimo 10 minuti l'una, più il
+tempo nel lettore dei libri: quest'ultimo resta sul dispositivo (`letture.json` nella cartella
+dell'esame, fuori da `progress/`) e non si sincronizza.
 
 ## Feedback — `progress/feedback/AAAA-MM/<id>.json` (scritti dall'app) e `progress/feedback_status.json`
 

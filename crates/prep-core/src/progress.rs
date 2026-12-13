@@ -68,8 +68,11 @@ pub struct Attempt {
     pub score: f64,
     pub grade: Option<u8>,
     pub unsure: bool,
-    /// secondi impiegati (0 = non misurato)
+    /// secondi fino alla risposta (0 = non misurato)
     pub secs: u32,
+    /// secondi di lettura della correzione dopo la conferma (0 nelle sessioni di prima, dove la
+    /// lettura è dentro `secs`)
+    pub read_secs: u32,
     /// domande: «Non lo so», o un completamento sbagliato di uno o due caratteri (vedi
     /// [`Item::dont_know`]: chi distingue crocette e completamenti è [`compute`])
     pub dontknow: bool,
@@ -87,6 +90,14 @@ pub struct History {
     pub last_wrong: HashSet<String>,
     pub sessions: usize,
     pub last_activity: Option<DateTime<Utc>>,
+}
+
+impl Attempt {
+    /// Tempo di studio contato per questo tentativo: risposta più lettura della correzione, al
+    /// massimo `cap` secondi (una domanda lasciata aperta non vale ore).
+    pub fn spent(&self, cap: u32) -> u64 {
+        (self.secs + self.read_secs).min(cap) as u64
+    }
 }
 
 pub fn card_grade_score(grade: u8) -> f64 {
@@ -154,6 +165,7 @@ pub fn build_history(sessions: &[Session]) -> History {
                     grade: None,
                     unsure: it.unsure,
                     secs: it.secs,
+                    read_secs: it.read_secs,
                     dontknow: it.dontknow,
                     short: old && it.dont_know(true) && !it.dontknow,
                 });
@@ -330,7 +342,7 @@ pub fn compute(content: &Content, h: &History, assessment: Option<&Assessment>) 
                             t_sum += x.secs as u64;
                             t_n += 1;
                         }
-                        total += a.iter().map(|x| x.secs.min(1800) as u64).sum::<u64>();
+                        total += a.iter().map(|x| x.spent(1800)).sum::<u64>();
                         seen_q += 1;
                         attempts += a.len() as u32;
                         num += strength(a);
@@ -348,7 +360,7 @@ pub fn compute(content: &Content, h: &History, assessment: Option<&Assessment>) 
                         flagged += 1;
                     }
                     if let Some(a) = h.cards.get(*id) {
-                        total += a.iter().map(|x| x.secs.min(600) as u64).sum::<u64>();
+                        total += a.iter().map(|x| x.spent(600)).sum::<u64>();
                         seen_c += 1;
                         attempts += a.len() as u32;
                         num += CARD_WEIGHT * strength(a);
@@ -501,6 +513,7 @@ mod tests {
                     secs: 0,
                     note: None,
                     dontknow: false,
+                    read_secs: 0,
                     contested: false,
                 })
                 .collect(),
@@ -561,6 +574,7 @@ mod tests {
             secs: 60,
             note: None,
             dontknow: false,
+            read_secs: 0,
             contested: false,
         };
         // prima materia 4 giuste (4 punti, sopra la soglia di 3); seconda 1 giusta, 2 sbagliate e
@@ -615,6 +629,7 @@ mod tests {
             secs: 3,
             note: None,
             dontknow: false,
+            read_secs: 0,
             contested: false,
         };
         // completamento «a» sbagliato: scritto solo per vedere la spiegazione

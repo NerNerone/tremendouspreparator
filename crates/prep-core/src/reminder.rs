@@ -109,6 +109,20 @@ pub struct ReminderState {
     pub studied_today: u32,
     #[serde(default)]
     pub slots: Vec<Slot>,
+    /// minuti di studio di oggi (al momento della scrittura) e quelli previsti per oggi
+    #[serde(default)]
+    pub minutes_today: u32,
+    #[serde(default)]
+    pub minutes_goal: u32,
+}
+
+/// 80 → "1 h 20′", 45 → "45′", 240 → "4 h".
+pub fn hm_min(m: u32) -> String {
+    match (m / 60, m % 60) {
+        (0, m) => format!("{m}′"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m}′"),
+    }
 }
 
 fn d_eh() -> u32 {
@@ -206,8 +220,15 @@ impl ReminderState {
     }
 
     /// Testo della fascia `k` (0 = la prima del giorno, l'ultima = sera) su `n` fasce.
-    /// `studied` = domande fatte quel giorno finora.
-    pub fn slot_message(&self, day: NaiveDate, k: usize, n: usize, studied: u32) -> Option<(String, String)> {
+    /// `studied` = domande fatte quel giorno finora, `minutes` = minuti di studio finora.
+    pub fn slot_message(
+        &self,
+        day: NaiveDate,
+        k: usize,
+        n: usize,
+        studied: u32,
+        minutes: u32,
+    ) -> Option<(String, String)> {
         if !self.enabled {
             return None;
         }
@@ -229,6 +250,9 @@ impl ReminderState {
             )
         });
         let last = k + 1 >= n;
+        // ore di oggi non raggiunte (se oggi hai già iniziato: altrimenti vale «non hai ancora studiato»)
+        let short = (minutes > 0 && self.minutes_goal > minutes)
+            .then(|| format!("Ti mancano {} per oggi", hm_min(self.minutes_goal - minutes)));
         if k == 0 && n > 1 {
             if let Some(m) = paused {
                 return Some(m);
@@ -245,18 +269,29 @@ impl ReminderState {
         }
         if last {
             if let Some(g) = goals.filter(|g| !g.complete()) {
-                return Some(("Obiettivi di oggi non finiti".into(), format!("Ti mancano: {}.", g.missing())));
+                let text = match &short {
+                    Some(s) => format!("{s}: {}.", g.missing()),
+                    None => format!("Ti mancano: {}.", g.missing()),
+                };
+                return Some(("Obiettivi di oggi non finiti".into(), text));
             }
-            if studied == 0 {
+            if studied == 0 && minutes == 0 {
                 return Some((
                     "Oggi non hai ancora studiato".into(),
                     format!("Bastano 10 minuti: un quiz breve o le flashcard.{}{tail}", cards(" Hai ")),
                 ));
             }
             if goals.is_some() {
+                let more = short.as_ref().map(|s| format!(" {s}.")).unwrap_or_default();
                 return Some((
                     "Obiettivi di oggi completati".into(),
-                    format!("Ottimo lavoro: {studied} domande oggi.{}", cards(" Prima di dormire: ")),
+                    format!("Ottimo lavoro: {studied} domande oggi.{more}{}", cards(" Prima di dormire: ")),
+                ));
+            }
+            if let Some(s) = short {
+                return Some((
+                    s,
+                    format!("Un altro blocco da 10 domande o un capitolo del libro?{}", cards(" Hai anche ")),
                 ));
             }
             return (due > 0)
@@ -290,12 +325,14 @@ impl ReminderState {
         let off: Vec<(u32, u32)> = self.off.iter().filter_map(|t| parse_time(t)).collect();
         let times: Vec<(u32, u32)> = self.times.iter().filter_map(|t| parse_time(t)).collect();
         let mut slots = Vec::new();
-        for (d, studied) in [(today, self.studied_today), (today + chrono::Days::new(1), 0)] {
+        for (d, studied, minutes) in
+            [(today, self.studied_today, self.minutes_today), (today + chrono::Days::new(1), 0, 0)]
+        {
             for (k, &(h, m)) in times.iter().enumerate() {
                 if off.contains(&(h, m)) {
                     continue;
                 }
-                let (title, text) = self.slot_message(d, k, times.len(), studied).unwrap_or_default();
+                let (title, text) = self.slot_message(d, k, times.len(), studied, minutes).unwrap_or_default();
                 slots.push(Slot { date: d.format("%Y-%m-%d").to_string(), hour: h, minute: m, title, text });
             }
         }
@@ -356,6 +393,8 @@ mod tests {
             off: vec![],
             studied_today: 0,
             slots: vec![],
+            minutes_today: 0,
+            minutes_goal: 0,
         }
     }
 
@@ -401,22 +440,30 @@ mod tests {
     fn slots() {
         let mut s = st();
         let day = d("2026-11-10");
-        assert_eq!(s.slot_message(day, 0, 4, 0).unwrap().0, "Buongiorno!");
-        assert!(s.slot_message(day, 1, 4, 0).unwrap().1.starts_with("Ancora nessuna domanda"));
-        assert_eq!(s.slot_message(day, 3, 4, 0).unwrap().0, "Oggi non hai ancora studiato");
-        assert_eq!(s.slot_message(day, 3, 4, 12).unwrap().1, "3 flashcard da ripassare.");
+        assert_eq!(s.slot_message(day, 0, 4, 0, 0).unwrap().0, "Buongiorno!");
+        assert!(s.slot_message(day, 1, 4, 0, 0).unwrap().1.starts_with("Ancora nessuna domanda"));
+        assert_eq!(s.slot_message(day, 3, 4, 0, 0).unwrap().0, "Oggi non hai ancora studiato");
+        assert_eq!(s.slot_message(day, 3, 4, 12, 0).unwrap().1, "3 flashcard da ripassare.");
+        // ore di oggi: 2 h 40′ fatte su 4 h
+        s.minutes_goal = 240;
+        assert_eq!(s.slot_message(day, 3, 4, 12, 160).unwrap().0, "Ti mancano 1 h 20′ per oggi");
+        assert_eq!(s.slot_message(day, 3, 4, 12, 240).unwrap().1, "3 flashcard da ripassare.");
+        // solo libro, nessuna domanda: non è «non hai ancora studiato»
+        assert_eq!(s.slot_message(day, 3, 4, 0, 30).unwrap().0, "Ti mancano 3 h 30′ per oggi");
         s.goals = Some(GoalsState {
             date: "2026-11-10".into(),
             items: vec![GoalItem { name: "pH".into(), done: 2, target: 10 }],
         });
         assert_eq!(
-            s.slot_message(day, 0, 4, 0).unwrap().1,
+            s.slot_message(day, 0, 4, 0, 0).unwrap().1,
             "pH 2/10. Poi 3 flashcard da ripassare. 30 giorni al 1° appello."
         );
-        assert_eq!(s.slot_message(day, 2, 4, 2).unwrap().1, "pH 2/10.");
-        assert_eq!(s.slot_message(day, 3, 4, 2).unwrap().0, "Obiettivi di oggi non finiti");
+        assert_eq!(s.slot_message(day, 2, 4, 2, 0).unwrap().1, "pH 2/10.");
+        assert_eq!(s.slot_message(day, 3, 4, 2, 0).unwrap().0, "Obiettivi di oggi non finiti");
+        assert_eq!(s.slot_message(day, 3, 4, 2, 180).unwrap().1, "Ti mancano 1 h per oggi: pH (8 domande).");
+        s.minutes_goal = 0;
         s.paused = Some(Paused { title: "Simulazione".into(), done: 3, total: 31 });
-        assert_eq!(s.slot_message(day, 1, 4, 2).unwrap().0, "Hai una sessione in pausa");
+        assert_eq!(s.slot_message(day, 1, 4, 2, 0).unwrap().0, "Hai una sessione in pausa");
         s.studied_today = 2;
         s.compute_slots(day);
         assert_eq!(s.slots.len(), 8);
@@ -425,7 +472,15 @@ mod tests {
         assert_eq!((sl.hour, sl.minute), (13, 45));
         assert!(s.due_slot(day.and_hms_opt(7, 0, 0).unwrap()).is_none());
         s.enabled = false;
-        assert!(s.slot_message(day, 0, 4, 0).is_none());
+        assert!(s.slot_message(day, 0, 4, 0, 0).is_none());
+    }
+
+    #[test]
+    fn hours_and_minutes() {
+        assert_eq!(
+            (hm_min(80), hm_min(45), hm_min(240), hm_min(0)),
+            ("1 h 20′".into(), "45′".into(), "4 h".into(), "0′".into())
+        );
     }
 
     #[test]

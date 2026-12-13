@@ -677,6 +677,9 @@ export global AppState {
     // ripasso distanziato: argomenti non toccati da qualche giorno
     in property <[GoalVM]> review-goals;
     // pagina Obiettivi (Traguardo): riepilogo in alto, barra fissa in basso
+    // ore di oggi: «Oggi 1 h 10′ su 4 h», barra piena a obiettivo raggiunto
+    in property <string> today-time;
+    in property <float> today-frac;
     in property <string> goals-kicker;
     in property <string> goals-title;
     in property <string> goals-sub;

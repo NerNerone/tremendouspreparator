@@ -209,8 +209,8 @@ struct Quiz {
     deadline: Option<Instant>,
     /// simulazioni: peso delle unità usato per materia (finisce nel registro)
     weights: BTreeMap<String, prep_core::simweights::Weights>,
-    /// secondi fino alla conferma (in `secs` c'è anche la lettura della spiegazione)
-    ans_secs: Vec<f64>,
+    /// secondi dopo la conferma, a leggere la correzione (`secs` = solo fino alla risposta)
+    read_secs: Vec<f64>,
     /// allenamento e ripasso: ritmo delle risposte e banner «Stai andando veloce»
     pace: prep_core::pace::Pace,
     /// banner e domanda fino alla quale resta (quella dopo l'avviso compresa)
@@ -224,6 +224,12 @@ struct Quiz {
     instant: bool,
 }
 
+/// Lettore dei libri fermo (stessa sezione, stesso punto) da più di così: non si conta.
+const READ_IDLE: Duration = Duration::from_secs(180);
+
+/// Lettura della correzione contata per domanda, al massimo (secondi).
+const READ_CAP: f64 = 300.0;
+
 impl Quiz {
     /// Correzione alla consegna (simulazione come all'esame): niente risposta giusta prima della fine.
     fn is_exam(&self) -> bool {
@@ -236,8 +242,18 @@ impl Quiz {
     }
     fn account_time(&mut self) {
         let now = Instant::now();
-        self.secs[self.idx] += now.duration_since(self.shown_at).as_secs_f64();
+        let dt = now.duration_since(self.shown_at).as_secs_f64();
+        self.add_time(self.idx, dt);
         self.shown_at = now;
+    }
+    /// Il tempo dopo la conferma (correzione aperta) è lettura, al massimo [`READ_CAP`] secondi
+    /// per domanda; prima della conferma, o in simulazione d'esame, è tempo di risposta.
+    fn add_time(&mut self, i: usize, dt: f64) {
+        if self.checked[i] && !self.is_exam() {
+            self.read_secs[i] = (self.read_secs[i] + dt).min(READ_CAP);
+        } else {
+            self.secs[i] += dt;
+        }
     }
 }
 
@@ -260,8 +276,11 @@ struct SavedQuiz {
     saved_at: DateTime<Utc>,
     #[serde(default)]
     perm: Vec<Vec<usize>>,
-    #[serde(default)]
+    /// salvataggi di prima di `read_secs`: tempo fino alla conferma (in `secs` anche la lettura)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ans_secs: Vec<f64>,
+    #[serde(default)]
+    read_secs: Vec<f64>,
     #[serde(default)]
     dontknow: Vec<bool>,
     #[serde(default)]
@@ -451,6 +470,16 @@ pub struct Ctrl {
     focus_twin_session: i32,
     /// blocco fatto ripartire dopo un aggiornamento dell'app: quando (vedi `focus_watch`)
     focus_resumed: Option<i64>,
+    /// lettura dei libri non ancora scritta su disco (`letture.json`)
+    reading_pending: prep_core::reading::ReadingLog,
+    /// ultimo campione del tempo di lettura, posizione nel libro (sezione, scorrimento) e
+    /// ultima volta che è cambiata: senza movimenti per [`READ_IDLE`] non si conta
+    read_last: Option<Instant>,
+    read_key: Option<(usize, i32)>,
+    read_active: Instant,
+    read_frac: f64,
+    /// app in secondo piano (Android): il lettore non conta finché non si torna
+    read_hidden: bool,
     /// da quando la concentrazione accodata sembra senza sessione (vedi `focus_clear_orphan`)
     focus_orphan_since: i64,
     /// monoposto in gara: posizione e velocità mandate all'interfaccia e quando (secondi Unix
@@ -930,6 +959,8 @@ pub(crate) fn on_resumed() {
     let _ = slint::invoke_from_event_loop(|| {
         with_ctrl(|c| {
             c.relays_wake();
+            c.read_hidden = false;
+            c.read_last = None;
             // «Rimuovi animazioni» può essere cambiata mentre l'app era in sottofondo
             c.apply_reduce_motion();
         })
@@ -1503,6 +1534,12 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         sim_src_sid: String::new(),
         focus_twin_session: -1,
         focus_resumed: None,
+        reading_pending: Default::default(),
+        read_last: None,
+        read_key: None,
+        read_active: Instant::now(),
+        read_frac: 0.0,
+        read_hidden: false,
         focus_orphan_since: 0,
         car_track: std::collections::HashMap::new(),
         pit_cache: None,

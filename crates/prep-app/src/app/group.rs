@@ -940,6 +940,7 @@ impl Ctrl {
 
     /// Ogni secondo: cronometro, stato al gruppo ogni 10 s, circuito e classifica.
     pub(super) fn group_tick(&mut self) {
+        self.reading_tick();
         let now = Self::now_secs();
         // gruppi cambiati qui (creati, lasciati, rinominati, nuova foto): lo si dice subito agli
         // altri propri dispositivi

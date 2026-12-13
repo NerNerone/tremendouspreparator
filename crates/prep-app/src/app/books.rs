@@ -356,6 +356,67 @@ impl Ctrl {
         st.set_rd_scroll(0.0);
     }
 
+    /// Ogni secondo: conta il tempo nel lettore (pagina o riquadro accanto al quiz) se l'app è in
+    /// primo piano e il libro si è mosso negli ultimi [`READ_IDLE`]. Intanto il cronometro della
+    /// domanda o della flashcard è fermo: lo stesso tempo non conta due volte.
+    pub(super) fn reading_tick(&mut self) {
+        let now = Instant::now();
+        let last = self.read_last.replace(now);
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        let shown = self.reader.as_ref().filter(|_| st.get_page() == P_READER || st.get_side_study() == P_READER);
+        let Some(r) = shown.filter(|_| !self.read_hidden) else {
+            self.read_key = None;
+            self.reading_flush();
+            return;
+        };
+        let key = (r.pos, st.get_rd_scroll() as i32);
+        if self.read_key != Some(key) {
+            self.read_key = Some(key);
+            self.read_active = now;
+        }
+        if now.duration_since(self.read_active) > READ_IDLE {
+            return;
+        }
+        let Some(last) = last else { return };
+        let dt = now.duration_since(last).min(Duration::from_secs(3));
+        let topics = r.entries.get(r.pos).map(|e| e.topics.clone()).unwrap_or_default();
+        if let Some(q) = &mut self.quiz {
+            q.shown_at = (q.shown_at + dt).min(now);
+        }
+        if let Some(c) = &mut self.cards {
+            c.shown_at = (c.shown_at + dt).min(now);
+        }
+        self.read_frac += dt.as_secs_f64();
+        let whole = self.read_frac.floor();
+        self.read_frac -= whole;
+        self.reading_pending.add(Local::now().date_naive(), &topics, whole as u32);
+        if self.reading_pending.days.values().map(|d| d.secs).sum::<u32>() >= 30 {
+            self.reading_flush();
+        }
+    }
+
+    /// Scrive su disco la lettura in sospeso e aggiorna la barra di oggi e il promemoria.
+    pub(super) fn reading_flush(&mut self) {
+        if self.reading_pending.is_empty() {
+            return;
+        }
+        let today = Local::now().date_naive();
+        let mut log = prep_core::reading::ReadingLog::load(&self.store.root);
+        log.merge(&std::mem::take(&mut self.reading_pending));
+        log.prune(today);
+        let _ = log.save(&self.store.root);
+        self.refresh_today_time();
+        self.write_reminder();
+    }
+
+    /// Lettura dei libri, compresa quella non ancora scritta.
+    pub(super) fn readings(&self) -> prep_core::reading::ReadingLog {
+        let mut log = prep_core::reading::ReadingLog::load(&self.store.root);
+        log.merge(&self.reading_pending);
+        log
+    }
+
     pub(super) fn reader_goto(&mut self, k: usize) {
         if let Some(r) = &mut self.reader {
             if k < r.entries.len() {

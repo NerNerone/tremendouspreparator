@@ -127,6 +127,21 @@ pub fn done_on(content: &Content, h: &History, day: NaiveDate) -> HashMap<String
     out
 }
 
+/// Minuti di studio di `day` (ora locale): domande e flashcard (risposta più lettura della
+/// correzione, al massimo 10 minuti l'una, come [`crate::schedule::usual_minutes`]) più
+/// `reading_secs`, il tempo nel lettore dei libri di quel giorno.
+pub fn minutes_on(h: &History, reading_secs: u32, day: NaiveDate) -> u32 {
+    let secs: u64 = h
+        .questions
+        .values()
+        .chain(h.cards.values())
+        .flatten()
+        .filter(|a| a.at.with_timezone(&Local).date_naive() == day)
+        .map(|a| a.spent(600))
+        .sum();
+    ((secs + reading_secs as u64) / 60) as u32
+}
+
 fn last_seen(content: &Content, h: &History) -> HashMap<String, NaiveDate> {
     let mut out: HashMap<String, NaiveDate> = HashMap::new();
     for (qid, atts) in &h.questions {
@@ -356,6 +371,27 @@ pub fn suggest(
 #[cfg(test)]
 mod sync_tests {
     use super::*;
+
+    #[test]
+    fn minutes_on_counts_answers_reading_and_books_but_caps_each_question() {
+        use crate::progress::Attempt;
+        use chrono::TimeZone;
+        let day = NaiveDate::from_ymd_opt(2026, 12, 13).unwrap();
+        let at = Local.from_local_datetime(&day.and_hms_opt(10, 0, 0).unwrap()).unwrap().with_timezone(&chrono::Utc);
+        let yesterday = at - chrono::Duration::days(1);
+        let mut h = History::default();
+        let a = |at, secs, read_secs| Attempt { at, secs, read_secs, ..Default::default() };
+        h.questions.insert("q1".into(), vec![a(at, 90, 30), a(yesterday, 600, 0)]);
+        // domanda lasciata aperta un'ora: contano 10 minuti
+        h.questions.insert("q2".into(), vec![a(at, 3600, 0)]);
+        // lettura della correzione oltre il limite, sommata alla risposta: sempre 10 minuti al massimo
+        h.questions.insert("q3".into(), vec![a(at, 500, 300)]);
+        h.cards.insert("c1".into(), vec![a(at, 60, 0)]);
+        // 2 + 10 + 10 + 1 = 23 minuti, più 7 di libro
+        assert_eq!(minutes_on(&h, 0, day), 23);
+        assert_eq!(minutes_on(&h, 420, day), 30);
+        assert_eq!(minutes_on(&h, 0, day - chrono::Days::new(1)), 10);
+    }
 
     #[test]
     fn latest_wins_across_devices() {

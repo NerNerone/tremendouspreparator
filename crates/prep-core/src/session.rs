@@ -40,8 +40,13 @@ pub struct Item {
     /// per le sessioni `flags`: true = segnala, false = rimuovi segnalazione
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flag: Option<bool>,
+    /// secondi fino alla risposta (prima della versione con `read_secs` c'era anche la lettura
+    /// della spiegazione)
     #[serde(default)]
     pub secs: u32,
+    /// secondi passati sulla domanda dopo la conferma, a leggere la correzione (al massimo 300)
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub read_secs: u32,
     /// completamento contestato dall'utente durante il quiz ("la mia risposta era giusta")
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub contested: bool,
@@ -52,6 +57,10 @@ pub struct Item {
     /// punteggio è omessa; per la ripetizione conta come un errore; nel report è a parte
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dontknow: bool,
+}
+
+fn is_zero(x: &u32) -> bool {
+    *x == 0
 }
 
 impl Item {
@@ -146,7 +155,7 @@ impl Session {
                 }
                 let mut score = score_items(&items, rules.correct, rules.wrong, rules.omitted);
                 score.passed = Some(score.points >= rules.pass);
-                let secs = items.iter().map(|i| i.secs).sum();
+                let secs = items.iter().map(|i| i.secs + i.read_secs).sum();
                 Some(SubjectScore { subject: sid, score, secs })
             })
             .collect()

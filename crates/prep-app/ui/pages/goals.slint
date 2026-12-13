@@ -4,7 +4,7 @@
 // «Aggiungi un argomento» apre un foglio con ricerca e materie.
 import { M3, Icons, Type, Motion } from "../theme.slint";
 import { AppState, GoalVM, GpBookVM } from "../state.slint";
-import { Page, Icon, IconButton, M3Button, M3Switch, RingProgress, Scroller, SubjectIcon, OutlinedField, SheetDrag } from "../components.slint";
+import { Page, Icon, IconButton, M3Button, M3Switch, RingProgress, LinearProgress, Scroller, SubjectIcon, OutlinedField, SheetDrag } from "../components.slint";
 import { PlWeek, PlMonth, PlDaySheet, PlTimeSheet } from "plan.slint";
 
 // una riga della lista: simbolo della materia, nome, dettaglio, avanzamento e un comando
@@ -315,6 +315,35 @@ export component GoalsPage inherits Page {
                 pad: 16px;
                 pad-top: 4px;
                 gap: 3px;
+
+                // ore di oggi (anche senza piano)
+                if AppState.today-time != "": VerticalLayout {
+                    padding-left: 4px;
+                    padding-right: 4px;
+                    padding-bottom: 10px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: AppState.today-time;
+                            font-size: 14px;
+                            font-weight: 700;
+                            color: M3.on-surface;
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                        }
+                        if AppState.today-frac >= 1: Icon {
+                            width: 18px;
+                            height: 18px;
+                            source: Icons.check;
+                            tint: M3.primary;
+                        }
+                    }
+                    LinearProgress {
+                        value: AppState.today-frac;
+                    }
+                }
 
                 // riepilogo del piano nella fascia tonale
                 if AppState.goals.length > 0: Rectangle {

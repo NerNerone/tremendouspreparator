@@ -98,6 +98,40 @@ impl Ctrl {
         }
     }
 
+    /// Minuti di studio di oggi (domande, flashcard, libri) e quelli previsti: il piano in vigore,
+    /// altrimenti i minuti scelti nelle opzioni del piano (o lo storico, o 90).
+    pub(super) fn today_minutes(&self) -> (u32, u32) {
+        use chrono::Datelike;
+        use prep_core::schedule;
+        let today = Local::now().date_naive();
+        let done = prep_core::plan::minutes_on(&self.history, self.readings().secs_on(today), today);
+        let wd = today.weekday().num_days_from_monday() as usize;
+        let goal = match self.sched.as_ref().filter(|s| s.plan_minutes.iter().any(|m| *m > 0)) {
+            Some(s) => s.plan_minutes[wd],
+            None => {
+                let usual = schedule::usual_minutes(&self.history, today);
+                let set = self.plan_minutes.or(self.sched.as_ref().map(|s| s.week_minutes)).unwrap_or([0; 7]);
+                schedule::effective_minutes(&set, &usual)[wd]
+            }
+        };
+        (done, goal)
+    }
+
+    /// Barra «Oggi 1 h 10′ su 4 h» in cima agli obiettivi.
+    pub(super) fn refresh_today_time(&self) {
+        use prep_core::reminder::hm_min;
+        let (done, goal) = self.today_minutes();
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        if goal > 0 {
+            st.set_today_time(ss(format!("Oggi {} su {}", hm_min(done), hm_min(goal))));
+            st.set_today_frac((done as f32 / goal as f32).min(1.0));
+        } else {
+            st.set_today_time(ss(format!("Oggi {} · giorno libero", hm_min(done))));
+            st.set_today_frac(0.0);
+        }
+    }
+
     pub(super) fn refresh_goals(&mut self) {
         use prep_core::plan;
         self.refresh_review_goals();
@@ -110,6 +144,7 @@ impl Ctrl {
             }
             self.plan_sync_today_pub();
         }
+        self.refresh_today_time();
         let ui = self.ui();
         let st = ui.global::<AppState>();
         if let Some(g) = self.today_goals() {
@@ -534,6 +569,8 @@ impl Ctrl {
             off: s.reminder_off.clone(),
             studied_today: 0,
             slots: vec![],
+            minutes_today: 0,
+            minutes_goal: 0,
         };
         let mut st = st;
         st.times = if s.reminder_times.is_empty() {
@@ -542,6 +579,7 @@ impl Ctrl {
             s.reminder_times.clone()
         };
         st.studied_today = prep_core::plan::done_on(&self.content, &self.history, today).values().sum();
+        (st.minutes_today, st.minutes_goal) = self.today_minutes();
         st.compute_slots(today);
         let _ = st.save(&self.store.base);
     }
