@@ -52,6 +52,7 @@ pub const SETTINGS_KEYS: &[&str] = &[
     "sim_off_sources",
     "quiz_off_sources",
     "pause_after_wrong",
+    "sim_instant",
     "sim_unseen_first",
     "sim_fill_others",
     "p2p_auto",

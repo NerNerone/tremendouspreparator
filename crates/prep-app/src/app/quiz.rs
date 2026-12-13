@@ -35,6 +35,7 @@ impl Ctrl {
             weights: q.weights.clone(),
             ans_secs: q.ans_secs.clone(),
             dontknow: q.dontknow.clone(),
+            instant: q.instant,
         };
         if let Ok(j) = serde_json::to_string(&saved) {
             let _ = vfs::write(&self.saved_quiz_path(), j.as_bytes());
@@ -142,6 +143,7 @@ impl Ctrl {
             banner: None,
             next_at: None,
             dontknow,
+            instant: sq.instant && sq.kind == SessionKind::Exam,
         });
         self.tick.start(TimerMode::Repeated, Duration::from_millis(500), || {
             with_ctrl(|c| c.on_tick());
@@ -286,6 +288,7 @@ impl Ctrl {
             banner: None,
             next_at: None,
             dontknow: vec![false; n],
+            instant: kind == SessionKind::Exam && self.store.settings().sim_instant,
         });
         // cronometro: per domanda in tutte le modalità, tempo residuo in simulazione
         self.tick.start(TimerMode::Repeated, Duration::from_millis(500), || {
@@ -352,7 +355,9 @@ impl Ctrl {
         let question = &q.questions[i];
         let exam = q.is_exam();
         let answered = q.checked[i] && !exam;
+        st.set_q_countdown(q.instant && q.deadline.is_some());
         st.set_quiz_mode(match q.kind {
+            SessionKind::Exam if q.instant => 0,
             SessionKind::Exam => 1,
             SessionKind::Review => 2,
             _ => 0,
@@ -555,7 +560,8 @@ impl Ctrl {
         }
         // nelle prove automatiche (PREP_DEMO) «Avanti» resta subito attivo, salvo PREP_DEMO_PAUSE
         let demo = std::env::var_os("PREP_DEMO").is_some() && std::env::var_os("PREP_DEMO_PAUSE").is_none();
-        if wrong && self.store.settings().pause_after_wrong && !demo {
+        // in simulazione no: l'attesa mangerebbe il tempo della prova
+        if wrong && !q.is_sim() && self.store.settings().pause_after_wrong && !demo {
             let wait = prep_core::pace::wait_after_wrong(question.explanation.chars().count());
             q.next_at = Some(Instant::now() + Duration::from_secs_f64(wait));
         }
@@ -622,7 +628,7 @@ impl Ctrl {
         );
         // «prova» e «Consegna» solo per la simulazione; il quiz di pratica si finisce
         let (title, ok) =
-            if q.is_exam() { ("Consegnare la prova?", "Consegna") } else { ("Finire il quiz?", "Finisci") };
+            if q.is_sim() { ("Consegnare la prova?", "Consegna") } else { ("Finire il quiz?", "Finisci") };
         self.open_dialog(Dialog::SubmitExam, title, &text, ok);
     }
 
@@ -636,6 +642,8 @@ impl Ctrl {
         self.result_perm = q.questions.iter().map(|x| x.id.clone()).zip(q.perm.iter().cloned()).collect();
         let rules = self.content.syllabus().exam.clone();
         let exam = q.is_exam();
+        // simulazione (anche con la correzione a ogni domanda): si registrano tutte le domande
+        let sim = q.is_sim();
         // risposte date di fretta (tempo fino alla conferma, non con la lettura della spiegazione)
         let answers: Vec<(f64, bool, f64)> = (0..q.questions.len())
             .filter(|&k| !exam && q.checked[k] && !q.dontknow[k])
@@ -647,7 +655,7 @@ impl Ctrl {
         self.rush_line = prep_core::pace::summary(&answers);
         let mut items = Vec::new();
         for (k, question) in q.questions.iter().enumerate() {
-            if !exam && !q.checked[k] {
+            if !sim && !q.checked[k] {
                 continue;
             }
             let given = q.given[k].to_record();

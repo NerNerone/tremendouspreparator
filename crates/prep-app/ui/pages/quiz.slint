@@ -96,7 +96,7 @@ export component QuizPage inherits Page {
                     height: 36px;
                     width: tpill.preferred-width + 24px;
                     border-radius: 18px;
-                    background: (AppState.quiz-mode == 1 && AppState.time-warning) || (AppState.quiz-mode != 1 && AppState.q-slow) ? M3.error-container : M3.surface-container-high;
+                    background: ((AppState.quiz-mode == 1 || AppState.q-countdown) && AppState.time-warning) || (AppState.quiz-mode != 1 && !AppState.q-countdown && AppState.q-slow) ? M3.error-container : M3.surface-container-high;
                     animate background { duration: 400ms; }
                     tpill := HorizontalLayout {
                         x: 12px;
@@ -107,7 +107,7 @@ export component QuizPage inherits Page {
                             tint: M3.on-surface;
                         }
                         Text {
-                            text: AppState.quiz-mode == 1 ? AppState.time-left : AppState.q-elapsed;
+                            text: AppState.quiz-mode == 1 || AppState.q-countdown ? AppState.time-left : AppState.q-elapsed;
                             font-size: 14px;
                             font-weight: 700;
                             vertical-alignment: center;

@@ -164,7 +164,6 @@ export component SimLogPage inherits Page {
     // 0 = tutte le materie, poi una per materia
     property <int> sel: 0;
     property <bool> timed: true;
-    property <bool> with-focus: false;
     property <string> sid: sel == 0 || AppState.subjects.length == 0 ? "" : AppState.subjects[sel - 1].id;
     VerticalLayout {
         BigHeader {
@@ -382,11 +381,11 @@ export component SimLogPage inherits Page {
                             checked <=> root.timed;
                         }
                     }
-                    // concentrazione: il telefono resta sull'app durante la prova (solo Android)
-                    if AppState.focus-available: HorizontalLayout {
+                    // correzione: alla consegna (come all'esame) o a ogni domanda (come nei quiz)
+                    HorizontalLayout {
                         spacing: 12px;
                         Text {
-                            text: "Concentrazione durante la prova";
+                            text: AppState.sim-instant ? "Correzione a ogni domanda, come nei quiz" : "Correzione alla consegna, come all'esame";
                             font-size: 14px;
                             color: M3.on-primary-container;
                             wrap: word-wrap;
@@ -394,7 +393,10 @@ export component SimLogPage inherits Page {
                             horizontal-stretch: 1;
                         }
                         M3Switch {
-                            checked <=> root.with-focus;
+                            checked: AppState.sim-instant;
+                            toggled(v) => {
+                                AppState.set-sim-instant(v);
+                            }
                         }
                     }
                     HorizontalLayout {
@@ -404,9 +406,6 @@ export component SimLogPage inherits Page {
                             has-icon: true;
                             icon: Icons.play;
                             clicked => {
-                                if (root.with-focus && !AppState.focus-active) {
-                                    AppState.focus-start();
-                                }
                                 AppState.start-sim(root.sid, root.timed);
                             }
                         }

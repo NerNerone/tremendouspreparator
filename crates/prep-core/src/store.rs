@@ -139,6 +139,10 @@ pub struct Settings {
     /// allenamento e ripasso: dopo un errore «Avanti» si attiva dopo qualche secondo
     #[serde(default = "d_true")]
     pub pause_after_wrong: bool,
+    /// simulazioni: correzione a ogni domanda come nei quiz (spento = alla consegna, come
+    /// all'esame)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sim_instant: bool,
     /// quiz del piano, delle unità, degli argomenti e personalizzato: gruppi di fonti spenti
     /// (vuoto = tutte accese)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -223,6 +227,7 @@ impl Default for Settings {
             sim_off_sources: None,
             quiz_off_sources: vec![],
             pause_after_wrong: true,
+            sim_instant: false,
             sim_unseen_first: true,
             sim_fill_others: true,
             sim_weights: Default::default(),

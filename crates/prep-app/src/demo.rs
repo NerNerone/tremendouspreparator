@@ -238,6 +238,8 @@ pub fn maybe_run(ui: &AppWindow) {
                 "simwkind" => st.invoke_sim_w_kind(arg.parse().unwrap_or(0)),
                 // simstart:materia (vuota: tutte), senza tempo
                 "simstart" => st.invoke_start_sim(arg.into(), false),
+                "simtimed" => st.invoke_start_sim(arg.into(), true),
+                "siminstant" => st.invoke_set_sim_instant(arg == "1"),
                 "simsrcpreset" => st.invoke_sim_src_set_preset(arg.parse().unwrap_or(0)),
                 "simsrctoggle" => st.invoke_sim_src_toggle(arg.into()),
                 "simopen" => {

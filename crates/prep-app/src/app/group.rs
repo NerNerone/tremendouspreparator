@@ -92,6 +92,14 @@ impl Ctrl {
         self.ui().global::<AppState>().set_theme_mode(s.theme_mode as i32);
     }
 
+    /// Simulazioni: correzione a ogni domanda (come nei quiz) o alla consegna.
+    pub(super) fn set_sim_instant(&mut self, on: bool) {
+        let mut s = self.store.settings();
+        s.sim_instant = on;
+        let _ = self.store.save_settings(&s);
+        self.ui().global::<AppState>().set_sim_instant(on);
+    }
+
     /// Impostazioni › Studio › Allenamento: «Pausa dopo un errore».
     pub(super) fn set_pause_after_wrong(&mut self, on: bool) {
         let mut s = self.store.settings();
@@ -298,7 +306,7 @@ impl Ctrl {
             3 => self
                 .quiz
                 .as_ref()
-                .map(|q| format!("{} · {}", if q.is_exam() { "Simulazione d'esame" } else { "Quiz" }, q.title)),
+                .map(|q| format!("{} · {}", if q.is_sim() { "Simulazione d'esame" } else { "Quiz" }, q.title)),
             5 => Some("Flashcard".to_string()),
             9 => self.reader.as_ref().map(|r| format!("Lettura · {}", r.title)),
             12 => self.tool_title(),

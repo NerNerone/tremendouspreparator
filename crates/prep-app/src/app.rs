@@ -219,10 +219,19 @@ struct Quiz {
     next_at: Option<Instant>,
     /// «Non lo so»: lacuna dichiarata, nessuna risposta data
     dontknow: Vec<bool>,
+    /// simulazione con la correzione a ogni domanda, come nei quiz (resta una simulazione:
+    /// tempo, punteggio, registro)
+    instant: bool,
 }
 
 impl Quiz {
+    /// Correzione alla consegna (simulazione come all'esame): niente risposta giusta prima della fine.
     fn is_exam(&self) -> bool {
+        self.kind == SessionKind::Exam && !self.instant
+    }
+    /// Simulazione (anche con la correzione a ogni domanda): registra tutte le domande e si
+    /// valuta con le regole d'esame.
+    fn is_sim(&self) -> bool {
         self.kind == SessionKind::Exam
     }
     fn account_time(&mut self) {
@@ -255,6 +264,8 @@ struct SavedQuiz {
     ans_secs: Vec<f64>,
     #[serde(default)]
     dontknow: Vec<bool>,
+    #[serde(default)]
+    instant: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     weights: BTreeMap<String, prep_core::simweights::Weights>,
 }
@@ -1820,6 +1831,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_qz_toggle(|kind, id| with_ctrl(|c| c.qz_toggle(&kind, &id)));
     st.on_gp_src_show(|| with_ctrl(|c| c.gp_src_show()));
     st.on_set_pause_after_wrong(|v| with_ctrl(|c| c.set_pause_after_wrong(v)));
+    st.on_set_sim_instant(|v| with_ctrl(|c| c.set_sim_instant(v)));
     st.on_gp_src_close(|| with_ctrl(|c| c.gp_src_close()));
     st.on_gp_src_set_preset(|p| with_ctrl(|c| c.gp_src_preset(p)));
     st.on_gh_toggle(|on| with_ctrl(|c| c.gh_toggle(on)));

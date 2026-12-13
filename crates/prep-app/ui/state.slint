@@ -777,6 +777,11 @@ export global AppState {
     // Impostazioni › Studio › Allenamento
     in property <bool> pause-after-wrong: true;
     callback set-pause-after-wrong(bool);
+    // simulazioni: correzione a ogni domanda (come nei quiz) o alla consegna
+    in property <bool> sim-instant;
+    callback set-sim-instant(bool);
+    // simulazione con la correzione a ogni domanda: nel quiz il tempo che resta, non quello della domanda
+    in property <bool> q-countdown;
     in property <string> time-left;
     in property <bool> time-warning;
     in property <[NavRowVM]> nav-rows;
