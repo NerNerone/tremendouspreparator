@@ -109,7 +109,9 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
    ripasso, non esercizi di attenzione. Una simulazione con più materie si giudica materia per
    materia (`scores`, o la sezione Simulazioni del report): mai il totale. Negli item `secs` è il
    tempo fino alla risposta e `read_secs` quello passato poi a leggere la correzione: errori con
-   `read_secs` di pochi secondi vogliono dire spiegazione saltata, segnalalo. Guarda il testo delle domande in
+   `read_secs` di pochi secondi vogliono dire spiegazione saltata, segnalalo. Il campo `why`, se
+   c'è, è il tipo di errore scelto da chi studia (`distrazione`, `lacuna`, `calcolo`, `tranello`;
+   sezione «Tipi di errore» del report): parti da lì e controllalo sul testo. Guarda il testo delle domande in
    `content/questions/` per capire *che tipo* di errore è (concetto, calcolo, unità di misura,
    distrazione). Usa la sezione **Tempi** del report: segnala gli argomenti lenti rispetto al
    ritmo d'esame anche quando l'accuratezza è buona. Guarda anche gli obiettivi confermati in

@@ -144,6 +144,10 @@ consegna). Nelle sessioni scritte prima di `read_secs` la lettura è compresa in
 studio di un giorno è `secs + read_secs` di domande e flashcard, al massimo 10 minuti l'una, più il
 tempo nel lettore dei libri: quest'ultimo resta sul dispositivo (`letture.json` nella cartella
 dell'esame, fuori da `progress/`) e non si sincronizza.
+`why` (allenamento e ripasso, facoltativo, solo su risposte sbagliate): tipo di errore scelto da chi
+studia dopo la correzione, `distrazione` · `lacuna` (non lo sapeva) · `calcolo` · `tranello`.
+Una `lacuna`, come «Non lo so», mette la domanda in testa al ripasso; gli altri tipi contano come
+un errore normale. Assente nelle sessioni di prima e quando non è stato scelto.
 
 ## Feedback — `progress/feedback/AAAA-MM/<id>.json` (scritti dall'app) e `progress/feedback_status.json`
 
