@@ -340,6 +340,7 @@ public class MainActivity extends NativeActivity {
             j.put("usage", FocusService.hasUsageAccess(this));
             j.put("restricted", FocusService.restrictedSettings(this));
             j.put("overlay", FocusService.hasOverlay(this));
+            j.put("dnd_ok", FocusService.hasDndAccess(this));
             j.put("until", p.getLong("until", 0));
             j.put("armed", p.getBoolean("armed", false));
             j.put("session", p.getInt("session", 0));
@@ -404,6 +405,7 @@ public class MainActivity extends NativeActivity {
                 // blocco o cambiare l'interruttore dei box non deve rimettere in pista chi è ai box
                 .putInt("session", j.optInt("session", FocusPolicy.STUDYING))
                 .putBoolean("pit_free", j.optBoolean("pit_free", true))
+                .putBoolean("dnd", j.optBoolean("dnd", false))
                 .putStringSet("allowed", allowed)
                 .apply();
             FocusService.ensure(this);
@@ -432,7 +434,7 @@ public class MainActivity extends NativeActivity {
         FocusService.ensure(this);
     }
 
-    /** Apre le impostazioni di un permesso: "usage", "overlay" o "appinfo" (impostazioni limitate). */
+    /** Apre le impostazioni di un permesso: "usage", "overlay", "dnd" o "appinfo" (impostazioni limitate). */
     public void focusPermission(String kind) {
         runOnUiThread(() -> {
             Intent i;
@@ -441,6 +443,8 @@ public class MainActivity extends NativeActivity {
                 i = new Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS, pkg);
             } else if ("overlay".equals(kind)) {
                 i = new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg);
+            } else if ("dnd".equals(kind)) {
+                i = new Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS);
             } else {
                 i = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg);
             }

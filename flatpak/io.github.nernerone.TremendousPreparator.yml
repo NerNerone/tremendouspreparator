@@ -12,10 +12,10 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri
-  # promemoria giornaliero: notifiche
+  # promemoria giornaliero: notifiche; concentrazione: «Non disturbare» su KDE (inibizione)
   - --talk-name=org.freedesktop.Notifications
   # concentrazione sul computer: vedere le app aperte e chiudere quelle non permesse
-  # (ps, flatpak ps, kill sul sistema con flatpak-spawn --host)
+  # (ps, flatpak ps, kill sul sistema con flatpak-spawn --host; su GNOME «Non disturbare» con gsettings)
   - --talk-name=org.freedesktop.Flatpak
   # solo per cancellare l'avvio automatico creato dalle versioni precedenti; da togliere più avanti
   - --filesystem=xdg-config/autostart:create

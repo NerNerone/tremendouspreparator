@@ -25,6 +25,14 @@ public final class FocusPolicyTest {
         check(!FocusPolicy.shouldBlock(now, before, true, FocusPolicy.PIT, insta, false, false, self, allowed, always, true), "pit stop libero");
         check(FocusPolicy.shouldBlock(now, before, true, FocusPolicy.PIT, "com.android.settings", false, false, self, allowed, always, true), "pit stop libero ma non Impostazioni");
         check(FocusPolicy.shouldBlock(now, before, true, FocusPolicy.STUDYING, insta, false, false, self, allowed, always, true), "pista con pit stop libero");
+        // «Non disturbare»: solo se chiesto, durante il blocco, spento ai box con le app libere
+        check(FocusPolicy.wantsDnd(now, before, true, FocusPolicy.STUDYING, true, true), "dnd in pista");
+        check(!FocusPolicy.wantsDnd(now, before, true, FocusPolicy.STUDYING, false, true), "dnd non chiesto");
+        check(!FocusPolicy.wantsDnd(now, before, true, FocusPolicy.PIT, true, true), "dnd ai box liberi");
+        check(FocusPolicy.wantsDnd(now, before, true, FocusPolicy.PIT, true, false), "dnd ai box bloccati");
+        check(FocusPolicy.wantsDnd(now, before, false, FocusPolicy.IDLE, true, true), "dnd fino alla scadenza");
+        check(!FocusPolicy.wantsDnd(now, after, false, FocusPolicy.IDLE, true, true), "dnd dopo la fine");
+        check(FocusPolicy.wantsDnd(now, after, true, FocusPolicy.STUDYING, true, true), "dnd scaduto ma in pista");
         // blocco a tempo attivo anche dopo «Termina»
         check(FocusPolicy.shouldBlock(now, before, false, FocusPolicy.IDLE, launcher, false, false, self, allowed, always), "tempo + terminata: anche la home");
         // tempo scaduto, si studia ancora: bloccato

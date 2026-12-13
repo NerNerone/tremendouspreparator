@@ -298,6 +298,7 @@ pub fn maybe_run(ui: &AppWindow) {
                 "focusapp" => st.invoke_focus_toggle(arg.into()),
                 "focusmin" => st.invoke_focus_set_minutes(arg.parse().unwrap_or(50)),
                 "focusstart" => st.invoke_focus_start(),
+                "focusdnd" => st.invoke_focus_set_dnd(arg == "1"),
                 "focussearch" => st.invoke_focus_search(arg.into()),
                 "focusbreak" => st.invoke_focus_break(),
                 "scrollend" => st.set_home_scroll(-st.get_home_max_scroll()),

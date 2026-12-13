@@ -37,6 +37,15 @@ final class FocusPolicy {
     }
 
     /**
+     * «Non disturbare» acceso: se la persona l'ha chiesto, finché il blocco è attivo; ai box
+     * con le app libere ({@code pitFree}) si spegne come il blocco e torna in pista.
+     */
+    static boolean wantsDnd(long now, long until, boolean armed, int session, boolean dnd, boolean pitFree) {
+        if (!dnd || !enforcing(now, until, armed, session)) return false;
+        return !(pitFree && session == PIT);
+    }
+
+    /**
      * Va riportata l'app in primo piano: blocco attivo, schermo sbloccato, nessuna chiamata,
      * e l'app davanti non è né questa, né una scelta dall'utente, né una di quelle sempre
      * permesse (telefono, sveglia, interfaccia di sistema).

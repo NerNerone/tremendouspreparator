@@ -1028,6 +1028,10 @@ export global AppState {
     // al pit stop le altre app sono libere (ricordato; di default sì)
     in property <bool> focus-pit-free: true;
     callback focus-set-pit-free(bool);
+    // anche «Non disturbare» durante il blocco; su Android serve un accesso speciale
+    in property <bool> focus-dnd;
+    in property <bool> focus-dnd-ok: true;
+    callback focus-set-dnd(bool);
     // concentrazione attiva su un altro proprio dispositivo: «fino alle 20:55» (vuoto se no)
     in property <string> focus-join-label;
     callback focus-join();

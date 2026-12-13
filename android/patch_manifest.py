@@ -52,6 +52,8 @@ BT_PERMS = (
 FOCUS_PERMS = (
     '<uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>'
     '<uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>'
+    # concentrazione: «Non disturbare» durante il blocco (se scelto; accesso speciale dalle impostazioni)
+    '<uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY"/>'
     '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>'
     '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>'
 )

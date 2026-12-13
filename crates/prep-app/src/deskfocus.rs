@@ -36,6 +36,117 @@ struct State {
     monitor: bool,
     /// al pit stop le altre app sono libere
     pit_free: bool,
+    /// durante il blocco anche «Non disturbare» (vedi [`Dnd`])
+    dnd: bool,
+    /// «Non disturbare» acceso da qui, da spegnere alla fine
+    dnd_on: Option<Dnd>,
+    /// acceso non riuscito (nessun desktop adatto, o era già acceso): non si riprova a ogni giro
+    dnd_failed: bool,
+}
+
+/// «Non disturbare» acceso dall'app. Su KDE un'inibizione delle notifiche, legata alla
+/// connessione D-Bus (se l'app si chiude, anche a forza, finisce da sola); su GNOME i banner
+/// spenti in `org.gnome.desktop.notifications` (è un'impostazione: il segno resta nel file del
+/// blocco, così si rimette a posto anche dopo una chiusura forzata).
+enum Dnd {
+    Kde { conn: zbus::blocking::Connection, cookie: u32 },
+    Gnome,
+}
+
+const NOTIF: &str = "org.freedesktop.Notifications";
+const BANNERS: [&str; 2] = ["org.gnome.desktop.notifications", "show-banners"];
+
+/// «Non disturbare» va acceso: scelto, blocco attivo e non ai box con le app libere (come
+/// `FocusPolicy.wantsDnd` su Android).
+fn dnd_wanted(s: &State) -> bool {
+    s.dnd && active(s) && !(s.pit_free && s.session == 2)
+}
+
+/// Accende «Non disturbare», se c'è un modo e se non era già acceso.
+fn dnd_enable() -> Option<Dnd> {
+    if testing() {
+        return None;
+    }
+    if let Some(d) = kde_inhibit() {
+        return Some(d);
+    }
+    let cur = host(&["gsettings", "get", BANNERS[0], BANNERS[1]])?;
+    if cur.trim() != "true" {
+        return None;
+    }
+    host(&["gsettings", "set", BANNERS[0], BANNERS[1], "false"])?;
+    Some(Dnd::Gnome)
+}
+
+/// KDE Plasma: il server delle notifiche accetta inibizioni (capacità «inhibitions»).
+fn kde_inhibit() -> Option<Dnd> {
+    let conn = zbus::blocking::Connection::session().ok()?;
+    let path = "/org/freedesktop/Notifications";
+    let caps: Vec<String> =
+        conn.call_method(Some(NOTIF), path, Some(NOTIF), "GetCapabilities", &()).ok()?.body().deserialize().ok()?;
+    if !caps.iter().any(|c| c == "inhibitions") {
+        return None;
+    }
+    let hints: HashMap<&str, zbus::zvariant::Value> = HashMap::new();
+    let cookie: u32 = conn
+        .call_method(Some(NOTIF), path, Some(NOTIF), "Inhibit", &(APP_ID, "Concentrazione", hints))
+        .ok()?
+        .body()
+        .deserialize()
+        .ok()?;
+    Some(Dnd::Kde { conn, cookie })
+}
+
+/// Spegne «Non disturbare» acceso da qui (su GNOME solo se i banner sono ancora spenti: se la
+/// persona li ha riaccesi a mano, restano così).
+fn dnd_disable(d: Dnd) {
+    match d {
+        Dnd::Kde { conn, cookie } => {
+            let path = "/org/freedesktop/Notifications";
+            let _ = conn.call_method(Some(NOTIF), path, Some(NOTIF), "UnInhibit", &(cookie,));
+        }
+        Dnd::Gnome => {
+            if host(&["gsettings", "get", BANNERS[0], BANNERS[1]]).is_some_and(|v| v.trim() == "false") {
+                let _ = host(&["gsettings", "set", BANNERS[0], BANNERS[1], "true"]);
+            }
+        }
+    }
+}
+
+/// «Non disturbare» secondo il blocco (dal ciclo di controllo, fuori dal lucchetto).
+fn dnd_sync() {
+    let (want, has, failed) = {
+        let mut s = state().lock().unwrap();
+        let want = dnd_wanted(&s);
+        if !want {
+            s.dnd_failed = false;
+        }
+        (want, s.dnd_on.is_some(), s.dnd_failed)
+    };
+    if want && !has && !failed {
+        let d = dnd_enable();
+        let mut s = state().lock().unwrap();
+        s.dnd_failed = d.is_none();
+        s.dnd_on = d;
+        persist(&s);
+    } else if !want && has {
+        dnd_release();
+    }
+}
+
+/// Spegne subito «Non disturbare» se era acceso da qui (fine o interruzione del blocco).
+fn dnd_release() {
+    let d = {
+        let mut s = state().lock().unwrap();
+        let d = s.dnd_on.take();
+        if d.is_some() {
+            persist(&s);
+        }
+        d
+    };
+    if let Some(d) = d {
+        std::thread::spawn(move || dnd_disable(d));
+    }
 }
 
 const APP_ID: &str = "io.github.nernerone.TremendousPreparator";
@@ -61,6 +172,7 @@ fn persist(s: &State) {
     let allowed: Vec<&String> = s.allowed.iter().collect();
     let j = serde_json::json!({
         "until": s.until, "total": s.total, "session": s.session, "allowed": allowed, "pit_free": s.pit_free,
+        "dnd": s.dnd, "dnd_gnome": matches!(s.dnd_on, Some(Dnd::Gnome)),
     });
     let _ = prep_core::vfs::write(f, j.to_string().as_bytes());
 }
@@ -75,7 +187,12 @@ pub fn init(data_dir: &std::path::Path) {
     };
     let Ok(v) = serde_json::from_str::<serde_json::Value>(&t) else { return };
     let until = v["until"].as_i64().unwrap_or(0);
+    // banner di GNOME spenti da un blocco finito mentre l'app era chiusa: si riaccendono
+    let gnome = v["dnd_gnome"].as_bool().unwrap_or(false);
     if until <= now_ms() {
+        if gnome && !testing() {
+            std::thread::spawn(|| dnd_disable(Dnd::Gnome));
+        }
         let _ = std::fs::remove_file(&f);
         set_autostart(false);
         return;
@@ -92,6 +209,10 @@ pub fn init(data_dir: &std::path::Path) {
         s.session = v["session"].as_i64().unwrap_or(1) as i32;
         s.allowed = allowed;
         s.pit_free = v["pit_free"].as_bool().unwrap_or(true);
+        s.dnd = v["dnd"].as_bool().unwrap_or(false);
+        if gnome {
+            s.dnd_on = Some(Dnd::Gnome);
+        }
         s.monitor = true;
     }
     std::thread::spawn(monitor);
@@ -310,6 +431,7 @@ pub fn start(json: &str) {
         .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
         .unwrap_or_default();
     let pit_free = v["pit_free"].as_bool().unwrap_or(true);
+    let dnd = v["dnd"].as_bool().unwrap_or(false);
     let spawn = {
         let mut s = state().lock().unwrap();
         if !s.armed {
@@ -326,6 +448,8 @@ pub fn start(json: &str) {
         s.until = until;
         s.allowed = allowed;
         s.pit_free = pit_free;
+        s.dnd = dnd;
+        s.dnd_failed = false;
         persist(&s);
         let spawn = !s.monitor;
         s.monitor = true;
@@ -341,6 +465,7 @@ pub fn start(json: &str) {
 /// Interruzione forzata dall'app (con il malus già applicato): il blocco finisce subito,
 /// senza guardia né avvio automatico.
 pub fn stop() {
+    dnd_release();
     {
         let mut s = state().lock().unwrap();
         s.armed = false;
@@ -375,6 +500,9 @@ pub fn state_json() -> String {
         s.armed = false;
         s.seen.clear();
         s.warn.clear();
+        if let Some(d) = s.dnd_on.take() {
+            std::thread::spawn(move || dnd_disable(d));
+        }
         persist(&s);
         set_autostart(false);
     }
@@ -411,11 +539,13 @@ pub fn launch(id: &str) {
 fn monitor() {
     loop {
         std::thread::sleep(Duration::from_secs(2));
+        dnd_sync();
         let (allowed, on, pit_free) = {
             let s = state().lock().unwrap();
             (s.allowed.clone(), active(&s), s.pit_free && s.session == 2)
         };
         if !on {
+            dnd_release();
             let mut s = state().lock().unwrap();
             s.monitor = false;
             s.seen.clear();
@@ -704,6 +834,37 @@ mod tests {
         let _ = state_json();
         assert!(!dir.join("focus_state.json").exists());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn dnd_follows_block_and_pit_stop() {
+        let mut s = State {
+            armed: true,
+            until: now_ms() + 60_000,
+            session: 1,
+            dnd: true,
+            pit_free: true,
+            ..Default::default()
+        };
+        assert!(dnd_wanted(&s));
+        // ai box con le app libere si spegne, con il blocco anche ai box resta
+        s.session = 2;
+        assert!(!dnd_wanted(&s));
+        s.pit_free = false;
+        assert!(dnd_wanted(&s));
+        // non scelto
+        s.dnd = false;
+        assert!(!dnd_wanted(&s));
+        // tempo finito ma sessione aperta: resta; sessione terminata: si spegne
+        s.dnd = true;
+        s.until = now_ms() - 1;
+        s.session = 1;
+        assert!(dnd_wanted(&s));
+        s.session = 0;
+        assert!(!dnd_wanted(&s));
+        // nelle prove non si tocca il sistema
+        std::env::set_var("PREP_DEMO", "1");
+        assert!(dnd_enable().is_none());
     }
 
     #[test]

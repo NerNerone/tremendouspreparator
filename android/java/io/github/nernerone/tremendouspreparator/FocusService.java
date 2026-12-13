@@ -103,6 +103,7 @@ public class FocusService extends Service {
             j.put("armed", p.getBoolean("armed", false));
             j.put("session", p.getInt("session", 0));
             j.put("pit_free", p.getBoolean("pit_free", true));
+            j.put("dnd", p.getBoolean("dnd", false));
             org.json.JSONArray a = new org.json.JSONArray();
             for (String s : p.getStringSet("allowed", new HashSet<>())) a.put(s);
             j.put("allowed", a);
@@ -149,6 +150,7 @@ public class FocusService extends Service {
                 .putBoolean("armed", j.optBoolean("armed", false))
                 .putInt("session", j.optInt("session", 0))
                 .putBoolean("pit_free", j.optBoolean("pit_free", true))
+                .putBoolean("dnd", j.optBoolean("dnd", false))
                 .putStringSet("allowed", allowed)
                 .commit();
         } catch (Exception e) {
@@ -168,7 +170,10 @@ public class FocusService extends Service {
             .putExtra("armed", p.getBoolean("armed", false))
             .putExtra("session", p.getInt("session", 0))
             .putExtra("pit_free", p.getBoolean("pit_free", true))
+            .putExtra("dnd", p.getBoolean("dnd", false))
             .putExtra("allowed", new java.util.ArrayList<>(p.getStringSet("allowed", new HashSet<>())));
+        // blocco finito (anche con il servizio fermo o ucciso): «Non disturbare» torna com'era
+        if (!enforcing(p)) applyDnd(c, false);
         try {
             if (enforcing(p)) {
                 c.startForegroundService(i);
@@ -192,6 +197,58 @@ public class FocusService extends Service {
     /** Dopo un riavvio la concentrazione continua com'era (blocco a tempo e sessione aperta). */
     static void afterBoot(Context c) {
         ensure(c);
+    }
+
+    // ---------- «Non disturbare» durante il blocco (se scelto) ----------
+
+    /** File con il filtro acceso da qui: lo leggono il servizio e l'app (processi diversi). */
+    private static final String DND_FILE = "focus_dnd_set";
+    private long lastDnd = 0;
+
+    static boolean hasDndAccess(Context c) {
+        android.app.NotificationManager nm = c.getSystemService(android.app.NotificationManager.class);
+        return nm != null && nm.isNotificationPolicyAccessGranted();
+    }
+
+    /** Servizio: «Non disturbare» secondo il blocco (al più una volta al secondo). */
+    private void syncDnd() {
+        long now = System.currentTimeMillis();
+        if (now - lastDnd < 1000) return;
+        lastDnd = now;
+        SharedPreferences p = svc();
+        applyDnd(this, FocusPolicy.wantsDnd(now, p.getLong("until", 0), p.getBoolean("armed", false),
+            p.getInt("session", 0), p.getBoolean("dnd", false), p.getBoolean("pit_free", true)));
+    }
+
+    /**
+     * Accende «Non disturbare» (con le eccezioni scelte dalla persona: chiamate, sveglie…) solo se
+     * era spento, e lo spegne solo se l'ha acceso questa app e nessuno l'ha cambiato nel frattempo.
+     * Se la persona lo spegne a mano durante il blocco, resta spento.
+     */
+    static synchronized void applyDnd(Context c, boolean want) {
+        android.app.NotificationManager nm = c.getSystemService(android.app.NotificationManager.class);
+        if (nm == null) return;
+        java.io.File f = new java.io.File(c.getFilesDir(), DND_FILE);
+        boolean mine = f.exists();
+        try {
+            if (want) {
+                if (mine || !nm.isNotificationPolicyAccessGranted()) return;
+                if (nm.getCurrentInterruptionFilter() != android.app.NotificationManager.INTERRUPTION_FILTER_ALL) return;
+                // prima il segno, poi il filtro: un'uscita a metà al più lo spegne senza averlo acceso
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+                    out.write('1');
+                }
+                nm.setInterruptionFilter(android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY);
+            } else if (mine) {
+                if (nm.isNotificationPolicyAccessGranted()
+                        && nm.getCurrentInterruptionFilter() == android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
+                    nm.setInterruptionFilter(android.app.NotificationManager.INTERRUPTION_FILTER_ALL);
+                }
+                f.delete();
+            }
+        } catch (Exception e) {
+            // accesso tolto nel frattempo: niente
+        }
     }
 
     /**
@@ -286,10 +343,12 @@ public class FocusService extends Service {
                 .putBoolean("armed", intent.getBooleanExtra("armed", false))
                 .putInt("session", intent.getIntExtra("session", 0))
                 .putBoolean("pit_free", intent.getBooleanExtra("pit_free", true))
+                .putBoolean("dnd", intent.getBooleanExtra("dnd", false))
                 .putStringSet("allowed", new HashSet<>(allowed != null ? allowed : new java.util.ArrayList<>()))
                 .commit();
         }
         if (!enforcing(svc())) {
+            applyDnd(this, false);
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -318,6 +377,8 @@ public class FocusService extends Service {
     public void onDestroy() {
         handler.removeCallbacks(poll);
         hideOverlay();
+        // fermato a blocco attivo (dal sistema): ripartendo lo riaccende
+        applyDnd(this, false);
         super.onDestroy();
     }
 
@@ -345,12 +406,14 @@ public class FocusService extends Service {
         public void run() {
             readShared();
             if (!enforcing(svc())) {
+                applyDnd(FocusService.this, false);
                 inForeground = false;
                 stopForeground(STOP_FOREGROUND_REMOVE);
                 stopSelf();
                 return;
             }
             try {
+                syncDnd();
                 check();
             } catch (Exception e) {
                 // un controllo fallito non deve fermare il servizio

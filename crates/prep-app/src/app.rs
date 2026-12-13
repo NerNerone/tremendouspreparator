@@ -2188,6 +2188,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     });
     st.on_focus_join(|| with_ctrl(|c| c.focus_join()));
     st.on_focus_set_pit_free(|v| with_ctrl(|c| c.focus_set_pit_free(v)));
+    st.on_focus_set_dnd(|v| with_ctrl(|c| c.focus_set_dnd(v)));
     st.on_focus_perm(|k| crate::focus::permission(&k));
     st.on_focus_launch(|p| crate::focus::launch(&p));
     st.on_focus_dial(crate::focus::dial);

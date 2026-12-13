@@ -16,10 +16,13 @@ impl Ctrl {
     /// Il blocco per il servizio (Android) o il controllo sul computer: fine, app permesse e se
     /// al pit stop le altre app sono libere.
     pub(super) fn focus_json(&self, until_ms: i64, allowed: &[String]) -> String {
-        let pit_free = self.store.settings().focus_pit_free;
+        let set = self.store.settings();
         let (session, armed) = self.focus_native();
-        serde_json::json!({ "until": until_ms, "allowed": allowed, "pit_free": pit_free, "session": session, "armed": armed })
-            .to_string()
+        serde_json::json!({
+            "until": until_ms, "allowed": allowed, "pit_free": set.focus_pit_free, "dnd": set.focus_dnd,
+            "session": session, "armed": armed,
+        })
+        .to_string()
     }
 
     /// Punti di oggi e in tutto di TUTTI i propri dispositivi (qui anche quelli della sessione in
@@ -62,6 +65,25 @@ impl Ctrl {
         s.focus_pit_free = v;
         let _ = self.store.save_settings(&s);
         self.ui().global::<AppState>().set_focus_pit_free(v);
+        let until = self.local_focus_until();
+        if until > 0 {
+            let allowed = self.store.settings().focus_allowed;
+            crate::focus::start(&self.focus_json(until * 1000, &allowed));
+        }
+    }
+
+    /// Interruttore «Non disturbare durante il blocco»: si ricorda e vale subito. Su Android,
+    /// senza l'accesso a «Non disturbare», si apre la schermata per darlo.
+    pub(super) fn focus_set_dnd(&mut self, v: bool) {
+        let mut s = self.store.settings();
+        s.focus_dnd = v;
+        let _ = self.store.save_settings(&s);
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_focus_dnd(v);
+        if v && cfg!(target_os = "android") && !st.get_focus_dnd_ok() {
+            crate::focus::permission("dnd");
+        }
         let until = self.local_focus_until();
         if until > 0 {
             let allowed = self.store.settings().focus_allowed;
@@ -113,6 +135,8 @@ impl Ctrl {
         let usage = j["usage"].as_bool().unwrap_or(false);
         let overlay = j["overlay"].as_bool().unwrap_or(false);
         let restricted = j["restricted"].as_bool().unwrap_or(false);
+        // accesso a «Non disturbare» (Android; sul computer non serve)
+        let dnd_ok = j["dnd_ok"].as_bool().unwrap_or(true);
         let active = j["active"].as_bool().unwrap_or(false);
         let until = j["until"].as_i64().unwrap_or(0);
         let now_ms = Utc::now().timestamp_millis();
@@ -186,6 +210,7 @@ impl Ctrl {
         st.set_focus_usage_ok(usage);
         st.set_focus_restricted(restricted && !usage);
         st.set_focus_overlay_ok(overlay);
+        st.set_focus_dnd_ok(dnd_ok);
         st.set_focus_active(active);
         if !active && st.get_focus_dock_open() {
             // blocco finito con il foglio della plancia aperto: si chiude con lui
@@ -210,6 +235,7 @@ impl Ctrl {
         st.set_focus_left_frac(if total > 0 { (left as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 });
         st.set_focus_minutes(minutes as i32);
         st.set_focus_pit_free(self.store.settings().focus_pit_free);
+        st.set_focus_dnd(self.store.settings().focus_dnd);
         st.set_focus_until_label(ss(if active && until > now_ms {
             format!("blocco fino alle {}", hm(until))
         } else if active {
@@ -693,7 +719,7 @@ impl Ctrl {
         let phone = cfg!(target_os = "android") || !crate::focus::desktop();
         let apps = if names.is_empty() { "nessuna oltre a questa".to_string() } else { names.join(", ") };
         let text = format!(
-            "Durata: {minutes} minuti, fino alle {end}.\n\nApp permesse: {apps}{}.\n\nAi box (pit stop): {}.\n\nFuori pista (al paddock, o dopo «Termina» prima della scadenza): il blocco resta fino alle {end}. Dopo la scadenza, con la sessione aperta, resta finché non premi «Termina».{}",
+            "Durata: {minutes} minuti, fino alle {end}.\n\nApp permesse: {apps}{}.\n\nAi box (pit stop): {}.\n\nFuori pista (al paddock, o dopo «Termina» prima della scadenza): il blocco resta fino alle {end}. Dopo la scadenza, con la sessione aperta, resta finché non premi «Termina».{}{}",
             if phone { " (più telefono e sveglia)" } else { " (più file, impostazioni e terminale)" },
             if set.focus_pit_free {
                 if phone {
@@ -703,6 +729,13 @@ impl Ctrl {
                 }
             } else {
                 "le app restano bloccate come in pista"
+            },
+            if !set.focus_dnd {
+                ""
+            } else if set.focus_pit_free {
+                "\n\n«Non disturbare»: acceso durante il blocco, tranne ai box; alla fine torna com'era."
+            } else {
+                "\n\n«Non disturbare»: acceso per tutto il blocco; alla fine torna com'era."
             },
             if phone {
                 ""

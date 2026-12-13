@@ -1691,6 +1691,45 @@ export component FocusSheet inherits Rectangle {
                     }
                 }
             }
+            // anche «Non disturbare» finché si è in pista (ai box segue l'interruttore sopra); si ricorda
+            if !root.app-search: HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: "Attiva «Non disturbare»";
+                        font-weight: 700;
+                        color: M3.on-surface;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: !AppState.focus-dnd
+                            ? (AppState.on-android ? "Notifiche e suoni restano come sono" : "Le notifiche restano come sono")
+                            : AppState.on-android
+                            ? "Notifiche e suoni in silenzio durante il blocco, con le eccezioni del tuo «Non disturbare» (chiamate, sveglie). Poi torna com'era"
+                            : "Niente notifiche a comparsa durante il blocco (GNOME e KDE). Poi torna com'era";
+                        font-size: Type.label;
+                        color: M3.on-surface-variant;
+                        wrap: word-wrap;
+                    }
+                }
+                M3Switch {
+                    y: (parent.height - self.height) / 2;
+                    checked: AppState.focus-dnd;
+                    toggled(v) => {
+                        AppState.focus-set-dnd(v);
+                    }
+                }
+            }
+            if !root.app-search && AppState.on-android && AppState.focus-dnd && !AppState.focus-dnd-ok: PermRow {
+                ok: false;
+                title: "Accesso a «Non disturbare»";
+                detail: "Senza, il blocco parte lo stesso ma le notifiche restano";
+                grant => {
+                    AppState.focus-perm("dnd");
+                }
+            }
             HorizontalLayout {
                 Text {
                     text: "App permesse durante lo studio";
@@ -3888,7 +3927,7 @@ export component GroupPage inherits Page {
                 // tanti circuiti: la lista scorre (il resto del foglio resta fermo)
                 Flickable {
                     height: min(cl.preferred-height, root.height * 0.5);
-                    viewport-height: cl.preferred-height;
+                    content-height: cl.preferred-height;
                     cl := VerticalLayout {
                         width: parent.width;
                         spacing: 3px;

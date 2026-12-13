@@ -378,7 +378,7 @@ pub(crate) mod focus {
         call("focusBreak", None);
     }
 
-    /// Apre le impostazioni di un permesso: "usage", "overlay", "appinfo".
+    /// Apre le impostazioni di un permesso: "usage", "overlay", "appinfo", "dnd".
     pub fn permission(kind: &str) {
         call("focusPermission", Some(kind));
     }
