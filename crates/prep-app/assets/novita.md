@@ -3,6 +3,10 @@
 Le novità più recenti in alto. Ogni punto compare una volta sola, alla prima apertura dopo
 l'aggiornamento che lo porta.
 
+## 13 dicembre 2026
+
+- Impostazioni › App: le azioni del pacchetto sono righe con una spiegazione, come nel resto delle impostazioni. Nuova riga «Esporta pacchetto»: un file con solo domande, flashcard, libri e strumenti, senza progressi né dati personali, da dare a chi studia lo stesso esame.
+
 ## 12 dicembre 2026
 
 - Squadra, 22 circuiti nuovi nel selettore «Circuito del gruppo»: Tornanti, Corona, Stivale, Brontosauro, Fisarmonica, Balena, Pizza, Chitarra, Fungo, Nuvola, Trenino, Bacio, Martello, Chiave, Serpente, Razzo, Aereo, Lumaca, Gondola, Osso, Dente e l'Otto, con l'incrocio a raso in mezzo. Entrano anche nella rotazione di «Uno diverso ogni giorno». La lista ora scorre.

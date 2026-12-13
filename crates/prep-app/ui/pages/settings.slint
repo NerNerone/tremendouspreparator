@@ -799,79 +799,62 @@ export component SettingsPage inherits Page {
                         AppState.open-contents();
                     }
                 }
-                GItem {
+                GRow {
                     first: false;
-                    HorizontalLayout {
-                        alignment: start;
-                        M3Button {
-                            text: AppState.pack-busy ? "Importazione…" : "Importa pacchetto";
-                            has-icon: true;
-                            icon: Icons.add;
-                            enabled: !AppState.pack-busy && !AppState.syncing;
-                            clicked => {
-                                AppState.import-pack();
-                            }
+                    last: false;
+                    icon: Icons.add;
+                    title: AppState.pack-busy ? "Importazione…" : "Importa pacchetto";
+                    sub: AppState.pack-status != "" ? AppState.pack-status : AppState.on-android ? "Un file .json.gz ricevuto o scaricato (anche con «Apri con»). I progressi restano." : "Un file .json.gz ricevuto o scaricato. I progressi restano.";
+                    trail: 1;
+                    clicked => {
+                        if !AppState.pack-busy && !AppState.syncing {
+                            AppState.import-pack();
                         }
                     }
-                    // pacchetto (e progressi) da un ramo del repository GitHub dei dati
-                    if AppState.sync-configured: HorizontalLayout {
-                        alignment: start;
-                        M3Button {
-                            text: "Da un ramo del repository";
-                            kind: 1;
-                            has-icon: true;
-                            icon: Icons.sync;
-                            clicked => {
-                                root.gh-open = true;
-                                AppState.gh-load-branches();
-                            }
-                        }
+                }
+                GRow {
+                    first: false;
+                    last: false;
+                    icon: Icons.upload;
+                    title: "Esporta pacchetto";
+                    sub: "Solo i contenuti, senza progressi né dati personali";
+                    trail: 1;
+                    clicked => {
+                        AppState.contents-export();
                     }
-                    HorizontalLayout {
-                        alignment: start;
-                        M3Button {
-                            text: "Gestisci contenuti";
-                            kind: 1;
-                            has-icon: true;
-                            icon: Icons.playlist-remove;
-                            clicked => {
-                                AppState.open-contents();
-                            }
-                        }
+                }
+                // pacchetto (e progressi) da un ramo del repository GitHub dei dati
+                if AppState.sync-configured: GRow {
+                    first: false;
+                    last: false;
+                    icon: Icons.sync;
+                    title: "Da un ramo del repository";
+                    sub: "Sincronizza questo esame da un altro ramo, o scaricane uno nuovo";
+                    trail: 1;
+                    clicked => {
+                        root.gh-open = true;
+                        AppState.gh-load-branches();
                     }
-                    HorizontalLayout {
-                        alignment: start;
-                        M3Button {
-                            text: "Crea con l'AI";
-                            kind: 2;
-                            has-icon: true;
-                            icon: Icons.smart-toy;
-                            clicked => {
-                                AppState.open-creator(true);
-                            }
-                        }
+                }
+                GRow {
+                    first: false;
+                    last: false;
+                    icon: Icons.playlist-remove;
+                    title: "Gestisci contenuti";
+                    sub: "Fonti, libri, strumenti e file dell'esame";
+                    trail: 1;
+                    clicked => {
+                        AppState.open-contents();
                     }
-                    Rectangle {
-                        border-radius: 16px;
-                        background: M3.surface-container-high;
-                        min-height: hint.preferred-height;
-                        hint := HorizontalLayout {
-                            padding: 14px;
-                            spacing: 10px;
-                            VerticalLayout {
-                                alignment: start;
-                                Icon {
-                                    width: 18px;
-                                    height: 18px;
-                                    source: Icons.lightbulb;
-                                    tint: M3.primary;
-                                }
-                            }
-                            ItemText {
-                                horizontal-stretch: 1;
-                                text: AppState.pack-status != "" ? AppState.pack-status : AppState.on-android ? "I progressi non vengono toccati quando importi. Su Android puoi anche usare «Apri con» sul file .json.gz." : "I progressi non vengono toccati quando importi.";
-                            }
-                        }
+                }
+                GRow {
+                    first: false;
+                    icon: Icons.smart-toy;
+                    title: "Crea con l'AI";
+                    sub: "Prompt guidati per nuove domande, flashcard e strumenti";
+                    trail: 1;
+                    clicked => {
+                        AppState.open-creator(true);
                     }
                 }
             }
@@ -879,37 +862,29 @@ export component SettingsPage inherits Page {
             if grp == 4: GroupLabel {
                 text: "Backup e ripristino";
             }
-            if grp == 4: GItem {
-                ItemText {
-                    text: "Per quando disinstalli l'app, cambi telefono o non puoi sincronizzare: un file con i dati che scegli (contenuti, progressi, preferenze, profilo) da cui ripartire.";
-                }
-                HorizontalLayout {
-                    alignment: start;
-                    M3Button {
-                        text: "Crea un backup";
-                        has-icon: true;
-                        icon: Icons.share;
-                        clicked => {
-                            AppState.backup-create();
-                        }
+            if grp == 4: VerticalLayout {
+                spacing: 3px;
+                GRow {
+                    last: false;
+                    icon: Icons.share;
+                    title: "Crea un backup";
+                    sub: AppState.on-android ? "Contenuti, progressi, preferenze, profilo: scegli tu cosa e dove salvarlo" : "Contenuti, progressi, preferenze, profilo: scegli tu cosa · va in Download";
+                    trail: 1;
+                    clicked => {
+                        AppState.backup-create();
                     }
                 }
-                HorizontalLayout {
-                    alignment: start;
-                    M3Button {
-                        text: "Ripristina da un backup";
-                        kind: 1;
-                        has-icon: true;
-                        icon: Icons.history;
-                        enabled: !AppState.pack-busy && !AppState.syncing;
-                        clicked => {
+                GRow {
+                    first: false;
+                    icon: Icons.history;
+                    title: "Ripristina da un backup";
+                    sub: "Non cancella niente: i progressi si aggiungono a quelli presenti";
+                    trail: 1;
+                    clicked => {
+                        if !AppState.pack-busy && !AppState.syncing {
                             AppState.backup-restore();
                         }
                     }
-                }
-                ItemText {
-                    text: AppState.on-android ? "Scegli tu dove salvarlo (Download, Drive…). Il ripristino non cancella niente: i progressi si aggiungono a quelli presenti." : "Il file va nella cartella Download. Il ripristino non cancella niente: i progressi si aggiungono a quelli presenti.";
-                    font-size: 12px;
                 }
             }
 
