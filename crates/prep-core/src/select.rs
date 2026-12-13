@@ -39,17 +39,43 @@ fn priority(h: &History, id: &str) -> f64 {
     }
 }
 
-/// Allenamento: prima insicure, poi sbagliate, poi mai viste, poi le più deboli.
+/// Allenamento: soprattutto mai viste e, in minor parte, sbagliate o insicure (vedi
+/// [`practice_where`]).
 pub fn practice(content: &Content, h: &History, scope: &Scope, n: usize) -> Vec<String> {
     practice_where(content, h, |q| scope.matches(content, &q.topic), n)
 }
 
+/// Parte di un allenamento data alle domande da rivedere (sbagliate o insicure); il resto va
+/// alle mai viste.
+pub const WEAK_SHARE: f64 = 0.3;
+
 /// Come [`practice`], ma con un filtro qualsiasi (quiz personalizzato: materie, unità, fonti, tipo).
+/// Circa 7 su 10 mai viste e 3 su 10 sbagliate o insicure (prima le insicure); se un gruppo non
+/// basta l'altro completa. Le domande già fatte giuste tornano solo quando mai viste e da
+/// rivedere sono finite, prima le più deboli.
 pub fn practice_where(content: &Content, h: &History, keep: impl Fn(&Question) -> bool, n: usize) -> Vec<String> {
-    let mut pool: Vec<(f64, &Question)> =
-        content.questions.iter().filter(|q| keep(q)).map(|q| (priority(h, &q.id), q)).collect();
-    pool.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
-    let mut out: Vec<String> = pool.into_iter().take(n).map(|(_, q)| q.id.clone()).collect();
+    let mut new: Vec<&Question> = Vec::new();
+    let mut weak: Vec<(f64, &Question)> = Vec::new();
+    let mut old: Vec<(f64, &Question)> = Vec::new();
+    for q in content.questions.iter().filter(|q| keep(q)) {
+        if h.flagged.contains(&q.id) || h.last_wrong.contains(&q.id) {
+            weak.push((priority(h, &q.id), q));
+        } else if h.questions.contains_key(&q.id) {
+            old.push((priority(h, &q.id), q));
+        } else {
+            new.push(q);
+        }
+    }
+    weak.sort_by(|a, b| a.0.total_cmp(&b.0));
+    old.sort_by(|a, b| a.0.total_cmp(&b.0));
+    fastrand::shuffle(&mut new);
+    let want_weak = ((n as f64 * WEAK_SHARE).round() as usize).min(weak.len());
+    let want_new = n.saturating_sub(want_weak).min(new.len());
+    let mut out: Vec<String> = weak.iter().take(want_weak).map(|(_, q)| q.id.clone()).collect();
+    out.extend(new.iter().take(want_new).map(|q| q.id.clone()));
+    // mai viste finite: altre da rivedere, poi le già giuste più deboli
+    let rest = weak.iter().skip(want_weak).chain(old.iter()).map(|(_, q)| q.id.clone());
+    out.extend(rest.take(n.saturating_sub(out.len())));
     fastrand::shuffle(&mut out);
     out
 }
@@ -290,6 +316,61 @@ pub fn count_due(content: &Content, h: &History, scope: &Scope, now: DateTime<Ut
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn practice_prefers_unseen_then_some_wrong_or_unsure_before_old_right_ones() {
+        use crate::progress::{Attempt, History};
+        let syl = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/esempio/content/syllabus.json"
+        ))
+        .unwrap();
+        // 20 domande: n0..n6 mai viste, w0..w4 sbagliate, f0..f2 insicure, r0..r4 già giuste
+        let mut ids: Vec<String> = Vec::new();
+        for (p, k) in [("n", 7), ("w", 5), ("f", 3), ("r", 5)] {
+            ids.extend((0..k).map(|i| format!("{p}{i}")));
+        }
+        let qs: Vec<String> = ids
+            .iter()
+            .map(|id| {
+                format!(r#"{{"id":"{id}","topic":"mat-u1-t1","type":"mcq","text":"?","options":["x","y"],"answer":0}}"#)
+            })
+            .collect();
+        let file = format!(r#"{{"schema":1,"questions":[{}]}}"#, qs.join(","));
+        let c = crate::content::Content::from_files([
+            ("content/syllabus.json", syl.as_str()),
+            ("content/questions/t.json", file.as_str()),
+        ]);
+        let mut h = History::default();
+        for id in ids.iter().filter(|id| !id.starts_with('n')) {
+            let score = if id.starts_with('r') { 1.0 } else { 0.0 };
+            h.questions.insert(id.clone(), vec![Attempt { score, ..Default::default() }]);
+        }
+        h.last_wrong.extend(ids.iter().filter(|id| id.starts_with('w')).cloned());
+        h.flagged.extend(ids.iter().filter(|id| id.starts_with('f')).cloned());
+        let unit = super::Scope::Unit("mat-u1".into());
+        let count = |v: &[String], p: char| v.iter().filter(|id| id.starts_with(p)).count();
+        for _ in 0..20 {
+            // 10 domande: 7 mai viste e 3 da rivedere (prima le insicure), nessuna già giusta
+            let v = super::practice(&c, &h, &unit, 10);
+            assert_eq!(v.len(), 10);
+            assert_eq!(count(&v, 'n'), 7, "{v:?}");
+            assert_eq!(count(&v, 'f'), 3, "{v:?}");
+            assert_eq!(count(&v, 'r'), 0, "{v:?}");
+            // 18: finite le mai viste, tutte le da rivedere; poi 3 delle già giuste
+            let v = super::practice(&c, &h, &unit, 18);
+            assert_eq!((count(&v, 'n'), count(&v, 'w') + count(&v, 'f'), count(&v, 'r')), (7, 8, 3), "{v:?}");
+        }
+        // poche da rivedere: le mai viste completano
+        let mut few = h.clone();
+        few.last_wrong.clear();
+        few.flagged.retain(|id| id == "f0");
+        let v = super::practice(&c, &few, &unit, 10);
+        assert_eq!(count(&v, 'n'), 7, "{v:?}");
+        assert!(v.contains(&"f0".to_string()), "{v:?}");
+        // e il resto dalle già fatte più deboli (punteggio 0), non dalle giuste
+        assert_eq!((v.len(), count(&v, 'r')), (10, 0), "{v:?}");
+    }
+
     #[test]
     fn exam_from_uses_only_allowed_sources_and_fills_from_others_when_asked() {
         use super::{exam_from, ExamRules, SimPick};
