@@ -106,7 +106,8 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
 2. Leggi le sessioni recenti in `progress/sessions/`: soprattutto risposte sbagliate, omesse e
    segnate insicure (`unsure: true`) e le simulazioni. Le «Non lo so» (`dontknow: true`, sezione
    «Non sapute» del report) sono lacune, non distrazioni: per quegli argomenti proponi teoria e
-   ripasso, non esercizi di attenzione. Guarda il testo delle domande in
+   ripasso, non esercizi di attenzione. Una simulazione con più materie si giudica materia per
+   materia (`scores`, o la sezione Simulazioni del report): mai il totale. Guarda il testo delle domande in
    `content/questions/` per capire *che tipo* di errore è (concetto, calcolo, unità di misura,
    distrazione). Usa la sezione **Tempi** del report: segnala gli argomenti lenti rispetto al
    ritmo d'esame anche quando l'accuratezza è buona. Guarda anche gli obiettivi confermati in

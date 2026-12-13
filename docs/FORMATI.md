@@ -126,6 +126,12 @@ studia). `units` vale per le crocette e, se `fill` manca, anche per i completame
 (facoltativo) è il peso delle unità per i completamenti quando è diverso. Lo stesso formato si usa
 nelle impostazioni (`sim_weights`).
 
+`scores` (solo simulazioni con più materie, facoltativo): punteggio di ogni materia, stesso formato di
+`score`, con `passed` sulla soglia d'esame applicata alla materia. Le materie non si sommano: `score`
+resta il conteggio di tutte le risposte e il suo `passed` è vero solo se passano tutte. Nelle
+sessioni scritte prima di questo campo `score.passed` era sul totale: va ricalcolato per materia
+dagli item (materia dall'argomento), come fanno l'app e `prep report`.
+
 `kind`: `practice` · `exam` · `review` · `flashcards` (item con `grade` 0–3) · `flags` (item con `flag` true/false).
 `contested: true` su un item: completamento giusto grazie a una contestazione (vedi sotto).
 `dontknow: true` su un item (allenamento e ripasso, facoltativo): «Non lo so», nessuna risposta
