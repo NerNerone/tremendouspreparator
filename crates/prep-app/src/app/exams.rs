@@ -153,7 +153,7 @@ impl Ctrl {
         self.unit_id.clear();
         self.fb_item = None;
         self.result_perm.clear();
-        self.qz = QuizSetup::default();
+        self.qz = QuizSetup::with_sources(&self.store.settings());
         self.reload_content();
         self.reload_progress();
         self.refresh_all();

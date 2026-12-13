@@ -79,8 +79,10 @@ component SimRow inherits Rectangle {
 }
 
 // interruttore compatto del foglio delle fonti
-component SrcRow inherits Rectangle {
+// una fonte con interruttore; `quiz` = fonti dei quiz (piano, unità, argomenti), sennò simulazione
+export component SrcRow inherits Rectangle {
     in property <SimSrcVM> r;
+    in property <bool> quiz;
     in property <bool> first;
     in property <bool> last;
     border-top-left-radius: root.first ? 18px : 4px;
@@ -142,7 +144,11 @@ component SrcRow inherits Rectangle {
             M3Switch {
                 checked: root.r.on;
                 toggled(v) => {
-                    AppState.sim-src-toggle(root.r.id);
+                    if (root.quiz) {
+                        AppState.qz-toggle("source", root.r.id);
+                    } else {
+                        AppState.sim-src-toggle(root.r.id);
+                    }
                 }
             }
         }

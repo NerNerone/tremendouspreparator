@@ -137,8 +137,8 @@ impl Ctrl {
             _ => {}
         }
         self.refresh_quiz_setup();
-        if kind == "source" && !self.unit_id.is_empty() {
-            self.refresh_unit();
+        if kind == "source" {
+            self.qz_sources_changed();
         }
     }
 

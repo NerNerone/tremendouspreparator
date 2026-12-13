@@ -136,6 +136,10 @@ pub struct Settings {
     /// da parte per le prove intere, e le domande scritte dall'AI)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sim_off_sources: Option<Vec<String>>,
+    /// quiz del piano, delle unità, degli argomenti e personalizzato: gruppi di fonti spenti
+    /// (vuoto = tutte accese)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quiz_off_sources: Vec<String>,
     /// simulazioni: prima le domande mai viste
     #[serde(default = "d_true")]
     pub sim_unseen_first: bool,
@@ -214,6 +218,7 @@ impl Default for Settings {
             news_seen: vec![],
             news_init: false,
             sim_off_sources: None,
+            quiz_off_sources: vec![],
             sim_unseen_first: true,
             sim_fill_others: true,
             sim_weights: Default::default(),

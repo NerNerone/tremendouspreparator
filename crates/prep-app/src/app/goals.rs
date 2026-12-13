@@ -414,6 +414,8 @@ impl Ctrl {
         st.set_gp_cards(cards as i32);
         st.set_gp_tools(tools as i32);
         st.set_gp_books(model(books));
+        st.set_gp_src_open(false);
+        self.refresh_gp_src();
     }
 
     /// Dal foglio: la sezione `i` del libro (accanto al quiz se è appena partito su schermo largo).

@@ -6,6 +6,7 @@ l'aggiornamento che lo porta.
 ## 13 dicembre 2026
 
 - Concentrazione: nuovo interruttore «Attiva Non disturbare». Durante il blocco notifiche e suoni restano in silenzio; ai box, se lì le app sono libere, si riaccende tutto. Alla fine torna com'era, e se lo cambi tu a mano durante il blocco l'app non lo tocca più. Su Android serve l'accesso a «Non disturbare» (l'app apre la schermata giusta); chiamate e sveglie seguono le eccezioni che hai già scelto. Sul computer funziona con GNOME e KDE.
+- Piano di oggi: nel foglio dell'argomento, accanto a «Esercitati», c'è il link alle fonti, per esempio «Eserciziari · 38», cioè il preset in vigore e quante domande restano sull'argomento. Apre «Fonti delle domande»: Tutte, Eserciziari o Solo prove ufficiali, oppure un interruttore per fonte con quante domande ha sull'argomento e quante non hai mai visto. La scelta vale per i quiz del piano, delle unità e degli argomenti e per il quiz personalizzato, ed è salvata: alla riapertura dell'app resta com'era. Le simulazioni tengono la loro.
 - Impostazioni › App: le azioni del pacchetto sono righe con una spiegazione, come nel resto delle impostazioni. Nuova riga «Esporta pacchetto»: un file con solo domande, flashcard, libri e strumenti, senza progressi né dati personali, da dare a chi studia lo stesso esame.
 
 ## 12 dicembre 2026

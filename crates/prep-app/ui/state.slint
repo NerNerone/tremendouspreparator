@@ -1478,6 +1478,17 @@ export global AppState {
     in property <bool> gp-review;
     in property <string> gp-quiz-sub;
     in property <int> gp-cards;
+    // fonti dei quiz dal foglio dell'argomento: link «Eserciziari · 38» e foglio
+    in property <bool> gp-src-link;
+    in property <string> gp-src-label;
+    in-out property <bool> gp-src-open;
+    in property <[SimSrcVM]> gp-src-rows;
+    in property <int> gp-src-preset: -1;
+    in property <string> gp-src-foot;
+    in property <bool> gp-src-empty;
+    callback gp-src-show();
+    callback gp-src-close();
+    callback gp-src-set-preset(int);
     // Obiettivi: vista (0 oggi, 1 settimana, 2 mese) e piano giorno per giorno
     in-out property <int> goals-view: 0;
     callback goals-set-view(int);

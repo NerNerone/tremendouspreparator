@@ -169,6 +169,10 @@ pub fn maybe_run(ui: &AppWindow) {
                     st.set_gp_open(true);
                     st.set_sheet_open(true);
                 }
+                // fonti dal foglio dell'argomento: gpsrc (apre), gpsrcp:N (preset), gpsrct:fonte
+                "gpsrc" => st.invoke_gp_src_show(),
+                "gpsrcp" => st.invoke_gp_src_set_preset(arg.parse().unwrap_or(0)),
+                "gpsrct" => st.invoke_qz_toggle("source".into(), arg.into()),
                 "offerbranch" => {
                     st.set_offer_branch_name("semestre-aperto".into());
                     st.set_offer_branch(true);

@@ -707,6 +707,11 @@ impl Default for QuizSetup {
 }
 
 impl QuizSetup {
+    /// filtri di partenza, con le fonti spente salvate
+    fn with_sources(set: &prep_core::store::Settings) -> Self {
+        QuizSetup { off_sources: set.quiz_off_sources.iter().cloned().collect(), ..Default::default() }
+    }
+
     /// la domanda passa i filtri di materia, unità e tipo (la fonte si controlla a parte)
     fn keep_scope(&self, content: &Content, q: &Question) -> bool {
         if (q.kind == QKind::Mcq && self.no_mcq) || (q.kind == QKind::Fill && self.no_fill) {
@@ -1100,6 +1105,10 @@ impl Ctrl {
             self.sim_src_close(false);
             return true;
         }
+        if st.get_gp_src_open() {
+            self.gp_src_close();
+            return true;
+        }
         if st.get_sw_open() {
             self.sim_w_close(false);
             return true;
@@ -1393,6 +1402,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     let exams = prep_core::exams::prepare(&data_dir, content.syllabus.as_ref());
     let store = Store::open_in(&data_dir, prep_core::exams::dir(&data_dir, &exams.active)).expect("cartella dati");
     let progress = compute(&content, &History::default(), None);
+    let qz = QuizSetup::with_sources(&store.settings());
     let ctrl = Rc::new(RefCell::new(Ctrl {
         ui: ui.as_weak(),
         store,
@@ -1439,7 +1449,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         importing: false,
         toast_timer: Timer::default(),
         flag_timer: Timer::default(),
-        qz: QuizSetup::default(),
+        qz,
         exams,
         remove_armed: None,
         p2p: None,
@@ -1791,6 +1801,9 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     });
     st.on_start_cards(|kind, id| with_ctrl(|c| c.start_cards(&kind, &id)));
     st.on_qz_toggle(|kind, id| with_ctrl(|c| c.qz_toggle(&kind, &id)));
+    st.on_gp_src_show(|| with_ctrl(|c| c.gp_src_show()));
+    st.on_gp_src_close(|| with_ctrl(|c| c.gp_src_close()));
+    st.on_gp_src_set_preset(|p| with_ctrl(|c| c.gp_src_preset(p)));
     st.on_gh_toggle(|on| with_ctrl(|c| c.gh_toggle(on)));
     st.on_adopt_legacy_id(|| with_ctrl(|c| c.adopt_legacy_id()));
     st.on_gh_load_branches(|| with_ctrl(|c| c.gh_load_branches()));
