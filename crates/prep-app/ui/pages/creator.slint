@@ -1,7 +1,7 @@
 import { LineEdit, TextEdit, Switch } from "std-widgets.slint";
 import { M3, Icons, Type } from "../theme.slint";
 import { AppState, CrFileVM, CrUnitVM, CrFigVM } from "../state.slint";
-import { Page, M3Button, Hint, TopBar, Scroller, Card, Chip, IconButton, VIcon, LlmCopy, BigHeader, OutlinedField, Icon, GItem, GRow, GroupLabel } from "../components.slint";
+import { Page, M3Button, Hint, TopBar, Scroller, Card, Chip, IconButton, VIcon, LlmCopy, BigHeader, OutlinedField, Icon, GItem, GRow, GroupLabel, SheetDrag } from "../components.slint";
 
 // una riga del creatore: un file dell'esame, da aprire per rifarlo o correggerlo
 component CrRow inherits Rectangle {
@@ -667,7 +667,7 @@ export component CreatorPage inherits Page {
                 width: min(parent.width, 640px);
                 x: (parent.width - self.width) / 2;
                 height: min(ul.preferred-height + 8px, parent.height * 0.8);
-                y: parent.height - self.height;
+                y: parent.height - self.height + sd.offset;
                 border-top-left-radius: 28px;
                 border-top-right-radius: 28px;
                 background: M3.surface-container-low;
@@ -734,6 +734,15 @@ export component CreatorPage inherits Page {
                                 }
                             }
                         }
+                    }
+                }
+                // trascinato giù dall'alto si chiude
+                sd := SheetDrag {
+                    // gli angoli restano liberi per i pulsanti (chiudi, menu)
+                    x: 56px;
+                    width: parent.width - 112px;
+                    dismiss => {
+                        root.units-open = false;
                     }
                 }
             }

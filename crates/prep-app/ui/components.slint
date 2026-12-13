@@ -2025,3 +2025,45 @@ export component FigureBox inherits VerticalLayout {
         color: M3.on-surface-variant;
     }
 }
+
+// Parte alta di un foglio dal basso (la maniglia): trascinandola giù il foglio la segue
+// (`offset`, da sommare alla sua y) e, oltre la soglia, si chiude (`dismiss`); sennò torna su.
+// Va messo per ultimo nel foglio, così sta sopra al contenuto. `shown` serve ai fogli che
+// restano sempre creati: quando si riaprono ripartono da su.
+export component SheetDrag inherits TouchArea {
+    in property <bool> shown: true;
+    out property <length> offset: 0px;
+    property <bool> dragging;
+    callback dismiss();
+    x: 0px;
+    y: 0px;
+    height: 32px;
+    animate offset {
+        duration: root.dragging ? 0ms : 220ms;
+        easing: ease-out;
+    }
+    changed shown => {
+        if (root.shown) {
+            root.dragging = true;
+            root.offset = 0px;
+            root.dragging = false;
+        }
+    }
+    // il foglio si sposta con il dito: la differenza conta da dove è adesso
+    moved => {
+        if (self.pressed) {
+            root.dragging = true;
+            root.offset = max(0px, root.offset + self.mouse-y - self.pressed-y);
+        }
+    }
+    pointer-event(e) => {
+        if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+            root.dragging = false;
+            if (root.offset > 96px) {
+                root.dismiss();
+            } else {
+                root.offset = 0px;
+            }
+        }
+    }
+}

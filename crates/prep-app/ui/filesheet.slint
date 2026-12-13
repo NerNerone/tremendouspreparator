@@ -1,6 +1,6 @@
 import { M3, Icons, Type } from "theme.slint";
 import { AppState, FsRowVM } from "state.slint";
-import { Icon, M3Button, M3Switch, CheckBox } from "components.slint";
+import { Icon, M3Button, M3Switch, CheckBox, SheetDrag } from "components.slint";
 
 // riga con interruttore: nome (con etichetta facoltativa), dettaglio
 component FsRow inherits Rectangle {
@@ -86,7 +86,7 @@ export component FileSheet inherits Rectangle {
         width: min(parent.width, 640px);
         x: (parent.width - self.width) / 2;
         height: min(parent.height - 40px, sh.preferred-height);
-        y: parent.height - self.height;
+        y: parent.height - self.height + sd.offset;
         border-top-left-radius: 28px;
         border-top-right-radius: 28px;
         background: M3.surface-container-low;
@@ -299,6 +299,15 @@ export component FileSheet inherits Rectangle {
                         }
                     }
                 }
+            }
+        }
+        // trascinato giù dall'alto si chiude
+        sd := SheetDrag {
+            // gli angoli restano liberi per i pulsanti (chiudi, menu)
+            x: 56px;
+            width: parent.width - 112px;
+            dismiss => {
+                AppState.fs-close(false);
             }
         }
     }

@@ -3,7 +3,7 @@
 // ricerca, calcolatore con campi e risultati.
 import { M3, Icons, Type, Motion } from "../theme.slint";
 import { AppState, ToolCellVM } from "../state.slint";
-import { Page, Icon, IconButton, M3Button, Scroller, BigHeader, GroupLabel, OutlinedField } from "../components.slint";
+import { Page, Icon, IconButton, M3Button, Scroller, BigHeader, GroupLabel, OutlinedField, SheetDrag } from "../components.slint";
 
 // colori di una famiglia (−1 o sconosciuta: neutri)
 global TlColor {
@@ -493,7 +493,7 @@ export component ToolPage inherits Page {
         width: min(root.width, 640px);
         x: (root.width - self.width) / 2;
         height: min(root.height * (AppState.tl-sel == -2 ? 0.6 : 0.72), 640px);
-        y: root.height - self.height * root.sheet;
+        y: root.height - self.height * root.sheet + sd.offset;
         border-top-left-radius: 28px;
         border-top-right-radius: 28px;
         background: M3.surface-container-low;
@@ -653,6 +653,16 @@ export component ToolPage inherits Page {
                 wrap: word-wrap;
                 font-size: Type.body;
                 color: M3.on-surface;
+            }
+        }
+        // trascinato giù dall'alto si chiude
+        sd := SheetDrag {
+            // gli angoli restano liberi per i pulsanti (chiudi, menu)
+            x: 56px;
+            width: parent.width - 112px;
+            shown: AppState.tl-sel != -1;
+            dismiss => {
+                AppState.tl-sel = -1;
             }
         }
     }

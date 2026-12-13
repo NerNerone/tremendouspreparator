@@ -3,7 +3,7 @@
 // pagine (anche sopra la plancia della concentrazione).
 import { M3, Icons, Type, Motion } from "theme.slint";
 import { AppState, GpBookVM } from "state.slint";
-import { Icon, SubjectIcon, M3Button } from "components.slint";
+import { Icon, SubjectIcon, M3Button, SheetDrag } from "components.slint";
 import { SrcRow } from "pages/simlog.slint";
 
 component GpLabel inherits Text {
@@ -141,7 +141,7 @@ export component StudyChoiceSheet inherits Rectangle {
         Rectangle {
             width: parent.width;
             height: min(parent.height - 48px, gpl.preferred-height);
-            y: parent.height - self.height * root.gp;
+            y: parent.height - self.height * root.gp + sd.offset;
             border-top-left-radius: 28px;
             border-top-right-radius: 28px;
             background: M3.surface-container-low;
@@ -317,6 +317,16 @@ export component StudyChoiceSheet inherits Rectangle {
                     vertical-stretch: 0;
                 }
             }
+            // trascinato giù dall'alto si chiude
+            sd := SheetDrag {
+                // gli angoli restano liberi per i pulsanti (chiudi, menu)
+                x: 56px;
+                width: parent.width - 112px;
+                dismiss => {
+                    AppState.gp-open = false;
+                    AppState.sheet-open = false;
+                }
+            }
         }
     }
 
@@ -332,7 +342,7 @@ export component StudyChoiceSheet inherits Rectangle {
             width: min(parent.width, 640px);
             x: (parent.width - self.width) / 2;
             height: min(parent.height - 40px, fsl.preferred-height);
-            y: parent.height - self.height;
+            y: parent.height - self.height + sd2.offset;
             border-top-left-radius: 28px;
             border-top-right-radius: 28px;
             background: M3.surface-container;
@@ -416,6 +426,15 @@ export component StudyChoiceSheet inherits Rectangle {
                             }
                         }
                     }
+                }
+            }
+            // trascinato giù dall'alto si chiude
+            sd2 := SheetDrag {
+                // gli angoli restano liberi per i pulsanti (chiudi, menu)
+                x: 56px;
+                width: parent.width - 112px;
+                dismiss => {
+                    AppState.gp-src-close();
                 }
             }
         }

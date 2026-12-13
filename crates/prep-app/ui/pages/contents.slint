@@ -2,7 +2,7 @@
 // aggiungere, togliere, esportare; sotto, gli strumenti per crearne di nuovi.
 import { M3, Icons, Type, Motion } from "../theme.slint";
 import { AppState, ContentFileVM, ToolItemVM } from "../state.slint";
-import { Page, Icon, IconButton, M3Button, Scroller, VIcon, LlmCopy, CheckBox, GroupLabel, GRow } from "../components.slint";
+import { Page, Icon, IconButton, M3Button, Scroller, VIcon, LlmCopy, CheckBox, GroupLabel, GRow, SheetDrag } from "../components.slint";
 
 // filtro in alto: pillola con contorno, piena se scelta
 component FilterChip inherits Rectangle {
@@ -648,7 +648,7 @@ export component ContentsPage inherits Page {
         width: min(root.width, 640px);
         x: (root.width - self.width) / 2;
         height: min(sl.preferred-height + 8px, root.height * 0.85);
-        y: root.height - self.height * root.sheet;
+        y: root.height - self.height * root.sheet + sd.offset;
         border-top-left-radius: 28px;
         border-top-right-radius: 28px;
         background: M3.surface-container-low;
@@ -760,6 +760,16 @@ export component ContentsPage inherits Page {
                         }
                     }
                 }
+            }
+        }
+        // trascinato giù dall'alto si chiude
+        sd := SheetDrag {
+            // gli angoli restano liberi per i pulsanti (chiudi, menu)
+            x: 56px;
+            width: parent.width - 112px;
+            shown: AppState.ct-sheet != 0;
+            dismiss => {
+                AppState.ct-sheet = 0;
             }
         }
     }

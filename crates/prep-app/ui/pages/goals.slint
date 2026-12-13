@@ -4,7 +4,7 @@
 // «Aggiungi un argomento» apre un foglio con ricerca e materie.
 import { M3, Icons, Type, Motion } from "../theme.slint";
 import { AppState, GoalVM, GpBookVM } from "../state.slint";
-import { Page, Icon, IconButton, M3Button, M3Switch, RingProgress, Scroller, SubjectIcon, OutlinedField } from "../components.slint";
+import { Page, Icon, IconButton, M3Button, M3Switch, RingProgress, Scroller, SubjectIcon, OutlinedField, SheetDrag } from "../components.slint";
 import { PlWeek, PlMonth, PlDaySheet, PlTimeSheet } from "plan.slint";
 
 // una riga della lista: simbolo della materia, nome, dettaglio, avanzamento e un comando
@@ -587,7 +587,7 @@ export component GoalsPage inherits Page {
         Rectangle {
             width: parent.width;
             height: min(parent.height - 48px, 640px);
-            y: parent.height - self.height * root.sheet;
+            y: parent.height - self.height * root.sheet + sd.offset;
             border-top-left-radius: 28px;
             border-top-right-radius: 28px;
             background: M3.surface-container-low;
@@ -668,6 +668,16 @@ export component GoalsPage inherits Page {
                         text: "Nessun argomento trovato.";
                         color: M3.on-surface-variant;
                     }
+                }
+            }
+            // trascinato giù dall'alto si chiude
+            sd := SheetDrag {
+                // gli angoli restano liberi per i pulsanti (chiudi, menu)
+                x: 56px;
+                width: parent.width - 112px;
+                dismiss => {
+                    root.add-open = false;
+                    AppState.sheet-open = AppState.pl-day-open;
                 }
             }
         }

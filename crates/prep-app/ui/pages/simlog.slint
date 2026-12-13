@@ -1,6 +1,6 @@
 import { M3, Icons, Type } from "../theme.slint";
 import { AppState, SimRowVM, SimSrcVM, SwRowVM } from "../state.slint";
-import { Page, Icon, M3Button, Scroller, Card, BigHeader, GroupLabel, GRow, M3Switch } from "../components.slint";
+import { Page, Icon, M3Button, Scroller, Card, BigHeader, GroupLabel, GRow, M3Switch, SheetDrag } from "../components.slint";
 
 // una riga del registro: data, punteggio con barra, esito; si tocca per rivederla
 component SimRow inherits Rectangle {
@@ -521,7 +521,7 @@ export component SimLogPage inherits Page {
             width: min(parent.width, 640px);
             x: (parent.width - self.width) / 2;
             height: min(parent.height - 40px, wsh.preferred-height);
-            y: parent.height - self.height;
+            y: parent.height - self.height + sd.offset;
             border-top-left-radius: 28px;
             border-top-right-radius: 28px;
             background: M3.surface-container-low;
@@ -800,6 +800,15 @@ export component SimLogPage inherits Page {
                     }
                 }
             }
+            // trascinato giù dall'alto si chiude
+            sd := SheetDrag {
+                // gli angoli restano liberi per i pulsanti (chiudi, menu)
+                x: 56px;
+                width: parent.width - 112px;
+                dismiss => {
+                    AppState.sim-w-close(false);
+                }
+            }
         }
     }
 
@@ -815,7 +824,7 @@ export component SimLogPage inherits Page {
             width: min(parent.width, 640px);
             x: (parent.width - self.width) / 2;
             height: min(parent.height - 40px, sh.preferred-height);
-            y: parent.height - self.height;
+            y: parent.height - self.height + sd2.offset;
             border-top-left-radius: 28px;
             border-top-right-radius: 28px;
             background: M3.surface-container-low;
@@ -978,6 +987,15 @@ export component SimLogPage inherits Page {
                     }
                 }
             }
+            }
+            // trascinato giù dall'alto si chiude
+            sd2 := SheetDrag {
+                // gli angoli restano liberi per i pulsanti (chiudi, menu)
+                x: 56px;
+                width: parent.width - 112px;
+                dismiss => {
+                    AppState.sim-src-close(false);
+                }
             }
         }
     }
