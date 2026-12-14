@@ -131,6 +131,8 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
    prima dell'appello alle simulazioni, metti in `why` di ogni argomento il motivo breve
    («padronanza 22%», «mai affrontato», «lento: 2′10″») e in `title`/`why` del piano il perché
    dell'ordine. Non toccare i giorni passati. `prep -- validate .` controlla gli argomenti.
+   Gli obiettivi di oggi presi dal piano si aggiornano da soli al piano nuovo: non scrivere file in
+   `progress/goals/` (quelli scelti a mano restano, e l'app propone «Riallinea al piano»).
 6. Riassumi all'utente cosa va, cosa no e cosa fare; commit `progress: revisione AI <data>` e push.
 
 ## «Leggi i feedback»
