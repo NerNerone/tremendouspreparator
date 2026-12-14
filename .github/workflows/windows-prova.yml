@@ -59,16 +59,15 @@ jobs:
             if ($renderer -eq 'software') { $env:SLINT_BACKEND = 'winit-software' } else { Remove-Item Env:SLINT_BACKEND -ErrorAction SilentlyContinue }
             $p = Start-Process "$dir\TremendousPreparator.exe" -PassThru
             Start-Sleep -Seconds 45
-            $alive = -not $p.HasExited
-            if ($alive) { Stop-Process -Id $p.Id -Force } else { "uscita con codice $($p.ExitCode)" }
-            $shot = Test-Path (Join-Path $shots "home-$renderer.png")
-            "$renderer : processo vivo=$alive screenshot=$shot"
-            Get-ChildItem $env:PREP_DATA -ErrorAction SilentlyContinue | Select-Object Name | Format-Table
-            return ($alive -and $shot)
+            # la modalità dimostrativa chiude l'app alla fine dei passi (codice 0)
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; $code = 'ancora aperta' } else { $code = $p.ExitCode }
+            $shot = Test-Path (Join-Path $shots "studio-$renderer.png")
+            Write-Host "$renderer : uscita=$code screenshot=$shot"
+            return ($shot -and ($code -eq 0 -or $code -eq 'ancora aperta'))
           }
           $ok = Prova 'predefinito'
           $sw = Prova 'software'
-          "RISULTATO predefinito=$ok software=$sw"
+          Write-Host "RISULTATO predefinito=$ok software=$sw"
           if (-not ($ok -or $sw)) { throw "l'app non è partita" }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -82,7 +81,9 @@ jobs:
         run: |
           Remove-Item Env:PREP_DEMO -ErrorAction SilentlyContinue
           $env:PREP_DATA = Join-Path $env:RUNNER_TEMP 'dati-agg'
-          $p = Start-Process .\TremendousPreparator-x86_64-setup.exe -ArgumentList '/S', '/RIAVVIA' -Wait -PassThru
+          # niente -Wait: aspetterebbe anche l'app riaperta dall'installatore
+          $p = Start-Process .\TremendousPreparator-x86_64-setup.exe -ArgumentList '/S', '/RIAVVIA' -PassThru
+          if (-not $p.WaitForExit(120000)) { throw 'installatore appeso' }
           "codice di uscita: $($p.ExitCode)"
           Start-Sleep -Seconds 15
           $app = Get-Process TremendousPreparator -ErrorAction SilentlyContinue
