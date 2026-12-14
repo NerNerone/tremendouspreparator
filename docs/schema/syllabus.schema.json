@@ -84,6 +84,28 @@
               }
             }
           }
+        },
+        "source_priority": {
+          "description": "Fonti da preferire al primo giro su un argomento (padronanza sotto il 30%): tag = inizio della parte dell'id dopo la materia, oppure testo contenuto nel gruppo; w 0..1, più alto = prima.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "tag",
+              "w"
+            ],
+            "properties": {
+              "tag": {
+                "type": "string",
+                "minLength": 1
+              },
+              "w": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
         }
       }
     },
@@ -214,8 +236,14 @@
                   "type": "object",
                   "description": "Peso dell'unità nelle simulazioni per tipo di domanda (facoltativo); dove manca un tipo vale cfu.",
                   "properties": {
-                    "mcq": { "type": "number", "minimum": 0 },
-                    "fill": { "type": "number", "minimum": 0 }
+                    "mcq": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "fill": {
+                      "type": "number",
+                      "minimum": 0
+                    }
                   },
                   "additionalProperties": false
                 },
