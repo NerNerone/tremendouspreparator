@@ -345,6 +345,48 @@ export component GoalsPage inherits Page {
                     }
                 }
 
+                // obiettivi cambiati a mano, diversi dal piano in vigore
+                if AppState.goals-diverged: Rectangle {
+                    border-radius: 20px;
+                    background: M3.surface-container-high;
+                    height: dvl.preferred-height;
+                    dvl := VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Icon {
+                                width: 18px;
+                                height: 18px;
+                                source: Icons.info;
+                                tint: M3.primary;
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: "Gli obiettivi di oggi sono diversi dal piano";
+                                font-size: 14px;
+                                font-weight: 600;
+                                color: M3.on-surface;
+                                wrap: word-wrap;
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: end;
+                            M3Button {
+                                kind: 1;
+                                small: true;
+                                text: "Riallinea al piano";
+                                clicked => {
+                                    AppState.goals-realign();
+                                }
+                            }
+                        }
+                    }
+                }
+                if AppState.goals-diverged: Rectangle {
+                    height: 8px;
+                }
+
                 // riepilogo del piano nella fascia tonale
                 if AppState.goals.length > 0: Rectangle {
                     border-radius: 32px;

@@ -395,6 +395,8 @@ pub struct Ctrl {
     fb_item: Option<String>,
     last_save: Instant,
     syncing: bool,
+    /// inizio della sincronizzazione in corso (gli obiettivi del mattino la aspettano un poco)
+    sync_since: Option<Instant>,
     sync_verbose: bool,
     /// proposta di obiettivi del giorno (se non ancora confermati) e selezione dell'utente
     plan: Option<prep_core::plan::DayPlan>,
@@ -1492,6 +1494,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         fb_item: None,
         last_save: Instant::now(),
         syncing: false,
+        sync_since: None,
         sync_verbose: false,
         plan: None,
         plan_sel: vec![],
@@ -1895,6 +1898,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_toggle_unsure(|| with_ctrl(|c| c.toggle_unsure()));
     st.on_confirm(|| with_ctrl(|c| c.confirm()));
     st.on_dont_know(|| with_ctrl(|c| c.dont_know()));
+    st.on_goals_realign(|| with_ctrl(|c| c.goals_realign()));
     st.on_set_why(|k| with_ctrl(|c| c.set_why(k)));
     st.on_next(|| with_ctrl(|c| c.next()));
     st.on_skip(|| with_ctrl(|c| c.skip()));

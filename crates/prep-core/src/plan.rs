@@ -55,6 +55,44 @@ pub struct Goals {
     /// ultima modifica (per scegliere la versione più recente tra i dispositivi)
     #[serde(default)]
     pub updated_at: Option<DateTime<chrono::Utc>>,
+    /// obiettivi presi dal piano: `updated_at` della versione del piano; assente se scelti o
+    /// cambiati a mano
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_plan: Option<DateTime<chrono::Utc>>,
+}
+
+/// Obiettivi di oggi rispetto al piano in vigore (vedi [`plan_sync`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanSync {
+    /// allineati, o il piano non dice niente per oggi
+    Keep,
+    /// presi da un piano più vecchio (o assenti): si rifanno dal piano in vigore
+    Regenerate,
+    /// scelti o cambiati a mano e diversi dal piano: restano, con l'avviso «Riallinea al piano»
+    Diverged,
+}
+
+/// Cosa fare degli obiettivi di `day` (`goals`, anche cancellati) con il piano `s`. Quelli presi
+/// dal piano seguono il piano più recente; quelli scelti a mano non si toccano mai da soli.
+pub fn plan_sync(goals: Option<&Goals>, s: &crate::schedule::Schedule, content: &Content, day: NaiveDate) -> PlanSync {
+    let Some(planned) = Goals::from_plan(s, content, day) else {
+        return PlanSync::Keep;
+    };
+    let Some(g) = goals else {
+        return PlanSync::Regenerate;
+    };
+    match g.from_plan {
+        Some(at) if at == s.updated_at => PlanSync::Keep,
+        Some(_) => PlanSync::Regenerate,
+        None => {
+            let set = |v: &[String]| v.iter().cloned().collect::<std::collections::BTreeSet<_>>();
+            if set(&g.topics) == set(&planned.topics) {
+                PlanSync::Keep
+            } else {
+                PlanSync::Diverged
+            }
+        }
+    }
 }
 
 impl Goals {
@@ -91,8 +129,37 @@ impl Goals {
         best
     }
 
-    /// Salva in locale e mette in coda il file per gli altri dispositivi.
+    /// Obiettivi di `day` presi dal piano: gli argomenti del giorno che il pacchetto conosce,
+    /// almeno 5 domande l'uno. None se il piano non ne ha.
+    pub fn from_plan(s: &crate::schedule::Schedule, content: &Content, day: NaiveDate) -> Option<Goals> {
+        let items: Vec<_> = s.day(day)?.topics.iter().filter(|i| content.topic(&i.topic).is_some()).collect();
+        if items.is_empty() {
+            return None;
+        }
+        Some(Goals {
+            date: day.format("%Y-%m-%d").to_string(),
+            topics: items.iter().map(|i| i.topic.clone()).collect(),
+            targets: items.iter().map(|i| i.questions.max(5)).collect(),
+            confirmed_at: Some(chrono::Utc::now()),
+            updated_at: None,
+            from_plan: Some(s.updated_at),
+        })
+    }
+
+    /// Salva obiettivi scelti o cambiati a mano (non più legati al piano): in locale e in coda
+    /// per gli altri dispositivi.
     pub fn record(&mut self, store: &crate::store::Store) -> std::io::Result<()> {
+        self.from_plan = None;
+        self.write(store)
+    }
+
+    /// Salva obiettivi presi dal piano (vedi [`Goals::from_plan`]): una versione nuova, le
+    /// vecchie restano.
+    pub fn record_from_plan(&mut self, store: &crate::store::Store) -> std::io::Result<()> {
+        self.write(store)
+    }
+
+    fn write(&mut self, store: &crate::store::Store) -> std::io::Result<()> {
         let now = chrono::Utc::now();
         self.updated_at = Some(now);
         self.save(&store.root)?;
@@ -373,6 +440,68 @@ mod sync_tests {
     use super::*;
 
     #[test]
+    fn goals_follow_the_newest_plan_unless_changed_by_hand() {
+        let dir = std::env::temp_dir().join(format!("goals-plan-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = crate::store::Store::open(&dir).unwrap();
+        let syl = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/esempio/content/syllabus.json"
+        ))
+        .unwrap();
+        let content = Content::from_files([("content/syllabus.json", syl.as_str())]);
+        let day = NaiveDate::from_ymd_opt(2026, 11, 11).unwrap();
+        let plan = |at: &str, topics: &[&str]| {
+            let items: Vec<String> = topics.iter().map(|t| format!(r#"{{"topic":"{t}","questions":12}}"#)).collect();
+            serde_json::from_str::<crate::schedule::Schedule>(&format!(
+                r#"{{"updated_at":"{at}","days":{{"2026-11-11":{{"topics":[{}]}}}}}}"#,
+                items.join(",")
+            ))
+            .unwrap()
+        };
+        let files = || crate::vfs::list_dir(&store.mirror_path(&format!("{GOALS_DIR}/2026-11-11")).unwrap()).len();
+        let a = plan("2026-11-10T20:00:00Z", &["mat-u1-t1"]);
+        let b = plan("2026-11-11T09:00:00Z", &["sci-u1-t1", "mat-u1-t2", "nessuno"]);
+        // senza obiettivi: dal piano; poi allineati
+        assert_eq!(plan_sync(None, &a, &content, day), PlanSync::Regenerate);
+        Goals::from_plan(&a, &content, day).unwrap().record_from_plan(&store).unwrap();
+        let g = Goals::latest(&store, day).unwrap();
+        assert_eq!(plan_sync(Some(&g), &a, &content, day), PlanSync::Keep);
+        // 1. obiettivi dal piano A, arriva il piano B: passano a B (argomenti sconosciuti esclusi)
+        assert_eq!(plan_sync(Some(&g), &b, &content, day), PlanSync::Regenerate);
+        Goals::from_plan(&b, &content, day).unwrap().record_from_plan(&store).unwrap();
+        let g = Goals::latest(&store, day).unwrap();
+        assert_eq!(g.topics, ["sci-u1-t1", "mat-u1-t2"]);
+        assert_eq!(g.targets, [12, 12]);
+        assert_eq!(plan_sync(Some(&g), &b, &content, day), PlanSync::Keep);
+        // 2. cambiati a mano: restano, con l'avviso, anche quando arriva un piano più nuovo
+        let mut hand = g.clone();
+        hand.topics.push("mat-u1-t1".into());
+        hand.targets.push(10);
+        hand.record(&store).unwrap();
+        let g = Goals::latest(&store, day).unwrap();
+        assert_eq!((g.from_plan, g.topics.len()), (None, 3));
+        assert_eq!(plan_sync(Some(&g), &b, &content, day), PlanSync::Diverged);
+        let c = plan("2026-11-11T12:00:00Z", &["sci-u1-t2"]);
+        assert_eq!(plan_sync(Some(&g), &c, &content, day), PlanSync::Diverged);
+        // a mano ma uguali al piano (stessi argomenti): niente avviso
+        let mut same = Goals::from_plan(&c, &content, day).unwrap();
+        same.targets = vec![30];
+        assert_eq!(plan_sync(Some(&Goals { from_plan: None, ..same }), &c, &content, day), PlanSync::Keep);
+        // 3. «Riallinea al piano»: una versione nuova, le vecchie restano
+        let before = files();
+        Goals::from_plan(&c, &content, day).unwrap().record_from_plan(&store).unwrap();
+        assert_eq!(files(), before + 1);
+        let g = Goals::latest(&store, day).unwrap();
+        assert_eq!((g.topics.clone(), g.from_plan), (vec!["sci-u1-t2".to_string()], Some(c.updated_at)));
+        assert_eq!(plan_sync(Some(&g), &c, &content, day), PlanSync::Keep);
+        // piano senza argomenti per oggi: non si tocca niente
+        let empty = plan("2026-11-11T13:00:00Z", &[]);
+        assert_eq!(plan_sync(None, &empty, &content, day), PlanSync::Keep);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn minutes_on_counts_answers_reading_and_books_but_caps_each_question() {
         use crate::progress::Attempt;
         use chrono::TimeZone;
@@ -410,6 +539,7 @@ mod sync_tests {
             targets: vec![12],
             confirmed_at: None,
             updated_at: Some(local.updated_at.unwrap() + chrono::Duration::minutes(5)),
+            from_plan: None,
         };
         store
             .write_mirror("progress/goals/2026-11-11/x.json", serde_json::to_string(&other).unwrap().as_bytes())

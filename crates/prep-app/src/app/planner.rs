@@ -145,30 +145,53 @@ impl Ctrl {
         self.plan_sync_today();
     }
 
-    /// Il piano di oggi diventa gli obiettivi di oggi se non ce ne sono già.
+    /// Obiettivi di oggi e piano in vigore: quelli presi dal piano seguono la versione più
+    /// recente; quelli scelti a mano restano, con l'avviso «Riallinea al piano». La mattina,
+    /// senza obiettivi, si aspetta un poco la sincronizzazione appena partita: così non nascono da
+    /// un piano vecchio.
     fn plan_sync_today(&mut self) {
-        if self.today_goals().is_none() {
-            self.plan_sync_today_force();
+        use prep_core::plan::{plan_sync, Goals, PlanSync};
+        let today = Local::now().date_naive();
+        let goals = Goals::latest(&self.store, today);
+        let state = match &self.sched {
+            Some(s) => plan_sync(goals.as_ref(), s, &self.content, today),
+            None => PlanSync::Keep,
+        };
+        let waiting = self.syncing && self.sync_since.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(20));
+        match state {
+            PlanSync::Regenerate if goals.is_none() && waiting => {}
+            PlanSync::Regenerate => self.plan_sync_today_force(),
+            _ => {}
+        }
+        self.ui().global::<AppState>().set_goals_diverged(state == PlanSync::Diverged);
+    }
+
+    /// Obiettivi di oggi dal piano in vigore (una versione nuova; le vecchie restano).
+    fn plan_sync_today_force(&mut self) {
+        let today = Local::now().date_naive();
+        let Some(mut g) = self.sched.as_ref().and_then(|s| prep_core::plan::Goals::from_plan(s, &self.content, today))
+        else {
+            return;
+        };
+        if g.record_from_plan(&self.store).is_ok() {
+            self.write_reminder();
         }
     }
 
-    fn plan_sync_today_force(&mut self) {
-        let today = Local::now().date_naive();
-        let Some(day) = self.sched.as_ref().and_then(|s| s.day(today)).cloned() else { return };
-        let items: Vec<&PlanItem> = day.topics.iter().filter(|i| self.content.topic(&i.topic).is_some()).collect();
-        if items.is_empty() {
-            return;
+    /// «Riallinea al piano» negli obiettivi.
+    pub(super) fn goals_realign(&mut self) {
+        self.plan_sync_today_force();
+        self.refresh_goals();
+        self.toast("Obiettivi di oggi riallineati al piano");
+    }
+
+    /// Dopo una sincronizzazione può essere arrivato un piano nuovo: si rilegge (salvo modifiche
+    /// al piano non ancora salvate).
+    pub(super) fn plan_after_sync(&mut self) {
+        if !self.sched_dirty {
+            self.sched = None;
         }
-        let mut g = prep_core::plan::Goals {
-            date: schedule::day_key(today),
-            topics: items.iter().map(|i| i.topic.clone()).collect(),
-            targets: items.iter().map(|i| i.questions.max(5)).collect(),
-            confirmed_at: Some(Utc::now()),
-            updated_at: None,
-        };
-        if g.record(&self.store).is_ok() {
-            self.write_reminder();
-        }
+        self.plan_synced = None;
     }
 
     /// Salva le modifiche fatte a mano al piano (una versione per sessione di modifica).

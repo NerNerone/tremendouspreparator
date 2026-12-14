@@ -63,6 +63,7 @@ pub fn maybe_run(ui: &AppWindow) {
                 "unit" => st.invoke_open_unit(arg.into()),
                 "goals" => st.invoke_goals_confirm(),
                 "goalspage" => st.invoke_open_goals(),
+                "realign" => st.invoke_goals_realign(),
                 // piano: plview:N (0 oggi, 1 settimana, 2 mese), plday:AAAA-MM-GG, pltime
                 "plview" => st.invoke_goals_set_view(arg.parse().unwrap_or(1)),
                 "plday" => st.invoke_pl_open_day(arg.into()),

@@ -137,14 +137,15 @@ impl Ctrl {
         use prep_core::plan;
         self.refresh_review_goals();
         let today = Local::now().date_naive();
-        // il piano giorno per giorno dà gli obiettivi di oggi (una volta al giorno)
+        // il piano giorno per giorno dà gli obiettivi di oggi (riletto una volta al giorno e dopo
+        // ogni sincronizzazione; gli obiettivi si confrontano ogni volta)
         if self.plan_synced != Some(today) {
             self.plan_synced = Some(today);
             if self.sched.is_none() {
                 self.sched = prep_core::schedule::Schedule::latest(&self.store, &self.content, Utc::now());
             }
-            self.plan_sync_today_pub();
         }
+        self.plan_sync_today_pub();
         self.refresh_today_time();
         let ui = self.ui();
         let st = ui.global::<AppState>();
@@ -511,6 +512,7 @@ impl Ctrl {
             targets: vec![per.max(5); chosen.len()],
             confirmed_at: Some(Utc::now()),
             updated_at: None,
+            from_plan: None,
         };
         match g.record(&self.store) {
             Ok(()) => {

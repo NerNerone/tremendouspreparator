@@ -21,6 +21,7 @@ impl Ctrl {
         }
         self.groups_to_repo();
         self.syncing = true;
+        self.sync_since = Some(Instant::now());
         self.ui().global::<AppState>().set_syncing(true);
         let store = self.store.clone();
         self.ui().global::<AppState>().set_sync_status(ss("Sincronizzazione in corso…"));
@@ -39,6 +40,7 @@ impl Ctrl {
 
     pub(super) fn on_sync_done(&mut self, rep: SyncReport) {
         self.syncing = false;
+        self.plan_after_sync();
         self.ui().global::<AppState>().set_syncing(false);
         if rep.downloaded > 0 || rep.removed > 0 {
             self.reload_content();

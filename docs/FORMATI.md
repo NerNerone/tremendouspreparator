@@ -181,6 +181,12 @@ per argomento. Una versione con `topics` vuoto vuol dire «obiettivi tolti».
   "confirmed_at": "2026-11-25T07:40:00Z", "updated_at": "2026-11-25T07:40:00Z" }
 ```
 
+`from_plan` (facoltativo): obiettivi presi dal piano, con l'`updated_at` della versione del piano.
+Se arriva un piano più recente l'app li rifà da quello (una versione nuova). Senza `from_plan` sono
+scelti o cambiati a mano: l'app non li tocca da sola e, se sono diversi dal piano di oggi, mostra
+«Gli obiettivi di oggi sono diversi dal piano» con «Riallinea al piano». Per cambiare gli obiettivi
+di oggi da fuori basta quindi scrivere un piano nuovo, senza toccare `progress/goals/`.
+
 Nella revisione servono a capire cosa si era deciso di studiare e quanto è stato fatto (le sessioni
 dello stesso giorno sugli stessi argomenti).
 

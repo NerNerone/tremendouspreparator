@@ -682,6 +682,9 @@ export global AppState {
     // ore di oggi: «Oggi 1 h 10′ su 4 h», barra piena a obiettivo raggiunto
     in property <string> today-time;
     in property <float> today-frac;
+    // obiettivi di oggi scelti a mano e diversi dal piano in vigore
+    in property <bool> goals-diverged;
+    callback goals-realign();
     in property <string> goals-kicker;
     in property <string> goals-title;
     in property <string> goals-sub;

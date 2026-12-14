@@ -520,6 +520,7 @@ impl Ctrl {
             }
             if dirty {
                 self.reload_progress();
+                self.plan_after_sync();
                 self.refresh_all();
             }
             self.refresh_sessions();
