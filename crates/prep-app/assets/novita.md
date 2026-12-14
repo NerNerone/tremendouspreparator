@@ -3,6 +3,10 @@
 Le novità più recenti in alto. Ogni punto compare una volta sola, alla prima apertura dopo
 l'aggiornamento che lo porta.
 
+## 14 dicembre 2026
+
+- Primo giro in stile esame: se il pacchetto indica quali fonti somigliano di più all'esame (`source_priority` nelle regole d'esame), sugli argomenti sotto il 30% di padronanza le domande mai viste escono prima da quelle fonti, per esempio prove ufficiali ed eserciziari prima delle domande più contorte. Oltre il 30% la scelta torna casuale come prima. Senza l'indicazione nel pacchetto non cambia niente.
+
 ## 13 dicembre 2026
 
 - Ripartenza dopo una pausa: se il piano ha almeno 2 giorni di studio saltati, all'apertura l'app chiede «Sei stato fermo N giorni. Ricalibro il piano fino all'appello?». «Ricalibra» rifà i giorni da oggi con i tuoi minuti, lasciando i giorni di simulazione e di riposo; se il tempo non basta toglie prima gli argomenti che pesano meno all'esame e quelli già sopra il 70%. «Sposta e basta» sposta le domande saltate sui prossimi giorni, dove c'è posto, come prima. In entrambi i casi un messaggio dice quante domande sono state spostate e quante tagliate.

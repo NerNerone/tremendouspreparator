@@ -36,6 +36,7 @@ Regole:
 - "sections": riassumi le regole della prova che trovi nel testo; ometti la chiave se non ce ne sono.
 - "tools" è facoltativo: gli id degli strumenti della materia. "tavola-periodica" è inclusa nell'app (materie di chimica); gli altri (tabelle, elenchi, calcolatori) si creano dopo con il prompt 8.9 e si aggiungono qui con il loro id. Se la materia non ne ha, ometti la chiave. Nell'app stanno nel foglio «Strumenti» della materia. I testi da aprire al volo ("links", capitoli dei libri) si aggiungono dopo, quando i libri sono nel pacchetto.
 - "official" è facoltativo: elencalo solo se ti do prove ufficiali degli anni passati (le loro domande avranno id <materia>-<tag>-…); nell'app si scelgono dentro Simulazione. Altrimenti ometti la chiave.
+- "source_priority" in "exam" è facoltativo: se ti dico quali fonti somigliano di più all'esame, elencale con un peso da 0 a 1 ({ "tag": "<inizio della parte dell'id dopo la materia>", "w": 0.8 }, le più simili all'esame con il peso più alto). Altrimenti ometti la chiave.
 - "icon" e "color" sono facoltativi: per ogni materia scegli un simbolo adatto SOLO dalla lista del capitolo 2.2 (es. biotech, science, bolt, calculate, gavel, psychology) e un colore #RRGGBB ben distinto dalle altre materie. Se nessun simbolo va bene, ometti "icon": l'app mostrerà le iniziali. Non inventare nomi.
 
 Programma:

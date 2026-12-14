@@ -41,6 +41,7 @@
 - `id`: identificativo **stabile** dell'esame (minuscole, cifre, trattini). Un pacchetto con lo stesso `id` aggiorna l'esame installato; con un `id` diverso ne aggiunge un altro.
 - `title`: nome mostrato nel selettore in Home.
 - `exam` (facoltativo): regole della simulazione d'esame, **per materia**. Senza `exam` (o con 0 quesiti) l'app non propone simulazioni, solo allenamento. Contiene: numero di quesiti, quanti a risposta multipla (`mcq`) e quanti a completamento (`fill`), opzioni per domanda, minuti, punti per risposta giusta, sbagliata e omessa, soglia di superamento, date degli appelli (`AAAA-MM-GG`).
+- `exam.source_priority` (facoltativo): quali fonti somigliano di più all'esame, con un peso da 0 a 1, per esempio `[ { "tag": "e26a1", "w": 1.0 }, { "tag": "tb", "w": 0.8 }, { "tag": "ed", "w": 0.4 } ]`. Il tag è l'inizio della parte dell'id dopo la materia (`ed` → `bio-ed01-…`) o un pezzo del gruppo della domanda. Sugli argomenti sotto il 30% di padronanza le domande mai viste escono prima dalle fonti con peso alto; poi in ordine casuale. Dettagli in `docs/FORMATI.md`.
 - `sections` (facoltativo): schede informative dell'esame (Tu › App, insieme a regole e date): titolo, riassunto di una riga e testo completo.
 - `official` (facoltativo): prove ufficiali da rifare così com'erano, da scegliere dentro Simulazione. Le loro domande hanno id `<materia>-<tag>-…`, nell'ordine della prova.
 - `subjects`: le materie, ognuna con unità e argomenti.

@@ -73,6 +73,7 @@ pub fn practice_where(content: &Content, h: &History, keep: impl Fn(&Question) -
     weak.sort_by(|a, b| a.0.total_cmp(&b.0));
     old.sort_by(|a, b| a.0.total_cmp(&b.0));
     fastrand::shuffle(&mut new);
+    first_pass_order(content, h, &mut new);
     let want_weak = ((n as f64 * WEAK_SHARE).round() as usize).min(weak.len());
     let want_new = n.saturating_sub(want_weak).min(new.len());
     let mut out: Vec<String> = weak.iter().take(want_weak).map(|(_, q)| q.id.clone()).collect();
@@ -82,6 +83,38 @@ pub fn practice_where(content: &Content, h: &History, keep: impl Fn(&Question) -
     out.extend(rest.take(n.saturating_sub(out.len())));
     fastrand::shuffle(&mut out);
     out
+}
+
+/// Sotto questa padronanza un argomento è «al primo giro»: le mai viste seguono `source_priority`.
+pub const FIRST_PASS_BELOW: f64 = 0.3;
+const FIRST_PASS_JITTER: f64 = 0.3;
+
+/// Primo giro in stile esame: se il syllabus ha `exam.source_priority`, ordina le mai viste degli
+/// argomenti sotto il 30% di padronanza per peso della fonte (`(1 − w) + jitter` con jitter 0..0,3:
+/// le fonti con `w` alto prima, quelle vicine si mescolano); quelle degli altri argomenti restano in
+/// ordine casuale, sparse sullo stesso intervallo.
+fn first_pass_order(content: &Content, h: &History, new: &mut [&Question]) {
+    let rules = &content.syllabus().exam;
+    if rules.source_priority.is_empty() || new.is_empty() {
+        return;
+    }
+    let mastery = crate::progress::auto_mastery(content, h);
+    let mut keyed: Vec<(f64, &Question)> = new
+        .iter()
+        .map(|q| {
+            let m = mastery.get(&q.topic).copied().unwrap_or(0.0);
+            let key = if m < FIRST_PASS_BELOW {
+                (1.0 - rules.source_weight(q)) + fastrand::f64() * FIRST_PASS_JITTER
+            } else {
+                fastrand::f64() * (1.0 + FIRST_PASS_JITTER)
+            };
+            (key, *q)
+        })
+        .collect();
+    keyed.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (slot, (_, q)) in new.iter_mut().zip(keyed) {
+        *slot = q;
+    }
 }
 
 /// Ripasso distanziato di un argomento: circa 2/3 domande già viste (prima insicure,
@@ -386,6 +419,87 @@ mod tests {
             // senza tipo di errore: prima le insicure, come prima
             assert_eq!(count(&super::review(&c, &h, &unit, 3), 'f'), 3);
         }
+    }
+
+    #[test]
+    fn first_pass_prefers_exam_like_sources_until_the_topic_reaches_30_percent() {
+        use crate::progress::{Attempt, History};
+        let mut syl: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../examples/esempio/content/syllabus.json"
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        syl["exam"]["source_priority"] = serde_json::json!([{"tag":"tb","w":0.8},{"tag":"ed","w":0.4}]);
+        let syl = syl.to_string();
+        // argomento con 10 domande tb, 10 ed e 6 già fatte (per alzare la padronanza)
+        let mut ids: Vec<String> = Vec::new();
+        for (p, k) in [("tb01", 10), ("ed05", 10), ("x", 6)] {
+            ids.extend((0..k).map(|i| format!("mat-{p}-{i:03}")));
+        }
+        let qs: Vec<String> = ids
+            .iter()
+            .map(|id| {
+                format!(r#"{{"id":"{id}","topic":"mat-u1-t1","type":"mcq","text":"?","options":["x","y"],"answer":0}}"#)
+            })
+            .collect();
+        let file = format!(r#"{{"schema":1,"questions":[{}]}}"#, qs.join(","));
+        let c = crate::content::Content::from_files([
+            ("content/syllabus.json", syl.as_str()),
+            ("content/questions/t.json", file.as_str()),
+        ]);
+        let topic = super::Scope::Topic("mat-u1-t1".into());
+        let tb = |v: &[String]| v.iter().filter(|id| id.starts_with("mat-tb")).count();
+        // padronanza 0: almeno 8 tb su 10
+        let h = History::default();
+        for _ in 0..200 {
+            let v = super::practice(&c, &h, &topic, 10);
+            assert_eq!(v.len(), 10);
+            assert!(tb(&v) >= 8, "{v:?}");
+        }
+        // padronanza 50% (6 già fatte a metà): scelta mista come prima
+        let mut half = History::default();
+        for id in ids.iter().filter(|id| id.starts_with("mat-x")) {
+            half.questions.insert(id.clone(), vec![Attempt { score: 0.5, ..Default::default() }]);
+        }
+        assert!((crate::progress::auto_mastery(&c, &half)["mat-u1-t1"] - 0.5).abs() < 1e-9);
+        let runs = 300;
+        let total: usize = (0..runs).map(|_| tb(&super::practice(&c, &half, &topic, 10))).sum();
+        let mean = total as f64 / runs as f64;
+        assert!((4.0..6.0).contains(&mean), "media tb {mean}");
+        // senza source_priority: casuale anche a padronanza 0
+        let plain = crate::content::Content::from_files([
+            ("content/syllabus.json", include_str!("../../../examples/esempio/content/syllabus.json")),
+            ("content/questions/t.json", file.as_str()),
+        ]);
+        let total: usize = (0..runs).map(|_| tb(&super::practice(&plain, &h, &topic, 10))).sum();
+        // 10 tb su 26 mai viste: in media 10 × 10/26 ≈ 3,85
+        let mean = total as f64 / runs as f64;
+        assert!((3.2..4.5).contains(&mean), "media tb {mean}");
+    }
+
+    #[test]
+    fn source_weight_matches_id_segment_then_group() {
+        use crate::model::{ExamRules, Question, SourcePriority, SOURCE_WEIGHT_DEFAULT};
+        let rules = ExamRules {
+            source_priority: vec![
+                SourcePriority { tag: "e26a1".into(), w: 1.0 },
+                SourcePriority { tag: "adhoc".into(), w: 0.9 },
+                SourcePriority { tag: "ed".into(), w: 0.4 },
+            ],
+            ..Default::default()
+        };
+        let q = |id: &str, group: &str| -> Question {
+            serde_json::from_value(serde_json::json!({"id":id,"topic":"t","type":"mcq","text":"?","options":["a","b"],"answer":0,"group":group}))
+                .unwrap()
+        };
+        assert_eq!(rules.source_weight(&q("bio-ed13-c001", "")), 0.4);
+        assert_eq!(rules.source_weight(&q("chi-e26a1-01", "Prova ufficiale")), 1.0);
+        assert_eq!(rules.source_weight(&q("chi-u1-x001", "Claude · Banca ad hoc 2026")), 0.9);
+        // «ed» è troppo corto per cercarlo nel gruppo
+        assert_eq!(rules.source_weight(&q("bio-u1-q001", "Domande di base · Medicina")), SOURCE_WEIGHT_DEFAULT);
     }
 
     #[test]

@@ -45,6 +45,17 @@ pub fn check(c: &Content, read: &dyn Fn(&str) -> Option<String>) -> Report {
             rules.questions, rules.mcq, rules.fill
         ));
     }
+    for p in &rules.source_priority {
+        if !(0.0..=1.0).contains(&p.w) {
+            r.warnings.push(format!("regole d'esame: fonte «{}» con peso {} fuori da 0..1", p.tag, p.w));
+        }
+        if !c.questions.iter().any(|q| p.matches(q)) {
+            r.warnings.push(format!(
+                "regole d'esame: la fonte «{}» di source_priority non corrisponde a nessuna domanda (né a un id né a un gruppo)",
+                p.tag
+            ));
+        }
+    }
     let mut topic_ids = std::collections::HashSet::new();
     for s in &syl.subjects {
         if s.units.is_empty() {
@@ -207,7 +218,8 @@ mod tests {
 
     #[test]
     fn finds_problems_and_gaps() {
-        let syl = r#"{"schema":1,"title":"T","exam":{"questions":3,"mcq":1,"fill":1,"options":5,"minutes":10,"correct":1,"wrong":0,"omitted":0,"pass":1},
+        let syl = r#"{"schema":1,"title":"T","exam":{"questions":3,"mcq":1,"fill":1,"options":5,"minutes":10,"correct":1,"wrong":0,"omitted":0,"pass":1,
+            "source_priority":[{"tag":"Senza fonte","w":1},{"tag":"tb","w":0.8},{"tag":"ed","w":1.5}]},
             "subjects":[{"id":"fis","name":"Fisica","tools":["tavola-periodica","calcolatrice-mia"],"units":[{"id":"fis-u1","n":1,"name":"U1","cfu":1,"topics":[{"id":"fis-u1-t1","name":"Moto"},{"id":"fis-u1-t2","name":"Forze"},{"id":"fis-u1-t3","name":"Onde"}]}]}]}"#;
         let q = r#"{"schema":1,"questions":[
             {"id":"a","topic":"fis-u1-t1","type":"mcq","text":"Quanto fa due più due?","options":["4","4","5","6"],"answer":0,"explanation":""},
@@ -229,7 +241,10 @@ mod tests {
         assert!(r.warnings.iter().any(|w| w.contains("a: manca la spiegazione")));
         assert!(r.warnings.iter().any(|w| w.contains("b: difficoltà 7")));
         assert!(r.warnings.iter().any(|w| w.contains("c1: fronte e retro uguali")));
-        assert!(r.warnings.iter().any(|w| w.contains("regole d'esame")));
+        assert!(r.warnings.iter().any(|w| w.contains("regole d'esame: 3 quesiti")));
+        assert!(r.warnings.iter().any(|w| w.contains("fonte «tb» di source_priority non corrisponde")), "{all}");
+        assert!(r.warnings.iter().any(|w| w.contains("fonte «ed» con peso 1.5")), "{all}");
+        assert!(!r.warnings.iter().any(|w| w.contains("fonte «Senza fonte»")), "{all}");
         assert!(r.warnings.iter().any(|w| w.contains("strumento «calcolatrice-mia» sconosciuto")), "{all}");
         assert!(!r.warnings.iter().any(|w| w.contains("«tavola-periodica»")));
         assert!(r.warnings.iter().any(|w| w.contains("senza file SVG")));

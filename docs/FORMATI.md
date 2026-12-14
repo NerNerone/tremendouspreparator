@@ -33,6 +33,17 @@ Ogni pacchetto contenuti descrive **un esame**. L'app tiene un archivio separato
   preparazione, che resta sui `cfu`.
 - `exam` (facoltativo): regole della simulazione d'esame, per materia. Senza (o con `questions` 0)
   l'app non propone simulazioni, solo allenamento.
+- `exam.source_priority` (facoltativo): fonti da preferire al **primo giro** su un argomento, con
+  un peso `w` da 0 a 1 (più alto = prima):
+  `"source_priority": [ { "tag": "e26a1", "w": 1.0 }, { "tag": "adhoc", "w": 0.9 }, { "tag": "tb", "w": 0.8 }, { "tag": "ed", "w": 0.4 } ]`.
+  `tag` si confronta con l'inizio della parte dell'id dopo la materia (`ed` vale per `bio-ed01-…`,
+  `bio-ed13-…`); se nessuna voce corrisponde all'id, con il gruppo della domanda (`group`, o quello
+  ricavato da `source`), che deve contenere il tag senza badare a maiuscole, spazi e punteggiatura
+  (solo tag di almeno 3 caratteri: `adhoc` → «Banca ad hoc»). Vale la prima voce che corrisponde; le
+  fonti non elencate pesano 0,5. Negli allenamenti, sugli argomenti sotto il 30% di padronanza le
+  domande mai viste escono in ordine di peso (pesi che distano meno di 0,3 si mescolano); sopra il
+  30%, o senza `source_priority`, in ordine casuale. Un tag che non corrisponde a nessuna domanda è
+  un avviso di `prep check`.
 - `sections` (facoltativo): schede informative dell'esame mostrate in Tu › App, ciascuna con
   `title`, `summary` (una riga, sempre visibile) e `body` (testo completo, dietro il pulsante «i»):
   `"sections": [ { "title": "Regole d'esame", "summary": "Tre prove lo stesso giorno", "body": "…" } ]`.

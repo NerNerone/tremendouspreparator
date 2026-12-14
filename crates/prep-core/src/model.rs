@@ -71,6 +71,58 @@ pub struct ExamRules {
     pub pass: f64,
     #[serde(default)]
     pub dates: Vec<ExamDate>,
+    /// Fonti da preferire al primo giro su un argomento (padronanza sotto il 30%): le domande mai
+    /// viste escono prima dalle fonti con `w` più alto. Facoltativo: senza, ordine casuale.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_priority: Vec<SourcePriority>,
+}
+
+/// Peso di una fonte per il primo giro (vedi [`ExamRules::source_priority`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SourcePriority {
+    /// Inizio della parte dell'id dopo la materia (`ed` → `bio-ed01-c001`, `bio-ed13-…`) oppure,
+    /// se nessun id corrisponde, testo contenuto nel gruppo della domanda (`adhoc` → «Banca ad hoc»).
+    pub tag: String,
+    /// 0..1: più alto = prima.
+    pub w: f64,
+}
+
+/// Peso delle fonti non elencate in `source_priority`.
+pub const SOURCE_WEIGHT_DEFAULT: f64 = 0.5;
+
+fn squash(s: &str) -> String {
+    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+impl SourcePriority {
+    /// La parte dell'id dopo la materia comincia con il tag.
+    pub fn matches_id(&self, q: &Question) -> bool {
+        let tag = self.tag.trim().to_lowercase();
+        !tag.is_empty() && q.id.split('-').nth(1).is_some_and(|seg| seg.to_lowercase().starts_with(&tag))
+    }
+
+    /// Il gruppo della domanda contiene il tag (maiuscole, spazi e punteggiatura non contano; tag di
+    /// almeno 3 caratteri, così `ed` non pesca a caso dentro le parole).
+    pub fn matches_group(&self, q: &Question) -> bool {
+        let tag = squash(&self.tag);
+        tag.chars().count() >= 3 && squash(&q.source_group()).contains(&tag)
+    }
+
+    pub fn matches(&self, q: &Question) -> bool {
+        self.matches_id(q) || self.matches_group(q)
+    }
+}
+
+impl ExamRules {
+    /// Peso 0..1 della fonte di una domanda: la prima voce che corrisponde all'id, poi la prima
+    /// che corrisponde al gruppo; [`SOURCE_WEIGHT_DEFAULT`] se nessuna.
+    pub fn source_weight(&self, q: &Question) -> f64 {
+        let p = &self.source_priority;
+        p.iter()
+            .find(|x| x.matches_id(q))
+            .or_else(|| p.iter().find(|x| x.matches_group(q)))
+            .map_or(SOURCE_WEIGHT_DEFAULT, |x| x.w.clamp(0.0, 1.0))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

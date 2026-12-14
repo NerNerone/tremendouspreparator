@@ -300,6 +300,37 @@ pub fn predicted_points(mastery: f64, n: usize, wrong_pts: f64) -> f64 {
     (n * mastery + n * (1.0 - mastery) * 0.5 * wrong_pts).clamp(0.0, n)
 }
 
+/// Padronanza automatica (accuratezza × copertura, senza la revisione AI) degli argomenti, in una
+/// passata sola: la stessa stima di [`compute`] per `auto`, per scelte veloci come il primo giro.
+pub fn auto_mastery(content: &Content, h: &History) -> HashMap<String, f64> {
+    // per argomento: somma delle forze, peso visto, peso della banca
+    let mut acc: HashMap<&str, (f64, f64, f64)> = HashMap::new();
+    for q in &content.questions {
+        let e = acc.entry(q.topic.as_str()).or_default();
+        e.2 += 1.0;
+        if let Some(a) = h.questions.get(&q.id) {
+            e.0 += strength(a);
+            e.1 += 1.0;
+        }
+    }
+    for c in &content.cards {
+        let e = acc.entry(c.topic.as_str()).or_default();
+        e.2 += CARD_WEIGHT;
+        if let Some(a) = h.cards.get(&c.id) {
+            e.0 += CARD_WEIGHT * strength(a);
+            e.1 += CARD_WEIGHT;
+        }
+    }
+    acc.into_iter()
+        .map(|(t, (num, seen, bank))| {
+            let accuracy = if seen > 0.0 { num / seen } else { 0.0 };
+            let target = COVERAGE_TARGET.min(bank);
+            let coverage = if target > 0.0 { (seen / target).min(1.0) } else { 0.0 };
+            (t.to_string(), accuracy * coverage)
+        })
+        .collect()
+}
+
 pub fn compute(content: &Content, h: &History, assessment: Option<&Assessment>) -> Progress {
     let syl = content.syllabus();
     let mut q_by_topic: HashMap<&str, Vec<&str>> = HashMap::new();
