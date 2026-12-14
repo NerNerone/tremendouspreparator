@@ -40,8 +40,9 @@ Ogni pacchetto contenuti descrive **un esame**. L'app tiene un archivio separato
   `bio-ed13-…`); se nessuna voce corrisponde all'id, con il gruppo della domanda (`group`, o quello
   ricavato da `source`), che deve contenere il tag senza badare a maiuscole, spazi e punteggiatura
   (solo tag di almeno 3 caratteri: `adhoc` → «Banca ad hoc»). Vale la prima voce che corrisponde; le
-  fonti non elencate pesano 0,5. Negli allenamenti, sugli argomenti sotto il 30% di padronanza le
-  domande mai viste escono in ordine di peso (pesi che distano meno di 0,3 si mescolano); sopra il
+  fonti non elencate pesano 0,5. Negli allenamenti e nel ripasso distanziato, sugli argomenti sotto il 30% di padronanza le
+  domande mai viste escono in ordine di peso (la padronanza qui è la stima automatica, senza la
+  revisione dell'AI) (pesi che distano meno di 0,3 si mescolano); sopra il
   30%, o senza `source_priority`, in ordine casuale. Un tag che non corrisponde a nessuna domanda è
   un avviso di `prep check`.
 - `sections` (facoltativo): schede informative dell'esame mostrate in Tu › App, ciascuna con
