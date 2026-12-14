@@ -366,6 +366,8 @@ enum Dialog {
     JoinInvite(String),
     /// file/pacchetto consegnato da un'altra app (o fallback Download): chiede conferma prima di importare
     ImportIntent(PathBuf),
+    /// ripartenza dopo una pausa: «Ricalibra» (ok) o «Sposta e basta» (alt)
+    Restart,
     /// completamento contestato: «la mia risposta era giusta» (sessione già salvata, se c'è)
     Contest {
         id: String,
@@ -1331,6 +1333,7 @@ impl Ctrl {
             }
             Some(Dialog::SubmitExam) => self.finish_quiz(),
             Some(Dialog::Crash) => self.crash_report(),
+            Some(Dialog::Restart) => self.plan_restart(true),
             Some(Dialog::RemoveContent(p)) => self.contents_remove(&p),
             Some(Dialog::RemoveContents(v)) => self.contents_remove_many(&v),
             Some(Dialog::FocusStart) => self.focus_confirm_again(),
@@ -1354,6 +1357,7 @@ impl Ctrl {
         match d {
             Some(Dialog::QuitQuiz) => self.pause_quiz(),
             Some(Dialog::Crash) => crate::crash::clear(&self.store.base),
+            Some(Dialog::Restart) => self.plan_restart(false),
             Some(Dialog::ImportIntent(p)) => {
                 let _ = vfs::remove_file(&p);
             }

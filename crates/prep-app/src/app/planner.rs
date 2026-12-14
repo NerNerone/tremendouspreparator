@@ -79,12 +79,15 @@ impl Ctrl {
         let now = Utc::now();
         self.sched = Schedule::latest(&self.store, &self.content, now);
         let today = Local::now().date_naive();
-        if let Some(s) = self.sched.as_mut().filter(|s| s.auto) {
-            let usual = schedule::usual_minutes(&self.history, today);
-            let caps = schedule::effective_minutes(&s.plan_minutes, &usual);
-            let secs = if self.progress.avg_secs > 5.0 { self.progress.avg_secs.min(240.0) } else { 90.0 };
-            if s.roll_missed(&self.content, &self.history, today, &caps, secs) {
-                let _ = s.record(&self.store, &self.content, "app");
+        // dopo almeno 2 giorni saltati si chiede come ripartire; altrimenti si sposta in silenzio
+        if !self.plan_ask_restart() {
+            if let Some(s) = self.sched.as_mut().filter(|s| s.auto) {
+                let usual = schedule::usual_minutes(&self.history, today);
+                let caps = schedule::effective_minutes(&s.plan_minutes, &usual);
+                let secs = if self.progress.avg_secs > 5.0 { self.progress.avg_secs.min(240.0) } else { 90.0 };
+                if s.roll_missed(&self.content, &self.history, today, &caps, secs) {
+                    let _ = s.record(&self.store, &self.content, "app");
+                }
             }
         }
         if self.sched.is_none() && self.sched_prop.is_none() {
@@ -175,6 +178,76 @@ impl Ctrl {
         };
         if g.record_from_plan(&self.store).is_ok() {
             self.write_reminder();
+        }
+    }
+
+    /// Almeno 2 giorni di studio saltati: «Sei stato fermo N giorni. Ricalibro il piano fino
+    /// all'appello?». `true` se la domanda è aperta (niente spostamenti finché non si sceglie).
+    pub(super) fn plan_ask_restart(&mut self) -> bool {
+        let today = Local::now().date_naive();
+        let Some(s) = self.sched.as_ref().filter(|s| s.auto) else { return false };
+        let n = s.missed_days(&self.content, &self.history, today);
+        if n < 2 {
+            return false;
+        }
+        if self.dialog.is_none() {
+            self.open_dialog(
+                Dialog::Restart,
+                &format!("Sei stato fermo {n} giorni"),
+                "Ricalibro il piano fino all'appello? Rifaccio i giorni da oggi con i tuoi minuti, \
+                 lasciando i giorni di simulazione e di riposo; se il tempo non basta tolgo prima gli \
+                 argomenti che pesano meno e quelli già sopra il 70%. Oppure sposto le domande saltate \
+                 sui prossimi giorni, dove c'è posto.",
+                "Ricalibra",
+            );
+            self.ui().global::<AppState>().set_dialog_alt(ss("Sposta e basta"));
+        }
+        true
+    }
+
+    /// Scelta dopo la pausa: ricalibrare il piano o spostare le domande saltate.
+    pub(super) fn plan_restart(&mut self, recalibrate: bool) {
+        let today = Local::now().date_naive();
+        let Some(s) = self.sched.clone() else { return };
+        let (mut next, rep, by) = if recalibrate {
+            let inp = Inputs {
+                content: &self.content,
+                progress: &self.progress,
+                history: &self.history,
+                today,
+                exams: self.exams_ahead(),
+                minutes: s.week_minutes,
+                sim_days: s.sim_days,
+                variant: 0,
+            };
+            let (n, rep) = s.restart(&inp);
+            (n, rep, "app (ripartenza)")
+        } else {
+            let mut n = s;
+            let usual = schedule::usual_minutes(&self.history, today);
+            let caps = schedule::effective_minutes(&n.plan_minutes, &usual);
+            let secs = if self.progress.avg_secs > 5.0 { self.progress.avg_secs.min(240.0) } else { 90.0 };
+            let rep = n.roll_missed_report(&self.content, &self.history, today, &caps, secs);
+            (n, rep, "app")
+        };
+        if let Err(e) = next.record(&self.store, &self.content, by) {
+            self.toast(format!("Errore: {e}"));
+            return;
+        }
+        self.sched = Some(next);
+        let cut = match rep.cut {
+            0 => "nessuna tagliata".to_string(),
+            1 => "1 tagliata".to_string(),
+            n => format!("{n} tagliate"),
+        };
+        self.toast(if recalibrate {
+            format!("Piano ricalibrato: {} domande da oggi, {cut}", rep.moved)
+        } else {
+            format!("Domande saltate: {} spostate, {cut} (non c'era posto)", rep.moved)
+        });
+        self.refresh_goals();
+        if self.ui().global::<AppState>().get_goals_view() > 0 {
+            self.refresh_plan();
         }
     }
 

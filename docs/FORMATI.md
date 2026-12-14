@@ -217,7 +217,10 @@ obiettivi di oggi.
   `plan_minutes`: quelli su cui è calcolato il piano.
 - `days`: per giorno (AAAA-MM-GG) gli argomenti (id del syllabus) con le domande previste e il
   perché, le domande di `review` (ripasso), `sim` (simulazione), `rest`, `note`.
-- `auto`: i giorni saltati si ridistribuiscono sui giorni dopo (`rolled_until` = fin dove).
+- `auto`: i giorni saltati si ridistribuiscono sui giorni dopo (`rolled_until` = fin dove). Con
+  almeno 2 giorni di studio saltati (argomenti in programma e nessuna domanda) l'app chiede prima:
+  «Ricalibra» rifà i giorni da oggi con gli stessi minuti, tenendo giorni passati, simulazioni e
+  riposi, e scrive una versione con `by` = `app (ripartenza)`; «Sposta e basta» sposta come sempre.
 - `milestones`: `kind` `subject` (padronanza di una materia, `target` 0..1), `coverage` (ogni
   argomento visto `target` volte), `sims` (simulazioni complete).
 - `prep -- plan .` mostra il piano in vigore; `prep -- plan . --propose` stampa la proposta

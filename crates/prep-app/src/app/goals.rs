@@ -144,6 +144,8 @@ impl Ctrl {
             if self.sched.is_none() {
                 self.sched = prep_core::schedule::Schedule::latest(&self.store, &self.content, Utc::now());
             }
+            // all'apertura: dopo una pausa si chiede come ripartire
+            self.plan_ask_restart();
         }
         self.plan_sync_today_pub();
         self.refresh_today_time();

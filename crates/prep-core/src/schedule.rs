@@ -40,6 +40,13 @@ fn yes() -> bool {
     true
 }
 
+/// Domande spostate (o che restano nel piano ricalibrato) e domande rimaste senza posto.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RollReport {
+    pub moved: u32,
+    pub cut: u32,
+}
+
 /// Un argomento in un giorno del piano.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct PlanItem {
@@ -252,6 +259,20 @@ impl Schedule {
         caps: &[u32; 7],
         secs: f64,
     ) -> bool {
+        self.roll_missed_report(content, h, today, caps, secs).moved > 0
+    }
+
+    /// Come [`Schedule::roll_missed`], con quante domande sono state spostate e quante non hanno
+    /// trovato posto prima della fine del piano.
+    pub fn roll_missed_report(
+        &mut self,
+        content: &Content,
+        h: &History,
+        today: NaiveDate,
+        caps: &[u32; 7],
+        secs: f64,
+    ) -> RollReport {
+        let mut rep = RollReport::default();
         let from = parse_day(&self.rolled_until).map(|d| d + Duration::days(1));
         let past: Vec<NaiveDate> = self
             .days
@@ -260,7 +281,7 @@ impl Schedule {
             .filter(|d| *d < today && from.is_none_or(|f| *d >= f))
             .collect();
         if past.is_empty() {
-            return false;
+            return rep;
         }
         let mut left: Vec<(String, u32, String)> = Vec::new();
         for d in &past {
@@ -276,11 +297,10 @@ impl Schedule {
         }
         self.rolled_until = day_key(today - Duration::days(1));
         if left.is_empty() {
-            return false;
+            return rep;
         }
         let last = self.days.keys().filter_map(|k| parse_day(k)).max().unwrap_or(today).max(today);
         let mut d = today;
-        let mut moved = false;
         for (topic, mut q, why) in left {
             while q > 0 && d <= last {
                 let cap = minutes_to_questions(caps[d.weekday().num_days_from_monday() as usize], secs);
@@ -301,13 +321,75 @@ impl Schedule {
                     None => p.topics.push(PlanItem { topic: topic.clone(), questions: take, why: why.clone() }),
                 }
                 q -= take;
-                moved = true;
+                rep.moved += take;
                 if take < room.min(CHUNK) {
                     continue;
                 }
             }
+            rep.cut += q;
         }
-        moved
+        rep
+    }
+
+    /// Giorni di studio saltati: prima di `today` e dopo l'ultima ridistribuzione, con argomenti
+    /// in programma e nessuna domanda fatta.
+    pub fn missed_days(&self, content: &Content, h: &History, today: NaiveDate) -> u32 {
+        let from = parse_day(&self.rolled_until).map(|d| d + Duration::days(1));
+        self.days
+            .iter()
+            .filter_map(|(k, p)| parse_day(k).map(|d| (d, p)))
+            .filter(|(d, p)| *d < today && from.is_none_or(|f| *d >= f) && !p.topics.is_empty())
+            .filter(|(d, _)| done_on(content, h, *d).values().sum::<u32>() == 0)
+            .count() as u32
+    }
+
+    /// Ripartenza dopo una pausa («Ricalibra»): i giorni da oggi si rifanno con [`propose`] con
+    /// gli stessi minuti e giorni di simulazione; restano i giorni passati e quelli di
+    /// simulazione o di riposo già nel piano. Se il tempo non basta restano fuori per primi gli
+    /// argomenti già sopra il 70% e, a parità, quelli che pesano meno all'esame. Il rapporto dice
+    /// quante domande ci sono da oggi e quante, che servirebbero, non ci stanno.
+    pub fn restart(&self, inp: &Inputs) -> (Schedule, RollReport) {
+        let today = inp.today;
+        let mut cands = candidates(inp.content, inp.progress, inp.history, today);
+        for c in &mut cands {
+            if c.mastery > 0.7 {
+                c.s.score -= 1.0;
+            }
+        }
+        cands.sort_by(|a, b| b.s.score.partial_cmp(&a.s.score).unwrap_or(std::cmp::Ordering::Equal));
+        let same = Inputs {
+            content: inp.content,
+            progress: inp.progress,
+            history: inp.history,
+            today,
+            exams: inp.exams.clone(),
+            minutes: self.week_minutes,
+            sim_days: self.sim_days,
+            variant: 0,
+        };
+        let (mut s, left) = propose_with(&same, cands);
+        let mut dropped = 0;
+        for (k, old) in &self.days {
+            let Some(d) = parse_day(k) else { continue };
+            if d < today {
+                s.days.insert(k.clone(), old.clone());
+            } else if old.sim || old.rest {
+                if let Some(n) = s.days.get(k) {
+                    dropped += n.topics.iter().map(|i| i.questions).sum::<u32>();
+                }
+                s.days.insert(k.clone(), PlanDay { topics: vec![], ..old.clone() });
+            }
+        }
+        s.by = "app (ripartenza)".into();
+        // domande del nuovo piano da oggi; tagliate = quelle che servirebbero ma non ci stanno, più
+        // quelle tolte dai giorni di simulazione o di riposo
+        let after: u32 = s
+            .days
+            .iter()
+            .filter(|(k, _)| parse_day(k).is_some_and(|d| d >= today))
+            .map(|(_, p)| p.topics.iter().map(|i| i.questions).sum::<u32>())
+            .sum();
+        (s, RollReport { moved: after, cut: left + dropped })
     }
 }
 
@@ -373,7 +455,12 @@ pub struct Inputs<'a> {
 /// al più 30 domande su giorni diversi; una parte di ogni giorno al ripasso; gli ultimi
 /// `sim_days` giorni prima di ogni appello alle simulazioni.
 pub fn propose(inp: &Inputs) -> Schedule {
-    let mut cands = candidates(inp.content, inp.progress, inp.history, inp.today);
+    propose_with(inp, candidates(inp.content, inp.progress, inp.history, inp.today)).0
+}
+
+/// [`propose`] con gli argomenti candidati già ordinati da chi chiama; in più le domande che non
+/// hanno trovato posto prima dell'appello.
+fn propose_with(inp: &Inputs, mut cands: Vec<Candidate>) -> (Schedule, u32) {
     // varianti: si scambia l'ordine delle materie a parità quasi esatta, e si alterna chi apre
     if inp.variant > 0 && !cands.is_empty() {
         let mut subjects: Vec<String> = Vec::new();
@@ -573,20 +660,24 @@ pub fn propose(inp: &Inputs) -> Schedule {
             ..Default::default()
         });
     }
-    Schedule {
-        schema: 1,
-        updated_at: Utc::now(),
-        by: "app".into(),
-        title,
-        why,
-        week_minutes: inp.minutes,
-        plan_minutes: minutes,
-        sim_days: inp.sim_days,
-        auto: true,
-        rolled_until: day_key(inp.today - Duration::days(1)),
-        days,
-        milestones,
-    }
+    let left: u32 = need.iter().map(|(_, l)| *l).sum();
+    (
+        Schedule {
+            schema: 1,
+            updated_at: Utc::now(),
+            by: "app".into(),
+            title,
+            why,
+            week_minutes: inp.minutes,
+            plan_minutes: minutes,
+            sim_days: inp.sim_days,
+            auto: true,
+            rolled_until: day_key(inp.today - Duration::days(1)),
+            days,
+            milestones,
+        },
+        left,
+    )
 }
 
 /// «45 min», «1 h», «2 h 30».
@@ -705,6 +796,86 @@ mod tests {
         mine.record(&st, &c, "app").unwrap();
         assert!(mine.updated_at > now - Duration::minutes(10));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn restart_after_a_week_off_fits_each_day_and_keeps_sim_and_rest_days() {
+        // 15 argomenti (3 materie, crediti diversi), 8 domande l'uno: un piano di un mese
+        let mut subjects = Vec::new();
+        let mut qs = Vec::new();
+        for (si, sub) in ["chi", "bio", "fis"].iter().enumerate() {
+            let topics: Vec<String> =
+                (1..=5).map(|t| format!(r#"{{"id":"{sub}-u1-t{t}","name":"Argomento {sub} {t}"}}"#)).collect();
+            subjects.push(format!(
+                r#"{{"id":"{sub}","name":"{sub}","units":[{{"id":"{sub}-u1","n":1,"name":"U1","cfu":{},"topics":[{}]}}]}}"#,
+                si + 1,
+                topics.join(",")
+            ));
+            for t in 1..=5 {
+                for i in 0..8 {
+                    qs.push(format!(
+                        r#"{{"id":"{sub}-u1-t{t}-q{i}","topic":"{sub}-u1-t{t}","type":"fill","text":"Domanda numero {i}","answers":["x"],"explanation":"e"}}"#
+                    ));
+                }
+            }
+        }
+        let syl = format!(
+            r#"{{"schema":1,"title":"T","exam":{{"questions":3,"mcq":2,"fill":1,"options":5,"minutes":10,"correct":1,"wrong":0,"omitted":0,"pass":1}},"subjects":[{}]}}"#,
+            subjects.join(",")
+        );
+        let q = format!(r#"{{"schema":1,"questions":[{}]}}"#, qs.join(","));
+        let c =
+            Content::from_files([("content/syllabus.json", syl.as_str()), ("content/questions/q.json", q.as_str())]);
+        let h = History::default();
+        let p = crate::progress::compute(&c, &h, None);
+        let d = |m: u32, g: u32| NaiveDate::from_ymd_opt(2026, m, g).unwrap();
+        let exam = d(1, 1).with_year(2027).unwrap();
+        let inp = |today| Inputs {
+            content: &c,
+            progress: &p,
+            history: &h,
+            today,
+            exams: vec![("1° appello".into(), exam)],
+            minutes: [60; 7],
+            sim_days: 3,
+            variant: 0,
+        };
+        let mut old = propose(&inp(d(12, 1)));
+        assert!(old.days.len() >= 30);
+        // scelti a mano: un giorno di riposo e uno di simulazione in più
+        old.days.insert(day_key(d(12, 15)), PlanDay { rest: true, ..Default::default() });
+        old.days.insert(day_key(d(12, 20)), PlanDay { sim: true, review: 5, ..Default::default() });
+        // fermo dal 1 al 7: 7 giorni saltati
+        let today = d(12, 8);
+        assert_eq!(old.missed_days(&c, &h, today), 7);
+        let (s, rep) = old.restart(&inp(today));
+        assert_eq!(s.by, "app (ripartenza)");
+        assert_eq!(s.week_minutes, [60; 7]);
+        // nessun giorno da oggi supera i minuti del giorno (200 s a domanda senza storico)
+        for (k, day) in s.days.iter().filter(|(k, _)| parse_day(k).is_some_and(|x| x >= today)) {
+            let wd = parse_day(k).unwrap().weekday().num_days_from_monday() as usize;
+            let cap = minutes_to_questions(s.plan_minutes[wd], 200.0);
+            let used = day.topics.iter().map(|i| i.questions).sum::<u32>() + day.review;
+            assert!(used <= cap, "{k}: {used} su {cap}");
+        }
+        // giorni di riposo e di simulazione restano tali, anche quelli scelti a mano
+        assert!(s.day(d(12, 15)).unwrap().rest && s.day(d(12, 15)).unwrap().topics.is_empty());
+        assert!(s.day(d(12, 20)).unwrap().sim && s.day(d(12, 20)).unwrap().topics.is_empty());
+        for k in 1..=3 {
+            assert!(s.day(exam - Duration::days(k)).unwrap().sim);
+        }
+        // i giorni passati come erano
+        assert_eq!(s.day(d(12, 3)), old.day(d(12, 3)));
+        // tutto il previsto è o nel piano o tagliato
+        assert!(rep.moved > 0);
+        // «Sposta e basta»: come prima, con il conto
+        let missed: u32 = (1..=7).map(|g| old.planned(d(12, g)) - old.day(d(12, g)).unwrap().review).sum();
+        let mut moved = old.clone();
+        let r = moved.roll_missed_report(&c, &h, today, &[60; 7], 200.0);
+        // piano già pieno: quasi niente trova posto (è il caso per cui serve «Ricalibra»)
+        assert_eq!(r.moved + r.cut, missed);
+        assert!(r.cut > 0);
+        assert_eq!(moved.missed_days(&c, &h, today), 0);
     }
 
     #[test]
