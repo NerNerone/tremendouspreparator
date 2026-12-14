@@ -131,6 +131,7 @@ pub fn spaced(content: &Content, h: &History, topic: &str, n: usize) -> Vec<Stri
     }
     old.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
     fastrand::shuffle(&mut new);
+    first_pass_order(content, h, &mut new);
     let want_old = (n * 2).div_ceil(3).min(old.len());
     let mut out: Vec<String> = old.iter().take(want_old).map(|(_, q)| q.id.clone()).collect();
     out.extend(new.iter().take(n - out.len()).map(|q| q.id.clone()));
@@ -457,6 +458,9 @@ mod tests {
         for _ in 0..200 {
             let v = super::practice(&c, &h, &topic, 10);
             assert_eq!(v.len(), 10);
+            assert!(tb(&v) >= 8, "{v:?}");
+            // anche il ripasso distanziato pesca le mai viste allo stesso modo
+            let v = super::spaced(&c, &h, "mat-u1-t1", 10);
             assert!(tb(&v) >= 8, "{v:?}");
         }
         // padronanza 50% (6 già fatte a metà): scelta mista come prima
