@@ -67,3 +67,29 @@ jobs:
 
       - name: Manifest Android (patch_manifest.py)
         run: python3 -I android/test/test_patch_manifest.py
+
+  windows:
+    # il codice solo-Windows (cartelle, notifiche, scelta file) si compila e passa clippy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - run: git config --global init.defaultBranch main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Rust stable + target Windows
+        run: |
+          rustup toolchain install stable --profile minimal -c clippy
+          rustup default stable
+          rustup target add x86_64-pc-windows-gnu
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: windows
+
+      - name: Compilatore MinGW
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
+
+      - name: Clippy (Windows)
+        run: cargo clippy --locked -p tremendouspreparator --bin prepapp-desktop --target x86_64-pc-windows-gnu -- -D warnings

@@ -98,4 +98,76 @@ fn main() {
     {
         println!("cargo:rerun-if-changed={}", gitdir.join(r).display());
     }
+
+    windows_resource(&repo, &version);
+}
+
+/// Windows: icona e informazioni di versione dell'eseguibile (Proprietà › Dettagli), con il
+/// compilatore di risorse di MinGW (`x86_64-w64-mingw32-windres`, o quello in `WINDRES`). Senza,
+/// l'eseguibile resta senza icona ma si compila lo stesso.
+fn windows_resource(repo: &Path, version: &str) {
+    println!("cargo:rerun-if-env-changed=WINDRES");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows")
+        || std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("gnu")
+    {
+        return;
+    }
+    let ico = repo.join("windows").join("app.ico");
+    println!("cargo:rerun-if-changed={}", ico.display());
+    let nums: Vec<u16> = std::env::var("CARGO_PKG_VERSION")
+        .unwrap_or_default()
+        .split(['.', '-', '+'])
+        .take(3)
+        .map(|p| p.parse().unwrap_or(0))
+        .collect();
+    let (a, b, c) =
+        (nums.first().copied().unwrap_or(0), nums.get(1).copied().unwrap_or(0), nums.get(2).copied().unwrap_or(0));
+    let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\"\"");
+    let rc = format!(
+        r#"1 ICON "{ico}"
+1 VERSIONINFO
+FILEVERSION {a},{b},{c},0
+PRODUCTVERSION {a},{b},{c},0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "041004B0"
+    BEGIN
+      VALUE "CompanyName", "NerNerone"
+      VALUE "FileDescription", "Tremendous Preparator"
+      VALUE "FileVersion", "{version}"
+      VALUE "InternalName", "TremendousPreparator"
+      VALUE "OriginalFilename", "TremendousPreparator.exe"
+      VALUE "ProductName", "Tremendous Preparator"
+      VALUE "ProductVersion", "{version}"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x410, 1200
+  END
+END
+"#,
+        ico = esc(&ico.to_string_lossy()),
+        version = esc(version),
+    );
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let rc_path = out.join("app.rc");
+    let obj = out.join("app-res.o");
+    std::fs::write(&rc_path, rc).unwrap();
+    let windres = std::env::var("WINDRES").unwrap_or_else(|_| "x86_64-w64-mingw32-windres".into());
+    let ok = std::process::Command::new(&windres)
+        .args(["-O", "coff", "-c", "65001", "-i"])
+        .arg(&rc_path)
+        .arg("-o")
+        .arg(&obj)
+        .status()
+        .is_ok_and(|s| s.success());
+    if ok {
+        println!("cargo:rustc-link-arg-bin=prepapp-desktop={}", obj.display());
+    } else {
+        println!("cargo:warning=risorse Windows non compilate ({windres} mancante): eseguibile senza icona");
+    }
 }

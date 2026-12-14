@@ -1,24 +1,34 @@
-//! Promemoria giornaliero sul desktop Linux (Flatpak o binario).
+//! Promemoria giornaliero sul computer (Linux, Flatpak o binario; Windows).
 //!
 //! `tremendous-preparator --promemoria` è un processo leggero senza finestra: ogni minuto rilegge
-//! `reminder.json` (scritto dall'app) e all'orario scelto invia una notifica tramite
-//! `org.freedesktop.Notifications`; cliccandola si apre l'app. Lo avvia l'app e resta attivo
-//! fino alla fine della sessione (nessun avvio automatico all'accesso: sul computer non serve).
-//! Una sola istanza alla volta (socket astratto come lucchetto).
+//! `reminder.json` (scritto dall'app) e all'orario scelto invia una notifica (Linux:
+//! `org.freedesktop.Notifications`; Windows: notifica toast); cliccandola si apre l'app. Lo avvia
+//! l'app e resta attivo fino alla fine della sessione (nessun avvio automatico all'accesso: sul
+//! computer non serve). Una sola istanza alla volta (Linux: socket come lucchetto; Windows: mutex
+//! con nome).
 
 use chrono::Local;
 use prep_core::reminder::ReminderState;
+#[cfg(not(windows))]
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+#[cfg(not(windows))]
 const APP_ID: &str = "io.github.nernerone.TremendousPreparator";
 
+#[cfg(not(windows))]
 fn in_flatpak() -> bool {
     std::env::var_os("FLATPAK_ID").is_some()
 }
 
+#[cfg(windows)]
+fn autostart_file() -> Option<PathBuf> {
+    None
+}
+
+#[cfg(not(windows))]
 fn autostart_file() -> Option<PathBuf> {
     // in Flatpak XDG_CONFIG_HOME punta dentro ~/.var/app: serve la cartella reale dell'host
     let base = if in_flatpak() {
@@ -56,8 +66,14 @@ pub fn sync_autostart(enabled: bool) {
 
 fn lock_name(data_dir: &Path) -> String {
     use sha2::{Digest, Sha256};
-    use std::os::unix::fs::MetadataExt;
-    let uid = std::fs::metadata("/proc/self").map(|m| m.uid()).unwrap_or(0);
+    #[cfg(unix)]
+    let uid = {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata("/proc/self").map(|m| m.uid()).unwrap_or(0)
+    };
+    // Windows: il mutex «Local\» vale già solo per la sessione dell'utente
+    #[cfg(not(unix))]
+    let uid = 0u32;
     let mut h = Sha256::new();
     h.update(b"tp-promemoria-lock\0");
     h.update(uid.to_le_bytes());
@@ -67,17 +83,25 @@ fn lock_name(data_dir: &Path) -> String {
     format!("tremendous-preparator-promemoria-{uid}-{sum}")
 }
 
+#[cfg(windows)]
+fn single_instance(data_dir: &Path) -> Option<crate::win::NamedLock> {
+    crate::win::named_lock(&lock_name(data_dir))
+}
+
+#[cfg(unix)]
 struct InstanceLock {
     _listener: std::os::unix::net::UnixListener,
     path: PathBuf,
 }
 
+#[cfg(unix)]
 impl Drop for InstanceLock {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.path);
     }
 }
 
+#[cfg(unix)]
 fn single_instance(data_dir: &Path) -> Option<InstanceLock> {
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::{UnixListener, UnixStream};
@@ -165,6 +189,12 @@ fn open_app() {
     }
 }
 
+#[cfg(windows)]
+fn notify(title: &str, body: &str) -> Result<(), String> {
+    crate::win::notify(title, body, open_app)
+}
+
+#[cfg(not(windows))]
 fn notify(title: &str, body: &str) -> zbus::Result<()> {
     use zbus::zvariant::Value;
     let conn = zbus::blocking::Connection::session()?;

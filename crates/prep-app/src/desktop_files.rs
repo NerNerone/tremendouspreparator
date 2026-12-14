@@ -1,6 +1,8 @@
-//! File sul computer (Linux): scelta di un file con la finestra di sistema (portale XDG,
-//! funziona anche nel Flatpak; altrimenti zenity o kdialog) e salvataggio in Download.
+//! File sul computer: scelta di un file con la finestra di sistema (Linux: portale XDG, che
+//! funziona anche nel Flatpak, altrimenti zenity o kdialog; Windows: la finestra «Apri» di
+//! sistema) e salvataggio in Download.
 
+#[cfg(not(windows))]
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -9,6 +11,7 @@ use std::path::PathBuf;
 pub enum PickOutcome {
     Picked(PathBuf),
     Cancelled,
+    #[cfg_attr(windows, allow(dead_code))]
     Unavailable,
 }
 
@@ -18,6 +21,16 @@ pub fn pick_file() -> Option<PathBuf> {
 }
 
 /// Come [`pick_file`], ma distingue `Cancelled` da `Unavailable`.
+#[cfg(windows)]
+pub fn pick_file_outcome(title: &str) -> PickOutcome {
+    match rfd::FileDialog::new().set_title(title).pick_file() {
+        Some(p) => PickOutcome::Picked(p),
+        None => PickOutcome::Cancelled,
+    }
+}
+
+/// Come [`pick_file`], ma distingue `Cancelled` da `Unavailable`.
+#[cfg(not(windows))]
 pub fn pick_file_outcome(title: &str) -> PickOutcome {
     match portal_choose_outcome(title, false) {
         PickOutcome::Unavailable => match command_outcome("zenity", &["--file-selection", &format!("--title={title}")])
@@ -37,6 +50,7 @@ pub fn pick_file_titled(title: &str) -> Option<PathBuf> {
     }
 }
 
+#[cfg(not(windows))]
 fn command_outcome(cmd: &str, args: &[&str]) -> PickOutcome {
     let out = match std::process::Command::new(cmd).args(args).output() {
         Ok(o) => o,
@@ -50,6 +64,7 @@ fn command_outcome(cmd: &str, args: &[&str]) -> PickOutcome {
     }
 }
 
+#[cfg(not(windows))]
 fn command(cmd: &str, args: &[&str]) -> Option<PathBuf> {
     match command_outcome(cmd, args) {
         PickOutcome::Picked(p) => Some(p),
@@ -58,6 +73,7 @@ fn command(cmd: &str, args: &[&str]) -> Option<PathBuf> {
 }
 
 /// Come [`portal_choose_outcome`], per scegliere una cartella.
+#[cfg(not(windows))]
 fn portal_folder(title: &str) -> Option<PathBuf> {
     match portal_choose_outcome(title, true) {
         PickOutcome::Picked(p) => Some(p),
@@ -65,6 +81,7 @@ fn portal_folder(title: &str) -> Option<PathBuf> {
     }
 }
 
+#[cfg(not(windows))]
 fn portal_choose_outcome(title: &str, directory: bool) -> PickOutcome {
     use zbus::zvariant::{OwnedValue, Value};
     let Ok(conn) = zbus::blocking::Connection::session() else { return PickOutcome::Unavailable };
@@ -128,6 +145,7 @@ fn portal_choose_outcome(title: &str, directory: bool) -> PickOutcome {
 }
 
 /// Decodifica percentuale di un percorso `file://`.
+#[cfg_attr(windows, allow(dead_code))]
 fn decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -146,7 +164,14 @@ fn decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Cartella Download dell'utente (anche se spostata altrove).
+#[cfg(windows)]
+pub fn downloads_dirs() -> Vec<PathBuf> {
+    crate::win::downloads_dir().into_iter().collect()
+}
+
 /// Cartella Download dell'utente (XDG), anche se ha un nome tradotto.
+#[cfg(not(windows))]
 pub fn downloads_dirs() -> Vec<PathBuf> {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return Vec::new() };
     let mut dirs: Vec<PathBuf> = Vec::new();
@@ -169,7 +194,11 @@ pub fn downloads_dirs() -> Vec<PathBuf> {
 
 fn sanitize_filename(name: &str) -> String {
     let base = std::path::Path::new(name).file_name().and_then(|s| s.to_str()).unwrap_or("file");
-    let mut clean: String = base.chars().filter(|c| !c.is_control() && *c != '/' && *c != '\\').collect();
+    // anche i caratteri vietati nei nomi di Windows
+    let mut clean: String = base
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+        .collect();
     while clean.contains("..") {
         clean = clean.replace("..", "_");
     }
@@ -205,10 +234,20 @@ pub fn save_files(files: &[(String, Vec<u8>)]) -> Result<Vec<PathBuf>, String> {
     if !blocked {
         return Err(err.to_string());
     }
-    let dir = portal_folder("Scegli dove salvare")
-        .or_else(|| command("zenity", &["--file-selection", "--directory", "--title=Scegli dove salvare"]))
+    let dir = pick_folder("Scegli dove salvare")
         .ok_or_else(|| format!("non posso scrivere in Download ({err}) e non è stata scelta un'altra cartella"))?;
     save_in(&dir, files).map_err(|e| e.to_string())
+}
+
+#[cfg(windows)]
+fn pick_folder(title: &str) -> Option<PathBuf> {
+    rfd::FileDialog::new().set_title(title).pick_folder()
+}
+
+#[cfg(not(windows))]
+fn pick_folder(title: &str) -> Option<PathBuf> {
+    portal_folder(title)
+        .or_else(|| command("zenity", &["--file-selection", "--directory", &format!("--title={title}")]))
 }
 
 fn save_in(dir: &std::path::Path, files: &[(String, Vec<u8>)]) -> std::io::Result<Vec<PathBuf>> {
@@ -254,5 +293,6 @@ mod tests {
         assert_eq!(super::sanitize_filename("a/b/..c.json"), "_c.json");
         assert_eq!(super::sanitize_filename("..."), "file");
         assert_eq!(super::sanitize_filename("esame.json.gz"), "esame.json.gz");
+        assert_eq!(super::sanitize_filename("prova: 1° appello?.json"), "prova 1° appello.json");
     }
 }

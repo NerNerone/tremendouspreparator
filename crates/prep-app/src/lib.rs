@@ -1,5 +1,5 @@
 //! Tremendous Preparator — interfaccia Slint (Material 3) sul nucleo `prep-core`.
-//! Stessa base per Android, desktop (Linux) e browser (WebAssembly).
+//! Stessa base per Android, desktop (Linux, Windows) e browser (WebAssembly).
 
 pub mod bundled {
     include!(concat!(env!("OUT_DIR"), "/bundled.rs"));
@@ -29,6 +29,8 @@ mod periodic;
 mod photo;
 #[cfg(target_arch = "wasm32")]
 mod web;
+#[cfg(windows)]
+pub mod win;
 #[cfg(target_os = "linux")]
 mod wl_clipboard;
 
@@ -241,7 +243,9 @@ pub(crate) fn open_url(url: &str) -> bool {
     return android_call("openUrl", Some(url)).is_ok();
     #[cfg(target_arch = "wasm32")]
     return web::open_url(url);
-    #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
+    #[cfg(windows)]
+    return win::open_url(url);
+    #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32"), not(windows)))]
     return std::process::Command::new("xdg-open").arg(url).spawn().is_ok();
 }
 

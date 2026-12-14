@@ -96,6 +96,13 @@ i-slint-backend-winit = { version = "=1.18.1", default-features = false }
 smithay-clipboard = "0.7"
 raw-window-handle = "0.6"
 
+# Windows: finestra di scelta dei file, notifiche (toast) e funzioni di sistema (cartelle, registro,
+# apertura dei link)
+[target.'cfg(windows)'.dependencies]
+rfd = { version = "0.15", default-features = false }
+tauri-winrt-notification = "0.7"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_System_Registry", "Win32_System_Threading"] }
+
 # versione web (browser): disegno WebGL, dati in IndexedDB, file scelti dal browser
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 slint = { version = "=1.18.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg"] }

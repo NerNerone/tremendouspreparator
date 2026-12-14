@@ -1,6 +1,7 @@
-name: APK Android e Flatpak
+name: APK Android, Flatpak e Windows
 
-# Costruisce l'APK (universale: arm64-v8a e armeabi-v7a) e il Flatpak (x86_64).
+# Costruisce l'APK (universale: arm64-v8a e armeabi-v7a), il Flatpak (x86_64) e l'installatore
+# Windows (x86_64, non firmato).
 # - push su main: release «beta» (pre-release, sostituita a ogni build, stessa firma delle release);
 # - tag vX.Y.Z (uguale alla versione in Cargo.toml): release stabile.
 # La versione e il versionCode vengono da Cargo.toml (vedi docs/RILASCI.md).
@@ -12,6 +13,7 @@ on:
       - "crates/**"
       - "android/**"
       - "flatpak/**"
+      - "windows/**"
       - "tools/build_apk.sh"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -279,6 +281,107 @@ jobs:
             FILES+=(UPDATE_MANIFEST.json UPDATE_MANIFEST.sig)
           fi
           # GitHub a volte risponde 404 sul caricamento appena dopo la creazione della release: riprova
+          for i in 1 2 3 4; do
+            gh release upload "$TAG" "${FILES[@]}" --clobber && exit 0
+            sleep $((i * 15))
+          done
+          exit 1
+
+  windows:
+    # installatore Windows x86_64 (per l'utente, senza permessi di amministratore), compilato da
+    # Linux con MinGW e NSIS; dopo il Flatpak, perché entrambi aggiornano SHA256SUMS e il manifest
+    needs: [apk, flatpak]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - run: git config --global init.defaultBranch main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Rust stable + target Windows
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add x86_64-pc-windows-gnu
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: windows-release
+
+      - name: Dipendenze di sistema
+        run: |
+          echo -e "nameserver 8.8.8.8\nnameserver 1.1.1.1" | sudo tee /etc/resolv.conf
+          sudo sed -i 's|mirror+file:/etc/apt/apt-mirrors.txt|https://archive.ubuntu.com/ubuntu/|g' /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list 2>/dev/null || true
+          sudo sed -i 's|http://azure.archive.ubuntu.com|https://archive.ubuntu.com|g; s|http://archive.ubuntu.com|https://archive.ubuntu.com|g; s|http://security.ubuntu.com|https://security.ubuntu.com|g' /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list /etc/apt/apt-mirrors.txt 2>/dev/null || true
+          for i in 1 2 3; do sudo apt-get update -qq && break || sleep 5; done
+          sudo apt-get install -y -qq gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 nsis
+
+      - name: Compila l'eseguibile
+        env:
+          REL_TAG: ${{ needs.apk.outputs.tag }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if [ "$REL_TAG" = beta ]; then export APP_BUILD="${RUN_NUMBER}-${GITHUB_SHA::7}"; fi
+          cargo build --locked --release -p tremendouspreparator --bin prepapp-desktop --target x86_64-pc-windows-gnu
+          EXE=target/x86_64-pc-windows-gnu/release/prepapp-desktop.exe
+          # solo DLL di sistema: niente librerie MinGW da portarsi dietro
+          x86_64-w64-mingw32-objdump -p "$EXE" | grep 'DLL Name' | sort -u
+          if x86_64-w64-mingw32-objdump -p "$EXE" | grep -iE 'DLL Name: (libgcc|libstdc|libwinpthread)'; then
+            echo "::error::l'eseguibile dipende da DLL di MinGW"; exit 1
+          fi
+
+      - name: Costruisci l'installatore
+        env:
+          REL_TAG: ${{ needs.apk.outputs.tag }}
+          VERSION: ${{ needs.apk.outputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if [ "$REL_TAG" = beta ]; then V="$VERSION+$RUN_NUMBER"; else V="$VERSION"; fi
+          makensis -V2 -DVERSION="$V" \
+            -DEXE="$PWD/target/x86_64-pc-windows-gnu/release/prepapp-desktop.exe" \
+            -DOUT="$PWD/TremendousPreparator-x86_64-setup.exe" windows/installer.nsi
+          ls -la TremendousPreparator-x86_64-setup.exe
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        continue-on-error: true
+        timeout-minutes: 4
+        with:
+          name: TremendousPreparator-windows
+          path: TremendousPreparator-x86_64-setup.exe
+
+      - name: Allega alla release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.apk.outputs.tag }}
+          VERSION: ${{ needs.apk.outputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          dl_ok=0
+          for i in 1 2 3 4; do
+            if gh release download "$TAG" -p SHA256SUMS --clobber; then dl_ok=1; break; fi
+            sleep $((i * 10))
+          done
+          [ "$dl_ok" = 1 ] || { echo "::error::impossibile scaricare SHA256SUMS della release $TAG"; exit 1; }
+          grep -v 'TremendousPreparator-x86_64-setup.exe$' SHA256SUMS > SHA256SUMS.tmp || true
+          sha256sum TremendousPreparator-x86_64-setup.exe >> SHA256SUMS.tmp
+          mv SHA256SUMS.tmp SHA256SUMS
+          FILES=(TremendousPreparator-x86_64-setup.exe SHA256SUMS)
+          if [ -n "$UPDATE_SIGNING_KEY" ]; then
+            if [ "$TAG" = beta ]; then
+              MVER="$VERSION+${RUN_NUMBER}-${GITHUB_SHA::7}"
+              CHAN=beta
+            else
+              MVER="$VERSION"
+              CHAN=stable
+            fi
+            cargo run --locked -q -p prep-core --bin prep -- sign-release \
+              --version="$MVER" --channel="$CHAN" --sums=SHA256SUMS
+            FILES+=(UPDATE_MANIFEST.json UPDATE_MANIFEST.sig)
+          fi
           for i in 1 2 3 4; do
             gh release upload "$TAG" "${FILES[@]}" --clobber && exit 0
             sleep $((i * 15))
