@@ -19,7 +19,7 @@ mod desktop_files;
 #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
 pub mod desktop_reminder;
 mod direct;
-#[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
+#[cfg(all(not(target_os = "android"), not(target_arch = "wasm32"), not(windows)))]
 mod flatpak;
 mod net;
 #[cfg(not(target_arch = "wasm32"))]

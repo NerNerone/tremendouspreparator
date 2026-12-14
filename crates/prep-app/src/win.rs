@@ -151,3 +151,15 @@ pub fn register_with_icon(data_dir: &Path) {
         || (std::fs::create_dir_all(data_dir.join("appicon")).is_ok() && std::fs::write(&p, ICON).is_ok());
     register_app(ok.then_some(p.as_path()));
 }
+
+/// Aggiornamento: avvia l'installatore scaricato (e verificato) in modo silenzioso, chiedendogli di
+/// riaprire l'app alla fine, e ferma il promemoria; l'app poi si chiude, così l'eseguibile si può
+/// sostituire. `Ok(true)`: installatore avviato.
+pub fn run_setup(setup: &Path, data_dir: &Path) -> Result<bool, String> {
+    crate::desktop_reminder::stop_daemon(data_dir);
+    std::process::Command::new(setup)
+        .args(["/S", "/RIAVVIA"])
+        .spawn()
+        .map(|_| true)
+        .map_err(|e| format!("impossibile avviare l'installatore: {e}"))
+}

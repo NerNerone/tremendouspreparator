@@ -36,8 +36,31 @@ git push origin main v0.2.0
 ```
 
 Il workflow [android.yml](../.github/workflows/android.yml) costruisce gli APK (universale e uno per
-architettura, con `SPLIT=1 tools/build_apk.sh`) e il Flatpak e crea la release
+architettura, con `SPLIT=1 tools/build_apk.sh`), il Flatpak e l'installatore Windows e crea la release
 `v0.2.0` con le note italiane. A ogni push su `main` aggiorna invece la pre-release `beta`, firmata con la stessa chiave.
+
+### Windows
+
+`TremendousPreparator-x86_64-setup.exe` si compila da Linux (MinGW e NSIS, job `windows` di
+[android.yml](../.github/workflows/android.yml)); in locale:
+
+```bash
+rustup target add x86_64-pc-windows-gnu
+sudo apt-get install gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 nsis
+cargo build --release -p tremendouspreparator --bin prepapp-desktop --target x86_64-pc-windows-gnu
+makensis -DVERSION=0.2.0 -DEXE="$PWD/target/x86_64-pc-windows-gnu/release/prepapp-desktop.exe" \
+  -DOUT="$PWD/TremendousPreparator-x86_64-setup.exe" windows/installer.nsi
+```
+
+- Installazione per l'utente, senza permessi di amministratore: programma in
+  `%LOCALAPPDATA%\Programs\Tremendous Preparator`, dati in `%APPDATA%\TremendousPreparator`,
+  collegamento nel menu Start (sul desktop se scelto), disinstallazione da «App installate».
+- Non firmato: al primo avvio dell'installatore Windows SmartScreen mostra «Windows ha protetto il
+  PC» (si prosegue con «Ulteriori informazioni › Esegui comunque»). Per toglierlo serve un
+  certificato di firma del codice (SignPath Foundation per i progetti open source, Azure Trusted
+  Signing, o un certificato OV).
+- Gli aggiornamenti dall'app usano il manifest firmato, come il Flatpak: l'installatore nuovo parte
+  in modo silenzioso (`/S /RIAVVIA`) e riapre l'app.
 
 ## Firma
 
@@ -67,8 +90,8 @@ si cambia** e **non si perde** (senza, nessun aggiornamento è più possibile: b
 
 L'aggiornamento automatico scarica solo file elencati in `UPDATE_MANIFEST.json`, firmato (BIP-340)
 dalla CI; l'app verifica la firma con la chiave pubblica compilata dentro (`TP_UPDATE_PUBKEY`). Sul
-Flatpak la verifica è obbligatoria: senza chiave pubblica nella build, l'aggiornamento in app resta
-spento (si aggiorna scaricando il bundle a mano).
+Flatpak e su Windows la verifica è obbligatoria: senza chiave pubblica nella build, l'aggiornamento
+in app non parte (si aggiorna scaricando il bundle o l'installatore a mano).
 
 - Si crea una volta: `cargo run -q -p prep-core --bin prep -- keygen-release` stampa le due righe.
 - `UPDATE_SIGNING_KEY` va nei **Secrets** del repository; `TP_UPDATE_PUBKEY` nelle **Variables**

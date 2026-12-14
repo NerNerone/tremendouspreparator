@@ -2,7 +2,8 @@
 //! pubblicati lì (la CI compila con `TP_UPDATES=github`; le build di F-Droid ne restano senza).
 //! Una beta controlla la release «beta» (numero di build più alto), una versione stabile l'ultima
 //! release. Su Android l'APK va all'installatore di sistema; nel Flatpak il bundle si installa
-//! con `flatpak` sull'host (vedi `crate::flatpak`).
+//! con `flatpak` sull'host (vedi `crate::flatpak`); su Windows l'installatore parte in modo
+//! silenzioso, l'app si chiude e la nuova versione si riapre da sola.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
 use super::*;
@@ -18,17 +19,38 @@ const MAX_RELEASE_JSON: u64 = 2 * 1024 * 1024;
 
 static CHECKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Aggiornamenti attivi in questa build.
-pub(super) fn enabled() -> bool {
-    BUILD.eq_ignore_ascii_case("github") && (cfg!(target_os = "android") || flatpak())
+/// Tipo di pacchetto che aggiorna questa installazione (ogni piattaforma ne usa uno: gli altri
+/// restano per i test).
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Pkg {
+    /// Android
+    Apk,
+    /// computer Linux (Flatpak)
+    Flatpak,
+    /// Windows (installatore NSIS, `…-x86_64-setup.exe`)
+    WinSetup,
+    /// nessun aggiornamento dall'app (binario Linux compilato a mano, browser)
+    None,
 }
 
-/// Versione Flatpak (computer Linux).
-fn flatpak() -> bool {
-    #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
-    return crate::flatpak::inside();
-    #[cfg(any(target_os = "android", target_arch = "wasm32"))]
-    false
+fn pkg() -> Pkg {
+    if cfg!(target_os = "android") {
+        return Pkg::Apk;
+    }
+    if cfg!(windows) {
+        return Pkg::WinSetup;
+    }
+    #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32"), not(windows)))]
+    if crate::flatpak::inside() {
+        return Pkg::Flatpak;
+    }
+    Pkg::None
+}
+
+/// Aggiornamenti attivi in questa build.
+pub(super) fn enabled() -> bool {
+    BUILD.eq_ignore_ascii_case("github") && pkg() != Pkg::None
 }
 
 /// Numero di build di una versione beta: «0.2.0+123-abc1234» → 123.
@@ -67,19 +89,21 @@ fn valid_sha256_hex(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-pub(super) fn safe_update_filename(asset_name: &str, is_flatpak: bool) -> String {
-    if !is_flatpak {
-        return "aggiornamento.apk".into();
-    }
+pub(super) fn safe_update_filename(asset_name: &str, pkg: Pkg) -> String {
+    let (ext, fallback) = match pkg {
+        Pkg::Flatpak => (".flatpak", "TremendousPreparator.flatpak"),
+        Pkg::WinSetup => ("-setup.exe", "TremendousPreparator-setup.exe"),
+        Pkg::Apk | Pkg::None => return "aggiornamento.apk".into(),
+    };
     let ok = !asset_name.is_empty()
-        && asset_name.ends_with(".flatpak")
+        && asset_name.ends_with(ext)
         && !asset_name.contains(['/', '\\', '\0', ':'])
         && !asset_name.contains("..")
         && asset_name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'));
     if ok {
         asset_name.to_string()
     } else {
-        "TremendousPreparator.flatpak".into()
+        fallback.into()
     }
 }
 
@@ -157,7 +181,7 @@ pub(super) fn parse_sha256sums(body: &str, asset_name: &str) -> Option<String> {
 
 /// Versione più nuova di quella installata (`mine`) nella release `r` (JSON di GitHub), con
 /// l'indirizzo verificato del pacchetto adatto e il digest atteso.
-pub(super) fn newer(r: &serde_json::Value, mine: &str, arch: &str, flatpak: bool) -> Option<UpdateInfo> {
+pub(super) fn newer(r: &serde_json::Value, mine: &str, arch: &str, pkg: Pkg) -> Option<UpdateInfo> {
     let assets = r["assets"].as_array()?;
     let asset_of = |ext: &str, want: &str| {
         assets.iter().find_map(|a| {
@@ -172,11 +196,12 @@ pub(super) fn newer(r: &serde_json::Value, mine: &str, arch: &str, flatpak: bool
         "arm" => "armeabi-v7a",
         _ => "",
     };
-    let (asset_name, url, sha256) = if flatpak {
-        asset_of(".flatpak", arch)?
-    } else {
-        (if abi.is_empty() { None } else { asset_of(".apk", abi) })
-            .or_else(|| asset_of(".apk", "TremendousPreparator.apk"))?
+    let (asset_name, url, sha256) = match pkg {
+        Pkg::Flatpak => asset_of(".flatpak", arch)?,
+        Pkg::WinSetup => asset_of("-setup.exe", arch)?,
+        Pkg::Apk => (if abi.is_empty() { None } else { asset_of(".apk", abi) })
+            .or_else(|| asset_of(".apk", "TremendousPreparator.apk"))?,
+        Pkg::None => return None,
     };
     let find_named = |target: &str| {
         assets
@@ -237,7 +262,7 @@ fn latest() -> Result<Option<UpdateInfo>, String> {
     };
     let body = resp.body_mut().with_config().limit(MAX_RELEASE_JSON).read_to_string().map_err(|e| e.to_string())?;
     let v: serde_json::Value = serde_json::from_str(&body).map_err(|e| e.to_string())?;
-    Ok(newer(&v, mine, std::env::consts::ARCH, flatpak()))
+    Ok(newer(&v, mine, std::env::consts::ARCH, pkg()))
 }
 
 impl Ctrl {
@@ -340,9 +365,11 @@ impl Ctrl {
         let sums_url = self.update_sums_url.clone();
         let manifest_url = self.update_manifest_url.clone();
         let manifest_sig_url = self.update_manifest_sig_url.clone();
-        let is_flatpak = flatpak();
+        let pkg = pkg();
         self.ui().global::<AppState>().set_update_busy(true);
-        let dest = self.store.base.join("updates").join(safe_update_filename(&asset_name, is_flatpak));
+        let dest = self.store.base.join("updates").join(safe_update_filename(&asset_name, pkg));
+        #[cfg(windows)]
+        let data_dir = self.store.base.clone();
         #[cfg(not(target_arch = "wasm32"))]
         spawn_background(move || {
             let r = (|| -> Result<std::path::PathBuf, String> {
@@ -350,7 +377,9 @@ impl Ctrl {
                     return Err("indirizzo di aggiornamento non consentito".into());
                 }
                 let pk = UPDATE_PUBKEY.trim();
-                let require_signed = is_flatpak || !pk.is_empty();
+                // computer: sempre con il manifest firmato (l'installatore gira con i permessi
+                // dell'utente, non c'è un controllo di firma del sistema come per gli APK)
+                let require_signed = matches!(pkg, Pkg::Flatpak | Pkg::WinSetup) || !pk.is_empty();
                 if require_signed {
                     if !valid_sha256_hex(pk) {
                         return Err(
@@ -453,17 +482,27 @@ impl Ctrl {
                     }
                 })
             });
-            // Flatpak: l'installazione può durare, resta qui; se riesce l'app si riavvia
+            // Flatpak: l'installazione può durare, resta qui; se riesce l'app si riavvia.
+            // Windows: l'installatore parte in silenzio e riapre l'app quando ha finito.
             #[cfg(not(target_os = "android"))]
             {
+                #[cfg(windows)]
+                let r = r.and_then(|p| crate::win::run_setup(&p, &data_dir));
+                #[cfg(not(windows))]
                 let r = r.and_then(|p| crate::flatpak::install_and_restart(&p));
                 let _ = slint::invoke_from_event_loop(move || {
                     with_ctrl(|c| {
                         c.ui().global::<AppState>().set_update_busy(false);
                         match r {
-                            // installato: l'app si chiude e la nuova versione parte da sola
+                            // installato (Windows: installatore avviato): l'app si chiude e la
+                            // nuova versione parte da sola
                             Ok(true) => {
-                                c.ui().global::<AppState>().set_update_phase(ss("Installato: riavvio…"));
+                                let msg = if cfg!(windows) {
+                                    "Installo la nuova versione: l'app si riapre da sola…"
+                                } else {
+                                    "Installato: riavvio…"
+                                };
+                                c.ui().global::<AppState>().set_update_phase(ss(msg));
                                 slint::Timer::single_shot(std::time::Duration::from_millis(400), || {
                                     std::process::exit(0);
                                 });
@@ -482,7 +521,7 @@ impl Ctrl {
             }
         });
         #[cfg(target_arch = "wasm32")]
-        let _ = (url, version, asset_name, expected_sha, sums_url, manifest_url, manifest_sig_url, is_flatpak, dest);
+        let _ = (url, version, asset_name, expected_sha, sums_url, manifest_url, manifest_sig_url, pkg, dest);
     }
 }
 
@@ -503,38 +542,52 @@ mod tests {
                 {"name": "TremendousPreparator-armeabi-v7a.apk", "browser_download_url": format!("{BASE}beta/TremendousPreparator-armeabi-v7a.apk")}
             ]
         });
-        let got = newer(&rel, "0.2.0+120-fff0000", "aarch64", false).unwrap();
+        let got = newer(&rel, "0.2.0+120-fff0000", "aarch64", Pkg::Apk).unwrap();
         assert_eq!(got.version, "0.2.0+130-abc1234");
         assert_eq!(got.url, format!("{BASE}beta/TremendousPreparator-arm64-v8a.apk"));
         assert_eq!(got.sha256.as_deref(), Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
         assert_eq!(
-            newer(&rel, "0.2.0+120-fff0000", "arm", false).unwrap().url,
+            newer(&rel, "0.2.0+120-fff0000", "arm", Pkg::Apk).unwrap().url,
             format!("{BASE}beta/TremendousPreparator-armeabi-v7a.apk")
         );
         assert_eq!(
-            newer(&rel, "0.2.0+120-fff0000", "x86_64", false).unwrap().url,
+            newer(&rel, "0.2.0+120-fff0000", "x86_64", Pkg::Apk).unwrap().url,
             format!("{BASE}beta/TremendousPreparator.apk")
         );
-        assert_eq!(newer(&rel, "0.2.0+130-abc1234", "aarch64", false), None);
+        assert_eq!(newer(&rel, "0.2.0+130-abc1234", "aarch64", Pkg::Apk), None);
         let stable = serde_json::json!({
             "tag_name": "v0.3.0",
             "assets": [{"name": "TremendousPreparator.apk", "browser_download_url": format!("{BASE}v0.3.0/TremendousPreparator.apk")}]
         });
         assert_eq!(
-            newer(&stable, "0.2.0", "aarch64", false).unwrap().url,
+            newer(&stable, "0.2.0", "aarch64", Pkg::Apk).unwrap().url,
             format!("{BASE}v0.3.0/TremendousPreparator.apk")
         );
-        assert_eq!(newer(&stable, "0.3.0", "aarch64", false), None);
+        assert_eq!(newer(&stable, "0.3.0", "aarch64", Pkg::Apk), None);
         assert_eq!(build_number("0.2.0"), None);
         // Flatpak: il bundle x86_64, solo se c'è nella release
         let fp = serde_json::json!({"tag_name": "v0.3.0", "assets": [
             {"name": "TremendousPreparator.apk", "browser_download_url": format!("{BASE}v0.3.0/TremendousPreparator.apk")},
             {"name": "TremendousPreparator-x86_64.flatpak", "browser_download_url": format!("{BASE}v0.3.0/TremendousPreparator-x86_64.flatpak")}]});
         assert_eq!(
-            newer(&fp, "0.2.0", "x86_64", true).unwrap().url,
+            newer(&fp, "0.2.0", "x86_64", Pkg::Flatpak).unwrap().url,
             format!("{BASE}v0.3.0/TremendousPreparator-x86_64.flatpak")
         );
-        assert_eq!(newer(&stable, "0.2.0", "x86_64", true), None);
+        assert_eq!(newer(&stable, "0.2.0", "x86_64", Pkg::Flatpak), None);
+        // Windows: l'installatore x86_64, mai il Flatpak o l'APK
+        let all = serde_json::json!({"tag_name": "v0.3.0", "assets": [
+            {"name": "TremendousPreparator.apk", "browser_download_url": format!("{BASE}v0.3.0/TremendousPreparator.apk")},
+            {"name": "TremendousPreparator-x86_64.flatpak", "browser_download_url": format!("{BASE}v0.3.0/TremendousPreparator-x86_64.flatpak")},
+            {"name": "TremendousPreparator-x86_64-setup.exe", "browser_download_url": format!("{BASE}v0.3.0/TremendousPreparator-x86_64-setup.exe")}]});
+        let w = newer(&all, "0.2.0", "x86_64", Pkg::WinSetup).unwrap();
+        assert_eq!(w.asset_name, "TremendousPreparator-x86_64-setup.exe");
+        assert_eq!(
+            newer(&all, "0.2.0", "x86_64", Pkg::Flatpak).unwrap().asset_name,
+            "TremendousPreparator-x86_64.flatpak"
+        );
+        assert_eq!(newer(&fp, "0.2.0", "x86_64", Pkg::WinSetup), None);
+        assert_eq!(newer(&all, "0.2.0", "aarch64", Pkg::WinSetup), None);
+        assert_eq!(newer(&all, "0.2.0", "x86_64", Pkg::None), None);
         // URL fuori allowlist o con traversal sono rifiutati
         assert!(!allowed_download_url("https://evil.example/TremendousPreparator.apk"));
         assert!(!allowed_download_url("https://github.com/NerNerone/tremendouspreparator/releases/download/../x"));
@@ -542,7 +595,7 @@ mod tests {
         let evil = serde_json::json!({"tag_name": "v0.3.0", "assets": [
             {"name": "TremendousPreparator.apk", "browser_download_url": "https://evil.example/app.apk"}
         ]});
-        assert!(newer(&evil, "0.2.0", "aarch64", false).is_none());
+        assert!(newer(&evil, "0.2.0", "aarch64", Pkg::Apk).is_none());
         let sums =
             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  TremendousPreparator-x86_64.flatpak\n";
         assert_eq!(
@@ -604,11 +657,18 @@ mod tests {
         assert!(check_content_length(MAX_UPDATE_BYTES + 1).is_err());
         assert!(check_content_length(u64::MAX).is_err());
         assert_eq!(
-            safe_update_filename("TremendousPreparator-aarch64.flatpak", true),
+            safe_update_filename("TremendousPreparator-aarch64.flatpak", Pkg::Flatpak),
             "TremendousPreparator-aarch64.flatpak"
         );
-        assert_eq!(safe_update_filename("../evil.flatpak", true), "TremendousPreparator.flatpak");
-        assert_eq!(safe_update_filename("a/b.flatpak", true), "TremendousPreparator.flatpak");
-        assert_eq!(safe_update_filename("anything.apk", false), "aggiornamento.apk");
+        assert_eq!(safe_update_filename("../evil.flatpak", Pkg::Flatpak), "TremendousPreparator.flatpak");
+        assert_eq!(safe_update_filename("a/b.flatpak", Pkg::Flatpak), "TremendousPreparator.flatpak");
+        assert_eq!(safe_update_filename("anything.apk", Pkg::Apk), "aggiornamento.apk");
+        assert_eq!(
+            safe_update_filename("TremendousPreparator-x86_64-setup.exe", Pkg::WinSetup),
+            "TremendousPreparator-x86_64-setup.exe"
+        );
+        assert_eq!(safe_update_filename("..\\evil-setup.exe", Pkg::WinSetup), "TremendousPreparator-setup.exe");
+        assert_eq!(safe_update_filename("evil.exe", Pkg::WinSetup), "TremendousPreparator-setup.exe");
+        assert_eq!(safe_update_filename("a.flatpak", Pkg::WinSetup), "TremendousPreparator-setup.exe");
     }
 }

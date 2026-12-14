@@ -45,6 +45,7 @@ solo un piccolo [esempio](examples/esempio).
 | --- | --- |
 | Android 8.0+ (ARM a 64 e 32 bit) | APK nelle [release](../../releases): `TremendousPreparator.apk` è universale (se non sai quale scegliere, prendi questo); `-arm64-v8a.apk` (quasi tutti i telefoni recenti) e `-armeabi-v7a.apk` (telefoni a 32 bit) sono più leggeri |
 | Linux x86_64 | Flatpak nelle stesse release: `flatpak install --user TremendousPreparator-x86_64.flatpak` |
+| Windows 10/11 x86_64 | `TremendousPreparator-x86_64-setup.exe` nelle stesse release: installa per l'utente, senza permessi di amministratore. Non è firmato: Windows mostra «Windows ha protetto il PC», si prosegue con «Ulteriori informazioni › Esegui comunque» |
 | Browser / iPhone | <https://nernerone.github.io/tremendouspreparator/> (su iPhone: Safari › Condividi › Aggiungi alla schermata Home) |
 
 La pre-release `beta` è costruita automaticamente dall'ultimo commit, con la stessa firma delle release; quelle `vX.Y.Z` sono le versioni

@@ -321,6 +321,9 @@ jobs:
 
       - name: Compila l'eseguibile
         env:
+          # si aggiorna da solo dalle release, con il manifest firmato (come il Flatpak)
+          TP_UPDATES: github
+          TP_UPDATE_PUBKEY: ${{ vars.TP_UPDATE_PUBKEY }}
           REL_TAG: ${{ needs.apk.outputs.tag }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |

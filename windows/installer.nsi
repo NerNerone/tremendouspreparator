@@ -9,7 +9,7 @@
 ;   makensis -DVERSION=0.2.1 -DEXE="$PWD/target/x86_64-pc-windows-gnu/release/prepapp-desktop.exe" \
 ;            -DOUT="$PWD/TremendousPreparator-x86_64-setup.exe" windows/installer.nsi
 ; (percorsi assoluti: makensis lavora nella cartella dello script)
-; Installazione silenziosa (aggiornamenti): Setup.exe /S
+; Installazione silenziosa: Setup.exe /S (l'app, aggiornandosi, aggiunge /RIAVVIA per riaprirsi)
 
 Unicode true
 SetCompressor /SOLID lzma
@@ -155,6 +155,16 @@ SectionEnd
   !insertmacro MUI_DESCRIPTION_TEXT ${SecApp} "L'app, il collegamento nel menu Start e la disinstallazione."
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "Un'icona sul desktop per aprire l'app."
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
+
+; aggiornamento dall'app (/S /RIAVVIA): finita l'installazione la nuova versione si riapre
+Function .onInstSuccess
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/RIAVVIA" $1
+  ${IfNot} ${Errors}
+    Exec '"$INSTDIR\${APP_EXE}"'
+  ${EndIf}
+FunctionEnd
 
 Function .onInit
   ; aggiornamento silenzioso: niente collegamento nuovo sul desktop se prima non c'era
