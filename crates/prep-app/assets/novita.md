@@ -6,7 +6,7 @@ l'aggiornamento che lo porta.
 ## 14 dicembre 2026
 
 - Windows: c'è l'installatore `TremendousPreparator-x86_64-setup.exe` nelle release. Installa per il tuo utente senza chiedere permessi di amministratore, mette l'app nel menu Start (e, se vuoi, sul desktop) e la aggiunge ad «App installate», da dove si disinstalla. I dati stanno in `%APPDATA%\TremendousPreparator`: disinstallando l'app chiede se cancellarli. File scelti con la finestra «Apri» di Windows, salvataggi nella cartella Download, promemoria con le notifiche di Windows. Gli aggiornamenti arrivano dall'app come sul Flatpak. La concentrazione su Windows non c'è.
-- Primo giro in stile esame: se il pacchetto indica quali fonti somigliano di più all'esame (`source_priority` nelle regole d'esame), sugli argomenti sotto il 30% di padronanza le domande mai viste escono prima da quelle fonti, per esempio prove ufficiali ed eserciziari prima delle domande più contorte. Oltre il 30% la scelta torna casuale come prima. Senza l'indicazione nel pacchetto non cambia niente.
+- Primo giro in stile esame: se il pacchetto indica quali fonti somigliano di più all'esame (`source_priority` nelle regole d'esame), negli allenamenti e nel ripasso, sugli argomenti sotto il 30% di padronanza le domande mai viste escono prima da quelle fonti, per esempio prove ufficiali ed eserciziari prima delle domande più contorte. Oltre il 30% la scelta torna casuale come prima. Senza l'indicazione nel pacchetto non cambia niente.
 
 ## 13 dicembre 2026
 

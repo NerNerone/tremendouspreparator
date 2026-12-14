@@ -68,7 +68,7 @@ jobs:
       - name: Manifest Android (patch_manifest.py)
         run: python3 -I android/test/test_patch_manifest.py
 
-  windows:
+  windows-clippy:
     # il codice solo-Windows (cartelle, notifiche, scelta file) si compila e passa clippy
     runs-on: ubuntu-24.04
     timeout-minutes: 40

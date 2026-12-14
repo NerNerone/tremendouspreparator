@@ -156,11 +156,11 @@ jobs:
             gh release delete beta --cleanup-tag --yes 2>/dev/null || true
             gh release create beta "${FILES[@]}" --target "$GITHUB_SHA" --prerelease \
               --title "Beta $VERSION+$APP_BUILD" \
-              --notes "Build automatica dell'ultimo commit (${GITHUB_SHA::7}), non ancora rilasciata: firmata con la stessa chiave delle release, si installa sopra la versione precedente. APK Android: TremendousPreparator.apk è universale (se non sai quale scegliere, prendi questo); -arm64-v8a e -armeabi-v7a sono più leggeri, per telefoni a 64 o 32 bit. Flatpak x86_64. Certificato SHA-256: ${CERT_SHA256}"
+              --notes "Build automatica dell'ultimo commit (${GITHUB_SHA::7}), non ancora rilasciata: firmata con la stessa chiave delle release, si installa sopra la versione precedente. APK Android: TremendousPreparator.apk è universale (se non sai quale scegliere, prendi questo); -arm64-v8a e -armeabi-v7a sono più leggeri, per telefoni a 64 o 32 bit. Flatpak x86_64. Windows: TremendousPreparator-x86_64-setup.exe (non firmato: se compare «Windows ha protetto il PC», Ulteriori informazioni › Esegui comunque). Certificato SHA-256: ${CERT_SHA256}"
           else
             NOTES="$RUNNER_TEMP/note.md"
             cp "fastlane/metadata/android/it-IT/changelogs/$(python3 tools/version_code.py).txt" "$NOTES"
-            printf '\n\nAPK: TremendousPreparator.apk è universale (se non sai quale scegliere, prendi questo); -arm64-v8a e -armeabi-v7a sono più leggeri.\nCertificato SHA-256: %s\n' "$CERT_SHA256" >> "$NOTES"
+            printf '\n\nAPK: TremendousPreparator.apk è universale (se non sai quale scegliere, prendi questo); -arm64-v8a e -armeabi-v7a sono più leggeri.\nWindows: TremendousPreparator-x86_64-setup.exe (non firmato: se compare «Windows ha protetto il PC», Ulteriori informazioni › Esegui comunque).\nCertificato SHA-256: %s\n' "$CERT_SHA256" >> "$NOTES"
             gh release create "$TAG" "${FILES[@]}" --verify-tag --latest \
               --title "Tremendous Preparator $VERSION" --notes-file "$NOTES"
           fi

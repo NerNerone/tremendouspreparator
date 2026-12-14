@@ -53,6 +53,24 @@ pub(super) fn enabled() -> bool {
     BUILD.eq_ignore_ascii_case("github") && pkg() != Pkg::None
 }
 
+/// File con la versione dell'ultimo aggiornamento avviato su Windows (l'installatore lavora ad app
+/// chiusa: se alla riapertura la versione è ancora quella vecchia, non è riuscito).
+const ATTEMPT_FILE: &str = "updates/tentativo.txt";
+
+/// Un aggiornamento a `version` è già stato provato senza successo: allora si mostra l'errore, con
+/// «Più tardi», invece di richiederlo di nuovo all'infinito.
+pub(super) fn failed_before(base: &std::path::Path, version: &str) -> bool {
+    match std::fs::read_to_string(base.join(ATTEMPT_FILE)) {
+        Ok(v) if v.trim() == crate::app::APP_VERSION => {
+            // riuscito: la versione installata è quella provata
+            let _ = std::fs::remove_file(base.join(ATTEMPT_FILE));
+            false
+        }
+        Ok(v) => v.trim() == version,
+        Err(_) => false,
+    }
+}
+
 /// Numero di build di una versione beta: «0.2.0+123-abc1234» → 123.
 pub(super) fn build_number(v: &str) -> Option<u64> {
     v.split_once('+')?.1.split('-').next()?.trim().parse().ok()
@@ -287,6 +305,7 @@ impl Ctrl {
                         // l'aggiornamento è obbligatorio: tutti sulla stessa versione (regole dei
                         // gruppi e formati restano compatibili)
                         c.ui().global::<AppState>().set_update_required(true);
+                        c.update_mark_failed();
                     })
                 });
             }
@@ -318,6 +337,7 @@ impl Ctrl {
                             c.update_manifest_sig_url = info.manifest_sig_url;
                             c.ui().global::<AppState>().set_update_version(ss(&info.version));
                             c.ui().global::<AppState>().set_update_required(true);
+                            c.update_mark_failed();
                         }
                         Ok(None) => c.toast(format!("Hai già l'ultima versione ({})", crate::app::APP_VERSION)),
                         Err(e) => c.toast(format!("Controllo non riuscito: {e}")),
@@ -325,6 +345,15 @@ impl Ctrl {
                 })
             });
         });
+    }
+
+    /// Se l'ultimo tentativo verso questa versione non è riuscito, lo si dice (e compare «Più tardi»).
+    fn update_mark_failed(&mut self) {
+        if failed_before(&self.store.base, &self.update_version) {
+            self.ui().global::<AppState>().set_update_error(ss(
+                "L'ultimo aggiornamento non è riuscito. Riprova, oppure scarica l'installatore dalle release",
+            ));
+        }
     }
 
     fn update_progress(&mut self, got: u64, total: u64) {
@@ -369,7 +398,7 @@ impl Ctrl {
         self.ui().global::<AppState>().set_update_busy(true);
         let dest = self.store.base.join("updates").join(safe_update_filename(&asset_name, pkg));
         #[cfg(windows)]
-        let data_dir = self.store.base.clone();
+        let (data_dir, version_w) = (self.store.base.clone(), version.clone());
         #[cfg(not(target_arch = "wasm32"))]
         spawn_background(move || {
             let r = (|| -> Result<std::path::PathBuf, String> {
@@ -487,7 +516,10 @@ impl Ctrl {
             #[cfg(not(target_os = "android"))]
             {
                 #[cfg(windows)]
-                let r = r.and_then(|p| crate::win::run_setup(&p, &data_dir));
+                let r = r.and_then(|p| {
+                    let _ = std::fs::write(data_dir.join(ATTEMPT_FILE), &version_w);
+                    crate::win::run_setup(&p, &data_dir)
+                });
                 #[cfg(not(windows))]
                 let r = r.and_then(|p| crate::flatpak::install_and_restart(&p));
                 let _ = slint::invoke_from_event_loop(move || {
@@ -648,6 +680,23 @@ mod tests {
         .is_err());
         // asset mancante
         assert!(verify_signed_manifest(&bytes, &sig, &pk, "0.2.0", "0.3.0", "altro.flatpak").is_err());
+    }
+
+    #[test]
+    fn a_failed_windows_update_is_not_asked_again_without_a_way_out() {
+        let dir = std::env::temp_dir().join(format!("tp-upd-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("updates")).unwrap();
+        assert!(!failed_before(&dir, "9.9.9"));
+        std::fs::write(dir.join(ATTEMPT_FILE), "9.9.9").unwrap();
+        // ancora la versione vecchia: il tentativo verso 9.9.9 non è riuscito
+        assert!(failed_before(&dir, "9.9.9"));
+        // una versione più nuova ancora: si prova di nuovo senza errore
+        assert!(!failed_before(&dir, "9.9.10"));
+        // riuscito: la versione installata è quella provata, il file sparisce
+        std::fs::write(dir.join(ATTEMPT_FILE), crate::app::APP_VERSION).unwrap();
+        assert!(!failed_before(&dir, "9.9.9"));
+        assert!(!dir.join(ATTEMPT_FILE).exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

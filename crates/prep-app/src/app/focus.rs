@@ -422,7 +422,7 @@ impl Ctrl {
         // nella web app la concentrazione non c'è (servirebbe un'altra logica: il browser non
         // vede né chiude le altre app)
         if open && !crate::focus::available() {
-            self.toast("La concentrazione c'è nell'app per Android e per computer, non nel browser");
+            self.toast("La concentrazione c'è nell'app per Android e per Linux, non qui");
             return;
         }
         self.ui().global::<AppState>().set_focus_open(open);

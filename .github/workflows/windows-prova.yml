@@ -1,0 +1,111 @@
+name: Prova su Windows
+
+# Prova l'installatore della release «beta» su un Windows vero: installazione silenziosa,
+# collegamento e voce di disinstallazione, avvio dell'app (con uno screenshot), reinstallazione con
+# riapertura (/RIAVVIA, come negli aggiornamenti dall'app) e disinstallazione.
+# Parte da sola dopo «APK Android, Flatpak e Windows» su main; a mano da Actions.
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["APK Android, Flatpak e Windows"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  prova:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Scarica l'installatore
+        run: |
+          gh release download beta -R $env:GITHUB_REPOSITORY -p TremendousPreparator-x86_64-setup.exe -p SHA256SUMS
+          $want = (Select-String -Path SHA256SUMS -Pattern 'TremendousPreparator-x86_64-setup.exe$').Line.Split(' ')[0]
+          $got = (Get-FileHash TremendousPreparator-x86_64-setup.exe -Algorithm SHA256).Hash.ToLower()
+          if ($want -ne $got) { throw "SHA-256 diverso: $got invece di $want" }
+
+      - name: Installa (silenziosa)
+        run: |
+          $p = Start-Process .\TremendousPreparator-x86_64-setup.exe -ArgumentList '/S' -Wait -PassThru
+          "codice di uscita: $($p.ExitCode)"
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Tremendous Preparator'
+          $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Tremendous Preparator.lnk'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\io.github.nernerone.TremendousPreparator'
+          foreach ($f in @("$dir\TremendousPreparator.exe", "$dir\Disinstalla.exe", $lnk)) {
+            if (-not (Test-Path $f)) { throw "manca $f" }
+          }
+          Get-ItemProperty $key | Select-Object DisplayName, DisplayVersion, Publisher, InstallLocation, EstimatedSize | Format-List
+          if (-not (Test-Path 'HKCU:\Software\Classes\AppUserModelId\io.github.nernerone.TremendousPreparator')) { throw 'manca AppUserModelId' }
+          (Get-Item "$dir\TremendousPreparator.exe").VersionInfo | Format-List FileDescription, ProductVersion
+
+      - name: Avvia l'app e fai uno screenshot
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Tremendous Preparator'
+          $shots = Join-Path $env:RUNNER_TEMP 'shots'
+          New-Item -ItemType Directory -Force $shots | Out-Null
+          function Prova($renderer) {
+            $env:PREP_DATA = Join-Path $env:RUNNER_TEMP "dati-$renderer"
+            $env:PREP_SHOTS = $shots
+            $env:PREP_SIZE = '420x900'
+            $env:PREP_DEMO = "wait;wait;wait;nonews;legal;wait;wait;shot:home-$renderer;tab:1;wait;wait;shot:studio-$renderer"
+            if ($renderer -eq 'software') { $env:SLINT_BACKEND = 'winit-software' } else { Remove-Item Env:SLINT_BACKEND -ErrorAction SilentlyContinue }
+            $p = Start-Process "$dir\TremendousPreparator.exe" -PassThru
+            Start-Sleep -Seconds 45
+            $alive = -not $p.HasExited
+            if ($alive) { Stop-Process -Id $p.Id -Force } else { "uscita con codice $($p.ExitCode)" }
+            $shot = Test-Path (Join-Path $shots "home-$renderer.png")
+            "$renderer : processo vivo=$alive screenshot=$shot"
+            Get-ChildItem $env:PREP_DATA -ErrorAction SilentlyContinue | Select-Object Name | Format-Table
+            return ($alive -and $shot)
+          }
+          $ok = Prova 'predefinito'
+          $sw = Prova 'software'
+          "RISULTATO predefinito=$ok software=$sw"
+          if (-not ($ok -or $sw)) { throw "l'app non è partita" }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        continue-on-error: true
+        with:
+          name: screenshot-windows
+          path: ${{ runner.temp }}/shots
+
+      - name: Reinstalla con riapertura (come un aggiornamento)
+        run: |
+          Remove-Item Env:PREP_DEMO -ErrorAction SilentlyContinue
+          $env:PREP_DATA = Join-Path $env:RUNNER_TEMP 'dati-agg'
+          $p = Start-Process .\TremendousPreparator-x86_64-setup.exe -ArgumentList '/S', '/RIAVVIA' -Wait -PassThru
+          "codice di uscita: $($p.ExitCode)"
+          Start-Sleep -Seconds 15
+          $app = Get-Process TremendousPreparator -ErrorAction SilentlyContinue
+          if (-not $app) { throw "l'app non si è riaperta dopo l'installazione" }
+          "riaperta: $($app.Count) processo/i"
+
+      - name: Installatore con l'app aperta (deve finire, non restare appeso)
+        run: |
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process .\TremendousPreparator-x86_64-setup.exe -ArgumentList '/S' -PassThru
+          if (-not $p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force; throw 'installatore appeso con l''app aperta' }
+          "finito in $([int]$sw.Elapsed.TotalSeconds) s, codice $($p.ExitCode)"
+          Get-Process TremendousPreparator -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+
+      - name: Disinstalla (silenziosa)
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Tremendous Preparator'
+          $p = Start-Process "$dir\Disinstalla.exe" -ArgumentList '/S', "_?=$dir" -Wait -PassThru
+          "codice di uscita: $($p.ExitCode)"
+          $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Tremendous Preparator.lnk'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\io.github.nernerone.TremendousPreparator'
+          if (Test-Path "$dir\TremendousPreparator.exe") { throw 'eseguibile ancora presente' }
+          if (Test-Path $lnk) { throw 'collegamento ancora presente' }
+          if (Test-Path $key) { throw 'voce di disinstallazione ancora presente' }
+          'disinstallata'

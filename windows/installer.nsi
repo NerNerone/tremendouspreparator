@@ -166,6 +166,17 @@ Function .onInstSuccess
   ${EndIf}
 FunctionEnd
 
+; aggiornamento non riuscito: si riapre comunque la versione installata (l'app dirà che non è andato)
+Function .onInstFailed
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/RIAVVIA" $1
+  ${IfNot} ${Errors}
+  ${AndIf} ${FileExists} "$INSTDIR\${APP_EXE}"
+    Exec '"$INSTDIR\${APP_EXE}"'
+  ${EndIf}
+FunctionEnd
+
 Function .onInit
   ; aggiornamento silenzioso: niente collegamento nuovo sul desktop se prima non c'era
   ${If} ${Silent}
