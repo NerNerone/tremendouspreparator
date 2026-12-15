@@ -44,6 +44,7 @@ impl Ctrl {
             category: match s.kind {
                 SessionKind::Exam => "simulazione".into(),
                 SessionKind::Review => "ripasso".into(),
+                SessionKind::Drill => "ripetizione".into(),
                 _ => "quiz".into(),
             },
             session: Some(s.id.clone()),

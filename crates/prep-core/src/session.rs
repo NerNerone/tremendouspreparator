@@ -17,6 +17,10 @@ pub enum SessionKind {
     Flashcards,
     /// solo cambi di segnalazione "insicura" fatti fuori da un quiz
     Flags,
+    /// ripetizione subito dopo un allenamento o un ripasso delle sole domande sbagliate: conta
+    /// solo come tempo di studio, non per padronanza, ripasso, insicure o errori (le risposte
+    /// appena viste non dicono quanto si sa). Le versioni dell'app di prima la ignorano.
+    Drill,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -235,6 +239,7 @@ impl Session {
             SessionKind::Review => "review",
             SessionKind::Flashcards => "cards",
             SessionKind::Flags => "flags",
+            SessionKind::Drill => "drill",
         };
         format!("{}-{}-{}-{:04x}", at.format("%Y%m%dT%H%M%SZ"), subject.unwrap_or("mix"), k, fastrand::u16(..))
     }
@@ -266,9 +271,13 @@ impl Session {
                 "simulazione {who}: {:.1}/31 ({} ok, {} err, {} omesse, {} insicure)",
                 s.points, s.correct, s.wrong, s.omitted, s.unsure
             ),
-            (SessionKind::Practice | SessionKind::Review, Some(s)) => format!(
+            (SessionKind::Practice | SessionKind::Review | SessionKind::Drill, Some(s)) => format!(
                 "{} {who}: {}/{} corrette, {} insicure",
-                if self.kind == SessionKind::Review { "ripasso" } else { "quiz" },
+                match self.kind {
+                    SessionKind::Review => "ripasso",
+                    SessionKind::Drill => "ripetizione",
+                    _ => "quiz",
+                },
                 s.correct,
                 s.correct + s.wrong + s.omitted,
                 s.unsure

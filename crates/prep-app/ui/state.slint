@@ -1469,6 +1469,9 @@ export global AppState {
 
     callback result-toggle-flag(int);
     callback results-close();
+    // «Rifai le N sbagliate ora» (0 = niente pulsante)
+    in property <int> r-drill-n;
+    callback results-drill();
 
     callback card-flip();
     callback card-grade(int);

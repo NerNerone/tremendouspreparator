@@ -444,6 +444,7 @@ pub fn maybe_run(ui: &AppWindow) {
                 "contestq" => st.invoke_contest_quiz(),
                 "contestres" => st.invoke_contest_result(arg.parse().unwrap_or(0)),
                 "close" => st.invoke_results_close(),
+                "drill" => st.invoke_results_drill(),
                 "openref" => st.invoke_open_ref_quiz(),
                 "pause" => st.invoke_pause_quiz(),
                 "resume" => st.invoke_resume_quiz(),

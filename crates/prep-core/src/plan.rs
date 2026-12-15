@@ -203,6 +203,7 @@ pub fn minutes_on(h: &History, reading_secs: u32, day: NaiveDate) -> u32 {
         .values()
         .chain(h.cards.values())
         .flatten()
+        .chain(&h.drill)
         .filter(|a| a.at.with_timezone(&Local).date_naive() == day)
         .map(|a| a.spent(600))
         .sum();

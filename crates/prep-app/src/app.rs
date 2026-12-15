@@ -2029,6 +2029,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_finish(|| with_ctrl(|c| c.request_finish()));
     st.on_result_toggle_flag(|k| with_ctrl(|c| c.result_toggle_flag(k.max(0) as usize)));
     st.on_results_close(|| with_ctrl(|c| c.results_close()));
+    st.on_results_drill(|| with_ctrl(|c| c.results_drill()));
     st.on_card_flip(|| with_ctrl(|c| c.card_flip()));
     st.on_card_grade(|g| with_ctrl(|c| c.card_grade(g)));
     st.on_card_toggle_unsure(|| with_ctrl(|c| c.card_toggle_unsure()));

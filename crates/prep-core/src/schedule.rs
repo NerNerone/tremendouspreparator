@@ -402,7 +402,7 @@ fn minutes_to_questions(minutes: u32, secs: f64) -> u32 {
 pub fn usual_minutes(h: &History, today: NaiveDate) -> [u32; 7] {
     let start = today - Duration::days(28);
     let mut per_day: HashMap<NaiveDate, u64> = HashMap::new();
-    for a in h.questions.values().chain(h.cards.values()).flatten() {
+    for a in h.questions.values().chain(h.cards.values()).flatten().chain(&h.drill) {
         let d = a.at.with_timezone(&chrono::Local).date_naive();
         if d >= start && d < today {
             *per_day.entry(d).or_default() += a.spent(600);

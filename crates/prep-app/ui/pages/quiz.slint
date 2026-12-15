@@ -89,6 +89,30 @@ export component QuizPage inherits Page {
                     font-size: 12px;
                     color: M3.on-surface-variant;
                 }
+                // ripetizione delle sbagliate: non conta per padronanza e ripasso
+                if AppState.quiz-mode == 3: HorizontalLayout {
+                    alignment: start;
+                    spacing: 6px;
+                    Rectangle {
+                        height: 18px;
+                        width: drill-tag.preferred-width + 12px;
+                        border-radius: 6px;
+                        background: M3.tertiary-container;
+                        drill-tag := Text {
+                            text: "Ripetizione";
+                            font-size: 11px;
+                            font-weight: 700;
+                            color: M3.on-tertiary-container;
+                        }
+                    }
+                    Text {
+                        text: "non conta nei progressi";
+                        font-size: 11px;
+                        color: M3.on-surface-variant;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
             }
             VerticalLayout {
                 alignment: center;
@@ -523,7 +547,7 @@ export component QuizPage inherits Page {
             spacing: 8px;
         HorizontalLayout {
             spacing: 10px;
-            if !AppState.q-answered || AppState.quiz-mode == 1: Rectangle {
+            if (!AppState.q-answered || AppState.quiz-mode == 1) && AppState.quiz-mode != 3: Rectangle {
                 height: 36px;
                 width: urow.preferred-width + 20px;
                 border-radius: 10px;
@@ -1024,13 +1048,27 @@ export component ResultsPage inherits Page {
             }
         }
 
+        if AppState.r-drill-n > 0: HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-top: 8px;
+            M3Button {
+                text: AppState.r-drill-n == 1 ? "Rifai la sbagliata ora" : "Rifai le " + AppState.r-drill-n + " sbagliate ora";
+                has-icon: true;
+                icon: Icons.history;
+                horizontal-stretch: 1;
+                clicked => {
+                    AppState.results-drill();
+                }
+            }
+        }
         HorizontalLayout {
             padding: 14px;
             padding-top: 8px;
             spacing: 10px;
             if AppState.r-wrong + AppState.r-skipped > 0: M3Button {
                 text: "Rivedi gli errori";
-                kind: 1;
+                kind: AppState.r-drill-n > 0 ? 2 : 1;
                 has-icon: true;
                 icon: Icons.history;
                 horizontal-stretch: 1;
@@ -1040,6 +1078,7 @@ export component ResultsPage inherits Page {
             }
             M3Button {
                 text: "Fatto";
+                kind: AppState.r-drill-n > 0 ? 1 : 0;
                 has-icon: true;
                 icon: Icons.check;
                 horizontal-stretch: 1;

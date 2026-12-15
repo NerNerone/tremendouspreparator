@@ -387,6 +387,7 @@ impl Ctrl {
             SessionKind::Exam if q.instant => 0,
             SessionKind::Exam => 1,
             SessionKind::Review => 2,
+            SessionKind::Drill => 3,
             _ => 0,
         });
         st.set_quiz_title(ss(&q.title));
@@ -453,7 +454,7 @@ impl Ctrl {
         st.set_q_correct(correct);
         st.set_q_dontknow(answered && q.dontknow[i]);
         // perché hai sbagliato: solo allenamento e ripasso, non per «Non lo so» (è già una lacuna)
-        st.set_q_why_shown(answered && !correct && !q.dontknow[i] && !q.is_sim());
+        st.set_q_why_shown(answered && !correct && !q.dontknow[i] && !q.is_sim() && q.kind != SessionKind::Drill);
         st.set_q_why(
             q.why[i]
                 .as_deref()
@@ -654,7 +655,8 @@ impl Ctrl {
         let question = &q.questions[i];
         let wrong = dontknow || !is_correct(question, &q.given[i]);
         let rushed = !dontknow && prep_core::pace::rushed(question, q.secs[i]);
-        if !q.is_sim() {
+        // nella ripetizione le risposte sono appena viste: la fretta non vuol dire niente
+        if !q.is_sim() && q.kind != SessionKind::Drill {
             if let Some(n) = q.pace.push(wrong, rushed) {
                 q.banner = Some((prep_core::pace::banner(n), i + 1));
             }
@@ -746,7 +748,7 @@ impl Ctrl {
         let sim = q.is_sim();
         // risposte date di fretta (tempo fino alla conferma, non con la lettura della spiegazione)
         let answers: Vec<(f64, bool, f64)> = (0..q.questions.len())
-            .filter(|&k| !sim && q.checked[k] && !q.dontknow[k])
+            .filter(|&k| !sim && q.kind != SessionKind::Drill && q.checked[k] && !q.dontknow[k])
             .map(|k| {
                 let x = &q.questions[k];
                 (q.secs[k], is_correct(x, &q.given[k]), prep_core::pace::threshold(x))
@@ -767,7 +769,7 @@ impl Ctrl {
                 contested: matches!(&q.given[k], Given::Text(t) if is_correct(question, &q.given[k])
                     && self.accepted.accepts(&question.id, t.trim())),
                 given,
-                unsure: q.unsure[k],
+                unsure: q.unsure[k] && q.kind != SessionKind::Drill,
                 grade: None,
                 flag: None,
                 secs: q.secs[k].round() as u32,
@@ -839,7 +841,15 @@ impl Ctrl {
         let st = ui.global::<AppState>();
         let sc = s.score.clone().unwrap_or_default();
         let exam = s.kind == SessionKind::Exam;
-        st.set_r_title(ss(if exam { format!("Simulazione · {title}") } else { title.to_string() }));
+        st.set_r_title(ss(match s.kind {
+            SessionKind::Exam => format!("Simulazione · {title}"),
+            SessionKind::Drill => format!("Ripetizione · {title}"),
+            _ => title.to_string(),
+        }));
+        // «Rifai le N sbagliate ora»: appena finito un allenamento, un ripasso o una ripetizione
+        let again = s.items.iter().filter(|i| i.kind == "q" && i.correct != Some(true)).count();
+        let drillable = matches!(s.kind, SessionKind::Practice | SessionKind::Review | SessionKind::Drill);
+        st.set_r_drill_n(if drillable && !self.results_from_log { again as i32 } else { 0 });
         st.set_r_is_exam(exam);
         let timed: Vec<u32> = s.items.iter().map(|i| i.secs).filter(|x| *x > 0).collect();
         let avg = if timed.is_empty() { 0.0 } else { timed.iter().sum::<u32>() as f64 / timed.len() as f64 };
@@ -993,6 +1003,28 @@ impl Ctrl {
         };
         self.toggle_flag(&id, false);
         self.render_results();
+    }
+
+    /// «Rifai le N sbagliate ora»: le sole domande sbagliate (o «Non lo so») dei risultati aperti,
+    /// subito, con le opzioni rimescolate. È una ripetizione: conta solo come tempo di studio.
+    pub(super) fn results_drill(&mut self) {
+        let Some(s) = self.results.clone() else { return };
+        let ids: Vec<String> =
+            s.items.iter().filter(|i| i.kind == "q" && i.correct != Some(true)).map(|i| i.id.clone()).collect();
+        if ids.is_empty() {
+            return;
+        }
+        {
+            let ui = self.ui();
+            let st = ui.global::<AppState>();
+            if !st.get_r_feedback_sent() && (st.get_r_rating() > 0 || !st.get_r_feedback().trim().is_empty()) {
+                self.send_session_feedback();
+            }
+        }
+        self.flush_flags();
+        self.results = None;
+        let title = self.results_title.clone();
+        self.start_quiz(SessionKind::Drill, ids, title, s.subject.clone(), s.unit.clone());
     }
 
     pub(super) fn results_close(&mut self) {

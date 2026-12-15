@@ -92,6 +92,8 @@ pub struct History {
     pub last_wrong: HashSet<String>,
     pub sessions: usize,
     pub last_activity: Option<DateTime<Utc>>,
+    /// ripetizioni (sessioni `drill`): solo il tempo di ogni risposta, per i minuti di studio
+    pub drill: Vec<Attempt>,
 }
 
 /// Ultima risposta sbagliata per una lacuna: «Non lo so» o errore segnato «Non lo sapevo».
@@ -125,6 +127,10 @@ pub fn build_history(sessions: &[Session]) -> History {
         h.last_activity = Some(h.last_activity.map_or(s.ended_at, |t| t.max(s.ended_at)));
         let old = s.predates_dont_know();
         for it in &s.items {
+            if s.kind == SessionKind::Drill {
+                h.drill.push(Attempt { at: s.ended_at, secs: it.secs, read_secs: it.read_secs, ..Default::default() });
+                continue;
+            }
             if s.kind == SessionKind::Flags {
                 match it.flag {
                     Some(true) => {
@@ -657,6 +663,38 @@ mod tests {
         // fuori dalle simulazioni non c'è niente per materia
         s.kind = SessionKind::Practice;
         assert!(s.by_subject(&c, &rules).is_empty());
+    }
+
+    #[test]
+    fn drill_counts_only_as_study_time() {
+        let c = content();
+        // sbagliate in allenamento, poi rifatte giuste subito nella ripetizione
+        let first = session(0, vec![("a", false, false), ("b", false, true)]);
+        let mut drill = session(60, vec![("a", true, false), ("b", true, false)]);
+        drill.kind = SessionKind::Drill;
+        for it in &mut drill.items {
+            it.secs = 40;
+            it.read_secs = 20;
+        }
+        let only = build_history(std::slice::from_ref(&first));
+        let both = build_history(&[first.clone(), drill.clone()]);
+        // padronanza, ripasso e insicure come senza la ripetizione
+        assert_eq!(both.questions.len(), only.questions.len());
+        assert_eq!(both.questions["a"].len(), 1);
+        assert_eq!(both.last_wrong, only.last_wrong);
+        assert_eq!(both.flagged, only.flagged);
+        let (p0, p1) = (compute(&c, &only, None), compute(&c, &both, None));
+        assert_eq!(p0.overall, p1.overall);
+        // il tempo sì: due risposte da un minuto
+        let day = drill.ended_at.with_timezone(&chrono::Local).date_naive();
+        assert_eq!(crate::plan::minutes_on(&both, 0, day) - crate::plan::minutes_on(&only, 0, day), 2);
+        // il file si scrive e si rilegge come «drill»
+        let j = drill.to_json();
+        assert!(j.contains("\"kind\": \"drill\""), "{j}");
+        let back: Session = serde_json::from_str(&j).unwrap();
+        assert_eq!(back.kind, SessionKind::Drill);
+        drill.rescore(&c, &c.syllabus().exam, false);
+        assert!(drill.commit_message(None).starts_with("ripetizione"), "{}", drill.commit_message(None));
     }
 
     #[test]

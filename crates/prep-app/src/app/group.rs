@@ -226,7 +226,8 @@ impl Ctrl {
                         p.cards_today += n;
                     }
                 }
-                SessionKind::Flags => {}
+                // le ripetizioni rifanno domande appena viste: non contano nei numeri del profilo
+                SessionKind::Flags | SessionKind::Drill => {}
             }
         }
         if let Some(g) = self.today_goals() {
@@ -303,10 +304,14 @@ impl Ctrl {
     pub(super) fn doing(&mut self) -> String {
         let page = self.ui().global::<AppState>().get_page();
         let now = match page {
-            3 => self
-                .quiz
-                .as_ref()
-                .map(|q| format!("{} · {}", if q.is_sim() { "Simulazione d'esame" } else { "Quiz" }, q.title)),
+            3 => self.quiz.as_ref().map(|q| {
+                let what = match q.kind {
+                    SessionKind::Exam => "Simulazione d'esame",
+                    SessionKind::Drill => "Ripetizione",
+                    _ => "Quiz",
+                };
+                format!("{what} · {}", q.title)
+            }),
             5 => Some("Flashcard".to_string()),
             9 => self.reader.as_ref().map(|r| format!("Lettura · {}", r.title)),
             12 => self.tool_title(),
