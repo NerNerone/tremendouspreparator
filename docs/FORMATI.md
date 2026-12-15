@@ -152,8 +152,10 @@ non una distrazione, e non è mai una risposta «di fretta». Nelle sessioni scr
 campo un completamento sbagliato di 1–2 caratteri vale come «Non lo so».
 `typo: true` su un item (allenamento e ripasso, facoltativo): completamento giusto solo dopo
 l'avviso di refuso. Un completamento non numerico a una lettera da una risposta accettata (una
-lettera in più, in meno, cambiata o due scambiate; risposta di almeno 5 caratteri, senza cifre né
-simboli chimici) non viene corretto: l'app chiede di riscriverlo. Riscritto giusto conta come giusto
+lettera in più, in meno, cambiata o due scambiate, in una sola parola di almeno 5 lettere e con la
+stessa iniziale; niente cifre né simboli chimici) non viene corretto: l'app chiede di riscriverlo.
+Se quello che è scritto è la risposta di un altro completamento del pacchetto («alchini» per
+«alcheni») l'avviso non c'è: è un concetto sbagliato, non un refuso. Riscritto giusto conta come giusto
 (`correct` true, `given` la risposta riscritta), con il segno di refuso; riscritto in altro modo è
 sbagliato come sempre. Nelle simulazioni l'avviso non c'è. `prep report` li conta in fondo a «Tipi
 di errore».
