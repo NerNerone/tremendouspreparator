@@ -941,6 +941,7 @@ impl Ctrl {
     /// Ogni secondo: cronometro, stato al gruppo ogni 10 s, circuito e classifica.
     pub(super) fn group_tick(&mut self) {
         self.reading_tick();
+        self.podium_retry();
         let now = Self::now_secs();
         // gruppi cambiati qui (creati, lasciati, rinominati, nuova foto): lo si dice subito agli
         // altri propri dispositivi
@@ -1971,6 +1972,61 @@ impl Ctrl {
             .unwrap_or_default()));
     }
 
+    /// Il mio stato nel gruppo: questo dispositivo più gli altri miei (stesso id utente), con la
+    /// mappa di calore.
+    pub(super) fn my_combined_status(&mut self, now: i64, ck: &prep_core::group::Clock) -> prep_core::group::Status {
+        use prep_core::group::State;
+        let ck = *ck;
+        let me_dev = self.device_id();
+        let me_id = self.user_id();
+        let here = self.my_group_status(now, true);
+        let mut devs = vec![(here.clone(), true)];
+        let mut seen = vec![me_dev.clone()];
+        if let Some(m) = self.groups.active().and_then(|g| g.members.get(&me_id)) {
+            for (d, ds) in &m.devices {
+                if *d != me_dev {
+                    devs.push(prep_core::group::frozen(&ds.local(), ds.last_seen, &ck));
+                    seen.push(d.clone());
+                }
+            }
+        }
+        // altri propri dispositivi non visti nel gruppo: il loro ultimo stato (contato in
+        // diretta, arriva ogni 10 s dalla sincronizzazione) o, se tace da un pezzo, il registro
+        let mut others: Vec<&String> = self.study_log.others.keys().chain(self.own_devs.keys()).collect();
+        others.sort();
+        others.dedup();
+        for d in others {
+            if seen.contains(d) {
+                continue;
+            }
+            match self.own_devs.get(d) {
+                Some((s, at)) if now - at < 120 => devs.push(prep_core::group::frozen(s, *at, &ck)),
+                _ => {
+                    if let Some(l) = self.study_log.others.get(d) {
+                        let log: prep_core::group::StudyLog = l.clone().into();
+                        let idle = prep_core::score::Score::ONE;
+                        let s = prep_core::group::my_status("", 0, State::Idle, &log, None, &ck, false, idle);
+                        devs.push((s, false));
+                    }
+                }
+            }
+        }
+        let (mut c, _) = prep_core::group::combine(&devs, &ck);
+        // nome e attività sono quelli di questo dispositivo; il colore è di quello che ha
+        // aperto la sessione in corso (questo, se studia qui)
+        c.name = here.name;
+        if self.study_state != State::Idle || c.state == State::Idle {
+            c.color = here.color;
+        }
+        c.photo = here.photo;
+        if self.study_state != State::Idle {
+            c.state = self.study_state;
+            c.pit_since = here.pit_since;
+            c.doing = here.doing;
+        }
+        c
+    }
+
     pub(super) fn refresh_group(&mut self) {
         use prep_core::group::{fmt_secs, live, standings, Period, State};
         use prep_core::score::LAP_PTS;
@@ -1983,54 +2039,7 @@ impl Ctrl {
         let me_dev = self.device_id();
         let me_id = self.user_id();
         // io: questo dispositivo più gli altri miei (stesso id utente) visti nel gruppo
-        let mine = {
-            let here = self.my_group_status(now, true);
-            let mut devs = vec![(here.clone(), true)];
-            let mut seen = vec![me_dev.clone()];
-            if let Some(m) = self.groups.active().and_then(|g| g.members.get(&me_id)) {
-                for (d, ds) in &m.devices {
-                    if *d != me_dev {
-                        devs.push(prep_core::group::frozen(&ds.local(), ds.last_seen, &ck));
-                        seen.push(d.clone());
-                    }
-                }
-            }
-            // altri propri dispositivi non visti nel gruppo: il loro ultimo stato (contato in
-            // diretta, arriva ogni 10 s dalla sincronizzazione) o, se tace da un pezzo, il registro
-            let mut others: Vec<&String> = self.study_log.others.keys().chain(self.own_devs.keys()).collect();
-            others.sort();
-            others.dedup();
-            for d in others {
-                if seen.contains(d) {
-                    continue;
-                }
-                match self.own_devs.get(d) {
-                    Some((s, at)) if now - at < 120 => devs.push(prep_core::group::frozen(s, *at, &ck)),
-                    _ => {
-                        if let Some(l) = self.study_log.others.get(d) {
-                            let log: prep_core::group::StudyLog = l.clone().into();
-                            let idle = prep_core::score::Score::ONE;
-                            let s = prep_core::group::my_status("", 0, State::Idle, &log, None, &ck, false, idle);
-                            devs.push((s, false));
-                        }
-                    }
-                }
-            }
-            let (mut c, _) = prep_core::group::combine(&devs, &ck);
-            // nome e attività sono quelli di questo dispositivo; il colore è di quello che ha
-            // aperto la sessione in corso (questo, se studia qui)
-            c.name = here.name;
-            if self.study_state != State::Idle || c.state == State::Idle {
-                c.color = here.color;
-            }
-            c.photo = here.photo;
-            if self.study_state != State::Idle {
-                c.state = self.study_state;
-                c.pit_since = here.pit_since;
-                c.doing = here.doing;
-            }
-            c
-        };
+        let mine = self.my_combined_status(now, &ck);
         let ui = self.ui();
         let st = ui.global::<AppState>();
         let (t, _, _, _) = live(&mine, &ck);

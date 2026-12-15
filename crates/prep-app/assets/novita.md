@@ -3,6 +3,11 @@
 Le novità più recenti in alto. Ogni punto compare una volta sola, alla prima apertura dopo
 l'aggiornamento che lo porta.
 
+## 15 dicembre 2026
+
+- Home, ripasso dentro il piano di oggi: il piano ha due gruppi, «Da studiare» (conta nell'anello) e «Ripasso», con il suo contatore che non conta nel piano. Nel ripasso ci sono gli argomenti fermi da qualche giorno (quello che ripassi oggi resta, segnato fatto), le insicure e sbagliate e le flashcard di oggi. Le due righe che stavano sotto il piano non ci sono più.
+- Squadra, podio della settimana: alla prima apertura dal lunedì, a tutto schermo, il podio della settimana appena finita del tuo gruppo, con la tua posizione e le posizioni guadagnate. Gli altri giorni scende sopra la Home un piccolo avviso con chi ha vinto ieri: un tocco apre la classifica di quel giorno. Da soli in gara, un riepilogo delle tue ore. Arriva dopo l'aggiornamento obbligatorio e le note legali, prima delle novità; se dei compagni mancano ancora gli ultimi numeri, aspetta qualche secondo che arrivino. Resta da vedere finché non premi «Continua».
+
 ## 14 dicembre 2026
 
 - Windows: c'è l'installatore `TremendousPreparator-x86_64-setup.exe` nelle release. Installa per il tuo utente senza chiedere permessi di amministratore, mette l'app nel menu Start (e, se vuoi, sul desktop) e la aggiunge ad «App installate», da dove si disinstalla. I dati stanno in `%APPDATA%\TremendousPreparator`: disinstallando l'app chiede se cancellarli. File scelti con la finestra «Apri» di Windows, salvataggi nella cartella Download, promemoria con le notifiche di Windows. Gli aggiornamenti arrivano dall'app come sul Flatpak. La concentrazione su Windows non c'è.

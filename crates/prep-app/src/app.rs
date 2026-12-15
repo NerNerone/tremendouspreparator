@@ -4,8 +4,8 @@ use crate::periodic;
 use crate::{
     AppState, AppWindow, BlockVM, BookVM, BtDevVM, CarVM, CrewVM, ExamDateVM, ExamSectionVM, ExamVM, FeedbackVM,
     FlagVM, FocusAppVM, GoalVM, GpBookVM, GroupVM, JoinReqVM, NavCellVM, NavRowVM, NewsVM, OfferVM, OptionVM, PeerVM,
-    QzOptVM, RankVM, RemVM, ResultItemVM, SimRowVM, SimSrcVM, SubjectVM, SwRowVM, SwSubVM, SwatchVM, TocVM, ToolVM,
-    TopicVM, UnitVM,
+    PodVM, QzOptVM, RankVM, RemVM, ResultItemVM, SimRowVM, SimSrcVM, SubjectVM, SwRowVM, SwSubVM, SwatchVM, TocVM,
+    ToolVM, TopicVM, UnitVM,
 };
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 use prep_core::answer::{is_correct, Given};
@@ -49,6 +49,7 @@ mod modello;
 mod news;
 mod pdftools;
 mod planner;
+mod podium;
 mod quiz;
 mod quiz_setup;
 mod relaysync;
@@ -565,6 +566,12 @@ pub struct Ctrl {
     gcal_month: bool,
     gcal_off: i32,
     gcal_sel: Option<i64>,
+    /// podio della squadra all'avvio: cosa resta da mostrare
+    podium_queue: std::collections::VecDeque<(prep_core::podium::Kind, podium::PodShow)>,
+    /// quello che si sta mostrando (visto quando lo si chiude)
+    podium_cur: Option<prep_core::podium::Kind>,
+    /// in attesa dei numeri degli altri fino a quest'istante (0 = niente in attesa)
+    podium_wait: i64,
     /// modalità dimostrativa: vetrina degli effetti sulle monoposto
     fx_demo: bool,
     /// passo della vetrina degli effetti (il secondo accende record, paracadute e altro)
@@ -951,6 +958,61 @@ pub(crate) fn demo_fx(stage: u8) {
         c.fx_demo = true;
         c.fx_stage = stage;
         c.refresh_group();
+    });
+}
+
+/// Modalità dimostrativa: il podio all'avvio con sei membri finti nel gruppo attivo.
+/// `week`, `day`, `alone` (senza membri finti: il riepilogo personale).
+#[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn demo_podium(arg: &str) {
+    use prep_core::group::{Hist, Member, Status, HIST_DAYS};
+    // «week», «week2» (due altri in gara), «day», «alone» (da soli, con la propria settimana)
+    let kind = arg.trim_end_matches(|c: char| c.is_ascii_digit());
+    let n: usize = arg[kind.len()..].parse().unwrap_or(6);
+    with_ctrl(|c| {
+        let today = Local::now().date_naive();
+        let now = Utc::now().timestamp();
+        if kind == "alone" {
+            let (from, _) = prep_core::podium::range(prep_core::podium::Kind::Week, today);
+            for i in 0..7 {
+                if i == 3 {
+                    continue;
+                }
+                let d = (from + chrono::Duration::days(i)).format("%Y-%m-%d").to_string();
+                c.study_log.days.insert(d.clone(), 3600 + i as u64 * 900);
+                c.study_log.pts.insert(d, 4000.0 + i as f64 * 900.0);
+            }
+        } else if let Some(g) = c.groups.active_mut() {
+            let people: [(&str, u32, u32); 6] = [
+                ("Giulia", 0xffe5484d, 7400),
+                ("Marco", 0xff2fb36d, 6600),
+                ("Sara", 0xfff2a33a, 5100),
+                ("Luca", 0xffb48cff, 4300),
+                ("Anna", 0xff14b8a6, 3000),
+                ("Pietro", 0xffc7cbd3, 1600),
+            ];
+            for (k, (name, color, avg)) in people.iter().enumerate().take(n) {
+                let secs: Vec<u32> =
+                    (0..HIST_DAYS as u32).map(|i| avg * (3 + (i * 7 + k as u32 * 3) % 5) / 5).collect();
+                let pts = secs.iter().map(|x| x * 13 / 10).collect();
+                let status = Status {
+                    name: name.to_string(),
+                    color: *color,
+                    hist: Some(Hist { day: today.format("%Y-%m-%d").to_string(), secs, pts, ..Default::default() }),
+                    ..Default::default()
+                };
+                g.members
+                    .insert(format!("demo{k}"), Member { status, last_seen: now - 3600, devices: Default::default() });
+            }
+        }
+        let mut s = c.store.settings();
+        prep_core::podium::mark(&mut s.podium_seen, today);
+        match kind {
+            "day" => s.podium_seen.day.clear(),
+            _ => s.podium_seen.week.clear(),
+        }
+        let _ = c.store.save_settings(&s);
+        c.podium_check();
     });
 }
 
@@ -1594,6 +1656,9 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         gcal_month: false,
         gcal_off: 0,
         gcal_sel: None,
+        podium_queue: Default::default(),
+        podium_cur: None,
+        podium_wait: 0,
         fx_demo: false,
         fx_stage: 0,
         focus_query: String::new(),
@@ -2342,6 +2407,9 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_app_hidden(|| with_ctrl(|c| c.app_hidden()));
     st.on_discard_paused(|| with_ctrl(|c| c.discard_paused()));
     st.on_dialog_cancel(|| with_ctrl(|c| c.close_dialog()));
+    st.on_pod_continue(|| with_ctrl(|c| c.podium_next()));
+    st.on_day_close(|| with_ctrl(|c| c.podium_next()));
+    st.on_day_tap(|| with_ctrl(|c| c.podium_open_day()));
 
     // promemoria desktop: processo in background (e via l'avvio automatico delle versioni vecchie)
     #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
@@ -2352,7 +2420,13 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     // errore nella sessione precedente: proposta di segnalazione, a interfaccia pronta
     slint::Timer::single_shot(Duration::from_millis(1200), || with_ctrl(|c| c.crash_check()));
     // novità dell'aggiornamento appena installato
-    slint::Timer::single_shot(Duration::from_millis(900), || with_ctrl(|c| c.news_check()));
+    slint::Timer::single_shot(Duration::from_millis(900), || {
+        with_ctrl(|c| {
+            c.news_check();
+            // sopra le novità, sotto aggiornamento obbligatorio e note legali
+            c.podium_check();
+        })
+    });
     // l'elenco delle app per la concentrazione si prepara subito, in background: così
     // «Scegli durata e app» si apre senza attese
     slint::Timer::single_shot(Duration::from_millis(2500), || {

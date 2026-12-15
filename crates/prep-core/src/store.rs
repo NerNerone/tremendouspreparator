@@ -132,6 +132,9 @@ pub struct Settings {
     pub news_seen: Vec<String>,
     #[serde(default)]
     pub news_init: bool,
+    /// podio della squadra all'avvio: classifiche già mostrate su questo dispositivo
+    #[serde(default)]
+    pub podium_seen: crate::podium::Seen,
     /// simulazioni: gruppi di fonti spenti (`None` = mai scelto: spente le prove ufficiali, tenute
     /// da parte per le prove intere, e le domande scritte dall'AI)
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -224,6 +227,7 @@ impl Default for Settings {
             legal_accepted: 0,
             news_seen: vec![],
             news_init: false,
+            podium_seen: Default::default(),
             sim_off_sources: None,
             quiz_off_sources: vec![],
             pause_after_wrong: true,

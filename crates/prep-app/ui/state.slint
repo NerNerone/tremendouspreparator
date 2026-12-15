@@ -578,6 +578,15 @@ export struct JoinReqVM {
     initial: string,
 }
 
+// un gradino del podio: nome, colore della monoposto, tempo e punti
+export struct PodVM {
+    name: string,
+    color: color,
+    l1: string,
+    l2: string,
+    me: bool,
+}
+
 export struct GoalVM {
     topic: string,
     name: string,
@@ -680,6 +689,26 @@ export global AppState {
     in property <int> goals-left;
     // ripasso distanziato: argomenti non toccati da qualche giorno
     in property <[GoalVM]> review-goals;
+    // podio della squadra all'avvio (a tutto schermo) e piccolo avviso di ieri sopra la Home
+    in property <bool> pod-visible;
+    in property <int> pod-run;
+    in property <string> pod-title;
+    in property <string> pod-head;
+    in property <string> pod-sub;
+    in property <[PodVM]> pod-top;
+    in property <string> pod-me-rank;
+    in property <string> pod-me-line;
+    in property <string> pod-me-sub;
+    callback pod-continue();
+    in property <bool> day-visible;
+    in property <int> day-run;
+    in property <string> day-kicker;
+    in property <string> day-title;
+    in property <string> day-sub;
+    in property <color> day-color;
+    in property <bool> day-open;
+    callback day-close();
+    callback day-tap();
     // ripasso in Home: insicure e sbagliate rifatte oggi fino a zero, flashcard di oggi finite
     in property <bool> review-flag-done;
     // argomenti del ripasso di oggi già fatti

@@ -90,7 +90,7 @@ component Crew inherits Rectangle {
 }
 
 // monoposto di Formula 1 vista dall'alto, tutta nel suo colore (muso verso destra)
-component Car inherits Rectangle {
+export component Car inherits Rectangle {
     in property <CarVM> car;
     in property <float> phase;
     in property <color> road;

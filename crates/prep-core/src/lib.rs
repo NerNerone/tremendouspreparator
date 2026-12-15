@@ -24,6 +24,7 @@ pub mod pace;
 pub mod pack;
 pub mod pdf;
 pub mod plan;
+pub mod podium;
 pub mod progress;
 pub mod quality;
 pub mod reading;

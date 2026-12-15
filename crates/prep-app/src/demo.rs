@@ -208,6 +208,8 @@ pub fn maybe_run(ui: &AppWindow) {
                 }
                 "gcircuit" => st.invoke_group_set_circuit(arg.parse().unwrap_or(-1)),
                 "fxdemo" => crate::app::demo_fx(arg.parse().unwrap_or(1)),
+                // podio all'avvio con membri finti: podium:week, podium:day, podium:alone
+                "podium" => crate::app::demo_podium(arg),
                 "pdftools" => st.invoke_open_pdf_tools(),
                 "creator" => st.invoke_open_creator(arg == "new"),
                 // registro delle simulazioni: simlog (apre), simopen:N (riapre la N-esima)
