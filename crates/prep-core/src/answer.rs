@@ -225,7 +225,7 @@ pub fn is_correct(q: &Question, given: &Given) -> bool {
     }
 }
 
-/// Lunghezza minima (senza spazi ai bordi) di una risposta perché valga l'avviso di refuso.
+/// Lunghezza minima della parola sbagliata perché valga l'avviso di refuso.
 pub const TYPO_MIN_CHARS: usize = 5;
 
 /// Simboli e formule: niente tolleranza (CO e CO₂, Na e Ne sono cose diverse). Una risposta con
@@ -255,25 +255,38 @@ fn one_edit(a: &[char], b: &[char]) -> bool {
     }
 }
 
+/// Una sola parola diversa, di almeno [`TYPO_MIN_CHARS`] lettere, a una modifica da quella giusta
+/// e con la stessa iniziale (o le prime due scambiate): «bandeggio G» per «bandeggio Q», «polari»
+/// per «apolari» o «C-terminale» per «N-terminale» sono concetti diversi, non refusi.
+fn typo_word(given: &str, right: &str) -> bool {
+    let (g, r): (Vec<&str>, Vec<&str>) = (given.split(' ').collect(), right.split(' ').collect());
+    if g.len() != r.len() {
+        return false;
+    }
+    let diff: Vec<(&str, &str)> = g.iter().zip(&r).filter(|(x, y)| x != y).map(|(x, y)| (*x, *y)).collect();
+    let [(x, y)] = diff[..] else { return false };
+    let (x, y): (Vec<char>, Vec<char>) = (x.chars().collect(), y.chars().collect());
+    let same_start = x.first() == y.first() || (x.len() > 1 && y.len() > 1 && x[0] == y[1] && x[1] == y[0]);
+    y.len() >= TYPO_MIN_CHARS && same_start && one_edit(&x, &y)
+}
+
 /// Avviso di refuso (solo allenamento e ripasso): la risposta scritta è sbagliata ma dista una
-/// sola lettera da una giusta di almeno [`TYPO_MIN_CHARS`] caratteri, senza cifre né simboli. Dà
-/// la risposta giusta più vicina, così com'è scritta nel pacchetto.
-pub fn typo_of(q: &Question, given: &str) -> Option<String> {
+/// sola lettera da una giusta (vedi [`typo_word`]), senza cifre né simboli. Dà la risposta giusta
+/// più vicina, così com'è scritta nel pacchetto. `other_answer` dice se il testo normalizzato è
+/// la risposta giusta di un'altra domanda del pacchetto («alchini» per «alcheni»): allora è un
+/// concetto sbagliato, non un refuso.
+pub fn typo_of(q: &Question, given: &str, other_answer: impl Fn(&str) -> bool) -> Option<String> {
     if q.kind != QKind::Fill || q.numeric.is_some() || symbolic(given) {
         return None;
     }
     if is_correct(q, &Given::Text(given.to_string())) {
         return None;
     }
-    let g: Vec<char> = normalize(given).chars().collect();
-    q.answers
-        .iter()
-        .filter(|a| !symbolic(a))
-        .find(|a| {
-            let n: Vec<char> = normalize(a).chars().collect();
-            n.len() >= TYPO_MIN_CHARS && one_edit(&g, &n)
-        })
-        .cloned()
+    let g = normalize(given);
+    if other_answer(&g) {
+        return None;
+    }
+    q.answers.iter().filter(|a| !symbolic(a)).find(|a| typo_word(&g, &normalize(a))).cloned()
 }
 
 #[cfg(test)]
@@ -288,34 +301,48 @@ mod tests {
         .unwrap()
     }
 
+    fn none(_: &str) -> bool {
+        false
+    }
+
     #[test]
     fn typos_of_one_letter() {
         let q = fill(&["lattica"]);
         // cambiata, tolta, aggiunta, scambiate
         for w in ["latrica", "latica", "latttica", "ltatica", "LATRICA"] {
-            assert_eq!(typo_of(&q, w).as_deref(), Some("lattica"), "{w}");
+            assert_eq!(typo_of(&q, w, none).as_deref(), Some("lattica"), "{w}");
         }
         // giusta, troppo lontana, vuota: niente avviso
         for w in ["lattica", "Lattica ", "alcolica", "lttca", ""] {
-            assert_eq!(typo_of(&q, w), None, "{w}");
+            assert_eq!(typo_of(&q, w, none), None, "{w}");
         }
         // sotto i 5 caratteri no
-        assert_eq!(typo_of(&fill(&["seno"]), "sena"), None);
+        assert_eq!(typo_of(&fill(&["seno"]), "sena", none), None);
         // simboli e formule no
-        assert_eq!(typo_of(&fill(&["CO2"]), "CO"), None);
-        assert_eq!(typo_of(&fill(&["NaCl"]), "NaCi"), None);
-        assert_eq!(typo_of(&fill(&["ipoclorito", "NaClO"]), "NaCIO"), None);
-        assert_eq!(typo_of(&fill(&["anidride carbonica"]), "CO₂"), None);
-        assert_eq!(typo_of(&fill(&["vitamina B12"]), "vitamina B13"), None);
+        assert_eq!(typo_of(&fill(&["CO2"]), "CO", none), None);
+        assert_eq!(typo_of(&fill(&["NaCl"]), "NaCi", none), None);
+        assert_eq!(typo_of(&fill(&["ipoclorito", "NaClO"]), "NaCIO", none), None);
+        assert_eq!(typo_of(&fill(&["anidride carbonica"]), "CO₂", none), None);
+        assert_eq!(typo_of(&fill(&["vitamina B12"]), "vitamina B13", none), None);
         // con più varianti, quella vicina
-        assert_eq!(typo_of(&fill(&["mitocondrio", "mitocondri"]), "mitocondrii").as_deref(), Some("mitocondrio"));
+        assert_eq!(typo_of(&fill(&["mitocondrio", "mitocondri"]), "mitocondrii", none).as_deref(), Some("mitocondrio"));
+        // un'altra parola o un concetto vicino, non un refuso
+        assert_eq!(typo_of(&fill(&["bandeggio Q"]), "bandeggio G", none), None);
+        assert_eq!(typo_of(&fill(&["N-terminale"]), "C-terminale", none), None);
+        assert_eq!(typo_of(&fill(&["apolari"]), "polari", none), None);
+        assert_eq!(typo_of(&fill(&["acido lattico"]), "acido latico", none).as_deref(), Some("acido lattico"));
+        assert_eq!(typo_of(&fill(&["acido lattico"]), "acidolattico", none), None);
+        // risposta giusta di un'altra domanda del pacchetto: concetto sbagliato
+        let alcheni = fill(&["alcheni"]);
+        assert_eq!(typo_of(&alcheni, "alchini", none).as_deref(), Some("alcheni"));
+        assert_eq!(typo_of(&alcheni, "Alchini", |s| s == "alchini"), None);
         // numerica: mai
         let n: Question = serde_json::from_value(serde_json::json!({
             "id": "n", "topic": "t", "type": "fill", "text": "___",
             "numeric": { "value": 12345.0, "tolerance": 0.0 }, "explanation": "."
         }))
         .unwrap();
-        assert_eq!(typo_of(&n, "12346"), None);
+        assert_eq!(typo_of(&n, "12346", none), None);
     }
 
     #[test]

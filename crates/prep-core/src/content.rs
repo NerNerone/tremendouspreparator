@@ -21,6 +21,8 @@ pub struct Content {
     q_index: HashMap<String, usize>,
     c_index: HashMap<String, usize>,
     topic_index: HashMap<String, TopicRef>,
+    /// risposte (normalizzate) dei completamenti non numerici: vedi [`Content::is_fill_answer`]
+    fill_answers: std::collections::HashSet<String>,
     /// avvisi non bloccanti (file malformati, riferimenti a topic inesistenti, id duplicati)
     pub warnings: Vec<String>,
 }
@@ -176,6 +178,18 @@ impl Content {
         }
         self.q_index = self.questions.iter().enumerate().map(|(i, q)| (q.id.clone(), i)).collect();
         self.c_index = self.cards.iter().enumerate().map(|(i, c)| (c.id.clone(), i)).collect();
+        self.fill_answers = self
+            .questions
+            .iter()
+            .filter(|q| q.kind == crate::model::QKind::Fill && q.numeric.is_none())
+            .flat_map(|q| q.answers.iter().map(|a| crate::answer::normalize(a)))
+            .collect();
+    }
+
+    /// `norm` (già normalizzato) è la risposta di un completamento del pacchetto: per l'avviso di
+    /// refuso, che non scatta su un termine vero scritto al posto di un altro.
+    pub fn is_fill_answer(&self, norm: &str) -> bool {
+        self.fill_answers.contains(norm)
     }
 
     /// Il syllabus dell'esame; senza contenuti, uno vuoto (nessuna materia).

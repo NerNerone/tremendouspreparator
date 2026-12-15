@@ -600,7 +600,8 @@ impl Ctrl {
                 q.typo[i] = is_correct(&q.questions[i], &q.given[i]);
             } else if !q.is_sim() && !q.is_exam() {
                 // refuso di una lettera, solo in allenamento e ripasso: prima si riscrive
-                if let Some(right) = prep_core::answer::typo_of(&q.questions[i], &t) {
+                if let Some(right) = prep_core::answer::typo_of(&q.questions[i], &t, |s| self.content.is_fill_answer(s))
+                {
                     q.typo_warn[i] = Some((t, right));
                     self.render_question();
                     return;
