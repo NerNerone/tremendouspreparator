@@ -144,7 +144,12 @@ resta il conteggio di tutte le risposte e il suo `passed` è vero solo se passan
 sessioni scritte prima di questo campo `score.passed` era sul totale: va ricalcolato per materia
 dagli item (materia dall'argomento), come fanno l'app e `prep report`.
 
-`kind`: `practice` · `exam` · `review` · `flashcards` (item con `grade` 0–3) · `flags` (item con `flag` true/false).
+`kind`: `practice` · `exam` · `review` · `flashcards` (item con `grade` 0–3) · `flags` (item con `flag` true/false) · `drill`.
+`drill`: «Rifai le N sbagliate ora», la ripetizione subito dopo un allenamento, un ripasso o
+un'altra ripetizione delle sole domande sbagliate o «Non lo so», con le opzioni rimescolate. Le
+risposte sono appena viste: la sessione conta solo come tempo di studio, non per padronanza,
+ripasso, insicure, errori, tipi di errore né refusi (e non nei numeri del profilo in Squadra). Le
+versioni dell'app di prima non la leggono e la saltano.
 `contested: true` su un item: completamento giusto grazie a una contestazione (vedi sotto).
 `dontknow: true` su un item (allenamento e ripasso, facoltativo): «Non lo so», nessuna risposta
 data (`given` null, `correct` false). Conta come errore per il ripasso ma a parte: è una lacuna,
@@ -162,7 +167,7 @@ di errore».
 `secs`: secondi fino alla risposta. `read_secs` (facoltativo): secondi passati sulla domanda dopo la
 conferma, a leggere la correzione (al massimo 300; 0 o assente nelle simulazioni con correzione alla
 consegna). Nelle sessioni scritte prima di `read_secs` la lettura è compresa in `secs`. Il tempo di
-studio di un giorno è `secs + read_secs` di domande e flashcard, al massimo 10 minuti l'una, più il
+studio di un giorno è `secs + read_secs` di domande (ripetizioni comprese) e flashcard, al massimo 10 minuti l'una, più il
 tempo nel lettore dei libri: quest'ultimo resta sul dispositivo (`letture.json` nella cartella
 dell'esame, fuori da `progress/`) e non si sincronizza.
 `why` (allenamento e ripasso, facoltativo, solo su risposte sbagliate): tipo di errore scelto da chi

@@ -131,7 +131,9 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
    c'è, è il tipo di errore scelto da chi studia (`distrazione`, `lacuna`, `calcolo`, `tranello`;
    sezione «Tipi di errore» del report): parti da lì e controllalo sul testo. `typo: true` è un
    completamento giusto solo dopo l'avviso di refuso (all'esame sarebbe sbagliato): se sono tanti,
-   segnala l'ortografia dei termini. Guarda il testo delle domande in
+   segnala l'ortografia dei termini. Le sessioni `drill` sono ripetizioni delle sbagliate fatte
+   subito dopo, con la risposta appena vista: non sono prove di cosa si sa, contale solo come
+   tempo (il report le tiene già fuori da padronanza, errori e tipi di errore). Guarda il testo delle domande in
    `content/questions/` per capire *che tipo* di errore è (concetto, calcolo, unità di misura,
    distrazione). Usa la sezione **Tempi** del report: segnala gli argomenti lenti rispetto al
    ritmo d'esame anche quando l'accuratezza è buona. Guarda anche gli obiettivi confermati in
