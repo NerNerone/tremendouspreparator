@@ -150,7 +150,7 @@ un'altra ripetizione delle sole domande sbagliate o «Non lo so», con le opzion
 risposte sono appena viste: la sessione conta solo come tempo di studio, non per padronanza,
 ripasso, insicure, errori, tipi di errore né refusi (e non nei numeri del profilo in Squadra). Le
 versioni dell'app di prima non la leggono e la saltano.
-`contested: true` su un item: completamento giusto grazie a una contestazione (vedi sotto).
+`contested: true` su un item: completamento giusto grazie a una contestazione (vedi «Formule a blocco» sopra).
 `dontknow: true` su un item (allenamento e ripasso, facoltativo): «Non lo so», nessuna risposta
 data (`given` null, `correct` false). Conta come errore per il ripasso ma a parte: è una lacuna,
 non una distrazione, e non è mai una risposta «di fretta». Nelle sessioni scritte prima di questo
@@ -276,6 +276,25 @@ obiettivi di oggi.
 I capitoli sono file markdown in `books/`. Segnaposto di pagina del libro originale: `<!-- p. 245 -->` (li genera
 `tools/pdf2md.py`). Il lettore divide i capitoli in sezioni ai titoli `#`, `##`, `###`.
 
+### Formule a blocco — `books/_math/<sha1>.svg` (generati da `tools/mathsvg.mjs`)
+
+Ogni formula su righe proprie (`$$…$$`) di libri e formulari diventa un SVG di MathJax; il nome è
+lo sha1 del testo TeX tra i `$$` (senza spazi ai bordi). Senza il file l'app mostra la formula
+convertita in testo. Lo script rifà solo quello che manca (e le formule larghe ancora senza righe):
+`node tools/mathsvg.mjs <radice>`.
+
+- Formula più larga di un telefono (oltre 270 px dell'SVG): lo script la spezza anche in righe,
+  andando a capo prima di `=`, delle frecce (`\to`, `\rightarrow`, `\xrightarrow{…}`,
+  `\rightleftharpoons`…), `\approx`, `\gg`, `\ll` o al posto di `\quad`/`\qquad`, solo al livello
+  più esterno (mai dentro graffe, parentesi, `\left…\right` o ambienti) e unendo i pezzi finché
+  stanno in una riga. Ogni riga è un SVG come gli altri; l'SVG intero le elenca nel tag `<svg>`:
+  `data-righe="<sha1 riga 1> <sha1 riga 2> …"` (vuoto se non si può spezzare).
+- Nell'app la formula intera resta quando entra nello schermo; altrimenti, se ha almeno due
+  righe e ci sono tutte, le mostra una sotto l'altra a grandezza piena. Senza `data-righe` (SVG
+  di prima) si rimpicciolisce come prima.
+- Per formule leggibili sul telefono: catene lunghe di `\text{…}` con frecce (vie, passaggi) stanno
+  meglio come elenco puntato; i calcoli con più `=` vanno a capo da soli.
+
 
 ## Formulario per unità — `content/formulari/<id unità>.md` (facoltativo)
 
@@ -302,7 +321,7 @@ $$s = s_0 + v\,t$$
   punteggiatura ai bordi) o un testo che comincia con il suo id. Prima del primo `##`, quello che
   vale per l'unità; dentro un argomento `###` per le parti.
 - Stesso Markdown dei capitoli dei libri (formule `$…$` e `$$…$$`, tabelle, riquadri, figure);
-  le formule a blocco diventano SVG in `books/_math/` con `tools/mathsvg.mjs`.
+  le formule a blocco diventano SVG in `books/_math/` con `tools/mathsvg.mjs` (vedi sotto).
 - Nell'app: dal foglio dell'argomento, dalla pagina dell'unità e nei quiz di allenamento e
   ripasso (non nelle simulazioni), aperto sulla sezione dell'argomento; in evidenza sugli
   argomenti sotto il 30% di padronanza. Senza file, una pagina con le flashcard dell'argomento.

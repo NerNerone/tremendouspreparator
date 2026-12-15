@@ -164,6 +164,8 @@ export struct BlockVM {
     // righe di tabella: larghezza di ogni colonna (frazioni, uguali per tutta la tabella)
     widths: [float],
     img: image,
+    // formula SVG larga: le sue righe, mostrate al posto dell'intera quando questa non entra
+    parts: [image],
 }
 
 export struct TocVM {

@@ -119,7 +119,8 @@ component BlockView inherits VerticalLayout {
             height: 1px;
             background: M3.outline-variant;
         }
-        if root.b.kind == 10: HorizontalLayout {
+        // formula intera; se non entra e ha le righe (tools/mathsvg.mjs), una riga sotto l'altra
+        if root.b.kind == 10 && (root.b.parts.length < 2 || root.b.img.width * 1.15px <= root.avail-width): HorizontalLayout {
             alignment: center;
             padding-top: 4px;
             padding-bottom: 4px;
@@ -129,6 +130,21 @@ component BlockView inherits VerticalLayout {
                 image-fit: contain;
                 width: min(root.avail-width, self.source.width * 1.15px);
                 height: self.width * self.source.height / max(1, self.source.width);
+            }
+        }
+        if root.b.kind == 10 && root.b.parts.length >= 2 && root.b.img.width * 1.15px > root.avail-width: VerticalLayout {
+            padding-top: 4px;
+            padding-bottom: 4px;
+            spacing: 2px;
+            for part in root.b.parts: HorizontalLayout {
+                alignment: center;
+                Image {
+                    source: part;
+                    colorize: M3.on-surface;
+                    image-fit: contain;
+                    width: min(root.avail-width, self.source.width * 1.15px);
+                    height: self.width * self.source.height / max(1, self.source.width);
+                }
             }
         }
         if root.b.kind == 12: VerticalLayout {

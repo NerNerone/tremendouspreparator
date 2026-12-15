@@ -544,6 +544,30 @@ pub fn math_path(tex: &str) -> String {
     format!("books/_math/{}.svg", h.digest())
 }
 
+/// Righe di una formula a blocco troppo larga per un telefono: `tools/mathsvg.mjs` le scrive
+/// come SVG a parte e le elenca nel tag `<svg>` dell'intera, `data-righe="<sha1> <sha1> …"`.
+/// Restituisce i percorsi (`books/_math/<sha1>.svg`) solo se sono almeno due e tutti validi.
+pub fn math_lines(svg: &[u8]) -> Vec<String> {
+    const MAX_LINES: usize = 16;
+    let head = &svg[..svg.len().min(4096)];
+    let s = match std::str::from_utf8(head) {
+        Ok(s) => s,
+        Err(e) => std::str::from_utf8(&head[..e.valid_up_to()]).unwrap_or_default(),
+    };
+    let Some(tag) = s.find("<svg").map(|i| &s[i..]).map(|t| &t[..t.find('>').unwrap_or(t.len())]) else {
+        return vec![];
+    };
+    let Some(v) = tag.split_once("data-righe=\"").and_then(|(_, r)| r.split_once('"')).map(|(v, _)| v) else {
+        return vec![];
+    };
+    let keys: Vec<&str> = v.split_whitespace().collect();
+    let ok = |k: &&str| k.len() == 40 && k.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    if keys.len() < 2 || keys.len() > MAX_LINES || !keys.iter().all(ok) {
+        return vec![];
+    }
+    keys.iter().map(|k| format!("books/_math/{k}.svg")).collect()
+}
+
 /// Sostituisce ogni `$…$` (e `$$…$$` in linea) in un testo con la conversione Unicode.
 pub fn render_inline(text: &str) -> String {
     if !text.contains('$') {
@@ -624,5 +648,29 @@ mod tests {
         let _ = convert(&deep);
         let deep_frac = format!("{}{}{}", r"\frac{1}{".repeat(200), "x", "}".repeat(200));
         let _ = convert(&deep_frac);
+    }
+
+    #[test]
+    fn math_lines_from_svg_tag() {
+        let a = "a".repeat(40);
+        let b = "0123456789abcdef0123456789abcdef01234567";
+        let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" data-righe="{a} {b}" width="400"><g/></svg>"#);
+        assert_eq!(
+            math_lines(svg.as_bytes()),
+            vec![format!("books/_math/{a}.svg"), format!("books/_math/{b}.svg")]
+        );
+        // vuoto (non si poteva spezzare), una riga sola, chiavi non valide, attributo fuori dal tag
+        for bad in [
+            r#"<svg data-righe="" width="400"/>"#.to_string(),
+            format!(r#"<svg data-righe="{a}"/>"#),
+            format!(r#"<svg data-righe="{a} ../../x"/>"#),
+            format!(r#"<svg data-righe="{a} {}"/>"#, a.to_uppercase()),
+            format!(r#"<svg width="1"><text>data-righe="{a} {b}"</text></svg>"#),
+            "<svg/>".to_string(),
+        ] {
+            assert!(math_lines(bad.as_bytes()).is_empty(), "{bad}");
+        }
+        let many = vec![a.as_str(); 17].join(" ");
+        assert!(math_lines(format!(r#"<svg data-righe="{many}"/>"#).as_bytes()).is_empty());
     }
 }
