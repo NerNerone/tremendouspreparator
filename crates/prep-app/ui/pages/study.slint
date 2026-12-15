@@ -614,15 +614,26 @@ export component UnitPage inherits Page {
                         }
                     }
                 }
-                if AppState.books.length > 0: HorizontalLayout {
+                if AppState.books.length > 0 || AppState.unit-form > 0: HorizontalLayout {
                     alignment: start;
-                    M3Button {
+                    spacing: 8px;
+                    if AppState.books.length > 0: M3Button {
                         text: "Leggi";
                         kind: 2;
                         has-icon: true;
                         icon: Icons.book;
                         clicked => {
                             AppState.unit-read();
+                        }
+                    }
+                    // sotto il 30% in evidenza
+                    if AppState.unit-form > 0: M3Button {
+                        text: "Formulario";
+                        kind: AppState.unit-form-weak ? 1 : 2;
+                        has-icon: true;
+                        icon: Icons.functions;
+                        clicked => {
+                            AppState.unit-formulario();
                         }
                     }
                 }

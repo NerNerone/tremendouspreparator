@@ -60,6 +60,7 @@ pub fn in_pack(path: &str) -> bool {
     crate::store::safe_rel(path)
         && ((path.starts_with("content/") && path.ends_with(".json"))
             || (path.starts_with("content/figure/") && path.ends_with(".svg"))
+            || crate::formulario::unit_of_path(path).is_some()
             || (path.starts_with("books/") && (path.ends_with(".md") || path.ends_with(".svg"))))
 }
 

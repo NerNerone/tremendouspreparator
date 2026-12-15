@@ -262,6 +262,41 @@ obiettivi di oggi.
 I capitoli sono file markdown in `books/`. Segnaposto di pagina del libro originale: `<!-- p. 245 -->` (li genera
 `tools/pdf2md.py`). Il lettore divide i capitoli in sezioni ai titoli `#`, `##`, `###`.
 
+
+## Formulario per unità — `content/formulari/<id unità>.md` (facoltativo)
+
+Un file Markdown per unità con le formule, le costanti e i termini da tenere sott'occhio durante
+i quiz (guida 5.3, prompt 8.10):
+
+```markdown
+# Formulario · Cinematica
+
+Testo che vale per tutta l'unità (costanti, convenzioni).
+
+## Moto rettilineo uniforme
+
+$$s = s_0 + v\,t$$
+
+## fis-u2-t2 Caduta libera
+
+- **Accelerazione di gravità**: $g = 9{,}81$ m/s².
+```
+
+- Nome del file: l'`id` dell'unità di `syllabus.json` (minuscole, cifre, trattini), niente
+  sottocartelle. Aggiunto da Gestisci contenuti, il file si chiama `formulario-<id unità>.md`.
+- Un titolo `##` per argomento: il nome dell'argomento (senza badare a maiuscole, accenti e
+  punteggiatura ai bordi) o un testo che comincia con il suo id. Prima del primo `##`, quello che
+  vale per l'unità; dentro un argomento `###` per le parti.
+- Stesso Markdown dei capitoli dei libri (formule `$…$` e `$$…$$`, tabelle, riquadri, figure);
+  le formule a blocco diventano SVG in `books/_math/` con `tools/mathsvg.mjs`.
+- Nell'app: dal foglio dell'argomento, dalla pagina dell'unità e nei quiz di allenamento e
+  ripasso (non nelle simulazioni), aperto sulla sezione dell'argomento; in evidenza sugli
+  argomenti sotto il 30% di padronanza. Senza file, una pagina con le flashcard dell'argomento.
+- `prep validate` segnala i file di unità che non esistono, i titoli `##` che non sono argomenti
+  dell'unità e i formulari vuoti. Non c'è uno schema JSON: è testo Markdown.
+- Viaggia nei pacchetti e con la sincronizzazione come i capitoli; le versioni dell'app prima del
+  15 dicembre 2026 rifiutano un pacchetto che lo contiene.
+
 ## Backup dell'app — `tremendous-preparator-backup-AAAAMMGG.json.gz` (scritto dall'app)
 
 Creato da Impostazioni › App › Backup e ripristino, con le parti scelte; si ripristina dallo stesso

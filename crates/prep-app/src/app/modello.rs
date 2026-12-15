@@ -41,6 +41,7 @@ const EXAMPLE: &[(&str, &[u8])] = &[
     ("content/questions/esempio.json", include_bytes!("../../assets/modello/esempio/content/questions/esempio.json")),
     ("content/flashcards/esempio.json", include_bytes!("../../assets/modello/esempio/content/flashcards/esempio.json")),
     ("content/tools/esempio.json", include_bytes!("../../assets/modello/esempio/content/tools/esempio.json")),
+    ("content/formulari/sci-u1.md", include_bytes!("../../assets/modello/esempio/content/formulari/sci-u1.md")),
     (
         "content/figure/moto-uniforme.svg",
         include_bytes!("../../assets/modello/esempio/content/figure/moto-uniforme.svg"),

@@ -232,6 +232,24 @@ export component StudyChoiceSheet inherits Rectangle {
                         AppState.gp-read(AppState.gp-first == 1 ? i + 1 : i);
                     }
                 }
+                // formulario dell'unità (o le flashcard dell'argomento in una pagina): in evidenza
+                // sotto il 30% di padronanza
+                if AppState.gp-form > 0: GpLabel {
+                    text: "Ripassa le formule";
+                }
+                if AppState.gp-form > 0: GpOption {
+                    first: true;
+                    last: true;
+                    icon: Icons.functions;
+                    strong: AppState.gp-form-weak;
+                    title: AppState.gp-form == 1 ? "Formulario dell'unità" : "Formulario dalle flashcard";
+                    tag: AppState.gp-form-weak ? "consigliato" : "";
+                    sub: AppState.gp-form == 1 ? "Formule e termini, aperto su questo argomento" : "Le flashcard dell'argomento in una pagina";
+                    clicked => {
+                        AppState.sheet-open = false;
+                        AppState.gp-formulario();
+                    }
+                }
                 HorizontalLayout {
                     GpLabel {
                         text: "Esercitati";

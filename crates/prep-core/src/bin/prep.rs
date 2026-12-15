@@ -345,15 +345,33 @@ fn main() {
                     }
                 }
             }
+            // formulari per unità (content/formulari/<id unità>.md)
+            let mut formulari = 0;
+            if let Ok(rd) = fs::read_dir(root.join(prep_core::formulario::DIR)) {
+                let mut names: Vec<String> =
+                    rd.flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+                names.sort();
+                for name in names {
+                    let rel = format!("{}{name}", prep_core::formulario::DIR);
+                    let Some(md) = read_book_checked(&rel) else {
+                        warnings.push(format!("{rel}: file non ammesso (serve content/formulari/<id unità>.md)"));
+                        continue;
+                    };
+                    formulari += 1;
+                    let unit = prep_core::formulario::unit_of_path(&rel).and_then(|u| content.unit(u));
+                    warnings.extend(prep_core::formulario::check(&rel, &md, unit));
+                }
+            }
             for w in &warnings {
                 println!("⚠ {w}");
             }
             println!(
-                "{} domande ({} mcq, {} completamento), {} flashcard, {} avvisi",
+                "{} domande ({} mcq, {} completamento), {} flashcard, {formulari} {}, {} avvisi",
                 content.questions.len(),
                 content.questions.iter().filter(|q| q.kind == QKind::Mcq).count(),
                 content.questions.iter().filter(|q| q.kind == QKind::Fill).count(),
                 content.cards.len(),
+                if formulari == 1 { "formulario" } else { "formulari" },
                 warnings.len()
             );
             if !warnings.is_empty() {

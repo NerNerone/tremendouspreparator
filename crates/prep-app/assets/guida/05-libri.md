@@ -52,3 +52,29 @@ $$
 - Riquadri: `NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`, con un titolo facoltativo dopo.
 - Formule in LaTeX, tra un dollaro nel testo e tra due dollari su righe proprie per quelle grandi: l'app le mostra con simboli, apici e pedici.
 - Figure: `![didascalia]()` dove sta la figura. Salvando il capitolo l'app le dà un posto accanto al capitolo (`…/fig/<capitolo>-1.svg`, `-2.svg`, …): nel creatore ogni capitolo elenca le sue figure, da far ridisegnare all'AI e incollare; in alternativa da *Gestisci contenuti* si aggiunge un file `.svg` con lo stesso nome e va al suo posto. Solo SVG; finché manca l'immagine resta la didascalia.
+
+## 5.3 Il formulario di un'unità
+
+Per ogni unità si può scrivere un formulario: le formule, le costanti e i termini da tenere sott'occhio mentre si fanno i quiz. È un file Markdown per unità, `content/formulari/<id unità>.md` (es. `content/formulari/fis-u2.md`), con un titolo `##` per argomento:
+
+```
+# Formulario · Cinematica
+
+Costanti dell'unità: $g = 9{,}81\ \text{m/s}^2$.
+
+## Moto rettilineo uniforme
+
+- **Velocità costante**: lo spazio cresce in modo lineare.
+
+$$s = s_0 + v\,t$$
+
+## fis-u2-t2 Caduta libera
+
+$$v = g\,t \qquad h = \tfrac{1}{2}\,g\,t^2$$
+```
+
+- Il titolo `##` è il **nome dell'argomento** come in `syllabus.json` (maiuscole e accenti non contano) oppure comincia con il suo **id**. Il testo prima del primo `##` vale per tutta l'unità.
+- Si scrive come un capitolo (5.2): grassetto, elenchi, tabelle, riquadri e formule LaTeX. Le formule su righe proprie (`$$…$$`) diventano immagini con `tools/mathsvg.mjs`, come nei libri.
+- Nell'app si apre sulla sezione dell'argomento: dal foglio «Come vuoi studiarlo?» dell'argomento, dalla pagina dell'unità (pulsante **Formulario**) e durante allenamenti e ripassi con il pulsante Σ in alto (non nelle simulazioni). Sotto il 30% di padronanza è in evidenza.
+- Senza formulario l'app ne mostra uno fatto con le flashcard dell'argomento, con gli strumenti della materia.
+- Per aggiungerlo da *Gestisci contenuti* chiama il file `formulario-<id unità>.md` (es. `formulario-fis-u2.md`). Il controllo dei contenuti (`prep validate`) segnala i titoli che non sono argomenti dell'unità e i file di unità che non esistono. Per scriverlo con un'AI c'è il prompt 8.10.

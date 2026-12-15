@@ -790,6 +790,10 @@ export global AppState {
 
     // quiz
     in property <int> quiz-mode; // 0 allenamento, 1 simulazione, 2 ripasso
+    // formulario della domanda in corso (non nelle simulazioni): c'è, e l'argomento è sotto il 30%
+    in property <bool> q-form;
+    in property <bool> q-form-weak;
+    callback quiz-formulario();
     in property <string> quiz-title;
     in property <int> q-index;
     in property <int> q-total;
@@ -1481,6 +1485,11 @@ export global AppState {
     callback open-book(string);
     // «Leggi» nell'unità: il libro alla sezione dell'unità
     callback unit-read();
+    // formulario dell'unità: 0 nessuno, 1 il file dell'unità, 2 le flashcard; in evidenza se un
+    // argomento è sotto il 30%
+    in property <int> unit-form;
+    in property <bool> unit-form-weak;
+    callback unit-formulario();
     callback reader-prev();
     callback reader-next();
     callback reader-goto(int);
@@ -1608,6 +1617,10 @@ export global AppState {
     callback pl-recalc();
     // strumenti della materia dell'argomento (per «Quiz con gli strumenti accanto»)
     in property <int> gp-tools;
+    // formulario dell'argomento: 0 nessuno, 1 quello dell'unità, 2 le flashcard in una pagina
+    in property <int> gp-form;
+    in property <bool> gp-form-weak;
+    callback gp-formulario();
     callback gp-quiz-tools();
     in property <[GpBookVM]> gp-books;
     callback goals-pick-subject(string);

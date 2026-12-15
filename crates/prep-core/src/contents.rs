@@ -31,6 +31,8 @@ pub enum Kind {
     Pack,
     /// strumento della materia (`content/tools/<id>.json`)
     Tool,
+    /// formulario di un'unità (`content/formulari/<id unità>.md`)
+    Formula,
 }
 
 impl Kind {
@@ -44,6 +46,7 @@ impl Kind {
             Kind::Figure => "Figura",
             Kind::Pack => "Pacchetto",
             Kind::Tool => "Strumento",
+            Kind::Formula => "Formulario",
         }
     }
 }
@@ -64,6 +67,10 @@ pub fn classify(name: &str, bytes: &[u8]) -> Result<Kind, String> {
     let lower = name.to_lowercase();
     if bytes.starts_with(&[0x1f, 0x8b]) || lower.ends_with(".json.gz") {
         return Ok(Kind::Pack);
+    }
+    let base = lower.rsplit(['/', '\\']).next().unwrap_or(&lower);
+    if lower.ends_with(".md") && base.starts_with("formulario") {
+        return Ok(Kind::Formula);
     }
     if lower.ends_with(".md") || lower.ends_with(".markdown") || lower.ends_with(".txt") {
         return Ok(Kind::Chapter);
@@ -98,6 +105,14 @@ fn file_name(name: &str, ext: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let stem = base.split('.').next().unwrap_or(base);
     format!("{}.{ext}", crate::exams::slug(stem))
+}
+
+/// Nome di un'unità dell'esame installato (per i formulari).
+fn unit_name(store: &Store, unit: &str) -> Option<String> {
+    let files = files_of(store);
+    let (_, t) = files.iter().find(|(p, _)| p == "content/syllabus.json")?;
+    let s: crate::model::Syllabus = serde_json::from_str(t).ok()?;
+    s.subjects.iter().flat_map(|x| &x.units).find(|u| u.id == unit).map(|u| u.name.clone())
 }
 
 /// Titolo di un capitolo: il primo titolo Markdown, altrimenti il nome del file.
@@ -274,6 +289,17 @@ pub fn add_file(store: &Store, name: &str, bytes: &[u8], subject: &str) -> Resul
         Kind::Questions => format!("content/questions/{}", file_name(name, "json")),
         Kind::Cards => format!("content/flashcards/{}", file_name(name, "json")),
         Kind::Chapter => format!("books/{IMPORTED_BOOK}/{}", file_name(name, "md")),
+        // «formulario-fis-u2.md» → content/formulari/fis-u2.md, se l'unità c'è
+        Kind::Formula => {
+            let stem = file_name(name, "md");
+            let unit = stem.trim_end_matches(".md").trim_start_matches("formulario").trim_start_matches('-');
+            if unit_name(store, unit).is_none() {
+                return Err(format!(
+                    "formulario: chiama il file formulario-<id unità>.md (es. formulario-fis-u2.md); «{unit}» non è un'unità dell'esame"
+                ));
+            }
+            crate::formulario::path(unit)
+        }
         // lo strumento prende il nome dal suo id: stesso id, stesso file (si sostituisce)
         Kind::Tool => {
             let t: crate::tools::Tool =
@@ -341,6 +367,10 @@ pub fn add_file(store: &Store, name: &str, bytes: &[u8], subject: &str) -> Resul
             }
         }
         Kind::Figure => "figura".to_string(),
+        Kind::Formula => {
+            let unit = crate::formulario::unit_of_path(&path).unwrap_or_default();
+            format!("formulario di «{}»", unit_name(store, unit).unwrap_or_default())
+        }
         Kind::Tool => {
             let t: crate::tools::Tool = serde_json::from_str(text).map_err(|e| format!("strumento non valido: {e}"))?;
             let p = t.problems();
@@ -437,6 +467,16 @@ pub fn list(store: &Store) -> Vec<Entry> {
         refs_of.insert(p.as_str(), refs);
     }
     let item_figs = item_figure_refs(&files);
+    let syllabus = files
+        .iter()
+        .find(|(p, _)| p == "content/syllabus.json")
+        .and_then(|(_, t)| serde_json::from_str::<crate::model::Syllabus>(t).ok());
+    let unit_label = |id: &str| {
+        syllabus
+            .as_ref()
+            .and_then(|s| s.subjects.iter().flat_map(|x| &x.units).find(|u| u.id == id))
+            .map_or_else(|| format!("unità «{id}» (non nell'esame)"), |u| format!("Unità {} · {}", u.n, u.name))
+    };
     let mut out: Vec<Entry> = files
         .iter()
         .map(|(path, text)| {
@@ -457,6 +497,9 @@ pub fn list(store: &Store) -> Vec<Entry> {
                     Ok(t) => (Kind::Tool, t.title.clone(), t.kind_label().to_string()),
                     Err(_) => (Kind::Tool, file, "non leggibile".into()),
                 }
+            } else if let Some(unit) = crate::formulario::unit_of_path(path) {
+                let n = text.lines().filter(|l| l.starts_with("## ")).count();
+                (Kind::Formula, unit_label(unit), format!("formulario · {n} argomenti"))
             } else if path.ends_with(".md") {
                 let found = chapter_of(path).and_then(|c| {
                     cat.books
@@ -498,9 +541,10 @@ pub fn list(store: &Store) -> Vec<Entry> {
         Kind::Cards => 2,
         Kind::Books => 3,
         Kind::Chapter => 4,
-        Kind::Figure => 5,
-        Kind::Tool => 6,
-        Kind::Pack => 7,
+        Kind::Formula => 5,
+        Kind::Figure => 6,
+        Kind::Tool => 7,
+        Kind::Pack => 8,
     };
     out.sort_by(|a, b| rank(a.kind).cmp(&rank(b.kind)).then(a.path.cmp(&b.path)));
     out
@@ -578,6 +622,48 @@ mod tests {
         assert_eq!(classify("t.json", br#"{"id":"x","title":"X","kind":"list","sections":[]}"#).unwrap(), Kind::Tool);
         assert!(classify("a.json", b"{\"altro\":1}").is_err());
         assert!(classify("a.pdf", b"%PDF").is_err());
+        assert_eq!(classify("Formulario-sci-u1.md", b"## Moto").unwrap(), Kind::Formula);
+        assert_eq!(classify("appunti/formulario.md", b"## Moto").unwrap(), Kind::Formula);
+    }
+
+    #[test]
+    fn formulari_travel_in_the_pack_and_are_added_by_unit() {
+        assert!(crate::pack::in_pack("content/formulari/sci-u1.md"));
+        assert!(!crate::pack::in_pack("content/formulari/sci-u1.txt"));
+        assert!(!crate::pack::in_pack("content/formulari/../../x.md"));
+        assert!(!crate::pack::in_pack("content/formulari/a/b.md"));
+        let (st, dir) = store("formulari");
+        // quello dell'esempio arriva col pacchetto ed è elencato con l'unità
+        let e = list(&st).into_iter().find(|e| e.kind == Kind::Formula).expect("formulario dell'esempio");
+        assert_eq!(e.path, "content/formulari/sci-u1.md");
+        assert_eq!((e.name.as_str(), e.info.as_str()), ("Unità 1 · Fisica di base", "formulario · 2 argomenti"));
+        // aggiunto da solo: il nome dice l'unità
+        let a = add_file(
+            &st,
+            "formulario-mat-u1.md",
+            b"## Potenze
+
+$$a^m a^n = a^{m+n}$$
+",
+            "mat",
+        )
+        .unwrap();
+        assert_eq!((a.path.as_str(), a.kind), ("content/formulari/mat-u1.md", Kind::Formula));
+        assert_eq!(a.summary, "formulario di «Aritmetica»");
+        // un'unità che non c'è: non entra
+        assert!(add_file(&st, "formulario-xyz-u9.md", b"## X", "mat")
+            .unwrap_err()
+            .contains("formulario-<id unità>.md"));
+        assert!(add_file(&st, "formulario.md", b"## X", "mat").is_err());
+        // esportato e reimportato resta
+        let gz = export(&st, "prova").unwrap();
+        let (st2, dir2) = store("formulari-2");
+        crate::pack::import(&st2, &gz).unwrap();
+        assert!(list(&st2).iter().any(|e| e.path == "content/formulari/mat-u1.md"));
+        remove_file(&st, &a.path).unwrap();
+        assert!(!list(&st).iter().any(|e| e.path == a.path));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir2);
     }
 
     #[test]

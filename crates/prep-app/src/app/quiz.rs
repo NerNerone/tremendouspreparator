@@ -390,6 +390,10 @@ impl Ctrl {
         st.set_q_has_figure(fig.is_some());
         st.set_q_figure(fig.unwrap_or_default());
         st.set_q_figure_alt(tx(&question.figure_alt));
+        // formulario a portata di mano negli allenamenti e nei ripassi, non nelle simulazioni
+        let form = !matches!(q.kind, SessionKind::Exam) && self.formulario_kind(&question.topic) > 0;
+        st.set_q_form(form);
+        st.set_q_form_weak(form && self.topic_mastery(&question.topic) < prep_core::select::FIRST_PASS_BELOW);
         st.set_q_topic(ss(self.where_of(&question.topic)));
         st.set_q_is_mcq(question.kind == QKind::Mcq);
         let correct = is_correct(question, &q.given[i]);

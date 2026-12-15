@@ -198,6 +198,118 @@ impl Ctrl {
         out
     }
 
+    /// Il formulario dell'unità dell'argomento (`content/formulari/<unità>.md`), aperto sulla
+    /// sezione dell'argomento; senza file, una pagina con le flashcard dell'argomento e gli
+    /// strumenti della materia. `None` se non c'è né l'uno né l'altro.
+    pub(super) fn formulario_reader(&self, topic: &str) -> Option<Reader> {
+        use prep_core::formulario;
+        let unit = self.content.unit_of_topic(topic)?;
+        let name = self.content.topic(topic).map(|t| t.name.clone()).unwrap_or_default();
+        let path = formulario::path(&unit.id);
+        let text = match self.read_book_file(&path) {
+            Some(t) => t,
+            None => {
+                let cards: Vec<(&str, &str)> = self
+                    .content
+                    .cards
+                    .iter()
+                    .filter(|c| c.topic == topic)
+                    .map(|c| (c.front.as_str(), c.back.as_str()))
+                    .collect();
+                if cards.is_empty() {
+                    return None;
+                }
+                let tools = self.subject_tools(self.content.subject_of_topic(topic));
+                let tools: Vec<&str> = tools.iter().map(|t| t.label.as_str()).collect();
+                formulario::fallback(&name, &cards, &tools)
+            }
+        };
+        let blocks = Rc::new(markdown::parse(&text));
+        let secs = markdown::sections(&blocks);
+        if secs.is_empty() {
+            return None;
+        }
+        let pos = formulario::topic_section(&secs, topic, &name);
+        let chapter = format!("Unità {} · {}", unit.n, unit.name);
+        let entries = secs
+            .into_iter()
+            .map(|sec| {
+                let topics = unit
+                    .topics
+                    .iter()
+                    .filter(|t| sec.level == 2 && formulario::heading_is(&sec.title, &t.id, &t.name))
+                    .map(|t| t.id.clone())
+                    .collect();
+                ReaderEntry {
+                    chapter: chapter.clone(),
+                    topics,
+                    blocks: blocks.clone(),
+                    section: sec,
+                    file: path.clone(),
+                }
+            })
+            .collect();
+        let return_page = self.ui().global::<AppState>().get_page();
+        Some(Reader { title: format!("Formulario · {}", unit.name), entries, pos, return_page })
+    }
+
+    /// Quale formulario c'è per l'argomento: 0 nessuno, 1 quello dell'unità, 2 le flashcard.
+    pub(super) fn formulario_kind(&self, topic: &str) -> i32 {
+        let Some(unit) = self.content.unit_of_topic(topic) else { return 0 };
+        if self.read_book_file(&prep_core::formulario::path(&unit.id)).is_some() {
+            1
+        } else if self.content.cards.iter().any(|c| c.topic == topic) {
+            2
+        } else {
+            0
+        }
+    }
+
+    /// Apre il formulario dell'argomento (accanto al quiz su schermo largo).
+    pub(super) fn open_formulario(&mut self, topic: &str) {
+        match self.formulario_reader(topic) {
+            Some(r) => {
+                self.reader = Some(r);
+                self.ui().global::<AppState>().set_rd_toc_visible(false);
+                self.render_reader();
+                self.show_reader();
+            }
+            None => self.toast("Nessun formulario per questo argomento"),
+        }
+    }
+
+    /// Formulario dalla pagina dell'unità: dal primo argomento sotto il 30%, o dal primo che ne ha uno.
+    pub(super) fn unit_formulario(&mut self) {
+        let Some(u) = self.content.unit(&self.unit_id) else { return };
+        let mut topics: Vec<String> =
+            u.topics.iter().map(|t| t.id.clone()).filter(|t| self.formulario_kind(t) > 0).collect();
+        // prima gli argomenti sotto il 30% (l'ordine dell'unità resta)
+        topics.sort_by_key(|t| self.topic_mastery(t) >= prep_core::select::FIRST_PASS_BELOW);
+        match topics.first().cloned() {
+            Some(t) => self.open_formulario(&t),
+            None => self.toast("Nessun formulario per questa unità"),
+        }
+    }
+
+    /// Formulario della domanda in corso nel quiz.
+    pub(super) fn quiz_formulario(&mut self) {
+        let Some(t) = self.quiz.as_ref().and_then(|q| q.questions.get(q.idx)).map(|x| x.topic.clone()) else {
+            return;
+        };
+        self.open_formulario(&t);
+    }
+
+    /// Padronanza mostrata di un argomento (0 se mai studiato).
+    pub(super) fn topic_mastery(&self, topic: &str) -> f64 {
+        self.progress
+            .subjects
+            .iter()
+            .flat_map(|s| s.units.iter())
+            .flat_map(|u| u.topics.iter())
+            .find(|t| t.id == topic)
+            .map_or(0.0, |t| t.mastery)
+    }
+
     /// «Leggi» nella pagina dell'unità: il libro alla sezione che tratta il primo argomento
     /// dell'unità (prima i rimandi sezione per sezione, poi l'inizio del capitolo), non dalla
     /// prima pagina del libro.
@@ -260,7 +372,8 @@ impl Ctrl {
         } else {
             "Quiz".to_string()
         }));
-        st.set_rd_topic(ss(topic));
+        // aperto da un quiz: niente «Quiz su …», ci si torna con Indietro
+        st.set_rd_topic(ss(if r.return_page == P_QUIZ { String::new() } else { topic }));
         // guida: il riquadro «copia tutto per un'AI» e gli strumenti PDF sulla prima pagina
         st.set_rd_llm_card(r.title == GUIDE_TITLE && r.pos == 0);
         let mut blocks: Vec<BlockVM> = Vec::new();

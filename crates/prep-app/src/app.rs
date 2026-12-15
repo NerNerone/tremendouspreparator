@@ -1208,7 +1208,10 @@ impl Ctrl {
         let ui = self.ui();
         // un quiz o le flashcard partono da qui: finiti (o messi in pausa) si torna qui
         let cur = ui.global::<AppState>().get_page();
-        if (page == P_QUIZ || page == P_CARDS) && !matches!(cur, P_QUIZ | P_CARDS | P_RESULTS) {
+        // dal lettore aperto durante il quiz (formulario, «Se vuoi approfondire») si torna al quiz:
+        // non è un quiz nuovo, la pagina di ritorno resta quella di prima
+        let back_to_quiz = cur == P_READER && self.reader.as_ref().is_some_and(|r| r.return_page == page);
+        if (page == P_QUIZ || page == P_CARDS) && !matches!(cur, P_QUIZ | P_CARDS | P_RESULTS) && !back_to_quiz {
             self.session_return = Some(cur);
         }
         ui.global::<AppState>().set_fab_mini(false);
@@ -1333,8 +1336,9 @@ impl Ctrl {
                 if st.get_rd_toc_visible() {
                     st.set_rd_toc_visible(false);
                 } else {
-                    let ret = self.reader.take().map(|r| r.return_page).unwrap_or(P_STUDY);
+                    let ret = self.reader.as_ref().map(|r| r.return_page).unwrap_or(P_STUDY);
                     self.set_page(ret);
+                    self.reader = None;
                 }
                 true
             }
@@ -2084,6 +2088,17 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     });
     st.on_open_book(|id| with_ctrl(|c| c.open_book(&id)));
     st.on_unit_read(|| with_ctrl(|c| c.unit_read()));
+    st.on_unit_formulario(|| with_ctrl(|c| c.unit_formulario()));
+    st.on_quiz_formulario(|| with_ctrl(|c| c.quiz_formulario()));
+    st.on_gp_formulario(|| {
+        with_ctrl(|c| {
+            let ui = c.ui();
+            let st = ui.global::<AppState>();
+            st.set_gp_open(false);
+            let t = st.get_gp_topic().to_string();
+            c.open_formulario(&t);
+        })
+    });
     st.on_open_tool(|id| with_ctrl(|c| c.open_tool(&id)));
     st.on_tl_select(|i| with_ctrl(|c| c.tl_select(i)));
     st.on_tl_quiz(|| with_ctrl(|c| c.tl_quiz()));

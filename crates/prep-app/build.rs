@@ -43,6 +43,8 @@ fn main() {
     println!("cargo:rerun-if-changed={}", books.display());
     let mut files = Vec::new();
     walk(&books, &["md", "svg"], &mut files);
+    // formulari per unità (markdown, letti come i libri)
+    walk(&content.join("formulari"), &["md"], &mut files);
     files.sort();
     src.push_str("pub static BUNDLED_BOOKS: &[(&str, &[u8])] = &[\n");
     for f in files {

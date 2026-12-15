@@ -1,4 +1,5 @@
-// Impagina in SVG ogni formula a blocco ($$…$$) dei libri in books/**.md.
+// Impagina in SVG ogni formula a blocco ($$…$$) dei libri in books/**.md e dei formulari
+// in content/formulari/*.md.
 // Uso (dalla radice del repo):  npm --prefix tools install && node tools/mathsvg.mjs
 // Scrive books/_math/<sha1(tex)>.svg (stesso nome calcolato da prep-core/src/latex.rs).
 // Gli SVG usano currentColor: l'app li colora secondo il tema chiaro/scuro.
@@ -62,7 +63,9 @@ const books = join(root, "books");
 const outDir = join(books, "_math");
 mkdirSync(outDir, { recursive: true });
 let made = 0, skipped = 0, failed = 0;
-for (const f of walk(books)) {
+const formulari = join(root, "content", "formulari");
+const sources = [...walk(books), ...(existsSync(formulari) ? walk(formulari) : [])];
+for (const f of sources) {
   for (const tex of formulas(readFileSync(f, "utf8"))) {
     const key = createHash("sha1").update(tex).digest("hex");
     const out = join(outDir, `${key}.svg`);

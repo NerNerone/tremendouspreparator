@@ -43,13 +43,17 @@ Con il prompt 8.4, dallo stesso capitolo: una carta per ogni definizione, formul
 
 Tabelle da consultare (tavola periodica, codice genetico), elenchi (costanti, formule) e calcolatori (gas, diluizioni, pH) si creano con il prompt 8.9: un file `content/tools/<id>.json` per strumento, solo dati. La tavola periodica è già nell'app; gli strumenti di un altro pacchetto si copiano da Gestisci contenuti › Strumenti (capitolo 9).
 
+## Passo 6 ter: formulari (facoltativi)
+
+Con il prompt 8.10, dai capitoli di un'unità: un file `content/formulari/<id unità>.md` con le formule e i termini da avere sott'occhio, un titolo `##` per argomento (capitolo 5.3). L'app lo apre durante i quiz sull'unità e lo mette in evidenza sugli argomenti sotto il 30%.
+
 ## Passo 7: verifica
 
 Dai i file di quiz a **un'altra AI** (o a una chat nuova) con il prompt 8.3: risolve ogni domanda da zero, controlla chiavi, unità, italiano e formato, ed elenca le chiavi cambiate. Ricontrolla tu quelle segnate «CHIAVE».
 
 ## Passo 8: importa e prova
 
-Gestisci contenuti › «+»: prima `syllabus.json`, poi quiz, flashcard, capitoli e strumenti. L'app segnala argomenti inesistenti, id ripetuti e file malformati: correggi e riaggiungi. Poi fai un quiz di prova.
+Gestisci contenuti › «+»: prima `syllabus.json`, poi quiz, flashcard, capitoli, strumenti e formulari (`formulario-<id unità>.md`). L'app segnala argomenti inesistenti, id ripetuti e file malformati: correggi e riaggiungi. Poi fai un quiz di prova.
 
 ## Usare la guida intera con un'AI
 

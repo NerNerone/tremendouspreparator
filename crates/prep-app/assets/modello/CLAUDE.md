@@ -83,7 +83,7 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
      capitolo (`NN-titolo.md`); registra il libro in `content/books.json` con gli argomenti del
      syllabus di ogni capitolo.
    - Formule a blocco (`$$…$$`) come SVG: `npm --prefix tools install && node tools/mathsvg.mjs`
-     dalla radice del ramo (scrive `books/_math/`).
+     dalla radice del ramo (scrive `books/_math/`, anche per i formulari).
 3. **Quiz** — `content/questions/<materia>-<fonte>.json`, un capitolo alla volta. Proporzione
    come all'esame (da `exam.mcq` e `exam.fill`, di solito ~2 risposte multiple ogni
    completamento). Risposta multipla: il numero di opzioni di `exam.options`, tutte plausibili,
@@ -96,6 +96,13 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
 4. **Flashcard** — `content/flashcards/<materia>-<fonte>.json`: una carta per definizione,
    formula, legge o eccezione da ricordare; retro breve. Figure facoltative: `figure` sul
    fronte, `back_figure` sul retro.
+   **Formulari** (facoltativi) — `content/formulari/<id unità>.md`, uno per unità: formule,
+   costanti e termini da tenere sott'occhio durante i quiz, non un riassunto. Prima riga
+   `# Formulario · <unità>`, poi un titolo `## ` per argomento uguale al nome dell'argomento
+   nel syllabus (o che comincia con il suo id), formule `$$…$$` su righe proprie (guida 5.3,
+   prompt 8.10). L'app lo apre sull'argomento dal foglio dell'argomento, dalla pagina
+   dell'unità e nei quiz (non nelle simulazioni), in evidenza sotto il 30%; senza file usa le
+   flashcard dell'argomento.
 5. **Priorità** — prima le unità con più CFU e gli argomenti senza domande.
 6. **Verifica** — con lo strumento `prep` del repository dell'app:
 

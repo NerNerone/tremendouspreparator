@@ -44,10 +44,10 @@ impl SyncReport {
     }
 }
 
-/// File del mirror che la sincronizzazione tiene allineati con il repository.
+/// File del mirror che la sincronizzazione tiene allineati con il repository: i file dei contenuti
+/// che possono stare in un pacchetto (JSON, figure, libri, formulari) e i progressi.
 pub fn tracked(path: &str) -> bool {
-    (path.ends_with(".json") && (path.starts_with("content/") || path.starts_with("progress/")))
-        || ((path.ends_with(".md") || path.ends_with(".svg")) && path.starts_with("books/"))
+    crate::pack::in_pack(path) || (path.ends_with(".json") && path.starts_with("progress/"))
 }
 
 pub fn sync(store: &Store) -> SyncReport {
@@ -251,4 +251,25 @@ pub fn status_line(store: &Store) -> String {
         s.push_str(&format!(" · errore: {}", st.last_error));
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn tracks_pack_files_and_progress() {
+        for p in [
+            "content/syllabus.json",
+            "content/questions/a.json",
+            "content/figure/g.svg",
+            "content/formulari/fis-u2.md",
+            "books/fisica/01.md",
+            "books/_math/abc.svg",
+            "progress/sessions/2026-12/x.json",
+        ] {
+            assert!(super::tracked(p), "{p}");
+        }
+        for p in ["README.md", "content/figure/g.png", "content/formulari/a/b.md", "docs/FORMATI.md", "progress/x.md"] {
+            assert!(!super::tracked(p), "{p}");
+        }
+    }
 }

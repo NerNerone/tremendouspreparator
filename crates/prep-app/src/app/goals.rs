@@ -474,6 +474,7 @@ impl Ctrl {
             _ => 0,
         };
         let tools = self.subject_tools(self.content.subject_of_topic(&topic)).len();
+        let form = self.formulario_kind(&topic);
         let ui = self.ui();
         let st = ui.global::<AppState>();
         st.set_gp_topic(ss(&topic));
@@ -484,6 +485,8 @@ impl Ctrl {
         st.set_gp_quiz_sub(ss(quiz_sub));
         st.set_gp_cards(cards as i32);
         st.set_gp_tools(tools as i32);
+        st.set_gp_form(form);
+        st.set_gp_form_weak(form > 0 && mastery < prep_core::select::FIRST_PASS_BELOW);
         st.set_gp_first(first);
         let mut books = books;
         if first == 1 {
@@ -1307,6 +1310,10 @@ impl Ctrl {
                 String::new()
             }),
         });
+        // formulario dell'unità, in evidenza se un argomento è sotto il 30%
+        let form = up.topics.iter().map(|t| self.formulario_kind(&t.id)).max().unwrap_or(0);
+        st.set_unit_form(form);
+        st.set_unit_form_weak(form > 0 && up.topics.iter().any(|t| t.mastery < prep_core::select::FIRST_PASS_BELOW));
         // fonti delle domande dell'unità (si spengono qui o nel quiz personalizzato)
         let mut per_source: BTreeMap<String, usize> = BTreeMap::new();
         for q in &self.content.questions {

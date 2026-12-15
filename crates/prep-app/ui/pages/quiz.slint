@@ -129,6 +129,15 @@ export component QuizPage inherits Page {
                     }
                 }
             }
+            // formulario della domanda (non nelle simulazioni), in evidenza sotto il 30%
+            if AppState.q-form: IconButton {
+                icon: Icons.functions;
+                tint: AppState.q-form-weak ? M3.primary : M3.on-surface;
+                filled: AppState.q-form-weak;
+                clicked => {
+                    AppState.quiz-formulario();
+                }
+            }
             IconButton {
                 icon: Icons.pause;
                 tint: M3.on-surface;
