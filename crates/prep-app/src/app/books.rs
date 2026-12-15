@@ -53,6 +53,19 @@ pub(super) fn guide_for_llm() -> String {
     out
 }
 
+/// Formula di MathJax: i glifi (Computer Modern) hanno aste sottilissime e, senza l'hinting che
+/// ha il testo, su uno schermo a scala 1 escono grigi e sfocati. Un filo di contorno dello stesso
+/// colore li rende pieni e netti come il testo intorno (MathJax scrive `stroke-width="0"`). Sugli
+/// schermi densi (telefoni) sono già netti: il contorno cala con la densità.
+fn math_svg(svg: Vec<u8>, scale_factor: f32) -> Vec<u8> {
+    // in millesimi di em, come i tracciati di MathJax
+    let w = 12.0 / scale_factor.max(1.0);
+    match String::from_utf8(svg) {
+        Ok(s) => s.replacen("stroke-width=\"0\"", &format!("stroke-width=\"{w:.1}\""), 1).into_bytes(),
+        Err(e) => e.into_bytes(),
+    }
+}
+
 impl Ctrl {
     // ---------- libri ----------
 
@@ -414,7 +427,9 @@ impl Ctrl {
                 let img = self
                     .read_book_bytes(&latex::math_path(tex))
                     .filter(|svg| prep_core::contents::safe_svg(svg))
-                    .and_then(|svg| slint::Image::load_from_svg_data(&svg).ok());
+                    .and_then(|svg| {
+                        slint::Image::load_from_svg_data(&math_svg(svg, self.ui().window().scale_factor())).ok()
+                    });
                 blocks.push(BlockVM {
                     kind: if img.is_some() { 10 } else { 11 },
                     text: ss(latex::convert(tex)),

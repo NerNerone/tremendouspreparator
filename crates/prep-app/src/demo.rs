@@ -213,6 +213,16 @@ pub fn maybe_run(ui: &AppWindow) {
                 "podium" => crate::app::demo_podium(arg),
                 // Gran Premio fermo a un istante della scena: gpat:5.2 (gpat:fz = foto finish)
                 "gpat" => crate::app::demo_gp_at(arg),
+                // formulario dell'unità aperta (unit:<id> prima)
+                "unitform" => st.invoke_unit_formulario(),
+                // finestra a un'altra misura durante lo script: resize:1400x800
+                "resize" => {
+                    if let Some((w, h)) =
+                        arg.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+                    {
+                        ui.window().set_size(slint::LogicalSize::new(w, h));
+                    }
+                }
                 "pdftools" => st.invoke_open_pdf_tools(),
                 "creator" => st.invoke_open_creator(arg == "new"),
                 // registro delle simulazioni: simlog (apre), simopen:N (riapre la N-esima)

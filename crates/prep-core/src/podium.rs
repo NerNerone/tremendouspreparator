@@ -104,9 +104,9 @@ fn key(k: Kind, today: NaiveDate) -> String {
     range(k, today).0.format("%Y-%m-%d").to_string()
 }
 
-/// Cosa mostrare all'apertura del giorno `today`, nell'ordine: il Gran Premio dal primo del
-/// mese, il podio dal lunedì (uno dopo l'altro se cadono insieme); gli altri giorni il piccolo
-/// di ieri. Ogni cosa una volta sola.
+/// Cosa mostrare all'apertura del giorno `today`, uno dopo l'altro e sempre in quest'ordine: il
+/// Gran Premio dal primo del mese, il podio dal lunedì, il piccolo di ieri. Ogni cosa una volta
+/// sola.
 pub fn due(seen: &Seen, today: NaiveDate) -> Vec<Kind> {
     let mut out = Vec::new();
     if seen.month != key(Kind::Month, today) {
@@ -115,7 +115,7 @@ pub fn due(seen: &Seen, today: NaiveDate) -> Vec<Kind> {
     if seen.week != key(Kind::Week, today) {
         out.push(Kind::Week);
     }
-    if out.is_empty() && seen.day != key(Kind::Day, today) {
+    if seen.day != key(Kind::Day, today) {
         out.push(Kind::Day);
     }
     out
@@ -129,14 +129,12 @@ pub fn mark(seen: &mut Seen, today: NaiveDate) {
     seen.month = key(Kind::Month, today);
 }
 
-/// Segna visto solo `k`, quando lo si chiude (e il piccolo di ieri, che nei giorni di podio
-/// non si mostra).
+/// Segna visto solo `k`, quando lo si chiude: quello che viene dopo resta da vedere.
 pub fn mark_one(seen: &mut Seen, k: Kind, today: NaiveDate) {
-    seen.day = key(Kind::Day, today);
     match k {
+        Kind::Day => seen.day = key(Kind::Day, today),
         Kind::Week => seen.week = key(Kind::Week, today),
         Kind::Month => seen.month = key(Kind::Month, today),
-        Kind::Day => {}
     }
 }
 
@@ -247,49 +245,53 @@ mod tests {
 
     #[test]
     fn due_shows_each_period_once() {
+        use Kind::*;
         let mut seen = Seen::default();
-        // la prima volta: mese e settimana (uno dopo l'altro), niente piccolo
+        // la prima volta: mese, settimana e ieri, in quest'ordine
         let tue = d(2026, 12, 15);
-        assert_eq!(due(&seen, tue), [Kind::Month, Kind::Week]);
+        assert_eq!(due(&seen, tue), [Month, Week, Day]);
         mark(&mut seen, tue);
         assert!(due(&seen, tue).is_empty());
         // il giorno dopo: il piccolo di ieri
         let wed = d(2026, 12, 16);
-        assert_eq!(due(&seen, wed), [Kind::Day]);
+        assert_eq!(due(&seen, wed), [Day]);
         mark(&mut seen, wed);
-        // lunedì: il podio della settimana, non il piccolo
+        // lunedì: il podio della settimana, poi il piccolo di domenica
         let mon = d(2026, 12, 21);
-        assert_eq!(due(&seen, mon), [Kind::Week]);
+        assert_eq!(due(&seen, mon), [Week, Day]);
         mark(&mut seen, mon);
         // aperta la prima volta venerdì: il podio della settimana arriva lo stesso
-        assert_eq!(due(&seen, d(2027, 1, 1)), [Kind::Month, Kind::Week]);
+        assert_eq!(due(&seen, d(2027, 1, 1)), [Month, Week, Day]);
         mark(&mut seen, d(2026, 12, 28));
-        // venerdì 1 gennaio: il Gran Premio di dicembre
+        // venerdì 1 gennaio: il Gran Premio di dicembre, poi ieri
         let jan1 = d(2027, 1, 1);
-        assert_eq!(due(&seen, jan1), [Kind::Month]);
+        assert_eq!(due(&seen, jan1), [Month, Day]);
         mark(&mut seen, jan1);
         // lunedì 4: la settimana a cavallo del mese
-        assert_eq!(due(&seen, d(2027, 1, 4)), [Kind::Week]);
-        // il 1° che cade di lunedì: tutti e due, prima il mese
+        assert_eq!(due(&seen, d(2027, 1, 4)), [Week, Day]);
+        // il 1° che cade di lunedì: tutti e tre, prima il mese
         let mut s2 = Seen::default();
         mark(&mut s2, d(2027, 2, 28));
-        assert_eq!(due(&s2, d(2027, 3, 1)), [Kind::Month, Kind::Week]);
-        assert_eq!(month_name(range(Kind::Month, d(2027, 3, 1)).0), "febbraio");
+        assert_eq!(due(&s2, d(2027, 3, 1)), [Month, Week, Day]);
+        assert_eq!(month_name(range(Month, d(2027, 3, 1)).0), "febbraio");
     }
 
     #[test]
     fn mark_one_marks_only_what_was_closed() {
+        use Kind::*;
         let jan4 = d(2027, 1, 4);
         let mut seen = Seen::default();
-        mark_one(&mut seen, Kind::Month, jan4);
-        // chiuso il mese, la settimana resta da vedere; il piccolo no
-        assert_eq!(due(&seen, jan4), [Kind::Week]);
-        mark_one(&mut seen, Kind::Week, jan4);
+        mark_one(&mut seen, Month, jan4);
+        // chiuso il mese restano la settimana e ieri
+        assert_eq!(due(&seen, jan4), [Week, Day]);
+        mark_one(&mut seen, Week, jan4);
+        assert_eq!(due(&seen, jan4), [Day]);
+        mark_one(&mut seen, Day, jan4);
         assert!(due(&seen, jan4).is_empty());
         let mut s2 = Seen::default();
         mark(&mut s2, d(2027, 1, 4));
-        assert_eq!(due(&s2, d(2027, 1, 5)), [Kind::Day]);
-        mark_one(&mut s2, Kind::Day, d(2027, 1, 5));
+        assert_eq!(due(&s2, d(2027, 1, 5)), [Day]);
+        mark_one(&mut s2, Day, d(2027, 1, 5));
         assert!(due(&s2, d(2027, 1, 5)).is_empty());
     }
 

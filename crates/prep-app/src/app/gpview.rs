@@ -36,6 +36,9 @@ pub(super) struct GpRun {
     pending: Option<std::sync::mpsc::Receiver<Stands>>,
     /// animazioni ridotte: un solo fotogramma, l'arrivo
     still: bool,
+    /// gara ferma (arrivo, animazioni ridotte, modalità dimostrativa) disegnata a questa misura:
+    /// se la finestra cambia misura si ridisegna
+    drawn: Option<(f32, f32)>,
 }
 
 /// Spalti sopra e sotto: tranquilli, in piedi, in bianco e nero.
@@ -123,6 +126,7 @@ impl Ctrl {
             labels: Rc::new(VecModel::default()),
             pending,
             still,
+            drawn: None,
         };
         g.set_cars(run.cars.clone().into());
         g.set_under(run.under.clone().into());
@@ -154,6 +158,7 @@ impl Ctrl {
     #[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
     pub(super) fn gp_hold(&mut self, t: Option<f32>) {
         if let Some(r) = self.gp_run.as_mut() {
+            r.drawn = None;
             r.at = Some(match t {
                 Some(t) => r.race.real_of(t),
                 None => r.race.real_of(gp::FIN) + 0.45,
@@ -190,6 +195,10 @@ impl Ctrl {
         };
         let size = ui.window().size().to_logical(ui.window().scale_factor());
         let (w, h) = (size.width.max(1.0), size.height.max(1.0));
+        // ferma e già disegnata a questa misura: niente da rifare
+        if run.drawn == Some((w, h)) {
+            return;
+        }
         let r = run.at.unwrap_or_else(|| run.start.elapsed().as_secs_f32());
         let (t, fz) = run.race.warp(r);
         let t = t.min(END);
@@ -265,7 +274,15 @@ impl Ctrl {
         g.set_wait(1.0 - (r / run.race.r_go).clamp(0.0, 1.0));
         let ready = run.pending.is_none();
         if ready && ((t >= END && r >= run.race.r_go) || run.still || run.at.is_some()) {
-            self.gp_timer.stop();
+            // ferma: si guarda solo se la finestra cambia misura (computer, tablet, telefono girato)
+            if let Some(run) = self.gp_run.as_mut() {
+                if run.drawn.is_none() {
+                    self.gp_timer.start(TimerMode::Repeated, std::time::Duration::from_millis(150), || {
+                        with_ctrl(|c| c.gp_tick())
+                    });
+                }
+                run.drawn = Some((w, h));
+            }
         }
     }
 
