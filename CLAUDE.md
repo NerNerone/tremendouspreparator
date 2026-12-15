@@ -57,9 +57,18 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
 
 1. **Struttura** — `content/syllabus.json` dal programma ufficiale: materie (con `icon` o
    `icon_svg` e `color`; strumenti della materia in `tools` e testi da aprire al volo in `links`,
-   che l'app mostra nel foglio «Strumenti» di Studia, mai mescolati a quiz e simulazioni), unità (con i CFU, che pesano la preparazione), argomenti con id `mat-u1-t1`,
-   regole della prova (`exam`: quesiti, risposta multipla e completamento, opzioni, minuti,
-   punteggi, soglia) e date degli appelli. È il primo file: gli altri usano i suoi id.
+   che l'app mostra nel foglio «Strumenti» di Studia, mai mescolati a quiz e simulazioni),
+   unità (con i `cfu`, che pesano la preparazione e le simulazioni; `exam_weight` solo se le
+   prove passate mostrano per un'unità molte più crocette o completamenti del suo peso in CFU),
+   argomenti con id `mat-u1-t1`, regole della prova (`exam`: quesiti, risposta multipla e
+   completamento, opzioni, minuti, punteggi, soglia) e date degli appelli. È il primo file: gli
+   altri usano i suoi id.
+   - `exam.source_priority`: se sai quali fonti somigliano di più all'esame (prove ufficiali,
+     eserciziari del docente), dai loro un peso da 0 a 1: sugli argomenti appena iniziati l'app
+     propone prima quelle domande. Il tag è l'inizio della parte dell'id dopo la materia
+     (`bio-ed01-…` → `ed`) o un pezzo del `group`.
+   - `official`: le prove ufficiali degli anni passati, da rifare così com'erano dentro
+     Simulazione; le loro domande hanno id `<materia>-<tag>-…`, nell'ordine della prova.
 2. **Testo dei libri** — prima il testo, poi l'AI:
    - PDF con testo selezionabile o scansioni: `python3 -I tools/pdf2md.py libro.pdf raw.md
      --offset N` (serve `poppler-utils`; per le scansioni passa da solo all'OCR con
@@ -80,7 +89,8 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
    completamento). Risposta multipla: il numero di opzioni di `exam.options`, tutte plausibili,
    una sola corretta. Completamento: risposta breve e non ambigua con le varianti in `answers`,
    oppure `numeric` con tolleranza. **Spiegazione sempre**; `source` (da dove viene) e `ref`
-   (sezione e pagina del libro) per il riquadro «Se vuoi approfondire». Una figura solo se la
+   (sezione e pagina del libro) per il riquadro «Se vuoi approfondire». `group` è il nome breve
+   della fonte (filtro «Fonti»): uguale in tutte le domande dello stesso materiale. Una figura solo se la
    domanda non si capisce senza: `figure` = un SVG in `content/figure/` (o una figura di un
    libro in `books/`), `figure_alt` = didascalia (guida 3.6).
 4. **Flashcard** — `content/flashcards/<materia>-<fonte>.json`: una carta per definizione,
@@ -126,7 +136,7 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
 5. **Piano giorno per giorno** (`progress/plan/`, formato in `docs/FORMATI.md`): se serve
    cambiarlo, parti da `prep -- plan .` (il piano in vigore) o da `prep -- plan . --propose` (la
    proposta dell'app), e scrivi un file **nuovo** `progress/plan/<AAAAMMGGThhmmssZ>-ai.json` con
-   `updated_at` adesso e `by` = "Claude (chat)". Rispetta le modifiche fatte a mano dall'utente
+   `updated_at` adesso e `by` = il nome dell'AI (es. "Claude (chat)"). Rispetta le modifiche fatte a mano dall'utente
    (argomenti spostati o aggiunti nei giorni futuri, `week_minutes`), lascia gli ultimi giorni
    prima dell'appello alle simulazioni, metti in `why` di ogni argomento il motivo breve
    («padronanza 22%», «mai affrontato», «lento: 2′10″») e in `title`/`why` del piano il perché
