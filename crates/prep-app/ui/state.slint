@@ -589,6 +589,8 @@ export struct GoalVM {
     sn: int,
     // oggi letto nel libro per almeno 2 minuti
     theory: bool,
+    // padronanza in percentuale (ripasso), -1 se non si mostra
+    mastery: int,
 }
 
 // una riga del foglio «Peso delle unità»
@@ -678,6 +680,13 @@ export global AppState {
     in property <int> goals-left;
     // ripasso distanziato: argomenti non toccati da qualche giorno
     in property <[GoalVM]> review-goals;
+    // ripasso in Home: insicure e sbagliate rifatte oggi fino a zero, flashcard di oggi finite
+    in property <bool> review-flag-done;
+    // argomenti del ripasso di oggi già fatti
+    in property <int> review-topics-done;
+    in property <bool> cards-done;
+    // flashcard ripassate oggi
+    in property <int> cards-today;
     // pagina Obiettivi (Traguardo): riepilogo in alto, barra fissa in basso
     // ore di oggi: «Oggi 1 h 10′ su 4 h», barra piena a obiettivo raggiunto
     in property <string> today-time;

@@ -56,6 +56,94 @@ component NextRow inherits Rectangle {
     }
 }
 
+// riga del ripasso dentro il piano di oggi: simbolo (o spunta se fatta), testo, ▶
+component ReviewRow inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> sub;
+    in property <string> chip;
+    in property <bool> done;
+    callback clicked;
+    height: rrl.preferred-height;
+    rrl := HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 26px;
+                height: 26px;
+                border-radius: root.done ? 13px : 8px;
+                background: root.done ? M3.success-container : M3.secondary-container;
+                Icon {
+                    x: (parent.width - 18px) / 2;
+                    y: (parent.height - 18px) / 2;
+                    width: 18px;
+                    height: 18px;
+                    source: root.done ? Icons.check : root.icon;
+                    tint: root.done ? M3.success : M3.on-secondary-container;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.title;
+                    font-size: 15px;
+                    color: root.done ? M3.on-surface-variant : M3.on-surface;
+                    overflow: elide;
+                    horizontal-stretch: 0;
+                }
+                if root.chip != "": VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 20px;
+                        width: chipt.preferred-width + 14px;
+                        border-radius: 10px;
+                        background: M3.tertiary-container;
+                        chipt := Text {
+                            text: root.chip;
+                            font-size: 12px;
+                            font-weight: 700;
+                            color: M3.on-tertiary-container;
+                        }
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+            }
+            Text {
+                text: root.sub;
+                font-size: Type.label;
+                color: M3.on-surface-variant;
+                wrap: word-wrap;
+            }
+        }
+        if !root.done: Rectangle {
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
+            background: rta.pressed ? M3.primary.darker(0.15) : M3.primary;
+            Icon {
+                x: 10px;
+                y: 10px;
+                width: 20px;
+                height: 20px;
+                source: Icons.play;
+                tint: M3.on-primary;
+            }
+            rta := TouchArea {
+                clicked => {
+                    root.clicked();
+                }
+            }
+        }
+    }
+}
+
 // riquadro piccolo con un numero (Oggi: gara, simulazioni)
 component MiniStat inherits Rectangle {
     in property <image> icon;
@@ -204,6 +292,10 @@ export component HomePage inherits Page {
     // 0 niente, 1 nuovo ramo dal modello, 2 salva l'esame in uso in un ramo nuovo
     property <int> branch-mode: 0;
     property <string> branch-name;
+    // ripasso di oggi: righe e righe fatte (le insicure solo se ce ne sono o sono finite oggi)
+    property <bool> flag-row: AppState.flagged-count + AppState.wrong-count > 0 || AppState.review-flag-done;
+    property <int> review-n: AppState.review-goals.length + (flag-row ? 1 : 0) + 1;
+    property <int> review-done: AppState.review-topics-done + (AppState.review-flag-done ? 1 : 0) + (AppState.cards-done ? 1 : 0);
     // l'ingresso animato delle barre si vede solo la prima volta: tornando alla Home
     // (la pagina viene ricreata) le barre compaiono già piene, senza svuotarsi e ripartire
     Timer {
@@ -458,6 +550,14 @@ export component HomePage inherits Page {
                             }
                         }
                     }
+                    // due gruppi come nella pagina Obiettivi: «Da studiare» conta nel piano, il
+                    // ripasso ha un suo contatore e non cambia l'anello
+                    if AppState.goals-confirmed && AppState.goals.length > 0: Text {
+                        text: "Da studiare";
+                        font-size: Type.label;
+                        font-weight: 700;
+                        color: M3.primary;
+                    }
                     for g[i] in AppState.goals-confirmed ? AppState.goals : []: Rectangle {
                         height: grow.preferred-height;
                         grow := HorizontalLayout {
@@ -524,6 +624,56 @@ export component HomePage inherits Page {
                             }
                         }
                     }
+                    // ripasso: argomenti fermi da giorni, insicure e sbagliate, flashcard di oggi
+                    HorizontalLayout {
+                        padding-top: 4px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Ripasso";
+                            font-size: Type.label;
+                            font-weight: 700;
+                            color: M3.primary;
+                        }
+                        Text {
+                            text: root.review-done + " di " + root.review-n + " · non conta nel piano";
+                            font-size: Type.label;
+                            color: M3.on-surface-variant;
+                        }
+                    }
+                    for r[i] in AppState.review-goals: ReviewRow {
+                        icon: Icons.sync;
+                        title: r.name;
+                        sub: r.info;
+                        chip: r.done < r.target && r.mastery >= 0 ? r.mastery + "%" : "";
+                        done: r.done >= r.target;
+                        clicked => {
+                            AppState.goals-play(r.topic, true);
+                            if (AppState.gp-books.length == 0 && AppState.gp-first == 0) {
+                                AppState.goals-review(r.topic);
+                            } else {
+                                AppState.gp-open = true;
+                                AppState.sheet-open = true;
+                            }
+                        }
+                    }
+                    if root.flag-row: ReviewRow {
+                        icon: Icons.flag;
+                        title: "Insicure e sbagliate";
+                        sub: AppState.review-flag-done ? "tutte riviste oggi" : (AppState.flagged-count + AppState.wrong-count) + " da rivedere";
+                        done: AppState.review-flag-done;
+                        clicked => {
+                            AppState.start-review("");
+                        }
+                    }
+                    ReviewRow {
+                        icon: Icons.cards;
+                        title: "Flashcard di oggi";
+                        sub: AppState.cards-done ? AppState.cards-today + " carte · fatte" : AppState.due-count > 0 ? AppState.due-count + " carte da ripassare" : "nessuna in scadenza: allenati sulle nuove";
+                        done: AppState.cards-done;
+                        clicked => {
+                            AppState.start-cards("all", "");
+                        }
+                    }
                     if !AppState.goals-confirmed: M3Button {
                         text: AppState.goals.length > 0 ? "Vedi la proposta" : "Scegli gli obiettivi";
                         kind: 1;
@@ -542,34 +692,6 @@ export component HomePage inherits Page {
                             font-size: Type.label;
                             font-weight: 700;
                             color: M3.primary;
-                        }
-                    }
-                }
-            }
-
-            // prossime cose da fare (righe con il simbolo in un riquadro, come nel mockup)
-            if !AppState.no-exam: Rectangle {
-                border-radius: 28px;
-                background: M3.surface-container;
-                height: nextl.preferred-height;
-                clip: true;
-                nextl := VerticalLayout {
-                    padding-top: 6px;
-                    padding-bottom: 6px;
-                    if AppState.flagged-count + AppState.wrong-count > 0: NextRow {
-                        icon: Icons.flag;
-                        title: "Ripassa le insicure e le sbagliate";
-                        sub: (AppState.flagged-count + AppState.wrong-count) + " domande da rivedere";
-                        clicked => {
-                            AppState.start-review("");
-                        }
-                    }
-                    NextRow {
-                        icon: Icons.cards;
-                        title: "Flashcard di oggi";
-                        sub: AppState.due-count > 0 ? AppState.due-count + " carte da ripassare" : "nessuna in scadenza: allenati sulle nuove";
-                        clicked => {
-                            AppState.start-cards("all", "");
                         }
                     }
                 }

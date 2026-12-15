@@ -210,12 +210,18 @@ pub fn minutes_on(h: &History, reading_secs: u32, day: NaiveDate) -> u32 {
 }
 
 fn last_seen(content: &Content, h: &History) -> HashMap<String, NaiveDate> {
+    last_seen_before(content, h, NaiveDate::MAX)
+}
+
+/// Ultimo giorno (ora locale) con una domanda sull'argomento, contando solo i giorni prima di
+/// `before`.
+fn last_seen_before(content: &Content, h: &History, before: NaiveDate) -> HashMap<String, NaiveDate> {
     let mut out: HashMap<String, NaiveDate> = HashMap::new();
     for (qid, atts) in &h.questions {
         let Some(q) = content.question(qid) else {
             continue;
         };
-        if let Some(d) = atts.iter().map(|a| a.at.with_timezone(&Local).date_naive()).max() {
+        if let Some(d) = atts.iter().map(|a| a.at.with_timezone(&Local).date_naive()).filter(|d| *d < before).max() {
             let e = out.entry(q.topic.clone()).or_insert(d);
             if d > *e {
                 *e = d;
@@ -248,7 +254,29 @@ pub fn review_due(
     min_days: i64,
     max: usize,
 ) -> Vec<ReviewDue> {
-    let seen = last_seen(content, h);
+    review_from(progress, &last_seen(content, h), today, min_days, max)
+}
+
+/// Il ripasso di oggi come era all'inizio della giornata: le domande di oggi non tolgono un
+/// argomento dalla lista (così in Home resta, segnato fatto, e il contatore non torna indietro).
+pub fn review_of_day(
+    content: &Content,
+    progress: &Progress,
+    h: &History,
+    today: NaiveDate,
+    min_days: i64,
+    max: usize,
+) -> Vec<ReviewDue> {
+    review_from(progress, &last_seen_before(content, h, today), today, min_days, max)
+}
+
+fn review_from(
+    progress: &Progress,
+    seen: &HashMap<String, NaiveDate>,
+    today: NaiveDate,
+    min_days: i64,
+    max: usize,
+) -> Vec<ReviewDue> {
     let mut out: Vec<(f64, ReviewDue)> = Vec::new();
     for s in &progress.subjects {
         for u in &s.units {
@@ -499,6 +527,44 @@ mod sync_tests {
         let empty = plan("2026-11-11T13:00:00Z", &[]);
         assert_eq!(plan_sync(None, &empty, &content, day), PlanSync::Keep);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn review_of_day_keeps_topics_trained_today() {
+        use crate::progress::Attempt;
+        use chrono::TimeZone;
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/esempio/content/");
+        let syl = std::fs::read_to_string(format!("{root}syllabus.json")).unwrap();
+        let qs = std::fs::read_to_string(format!("{root}questions/esempio.json")).unwrap();
+        let content = Content::from_files([
+            ("content/syllabus.json", syl.as_str()),
+            ("content/questions/esempio.json", qs.as_str()),
+        ]);
+        let today = NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
+        let at = |d: NaiveDate| {
+            Local.from_local_datetime(&d.and_hms_opt(10, 0, 0).unwrap()).unwrap().with_timezone(&chrono::Utc)
+        };
+        let a = |d| Attempt { at: at(d), score: 1.0, ..Default::default() };
+        let mut h = History::default();
+        // mat-u1-t1: fermo da 4 giorni, poi ripassato oggi; mat-u1-t2: fermo da 3 giorni;
+        // sci-u1-t1: visto ieri (non ancora da ripassare)
+        h.questions.insert("es-mat-q001".into(), vec![a(today - chrono::Days::new(4)), a(today)]);
+        h.questions.insert("es-mat-q003".into(), vec![a(today - chrono::Days::new(3))]);
+        h.questions.insert("es-sci-q001".into(), vec![a(today - chrono::Days::new(1))]);
+        let progress = crate::progress::compute(&content, &h, None);
+        let ids = |v: Vec<ReviewDue>| {
+            let mut v: Vec<String> = v.into_iter().map(|r| r.topic).collect();
+            v.sort();
+            v
+        };
+        // il ripasso distanziato di adesso lo toglie, quello del giorno no (con i giorni di prima)
+        assert_eq!(ids(review_due(&content, &progress, &h, today, 2, 4)), ["mat-u1-t2"]);
+        let day = review_of_day(&content, &progress, &h, today, 2, 4);
+        assert_eq!(day.iter().find(|r| r.topic == "mat-u1-t1").map(|r| r.days), Some(4));
+        assert_eq!(ids(day), ["mat-u1-t1", "mat-u1-t2"]);
+        // domani è di nuovo fermo da un giorno solo
+        let tomorrow = today + chrono::Days::new(1);
+        assert_eq!(ids(review_of_day(&content, &progress, &h, tomorrow, 2, 4)), ["mat-u1-t2", "sci-u1-t1"]);
     }
 
     #[test]

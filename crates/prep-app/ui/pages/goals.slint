@@ -532,6 +532,7 @@ export component GoalsPage inherits Page {
                     last: i == AppState.review-goals.length - 1;
                     mode: 1;
                     review: true;
+                    progress: r.done > 0;
                     act => {
                         AppState.goals-play(r.topic, true);
                         if (AppState.gp-books.length == 0 && AppState.gp-first == 0) {

@@ -72,28 +72,35 @@ impl Ctrl {
     pub(super) fn refresh_review_goals(&self) {
         use prep_core::plan;
         let today = Local::now().date_naive();
+        // la lista di inizio giornata: quello che ripassi oggi resta, segnato fatto
+        let done = plan::done_on(&self.content, &self.history, today);
         let items: Vec<GoalVM> =
-            plan::review_due(&self.content, &self.progress, &self.history, today, REVIEW_AFTER_DAYS, 4)
+            plan::review_of_day(&self.content, &self.progress, &self.history, today, REVIEW_AFTER_DAYS, 4)
                 .into_iter()
-                .map(|r| GoalVM {
-                    topic: ss(&r.topic),
-                    name: ss(&r.name),
-                    info: ss(format!(
-                        "{} · ultimo allenamento {} giorni fa · padronanza {}% · {} domande",
-                        r.subject,
-                        r.days,
-                        (r.mastery * 100.0).round() as i32,
-                        r.target
-                    )),
-                    done: 0,
-                    target: r.target as i32,
-                    selected: false,
-                    sn: self.subject_n(&r.topic),
-                    theory: false,
+                .map(|r| {
+                    let d = done.get(&r.topic).copied().unwrap_or(0);
+                    GoalVM {
+                        info: ss(if d >= r.target {
+                            format!("{d}/{} domande · fatto", r.target)
+                        } else if d > 0 {
+                            format!("{d}/{} domande oggi", r.target)
+                        } else {
+                            format!("{} domande · ultimo allenamento {} giorni fa", r.target, r.days)
+                        }),
+                        topic: ss(&r.topic),
+                        name: ss(&r.name),
+                        done: d as i32,
+                        target: r.target as i32,
+                        selected: false,
+                        sn: self.subject_n(&r.topic),
+                        theory: false,
+                        mastery: (r.mastery * 100.0).round() as i32,
+                    }
                 })
                 .collect();
         let ui = self.ui();
         let st = ui.global::<AppState>();
+        st.set_review_topics_done(items.iter().filter(|g| g.done >= g.target).count() as i32);
         if let Some(m) = sync_model(st.get_review_goals(), items) {
             st.set_review_goals(m);
         }
@@ -170,6 +177,7 @@ impl Ctrl {
                         selected: true,
                         sn: self.subject_n(t),
                         theory: read.topic_secs(today, t) >= THEORY_SECS,
+                        mastery: -1,
                     }
                 })
                 .collect();
@@ -275,6 +283,7 @@ impl Ctrl {
                 selected: sel,
                 sn: self.subject_n(&x.topic),
                 theory: false,
+                mastery: -1,
             })
             .collect();
         st.set_goals_note(ss(format!(
@@ -350,6 +359,7 @@ impl Ctrl {
                 selected: chosen.contains(&t.id),
                 sn: self.subject_n(&t.id),
                 theory: false,
+                mastery: -1,
             })
             .collect();
         if let Some(m) = sync_model(st.get_goal_topics(), items) {
@@ -1014,6 +1024,16 @@ impl Ctrl {
         st.set_wrong_count(wrong_only as i32);
         let (due, new) = select::count_due(&self.content, &self.history, &Scope::All, Utc::now());
         st.set_due_count((due + new.min(CARDS_NEW)) as i32);
+        // ripasso in Home: fatto quando oggi c'è stato e non resta niente
+        let today = Local::now().date_naive();
+        let on_today = |k: SessionKind| {
+            self.sessions.iter().any(|x| x.kind == k && x.started_at.with_timezone(&Local).date_naive() == today)
+        };
+        let cards_today =
+            self.history.cards.values().flatten().filter(|a| a.at.with_timezone(&Local).date_naive() == today).count();
+        st.set_review_flag_done(qflag + wrong_only == 0 && on_today(SessionKind::Review));
+        st.set_cards_today(cards_today as i32);
+        st.set_cards_done(due == 0 && cards_today > 0);
         match &self.assessment {
             Some(a) => {
                 st.set_ai_summary(ss(&a.summary));
