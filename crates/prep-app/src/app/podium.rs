@@ -12,6 +12,8 @@ pub(super) enum PodShow {
     Full { title: String, head: String, sub: String, top: Vec<PodVM>, me_rank: String, me_line: String, me_sub: String },
     /// avviso che scende sopra la Home; `open` = un tocco apre la classifica di ieri
     Toast { kicker: String, title: String, sub: String, color: slint::Color, open: bool },
+    /// il Gran Premio del mese
+    Gp(super::gpview::GpShow),
 }
 
 /// Il gruppo attivo per le classifiche.
@@ -68,13 +70,7 @@ impl Ctrl {
         }
         let today = Local::now().date_naive();
         let mut s = self.store.settings();
-        // il Gran Premio del mese arriva con la sua animazione: fino ad allora il mese resta da
-        // vedere e non toglie il posto al piccolo di ieri
-        let mut probe = s.podium_seen.clone();
-        let mut cur = probe.clone();
-        podium::mark(&mut cur, today);
-        probe.month = cur.month;
-        let due = podium::due(&probe, today);
+        let due = podium::due(&s.podium_seen, today);
         let now = Utc::now().timestamp();
         let people = if due.is_empty() { None } else { self.podium_people() };
         let Some(people) = people else {
@@ -161,6 +157,12 @@ impl Ctrl {
                 st.set_day_open(open);
                 st.set_day_run(st.get_day_run() + 1);
                 st.set_day_visible(true);
+            }
+            Some((k, PodShow::Gp(show))) => {
+                self.podium_cur = Some(k);
+                st.set_pod_visible(false);
+                st.set_day_visible(false);
+                self.gp_start(show);
             }
             None => {
                 st.set_pod_visible(false);
@@ -271,6 +273,48 @@ impl Ctrl {
                     color: color_of(w.status.color),
                     open: true,
                 })
+            }
+            Kind::Month if v.len() >= 2 => {
+                let month = podium::month_name(from);
+                let racers = v.iter().map(|p| (name(p), p.status.color, p.id == me_id)).collect();
+                let hours = |secs: u64| {
+                    if secs >= 3600 {
+                        format!("{} h", (secs as f64 / 3600.0).round())
+                    } else {
+                        hmin(secs)
+                    }
+                };
+                let mut res: Vec<crate::GpRes> = v
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| crate::GpRes {
+                        rank: ss((i + 1).to_string()),
+                        name: ss(name(p)),
+                        line: ss(if i < 3 {
+                            format!("{} · {}", hours(p.secs), group::fmt_pts(p.pts))
+                        } else {
+                            hours(p.secs)
+                        }),
+                        me: p.id == me_id,
+                    })
+                    .collect();
+                if me_pos.is_none() {
+                    res.push(crate::GpRes { rank: ss("–"), name: ss("Tu"), line: ss("nessuno studio"), me: true });
+                }
+                let w = &v[0];
+                Some(PodShow::Gp(super::gpview::GpShow {
+                    title: format!("GRAN PREMIO DI {}", month.to_uppercase()),
+                    sub: format!("{} · {} in gara", people.group, v.len()),
+                    racers,
+                    res,
+                    win_kicker: if me_pos == Some(0) {
+                        format!("HAI VINTO {}", month.to_uppercase())
+                    } else {
+                        format!("CAMPIONE DI {}", month.to_uppercase())
+                    },
+                    win_name: name(w).to_uppercase(),
+                    win_line: format!("{} di studio · {} punti", hours(w.secs), group::fmt_pts(w.pts)),
+                }))
             }
             Kind::Week | Kind::Month => {
                 let top: Vec<PodVM> = v

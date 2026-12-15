@@ -44,6 +44,8 @@ mod filesheet;
 mod focus;
 mod github;
 mod goals;
+mod gp;
+mod gpview;
 mod group;
 mod modello;
 mod news;
@@ -57,6 +59,7 @@ mod report;
 mod simlog;
 mod simsrc;
 mod simweights;
+mod stands;
 mod tools;
 mod updates;
 
@@ -572,6 +575,9 @@ pub struct Ctrl {
     podium_cur: Option<prep_core::podium::Kind>,
     /// in attesa dei numeri degli altri fino a quest'istante (0 = niente in attesa)
     podium_wait: i64,
+    /// Gran Premio in corso e il suo orologio dei fotogrammi
+    gp_run: Option<gpview::GpRun>,
+    gp_timer: Timer,
     /// modalità dimostrativa: vetrina degli effetti sulle monoposto
     fx_demo: bool,
     /// passo della vetrina degli effetti (il secondo accende record, paracadute e altro)
@@ -962,7 +968,8 @@ pub(crate) fn demo_fx(stage: u8) {
 }
 
 /// Modalità dimostrativa: il podio all'avvio con sei membri finti nel gruppo attivo.
-/// `week`, `day`, `alone` (senza membri finti: il riepilogo personale).
+/// `week`, `month`, `day`, `alone` (senza membri finti: il riepilogo personale); con un numero
+/// dopo (`week2`) solo tanti compagni finti.
 #[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn demo_podium(arg: &str) {
     use prep_core::group::{Hist, Member, Status, HIST_DAYS};
@@ -1009,11 +1016,19 @@ pub(crate) fn demo_podium(arg: &str) {
         prep_core::podium::mark(&mut s.podium_seen, today);
         match kind {
             "day" => s.podium_seen.day.clear(),
+            "month" => s.podium_seen.month.clear(),
             _ => s.podium_seen.week.clear(),
         }
         let _ = c.store.save_settings(&s);
         c.podium_check();
     });
+}
+
+/// Modalità dimostrativa: Gran Premio fermo al tempo della scena (secondi; «fz» = a metà del
+/// fermo immagine del foto finish).
+#[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn demo_gp_at(arg: &str) {
+    with_ctrl(|c| c.gp_hold(if arg == "fz" { None } else { Some(arg.parse().unwrap_or(0.0)) }));
 }
 
 /// Modalità dimostrativa: un'immagine scelta come foto profilo (apre il ritaglio).
@@ -1659,6 +1674,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         podium_queue: Default::default(),
         podium_cur: None,
         podium_wait: 0,
+        gp_run: None,
+        gp_timer: Timer::default(),
         fx_demo: false,
         fx_stage: 0,
         focus_query: String::new(),
@@ -2408,6 +2425,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_discard_paused(|| with_ctrl(|c| c.discard_paused()));
     st.on_dialog_cancel(|| with_ctrl(|c| c.close_dialog()));
     st.on_pod_continue(|| with_ctrl(|c| c.podium_next()));
+    ui.global::<crate::Gp>().on_continue(|| with_ctrl(|c| c.gp_continue()));
     st.on_day_close(|| with_ctrl(|c| c.podium_next()));
     st.on_day_tap(|| with_ctrl(|c| c.podium_open_day()));
 

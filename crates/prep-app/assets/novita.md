@@ -7,6 +7,8 @@ l'aggiornamento che lo porta.
 
 - Home, ripasso dentro il piano di oggi: il piano ha due gruppi, «Da studiare» (conta nell'anello) e «Ripasso», con il suo contatore che non conta nel piano. Nel ripasso ci sono gli argomenti fermi da qualche giorno (quello che ripassi oggi resta, segnato fatto), le insicure e sbagliate e le flashcard di oggi. Le due righe che stavano sotto il piano non ci sono più.
 - Squadra, podio della settimana: alla prima apertura dal lunedì, a tutto schermo, il podio della settimana appena finita del tuo gruppo, con la tua posizione e le posizioni guadagnate. Gli altri giorni scende sopra la Home un piccolo avviso con chi ha vinto ieri: un tocco apre la classifica di quel giorno. Da soli in gara, un riepilogo delle tue ore. Arriva dopo l'aggiornamento obbligatorio e le note legali, prima delle novità; se dei compagni mancano ancora gli ultimi numeri, aspetta qualche secondo che arrivino. Resta da vedere finché non premi «Continua».
+- Squadra, Gran Premio del mese: alla prima apertura del mese, a tutto schermo, la gara del mese appena finito con il tuo gruppo. L'ordine d'arrivo è la classifica del mese: i primi tre si giocano la vittoria fino al foto finish, poi il nome del campione e la classifica completa con le ore e i punti. Con le animazioni ridotte si vede subito l'arrivo. Se il mese e la settimana finiscono insieme, prima la gara e poi il podio.
+- Podio della settimana e avviso di ieri su schermi grandi (computer, tablet): restano in una colonna al centro, senza gradini larghi tutto lo schermo.
 
 ## 14 dicembre 2026
 

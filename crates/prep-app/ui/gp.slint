@@ -1,0 +1,458 @@
+// Gran Premio del mese: la gara cinematografica del primo giorno del mese (dal mockup approvato).
+// La regia è in Rust (src/app/gp.rs): qui si disegna, fotogramma per fotogramma, quello che
+// arriva nel global Gp, già in coordinate dello schermo.
+import { M3 } from "theme.slint";
+import { Car } from "pages/group.slint";
+
+export struct GpDot {
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    r: length,
+    rot: float,
+    color: color,
+}
+
+export struct GpCar {
+    x: length,
+    y: length,
+    rot: float,
+    s: float,
+    a: float,
+    color: color,
+    flame: bool,
+    chute: bool,
+    zap: bool,
+    gold: bool,
+    ghost: bool,
+    name: string,
+    pill: float,
+    pill-bg: color,
+    py: length,
+    big: bool,
+}
+
+export struct GpTile {
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    top: bool,
+}
+
+export struct GpBand {
+    x: length,
+    w: length,
+}
+
+export struct GpLabel {
+    x: length,
+    y: length,
+    text: string,
+    a: float,
+    // 0 = sorpasso (verde, accanto alla macchina), 1 = notizia (in basso)
+    kind: int,
+}
+
+export struct GpRes {
+    rank: string,
+    name: string,
+    line: string,
+    me: bool,
+}
+
+export global Gp {
+    in-out property <bool> visible;
+    in property <string> title;
+    in property <string> sub;
+    // spalti: tranquilli, in piedi, in bianco e nero (sopra e sotto la pista)
+    in property <image> top-calm;
+    in property <image> top-cheer;
+    in property <image> top-mono;
+    in property <image> bot-calm;
+    in property <image> bot-cheer;
+    in property <image> bot-mono;
+    in property <[GpTile]> tiles;
+    in property <[GpBand]> olas;
+    in property <float> hype;
+    in property <length> bounce;
+    in property <bool> mono;
+    in property <length> road-y;
+    in property <length> road-h;
+    in property <[GpDot]> under;
+    in property <[GpDot]> over;
+    in property <[GpCar]> cars;
+    in property <[GpLabel]> labels;
+    in property <string> bolt;
+    in property <color> flash;
+    in property <float> flash-a;
+    in property <int> lights;
+    in property <float> lights-a;
+    in property <float> via-a;
+    in property <float> via-s: 1;
+    in property <length> fin-x;
+    in property <length> fin-y;
+    in property <float> fin-a;
+    in property <float> slam-a;
+    in property <float> slam-s: 1;
+    in property <string> win-kicker;
+    in property <string> win-name;
+    in property <string> win-line;
+    in property <float> bars;
+    in property <float> title-a;
+    in property <float> res-a;
+    in property <[GpRes]> res;
+    // attesa prima di «Continua» (1 = appena iniziato, 0 = si può continuare)
+    in property <float> wait: 1;
+    callback continue();
+}
+
+export component GrandPrix inherits Rectangle {
+    in property <length> top-inset;
+    in property <length> bottom-inset;
+    background: #1f2126;
+    clip: true;
+    // tocchi assorbiti: sotto c'è la Home
+    TouchArea { }
+
+    // spalti
+    for tl in Gp.tiles: Image {
+        x: tl.x;
+        y: tl.y;
+        width: tl.w;
+        height: tl.h;
+        image-fit: fill;
+        source: Gp.mono ? (tl.top ? Gp.top-mono : Gp.bot-mono) : (tl.top ? Gp.top-calm : Gp.bot-calm);
+    }
+    if !Gp.mono && Gp.hype > 0: Rectangle {
+        opacity: Gp.hype;
+        for tl in Gp.tiles: Image {
+            x: tl.x;
+            y: tl.y + (tl.top ? Gp.bounce : -Gp.bounce);
+            width: tl.w;
+            height: tl.h;
+            image-fit: fill;
+            source: tl.top ? Gp.top-cheer : Gp.bot-cheer;
+        }
+    }
+    for o in Gp.olas: Rectangle {
+        x: o.x;
+        width: o.w;
+        y: 0;
+        height: root.height;
+        clip: true;
+        for tl in Gp.tiles: Image {
+            x: tl.x - o.x;
+            y: tl.y;
+            width: tl.w;
+            height: tl.h;
+            image-fit: fill;
+            source: tl.top ? Gp.top-cheer : Gp.bot-cheer;
+        }
+    }
+    // la strada
+    Rectangle {
+        y: Gp.road-y;
+        height: Gp.road-h;
+        background: #2b2e35;
+    }
+    for d in Gp.under: Rectangle {
+        x: d.x;
+        y: d.y;
+        width: d.w;
+        height: d.h;
+        border-radius: d.r;
+        background: d.color;
+        transform-rotation: d.rot * 1deg;
+    }
+    // il fulmine: alone, lampo bianco, filo azzurro
+    if Gp.bolt != "": Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+        commands: Gp.bolt;
+        stroke: #9fe6ff55;
+        stroke-width: 22px;
+    }
+    if Gp.bolt != "": Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+        commands: Gp.bolt;
+        stroke: #ffffff;
+        stroke-width: 7px;
+    }
+    if Gp.bolt != "": Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+        commands: Gp.bolt;
+        stroke: #bdf4ff;
+        stroke-width: 2.5px;
+    }
+    // macchine (e i loro fantasmi nel testa a testa)
+    for c in Gp.cars: Car {
+        x: c.x - 18px;
+        y: c.y - 10px;
+        visible: c.a > 0;
+        opacity: c.a;
+        transform-scale-x: c.s;
+        transform-scale-y: c.s;
+        transform-rotation: c.rot * 1deg;
+        road: #2b2e35;
+        on-road: false;
+        car: { color: c.color, racing: !c.ghost, fx: (c.flame ? 1 : 0) + (c.gold ? 256 : 0), level: 1, chute: c.chute, zap: c.zap };
+    }
+    // nomi sopra le macchine
+    for c in Gp.cars: Rectangle {
+        visible: c.pill > 0;
+        opacity: c.pill;
+        x: c.x - self.width / 2;
+        y: c.py - self.height / 2;
+        width: pname.preferred-width + 12px;
+        height: (c.big ? 13px : 11px) + 8px;
+        border-radius: self.height / 2;
+        background: c.pill-bg;
+        pname := Text {
+            text: c.name;
+            font-size: c.big ? 13px : 11px;
+            font-weight: 700;
+            color: #ffffff;
+        }
+    }
+    // sorpassi e notizie
+    for l in Gp.labels: Rectangle {
+        opacity: l.a;
+        x: l.kind == 0 ? l.x : l.x - self.width / 2;
+        y: l.y - self.height / 2;
+        width: ltext.preferred-width + 14px;
+        height: 22px;
+        border-radius: 11px;
+        background: l.kind == 0 ? #1c7c43 : #0a0e1cd9;
+        ltext := Text {
+            text: l.kind == 0 ? l.text + " ▲" : l.text;
+            font-size: l.kind == 0 ? 13px : 14px;
+            font-weight: 700;
+            color: #ffffff;
+        }
+    }
+    if Gp.fin-a > 0: Text {
+        x: Gp.fin-x - 60px;
+        y: Gp.fin-y - 10px;
+        width: 120px;
+        horizontal-alignment: center;
+        text: "TRAGUARDO";
+        font-size: 13px;
+        font-weight: 900;
+        color: #ffffff;
+    }
+    for d in Gp.over: Rectangle {
+        x: d.x;
+        y: d.y;
+        width: d.w;
+        height: d.h;
+        border-radius: d.r;
+        background: d.color;
+        transform-rotation: d.rot * 1deg;
+    }
+    // lampo a tutto schermo
+    if Gp.flash-a > 0: Rectangle {
+        background: Gp.flash;
+        opacity: Gp.flash-a;
+    }
+    // vignetta
+    Rectangle {
+        background: @radial-gradient(circle, #00000000 45%, #00000080 100%);
+    }
+    // semaforo e «VIA!»
+    if Gp.lights >= 0: Rectangle {
+        x: (root.width - self.width) / 2;
+        y: root.height * 0.13;
+        width: 170px;
+        height: 40px;
+        border-radius: 12px;
+        background: #111111;
+        opacity: Gp.lights-a;
+        for k in 5: Rectangle {
+            x: 15px + k * 30px;
+            y: 10px;
+            width: 20px;
+            height: 20px;
+            border-radius: 10px;
+            background: k < Gp.lights ? #ff2d2d : #3a1010;
+        }
+    }
+    if Gp.via-a > 0: Text {
+        x: 0;
+        width: root.width;
+        y: root.height * 0.27 - 40px;
+        height: 80px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        text: "VIA!";
+        font-size: 52px * Gp.via-s;
+        font-weight: 900;
+        color: #ffffff;
+        opacity: Gp.via-a;
+    }
+    if Gp.mono: Text {
+        x: 0;
+        width: root.width;
+        y: root.height * 0.2 - 10px;
+        horizontal-alignment: center;
+        text: "FOTO FINISH";
+        font-size: 13px;
+        font-weight: 900;
+        color: #ffd84a;
+    }
+    // il vincitore sbatte sullo schermo (su un fondo scuro: sotto ci sono gli spalti)
+    if Gp.slam-a > 0: Rectangle {
+        width: min(root.width - 32px, 420px);
+        x: (root.width - self.width) / 2;
+        y: root.height * 0.24 - 66px;
+        height: 112px;
+        border-radius: 24px;
+        background: #0b1020a6;
+        opacity: Gp.slam-a;
+    }
+    if Gp.slam-a > 0: VerticalLayout {
+        x: 0;
+        width: root.width;
+        y: root.height * 0.24 - 60px;
+        height: 100px;
+        alignment: center;
+        spacing: 0;
+        opacity: Gp.slam-a;
+        Text {
+            horizontal-alignment: center;
+            text: Gp.win-kicker;
+            font-size: 12px * Gp.slam-s;
+            font-weight: 800;
+            color: #ffd84a;
+        }
+        Text {
+            horizontal-alignment: center;
+            text: Gp.win-name;
+            font-size: 48px * Gp.slam-s;
+            font-weight: 900;
+            color: #ffffff;
+            overflow: elide;
+        }
+        Text {
+            horizontal-alignment: center;
+            text: Gp.win-line;
+            font-size: 14px * Gp.slam-s;
+            font-weight: 500;
+            color: #ffffff;
+        }
+    }
+    // bande da cinema
+    Rectangle {
+        y: 0;
+        height: root.height * Gp.bars;
+        background: #000000;
+    }
+    Rectangle {
+        y: root.height - self.height;
+        height: root.height * Gp.bars;
+        background: #000000;
+    }
+    // titolo
+    VerticalLayout {
+        y: root.height * 0.1 + root.top-inset + 16px;
+        height: self.preferred-height;
+        opacity: Gp.title-a;
+        Text {
+            horizontal-alignment: center;
+            text: Gp.title;
+            font-size: 12px;
+            font-weight: 800;
+            color: #ffffffcc;
+        }
+        Text {
+            horizontal-alignment: center;
+            text: Gp.sub;
+            font-size: 20px;
+            font-weight: 700;
+            color: #ffffff;
+        }
+    }
+    // classifica completa
+    if Gp.res-a > 0: Rectangle {
+        width: min(root.width, 520px) - 32px;
+        x: (root.width - self.width) / 2;
+        y: root.height - root.bottom-inset - 92px - self.height;
+        height: rl.preferred-height;
+        border-radius: 20px;
+        background: #0b1020d9;
+        opacity: Gp.res-a;
+        rl := VerticalLayout {
+            padding: 10px;
+            spacing: 2px;
+            for r in Gp.res: Rectangle {
+                height: 28px;
+                border-radius: 10px;
+                background: r.me ? M3.primary.with-alpha(0.45) : transparent;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 10px;
+                    Text {
+                        width: 22px;
+                        vertical-alignment: center;
+                        text: r.rank;
+                        font-size: 14px;
+                        font-weight: 800;
+                        color: #ffd84a;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        text: r.name;
+                        font-size: 14px;
+                        font-weight: 700;
+                        color: #ffffff;
+                        overflow: elide;
+                    }
+                    Text {
+                        vertical-alignment: center;
+                        text: r.line;
+                        font-size: 12px;
+                        color: #ffffffcc;
+                    }
+                }
+            }
+        }
+    }
+    // «Continua»: si accende al traguardo
+    Rectangle {
+        width: min(root.width, 520px) - 32px;
+        x: (root.width - self.width) / 2;
+        y: root.height - root.bottom-inset - 16px - self.height;
+        height: 52px;
+        border-radius: 26px;
+        background: Gp.wait > 0 ? #ffffff59 : #ffffff;
+        clip: true;
+        Rectangle {
+            x: 0;
+            width: parent.width * Gp.wait;
+            background: #ffffff33;
+        }
+        Text {
+            text: "Continua";
+            font-size: 16px;
+            font-weight: 700;
+            color: #0b1020;
+        }
+        TouchArea {
+            enabled: Gp.wait <= 0;
+            clicked => {
+                Gp.continue();
+            }
+        }
+    }
+}

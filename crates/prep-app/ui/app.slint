@@ -18,9 +18,10 @@ import { ViaFileSheet } from "viafile.slint";
 import { InviteSheet } from "invitesheet.slint";
 import { GroupDiagSheet } from "groupdiag.slint";
 import { PodiumView, DayToast } from "podium.slint";
+import { GrandPrix, Gp } from "gp.slint";
 import { HomePage, StudyPage, UnitPage, QuizPage, ResultsPage, CardsPage, DecksPage, QuizHubPage, SettingsPage, ReaderPage, FeedbackPage, GoalsPage, ToolPage, GroupPage, ContentsPage, PdfToolsPage, CreatorPage, SimLogPage, TuPage, BesideMaterial, FocusSheet } from "pages.slint";
 
-export { AppState, M3, FocusPill, Motion }
+export { AppState, M3, FocusPill, Motion, Gp }
 
 export component AppWindow inherits Window {
     title: "Tremendous Preparator";
@@ -835,6 +836,14 @@ export component AppWindow inherits Window {
     }
 
     // podio della squadra all'avvio: sopra le novità, sotto note legali e aggiornamento obbligatorio
+    if Gp.visible && !AppState.legal-visible && !AppState.update-required: GrandPrix {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        top-inset: root.safe-area-insets.top;
+        bottom-inset: root.safe-area-insets.bottom;
+    }
     if AppState.pod-visible && !AppState.legal-visible && !AppState.update-required: PodiumView {
         x: 0px;
         y: 0px;
@@ -844,7 +853,7 @@ export component AppWindow inherits Window {
         bottom-inset: root.safe-area-insets.bottom;
     }
     // chi ha vinto ieri: sopra la Home, quando non c'è altro davanti
-    if AppState.day-visible && !AppState.update-required && !AppState.pod-visible && !AppState.news-visible && !AppState.legal-visible: DayToast {
+    if AppState.day-visible && !AppState.update-required && !AppState.pod-visible && !Gp.visible && !AppState.news-visible && !AppState.legal-visible: DayToast {
         x: 0px;
         y: 0px;
         width: root.width;

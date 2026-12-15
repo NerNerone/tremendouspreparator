@@ -6271,6 +6271,7 @@ dependencies = [
  "smithay-clipboard",
  "str0m",
  "tauri-winrt-notification",
+ "tiny-skia 0.12.0",
  "tungstenite",
  "ureq",
  "wasm-bindgen",
