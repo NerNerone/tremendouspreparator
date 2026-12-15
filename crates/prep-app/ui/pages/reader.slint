@@ -6,6 +6,8 @@ import { Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, Ri
 component BlockView inherits VerticalLayout {
     in property <BlockVM> b;
     in property <length> avail-width: 360px;
+    // tocco su una formula SVG: aprila nel visore
+    callback open-math(image);
         padding-left: root.b.kind == 2 ? 12px * root.b.level : 0px;
         padding-bottom: root.b.kind == 9 ? 0px : 12px;
         if root.b.kind == 0: Text {
@@ -119,31 +121,64 @@ component BlockView inherits VerticalLayout {
             height: 1px;
             background: M3.outline-variant;
         }
-        // formula intera; se non entra e ha le righe (tools/mathsvg.mjs), una riga sotto l'altra
-        if root.b.kind == 10 && (root.b.parts.length < 2 || root.b.img.width * 1.15px <= root.avail-width): HorizontalLayout {
-            alignment: center;
-            padding-top: 4px;
-            padding-bottom: 4px;
-            Image {
+        // formula SVG a 1,15×: se è più larga dello schermo resta su una riga e si scorre di lato.
+        // Un tocco la apre nel visore (più grande, con lo zoom)
+        if root.b.kind == 10: mbox := Rectangle {
+            property <length> mw: root.b.img.width * 1.15px;
+            property <length> mh: self.mw * root.b.img.height / max(1, root.b.img.width);
+            height: self.mh + 8px;
+            if mbox.mw <= root.avail-width: Image {
+                x: (parent.width - self.width) / 2;
+                y: 4px;
+                width: mbox.mw;
+                height: mbox.mh;
                 source: root.b.img;
                 colorize: M3.on-surface;
                 image-fit: contain;
-                width: min(root.avail-width, self.source.width * 1.15px);
-                height: self.width * self.source.height / max(1, self.source.width);
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.open-math(root.b.img);
+                    }
+                }
             }
-        }
-        if root.b.kind == 10 && root.b.parts.length >= 2 && root.b.img.width * 1.15px > root.avail-width: VerticalLayout {
-            padding-top: 4px;
-            padding-bottom: 4px;
-            spacing: 2px;
-            for part in root.b.parts: HorizontalLayout {
-                alignment: center;
-                Image {
-                    source: part;
-                    colorize: M3.on-surface;
-                    image-fit: contain;
-                    width: min(root.avail-width, self.source.width * 1.15px);
-                    height: self.width * self.source.height / max(1, self.source.width);
+            if mbox.mw > root.avail-width: Rectangle {
+                width: parent.width;
+                height: parent.height;
+                mfl := Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-width: root.b.img.width * 1.15px;
+                    content-height: self.height;
+                    mouse-drag-pan-enabled: AppState.drag-pan;
+                    Image {
+                        x: 0;
+                        y: 4px;
+                        width: mfl.content-width;
+                        height: mfl.height - 8px;
+                        source: root.b.img;
+                        colorize: M3.on-surface;
+                        image-fit: contain;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.open-math(root.b.img);
+                            }
+                        }
+                    }
+                }
+                // continua di lato: bordi sfumati finché c'è ancora formula da quella parte
+                if mfl.content-x < -1px: Rectangle {
+                    x: 0;
+                    width: 28px;
+                    height: parent.height;
+                    background: @linear-gradient(90deg, M3.surface, M3.surface.transparentize(1));
+                }
+                if mfl.content-x > mfl.width - mfl.content-width + 1px: Rectangle {
+                    x: parent.width - self.width;
+                    width: 28px;
+                    height: parent.height;
+                    background: @linear-gradient(90deg, M3.surface.transparentize(1), M3.surface);
                 }
             }
         }
@@ -203,6 +238,9 @@ export component ReaderPage inherits Page {
     in property <bool> beside;
     // schermo largo: aperto come seconda scheda accanto a una principale (← lo chiude)
     in property <bool> docked;
+    // visore delle formule: immagine aperta e ingrandimento (0 = automatico)
+    property <image> math-img;
+    property <float> math-zoom: 0;
     VerticalLayout {
         // testata: libro, posizione, indice
         HorizontalLayout {
@@ -322,6 +360,11 @@ export component ReaderPage inherits Page {
                     for b in AppState.rd-blocks: BlockView {
                         b: b;
                         avail-width: rsv.visible-width - 40px;
+                        open-math(img) => {
+                            root.math-img = img;
+                            root.math-zoom = 0;
+                            AppState.rd-math-open = true;
+                        }
                     }
                     endm := Rectangle {
                         height: 0px;
@@ -428,6 +471,83 @@ export component ReaderPage inherits Page {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // visore di una formula: intera, più grande, da trascinare se esce dallo schermo
+    if AppState.rd-math-open: mv := Rectangle {
+        // larghezza piena dello schermo con 1, quanto basta a vederla tutta
+        property <float> fit: (self.width - 32px) / max(1px, root.math-img.width * 1px);
+        property <float> lo: min(1, self.fit);
+        property <float> zm: root.math-zoom > 0 ? root.math-zoom : max(1.4, min(self.fit, 3));
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: M3.surface;
+        TouchArea { }
+        VerticalLayout {
+            HorizontalLayout {
+                padding-left: 4px;
+                padding-right: 4px;
+                height: 60px;
+                spacing: 4px;
+                IconButton {
+                    icon: Icons.close;
+                    tint: M3.on-surface;
+                    clicked => {
+                        AppState.rd-math-open = false;
+                    }
+                }
+                Text {
+                    text: "Formula";
+                    font-size: 17px;
+                    font-weight: 800;
+                    color: M3.on-surface;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                IconButton {
+                    icon: Icons.remove;
+                    tint: M3.on-surface;
+                    enabled: mv.zm > mv.lo + 0.01;
+                    clicked => {
+                        root.math-zoom = max(mv.lo, mv.zm / 1.25);
+                    }
+                }
+                IconButton {
+                    icon: Icons.add;
+                    tint: M3.on-surface;
+                    enabled: mv.zm < 6;
+                    clicked => {
+                        root.math-zoom = min(6, mv.zm * 1.25);
+                    }
+                }
+            }
+            mf := Flickable {
+                vertical-stretch: 1;
+                mouse-drag-pan-enabled: true;
+                content-width: max(self.width, big.width + 32px);
+                content-height: max(self.height, big.height + 32px);
+                big := Image {
+                    source: root.math-img;
+                    colorize: M3.on-surface;
+                    image-fit: contain;
+                    width: root.math-img.width * mv.zm * 1px;
+                    height: self.width * root.math-img.height / max(1, root.math-img.width);
+                    x: (mf.content-width - self.width) / 2;
+                    y: (mf.content-height - self.height) / 2;
+                }
+            }
+            if big.width + 32px > mf.width: Text {
+                text: AppState.on-android ? "Trascina per scorrerla · gira il telefono per vederla più grande" : "Trascinala per scorrerla · − per vederla tutta";
+                font-size: Type.label;
+                color: M3.on-surface-variant;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                height: self.preferred-height + 16px;
+                vertical-alignment: top;
             }
         }
     }

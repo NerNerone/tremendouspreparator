@@ -364,6 +364,8 @@ impl Ctrl {
         let ui = self.ui();
         let st = ui.global::<AppState>();
         let e = &r.entries[r.pos];
+        // cambiando sezione il visore di una formula si chiude
+        st.set_rd_math_open(false);
         let title = if e.section.title == "Inizio" { e.chapter.clone() } else { e.section.title.clone() };
         st.set_rd_book(ss(&r.title));
         st.set_rd_title(ss(&title));
@@ -402,7 +404,6 @@ impl Ctrl {
                         cells: model(row.iter().map(ss).collect()),
                         widths: model(widths.clone()),
                         img: Default::default(),
-                        parts: model(vec![]),
                     });
                 }
                 continue;
@@ -421,28 +422,16 @@ impl Ctrl {
                     cells: model(vec![]),
                     widths: model(vec![]),
                     img: img.unwrap_or_default(),
-                    parts: model(vec![]),
                 });
                 continue;
             }
             if let Block::Math(tex) = b {
-                let sf = self.ui().window().scale_factor();
-                let load = |path: &str| {
-                    let svg = self.read_book_bytes(path).filter(|svg| prep_core::contents::safe_svg(svg))?;
-                    let img = slint::Image::load_from_svg_data(&math_svg(svg.clone(), sf)).ok()?;
-                    Some((svg, img))
-                };
-                let whole = load(&latex::math_path(tex));
-                // formula larga: le righe per lo schermo stretto (tutte o nessuna)
-                let parts: Vec<slint::Image> = whole
-                    .as_ref()
-                    .map(|(svg, _)| latex::math_lines(svg))
-                    .unwrap_or_default()
-                    .iter()
-                    .map(|p| load(p).map(|(_, img)| img))
-                    .collect::<Option<_>>()
-                    .unwrap_or_default();
-                let img = whole.map(|(_, img)| img);
+                let img = self
+                    .read_book_bytes(&latex::math_path(tex))
+                    .filter(|svg| prep_core::contents::safe_svg(svg))
+                    .and_then(|svg| {
+                        slint::Image::load_from_svg_data(&math_svg(svg, self.ui().window().scale_factor())).ok()
+                    });
                 blocks.push(BlockVM {
                     kind: if img.is_some() { 10 } else { 11 },
                     text: ss(latex::convert(tex)),
@@ -451,7 +440,6 @@ impl Ctrl {
                     cells: model(vec![]),
                     widths: model(vec![]),
                     img: img.unwrap_or_default(),
-                    parts: model(parts),
                 });
                 continue;
             }
@@ -476,7 +464,6 @@ impl Ctrl {
                     cells: model(vec![]),
                     widths: model(vec![]),
                     img: Default::default(),
-                    parts: model(vec![]),
                 }
             });
         }

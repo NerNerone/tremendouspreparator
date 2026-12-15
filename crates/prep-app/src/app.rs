@@ -1288,6 +1288,10 @@ impl Ctrl {
             self.crop_cancel();
             return true;
         }
+        if st.get_rd_math_open() {
+            st.set_rd_math_open(false);
+            return true;
+        }
         if st.get_sim_src_open() {
             self.sim_src_close(false);
             return true;

@@ -74,7 +74,7 @@ $$v = g\,t \qquad h = \tfrac{1}{2}\,g\,t^2$$
 ```
 
 - Il titolo `##` è il **nome dell'argomento** come in `syllabus.json` (maiuscole e accenti non contano) oppure comincia con il suo **id**. Il testo prima del primo `##` vale per tutta l'unità.
-- Si scrive come un capitolo (5.2): grassetto, elenchi, tabelle, riquadri e formule LaTeX. Le formule su righe proprie (`$$…$$`) diventano immagini con `tools/mathsvg.mjs`, come nei libri; quelle troppo larghe per il telefono vanno a capo da sole.
+- Si scrive come un capitolo (5.2): grassetto, elenchi, tabelle, riquadri e formule LaTeX. Le formule su righe proprie (`$$…$$`) diventano immagini con `tools/mathsvg.mjs`, come nei libri: nell'app quelle più larghe dello schermo si scorrono di lato e un tocco le apre ingrandite.
 - Nell'app si apre sulla sezione dell'argomento: dal foglio «Come vuoi studiarlo?» dell'argomento, dalla pagina dell'unità (pulsante **Formulario**) e durante allenamenti e ripassi con il pulsante Σ in alto (non nelle simulazioni). Sotto il 30% di padronanza è in evidenza.
 - Senza formulario l'app ne mostra uno fatto con le flashcard dell'argomento, con gli strumenti della materia.
 - Per aggiungerlo da *Gestisci contenuti* chiama il file `formulario-<id unità>.md` (es. `formulario-fis-u2.md`). Il controllo dei contenuti (`prep validate`) segnala i titoli che non sono argomenti dell'unità e i file di unità che non esistono. Per scriverlo con un'AI c'è il prompt 8.10.

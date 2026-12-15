@@ -164,8 +164,6 @@ export struct BlockVM {
     // righe di tabella: larghezza di ogni colonna (frazioni, uguali per tutta la tabella)
     widths: [float],
     img: image,
-    // formula SVG larga: le sue righe, mostrate al posto dell'intera quando questa non entra
-    parts: [image],
 }
 
 export struct TocVM {
@@ -907,6 +905,8 @@ export global AppState {
     in property <bool> rd-has-prev;
     in property <bool> rd-has-next;
     in-out property <bool> rd-toc-visible;
+    // visore a tutto schermo di una formula del lettore (indietro lo chiude)
+    in-out property <bool> rd-math-open;
     in property <[TocVM]> rd-toc;
     in-out property <length> rd-scroll;
 
