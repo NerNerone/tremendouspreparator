@@ -1,5 +1,5 @@
-//! Podio della squadra all'avvio (dopo l'aggiornamento obbligatorio e le note legali, prima
-//! delle novità): il podio della settimana appena finita a tutto schermo e, gli altri giorni, il
+//! Podio della squadra all'avvio (dopo l'aggiornamento obbligatorio, prima delle note legali e
+//! delle novità): il Gran Premio del mese, il podio della settimana appena finita a tutto schermo e il
 //! piccolo avviso di chi ha vinto ieri. Da soli in gara: un riepilogo personale.
 
 use super::*;
@@ -68,6 +68,10 @@ impl Ctrl {
         if self.podium_cur.is_some() || !self.podium_queue.is_empty() {
             return;
         }
+        // prima l'aggiornamento obbligatorio: dopo, l'app riparte e le premiazioni arrivano allora
+        if self.ui().global::<AppState>().get_update_required() {
+            return;
+        }
         let today = Local::now().date_naive();
         let mut s = self.store.settings();
         let due = podium::due(&s.podium_seen, today);
@@ -123,7 +127,21 @@ impl Ctrl {
             && !st.get_update_required();
         if free {
             self.podium_check();
+            self.intro_next();
         }
+    }
+
+    /// Finite le premiazioni (o se non ce n'erano): note legali da accettare e novità
+    /// dell'aggiornamento, una volta per apertura.
+    pub(super) fn intro_next(&mut self) {
+        if self.podium_cur.is_some() || !self.podium_queue.is_empty() || self.podium_wait != 0 {
+            return;
+        }
+        if std::mem::replace(&mut self.intro_done, true) {
+            return;
+        }
+        self.show_legal_if_needed();
+        self.news_check();
     }
 
     /// La prossima cosa in coda (o niente: chiude tutto). Quella appena chiusa resta vista.
@@ -172,6 +190,7 @@ impl Ctrl {
             None => {
                 st.set_pod_visible(false);
                 st.set_day_visible(false);
+                self.intro_next();
             }
         }
     }

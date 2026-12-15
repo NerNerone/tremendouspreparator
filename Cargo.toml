@@ -14,6 +14,10 @@ lto = "thin"
 codegen-units = 4
 strip = true
 
+# in debug solo le righe per i backtrace: link più veloce e target/ molto più piccolo
+[profile.dev]
+debug = "line-tables-only"
+
 # l'OCR in debug sarebbe lentissimo: le sue dipendenze si compilano sempre ottimizzate
 [profile.dev.package.rten]
 opt-level = 3

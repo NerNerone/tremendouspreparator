@@ -2797,7 +2797,8 @@ impl Ctrl {
         st.set_legal_text(ss(LEGAL_TEXT));
         let required = self.store.settings().legal_accepted < LEGAL_VERSION;
         st.set_legal_required(required);
-        if required {
+        // all'apertura si mostrano dopo le premiazioni (vedi `intro_next`)
+        if required && self.intro_done {
             st.set_legal_visible(true);
         }
     }

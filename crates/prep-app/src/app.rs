@@ -582,6 +582,8 @@ pub struct Ctrl {
     podium_cur: Option<prep_core::podium::Kind>,
     /// in attesa dei numeri degli altri fino a quest'istante (0 = niente in attesa)
     podium_wait: i64,
+    /// note legali e novità già passate in questa apertura (vengono dopo le premiazioni)
+    intro_done: bool,
     /// Gran Premio in corso e il suo orologio dei fotogrammi
     gp_run: Option<gpview::GpRun>,
     gp_timer: Timer,
@@ -1710,6 +1712,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         podium_queue: Default::default(),
         podium_cur: None,
         podium_wait: 0,
+        intro_done: false,
         gp_run: None,
         gp_timer: Timer::default(),
         fx_demo: false,
@@ -2488,9 +2491,10 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     // novità dell'aggiornamento appena installato
     slint::Timer::single_shot(Duration::from_millis(900), || {
         with_ctrl(|c| {
-            c.news_check();
-            // sopra le novità, sotto aggiornamento obbligatorio e note legali
+            // in fila: aggiornamento obbligatorio, premiazioni (mese, settimana, ieri), poi note
+            // legali e novità
             c.podium_check();
+            c.intro_next();
         })
     });
     // l'elenco delle app per la concentrazione si prepara subito, in background: così
