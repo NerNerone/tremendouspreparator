@@ -235,3 +235,23 @@ CALCOLATORE ("kind": "calc"):
 
 Materia e argomenti: [nome della materia; se lo strumento serve solo ad alcune, elencale]
 ```
+
+## 8.10 Formulario di un'unità
+
+Il risultato va in `content/formulari/<id unità>.md` (capitolo 5.3), o si aggiunge nell'app con «+» in Gestisci contenuti chiamando il file `formulario-<id unità>.md`. Allega i capitoli dell'unità e il `syllabus.json`.
+
+```
+Scrivi il FORMULARIO di UN'unità per l'app Tremendous Preparator: [id e nome dell'unità, es. «fis-u2 Cinematica»]
+
+È un foglio da tenere sott'occhio mentre si fanno i quiz: formule, costanti, unità di misura e i termini che si confondono. Non è un riassunto del capitolo.
+
+REGOLE SEVERE:
+1. Un solo blocco ```markdown, preceduto dalla riga con il percorso: content/formulari/<id unità>.md. Fuori dal blocco, al massimo «DUBBI:» con i punti incerti.
+2. Prima riga: «# Formulario · <nome dell'unità>». Poi, facoltativo, quello che vale per tutta l'unità (costanti, convenzioni).
+3. Un titolo «## » per argomento, uguale al NOME dell'argomento nel syllabus (oppure che comincia con il suo id), nell'ordine del syllabus. Nessun altro titolo «## »; per dividere dentro un argomento usa «### ».
+4. Per ogni argomento: le formule su righe proprie tra $$ e $$ (LaTeX standard, una formula per blocco), ognuna preceduta da una riga che dice cosa calcola e cosa sono i simboli con le unità SI; costanti con il valore e l'unità; i termini in **grassetto** con una definizione di una riga. Niente dimostrazioni, niente esempi lunghi.
+5. Solo contenuti dei capitoli allegati o dei libri di testo, verificati: se una formula o un valore è incerto non metterlo e scrivilo nei DUBBI.
+6. Italiano corretto; numeri con la virgola decimale nel testo ($9{,}81$ nelle formule).
+
+Argomenti dell'unità (id e nome, dal syllabus): [incolla l'elenco]
+```
