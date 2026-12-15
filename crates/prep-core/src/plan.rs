@@ -160,11 +160,21 @@ impl Goals {
     }
 
     fn write(&mut self, store: &crate::store::Store) -> std::io::Result<()> {
-        let now = chrono::Utc::now();
+        self.write_at(store, chrono::Utc::now())
+    }
+
+    fn write_at(&mut self, store: &crate::store::Store, mut now: chrono::DateTime<chrono::Utc>) -> std::io::Result<()> {
+        let path_at = |t: chrono::DateTime<chrono::Utc>| {
+            format!("{GOALS_DIR}/{}/{}.json", self.date, t.format("%Y%m%dT%H%M%S%3fZ"))
+        };
+        // due versioni nello stesso millesimo non si sovrascrivono: ogni versione resta
+        while store.mirror_path(&path_at(now)).is_some_and(|p| crate::vfs::exists(&p)) {
+            now += chrono::Duration::milliseconds(1);
+        }
         self.updated_at = Some(now);
         self.save(&store.root)?;
         let id = format!("goals-{}", now.format("%Y%m%dT%H%M%S%3fZ"));
-        let path = format!("{GOALS_DIR}/{}/{}.json", self.date, now.format("%Y%m%dT%H%M%S%3fZ"));
+        let path = path_at(now);
         let msg = if self.topics.is_empty() {
             format!("obiettivi {}: cancellati", self.date)
         } else {
@@ -527,6 +537,23 @@ mod sync_tests {
         // piano senza argomenti per oggi: non si tocca niente
         let empty = plan("2026-11-11T13:00:00Z", &[]);
         assert_eq!(plan_sync(None, &empty, &content, day), PlanSync::Keep);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn goal_versions_in_the_same_millisecond_are_all_kept() {
+        let dir = std::env::temp_dir().join(format!("goals-ms-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = crate::store::Store::open(&dir).unwrap();
+        let mut g = Goals { date: "2026-11-11".into(), topics: vec!["mat-u1-t1".into()], ..Default::default() };
+        // stesso istante: ogni versione ha comunque il suo file (prima l'ultima copriva le altre)
+        let now = chrono::Utc::now();
+        for _ in 0..5 {
+            g.write_at(&store, now).unwrap();
+        }
+        let n = crate::vfs::list_dir(&store.mirror_path(&format!("{GOALS_DIR}/2026-11-11")).unwrap()).len();
+        assert_eq!(n, 5);
+        assert_eq!(store.outbox().len(), 5);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

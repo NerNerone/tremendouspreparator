@@ -655,10 +655,7 @@ mod tests {
         let a = "a".repeat(40);
         let b = "0123456789abcdef0123456789abcdef01234567";
         let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" data-righe="{a} {b}" width="400"><g/></svg>"#);
-        assert_eq!(
-            math_lines(svg.as_bytes()),
-            vec![format!("books/_math/{a}.svg"), format!("books/_math/{b}.svg")]
-        );
+        assert_eq!(math_lines(svg.as_bytes()), vec![format!("books/_math/{a}.svg"), format!("books/_math/{b}.svg")]);
         // vuoto (non si poteva spezzare), una riga sola, chiavi non valide, attributo fuori dal tag
         for bad in [
             r#"<svg data-righe="" width="400"/>"#.to_string(),
