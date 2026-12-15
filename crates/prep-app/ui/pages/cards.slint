@@ -48,13 +48,13 @@ export component CardsPage inherits Page {
                 horizontal-stretch: 1;
                 alignment: center;
                 Text {
-                    text: "Ripasso flashcard";
+                    text: AppState.c-terms ? "Termini da fissare" : "Ripasso flashcard";
                     font-size: 17px;
                     font-weight: 800;
                     color: M3.on-surface;
                 }
                 Text {
-                    text: AppState.c-done ? "Sessione completata" : (AppState.c-index + 1) + " di " + AppState.c-total;
+                    text: AppState.c-done ? "Sessione completata" : AppState.c-terms ? (AppState.c-index + 1) + " / " + AppState.c-total : (AppState.c-index + 1) + " di " + AppState.c-total;
                     font-size: 12px;
                     color: M3.on-surface-variant;
                 }
@@ -160,7 +160,7 @@ export component CardsPage inherits Page {
                         padding: 24px;
                         spacing: 12px;
                         Text {
-                            text: cv.show-back ? "RETRO" : "FRONTE" + (AppState.c-topic != "" ? " · " + AppState.c-topic : "");
+                            text: AppState.c-terms ? AppState.c-kicker : cv.show-back ? "RETRO" : "FRONTE" + (AppState.c-topic != "" ? " · " + AppState.c-topic : "");
                             font-size: 12px;
                             font-weight: 800;
                             letter-spacing: 0.8px;
@@ -182,7 +182,15 @@ export component CardsPage inherits Page {
                         }
                         if cv.show-back: Text {
                             text: AppState.c-back;
-                            font-size: 20px;
+                            font-size: AppState.c-terms ? 26px : 20px;
+                            font-weight: AppState.c-terms ? 900 : 400;
+                            color: AppState.c-terms ? M3.primary : M3.on-surface;
+                            wrap: word-wrap;
+                        }
+                        // termini: la prima frase della spiegazione sotto la risposta
+                        if cv.show-back && AppState.c-back-note != "": Text {
+                            text: AppState.c-back-note;
+                            font-size: 16px;
                             color: M3.on-surface;
                             wrap: word-wrap;
                         }
@@ -201,7 +209,7 @@ export component CardsPage inherits Page {
                             vertical-stretch: 1;
                         }
                         // fronte: spiegazione a parole proprie dentro la carta
-                        if !cv.show-back: Rectangle {
+                        if !cv.show-back && !AppState.c-terms: Rectangle {
                             border-radius: 24px;
                             background: M3.surface;
                             height: 150px;
@@ -296,22 +304,23 @@ export component CardsPage inherits Page {
             if AppState.c-flipped: VerticalLayout {
                 spacing: 8px;
                 Text {
-                    text: "Come è andata?";
+                    text: AppState.c-terms ? AppState.c-help : "Come è andata?";
                     font-size: 13px;
                     color: M3.on-surface-variant;
                     horizontal-alignment: center;
+                    wrap: word-wrap;
                 }
                 HorizontalLayout {
                     spacing: 3px;
                     GradeSeg {
-                        text: "Sbagliata";
+                        text: AppState.c-terms ? "Non lo so" : "Sbagliata";
                         first: true;
                         clicked => {
                             AppState.card-grade(0);
                         }
                     }
                     GradeSeg {
-                        text: "Insicura";
+                        text: AppState.c-terms ? "Quasi" : "Insicura";
                         hot: AppState.c-unsure;
                         clicked => {
                             if (!AppState.c-unsure) {
@@ -321,7 +330,7 @@ export component CardsPage inherits Page {
                         }
                     }
                     GradeSeg {
-                        text: "Giusta";
+                        text: AppState.c-terms ? "Lo so" : "Giusta";
                         last: true;
                         clicked => {
                             AppState.card-grade(2);

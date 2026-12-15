@@ -5094,6 +5094,22 @@ mod tests {
     }
 
     #[test]
+    fn the_daily_circuit_rotates_through_all_of_them() {
+        // tutti i circuiti, anche gli ultimi aggiunti, escono in giorni consecutivi, per ogni gruppo
+        let n = circuits();
+        assert_eq!(n, LAYOUTS.len());
+        for code in [new_code(), new_code(), "ABC".to_string()] {
+            let mut seen: Vec<usize> = (20_000..20_000 + n as i64).map(|d| circuit_today(&code, None, d)).collect();
+            seen.sort();
+            assert_eq!(seen, (0..n).collect::<Vec<_>>(), "{code}");
+            // stesso giorno, stesso circuito; quello fissato vince, se esiste
+            assert_eq!(circuit_today(&code, None, 20_123), circuit_today(&code, None, 20_123));
+            assert_eq!(circuit_today(&code, Some(n as u32 - 1), 20_123), n - 1);
+            assert!(circuit_today(&code, Some(n as u32 + 5), 20_123) < n);
+        }
+    }
+
+    #[test]
     fn pit_crews_vary_but_are_stable() {
         let mut sizes = std::collections::BTreeSet::new();
         for seed in 0..200u64 {

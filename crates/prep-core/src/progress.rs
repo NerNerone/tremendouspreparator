@@ -79,6 +79,8 @@ pub struct Attempt {
     pub short: bool,
     /// tipo di errore scelto dopo la risposta (vedi [`crate::session::WHY`])
     pub why: Option<String>,
+    /// domanda saltata: nessuna risposta (e non «Non lo so»)
+    pub skipped: bool,
 }
 
 /// Storia ricostruita da tutte le sessioni.
@@ -92,8 +94,13 @@ pub struct History {
     pub last_wrong: HashSet<String>,
     pub sessions: usize,
     pub last_activity: Option<DateTime<Utc>>,
-    /// ripetizioni (sessioni `drill`): solo il tempo di ogni risposta, per i minuti di studio
+    /// ripetizioni (sessioni `drill`) e ripassi dei termini (sessioni `terms`): solo il tempo di
+    /// ogni risposta, per i minuti di studio
     pub drill: Vec<Attempt>,
+    /// «Aggiungi ai termini»: quando ogni domanda è stata messa a mano nel mazzo (l'ultima volta)
+    pub term_marks: HashMap<String, DateTime<Utc>>,
+    /// voti del mazzo «Termini da fissare» per domanda: quando e quale (0 non lo so, 1 quasi, 2 lo so)
+    pub term_grades: HashMap<String, Vec<(DateTime<Utc>, u8)>>,
 }
 
 /// Ultima risposta sbagliata per una lacuna: «Non lo so» o errore segnato «Non lo sapevo».
@@ -127,8 +134,14 @@ pub fn build_history(sessions: &[Session]) -> History {
         h.last_activity = Some(h.last_activity.map_or(s.ended_at, |t| t.max(s.ended_at)));
         let old = s.predates_dont_know();
         for it in &s.items {
-            if s.kind == SessionKind::Drill {
+            if it.term {
+                h.term_marks.insert(it.id.clone(), s.ended_at);
+            }
+            if matches!(s.kind, SessionKind::Drill | SessionKind::Terms) {
                 h.drill.push(Attempt { at: s.ended_at, secs: it.secs, read_secs: it.read_secs, ..Default::default() });
+                if s.kind == SessionKind::Terms && it.kind == "term" {
+                    h.term_grades.entry(it.id.clone()).or_default().push((s.ended_at, it.grade.unwrap_or(0).min(2)));
+                }
                 continue;
             }
             if s.kind == SessionKind::Flags {
@@ -183,6 +196,7 @@ pub fn build_history(sessions: &[Session]) -> History {
                     dontknow: it.dontknow,
                     why: it.why.clone(),
                     short: old && it.dont_know(true) && !it.dontknow,
+                    skipped: it.given.is_none() && !it.dontknow,
                 });
                 if it.unsure {
                     h.flagged.insert(it.id.clone());
@@ -560,6 +574,7 @@ mod tests {
                     note: None,
                     dontknow: false,
                     typo: false,
+                    term: false,
                     read_secs: 0,
                     why: None,
                     contested: false,
@@ -623,6 +638,7 @@ mod tests {
             note: None,
             dontknow: false,
             typo: false,
+            term: false,
             read_secs: 0,
             why: None,
             contested: false,
@@ -712,6 +728,7 @@ mod tests {
             note: None,
             dontknow: false,
             typo: false,
+            term: false,
             read_secs: 0,
             why: None,
             contested: false,

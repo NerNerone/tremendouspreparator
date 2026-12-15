@@ -6,6 +6,9 @@ impl Ctrl {
     // ---------- flashcard ----------
 
     pub(super) fn start_cards(&mut self, kind: &str, id: &str) {
+        if kind == "terms" || kind == "terms-short" {
+            return self.start_terms(kind == "terms-short");
+        }
         // «learned-…»: le carte già studiate e non in scadenza (ripasso libero)
         let (learned, kind) = match kind.strip_prefix("learned-") {
             Some(k) => (true, k),
@@ -41,6 +44,8 @@ impl Ctrl {
         };
         self.cards = Some(CardRun {
             subject,
+            terms: false,
+            deadline: None,
             queue: ids,
             requeued: BTreeMap::new(),
             idx: 0,
@@ -55,6 +60,69 @@ impl Ctrl {
         self.set_page(P_CARDS);
     }
 
+    /// Il mazzo «Termini da fissare» adesso.
+    pub(super) fn terms_deck(&self) -> Vec<prep_core::terms::Term> {
+        prep_core::terms::deck(&self.content, &self.history, Utc::now())
+    }
+
+    /// Ripasso dei termini da fissare: tutti, o 5 minuti (si chiude alla prima carta dopo).
+    fn start_terms(&mut self, short: bool) {
+        let ids: Vec<String> = self.terms_deck().into_iter().map(|t| t.id).collect();
+        if ids.is_empty() {
+            self.toast("Nessun termine da fissare: niente errori nei completamenti degli ultimi 7 giorni");
+            return;
+        }
+        self.cards = Some(CardRun {
+            subject: None,
+            terms: true,
+            deadline: short.then(|| Instant::now() + std::time::Duration::from_secs(prep_core::terms::SHORT_SECS)),
+            queue: ids,
+            requeued: BTreeMap::new(),
+            idx: 0,
+            flipped: false,
+            unsure: false,
+            items: vec![],
+            started: Utc::now(),
+            shown_at: Instant::now(),
+            saved: false,
+        });
+        self.render_card();
+        self.set_page(P_CARDS);
+    }
+
+    /// Una carta del mazzo termini: la domanda davanti, risposta e prima frase della spiegazione dietro.
+    fn render_term(&self, id: &str) {
+        let Some(q) = self.content.question(id) else { return };
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        let now = Utc::now();
+        let deck = self.terms_deck();
+        let t = deck.iter().find(|t| t.id == id);
+        st.set_c_kicker(ss(t.map(|t| prep_core::terms::kicker(t, now)).unwrap_or_else(|| "COMPLETAMENTO".into())));
+        let known = t.map_or(0, |t| t.known);
+        let need = prep_core::terms::KNOWN_TO_LEAVE;
+        st.set_c_help(ss(if known + 1 >= need {
+            format!("uscirà dal mazzo al prossimo «Lo so» ({known} di {need})")
+        } else {
+            format!("servono {need} «Lo so» per toglierla dal mazzo")
+        }));
+        st.set_c_front(tx(&q.text));
+        st.set_c_back(tx(q.answers.first().map(String::as_str).unwrap_or("")));
+        st.set_c_back_note(tx(&prep_core::terms::first_sentence(&q.explanation)));
+        let fig = self.figure_image(&q.figure);
+        st.set_c_has_figure(fig.is_some());
+        st.set_c_figure(fig.unwrap_or_default());
+        st.set_c_has_back_figure(false);
+        st.set_c_back_figure(Default::default());
+        st.set_c_figure_alt(tx(&q.figure_alt));
+        st.set_c_topic(ss(self.content.topic(&q.topic).map(|t| t.name.clone()).unwrap_or_default()));
+        st.set_c_ref(ss(self
+            .content
+            .resolve_ref(q.book_ref.as_ref(), &q.topic)
+            .map(|x| self.content.ref_label(&x))
+            .unwrap_or_default()));
+    }
+
     pub(super) fn render_card(&mut self) {
         let Some(r) = &self.cards else { return };
         let ui = self.ui();
@@ -63,6 +131,18 @@ impl Ctrl {
         st.set_c_done(done);
         st.set_c_total(r.queue.len() as i32);
         st.set_c_index(r.idx.min(r.queue.len()) as i32);
+        st.set_c_terms(r.terms);
+        if done && r.terms {
+            let good = r.items.iter().filter(|i| i.grade.unwrap_or(0) >= 2).count();
+            let left = self.terms_deck().len();
+            st.set_c_summary(ss(format!(
+                "Ripassati {} termini\n{} saputi · {} ancora da fissare\nRisultati salvati e inviati al repository.",
+                r.items.len(),
+                good,
+                left
+            )));
+            return;
+        }
         if done {
             let unsure = r.items.iter().filter(|i| i.unsure).count();
             let good = r.items.iter().filter(|i| i.grade.unwrap_or(0) >= 2).count();
@@ -74,6 +154,14 @@ impl Ctrl {
             )));
             return;
         }
+        if r.terms {
+            let (flipped, unsure, id) = (r.flipped, r.unsure, r.queue[r.idx].clone());
+            self.render_term(&id);
+            st.set_c_flipped(flipped);
+            st.set_c_unsure(unsure);
+            return;
+        }
+        st.set_c_back_note(ss(""));
         let Some(card) = self.content.card(&r.queue[r.idx]) else {
             return;
         };
@@ -119,16 +207,21 @@ impl Ctrl {
             return;
         }
         let id = r.queue[r.idx].clone();
-        let topic = self.content.card(&id).map(|c| c.topic.clone()).unwrap_or_default();
+        let terms = r.terms;
+        let topic = if terms {
+            self.content.question(&id).map(|q| q.topic.clone()).unwrap_or_default()
+        } else {
+            self.content.card(&id).map(|c| c.topic.clone()).unwrap_or_default()
+        };
         let secs = Instant::now().duration_since(r.shown_at).as_secs() as u32;
         r.items.push(Item {
             id: id.clone(),
             topic,
-            kind: "card".into(),
+            kind: if terms { "term" } else { "card" }.into(),
             given: None,
             correct: None,
             unsure: r.unsure,
-            grade: Some(g.clamp(0, 3) as u8),
+            grade: Some(g.clamp(0, if terms { 2 } else { 3 }) as u8),
             flag: None,
             secs,
             contested: false,
@@ -144,6 +237,7 @@ impl Ctrl {
             read_secs: 0,
             why: None,
             typo: false,
+            term: false,
         });
         if g == 0 {
             let n = r.requeued.entry(id.clone()).or_insert(0);
@@ -156,6 +250,10 @@ impl Ctrl {
         r.flipped = false;
         r.unsure = false;
         r.shown_at = Instant::now();
+        // 5 minuti: finito il tempo, la sessione si chiude alla carta che si sta valutando
+        if r.deadline.is_some_and(|d| Instant::now() >= d) {
+            r.queue.truncate(r.idx);
+        }
         let done = r.idx >= r.queue.len();
         if done {
             self.save_cards();
@@ -169,10 +267,11 @@ impl Ctrl {
             return;
         }
         r.saved = true;
+        let kind = if r.terms { SessionKind::Terms } else { SessionKind::Flashcards };
         let s = Session {
             schema: 1,
-            id: Session::new_id(SessionKind::Flashcards, r.subject.as_deref(), r.started),
-            kind: SessionKind::Flashcards,
+            id: Session::new_id(kind, r.subject.as_deref(), r.started),
+            kind,
             subject: r.subject.clone(),
             unit: None,
             started_at: r.started,

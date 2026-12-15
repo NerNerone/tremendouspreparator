@@ -1027,6 +1027,9 @@ impl Ctrl {
         st.set_wrong_count(wrong_only as i32);
         let (due, new) = select::count_due(&self.content, &self.history, &Scope::All, Utc::now());
         st.set_due_count((due + new.min(CARDS_NEW)) as i32);
+        let terms = self.terms_deck();
+        st.set_terms_n(terms.len() as i32);
+        st.set_terms_yesterday(prep_core::terms::any_from_yesterday(&terms, Utc::now()));
         // ripasso in Home: fatto quando oggi c'è stato e non resta niente
         let today = Local::now().date_naive();
         let on_today = |k: SessionKind| {

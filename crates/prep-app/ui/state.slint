@@ -817,6 +817,9 @@ export global AppState {
     in property <bool> q-typo-fixed;
     // dopo un errore: chip «Perché hai sbagliato?» e quella scelta (-1 nessuna)
     in property <bool> q-why-shown;
+    // completamento a parole già risposto: si può mettere nei termini da fissare
+    in property <bool> q-term-shown;
+    in property <bool> q-term;
     in property <int> q-why: -1;
     in property <bool> q-can-contest;
     in property <bool> q-contested;
@@ -889,6 +892,15 @@ export global AppState {
     in property <string> c-ref;
     in-out property <string> c-note;
     in property <string> c-note-shown;
+    // mazzo «Termini da fissare»: perché la carta è nel mazzo, quanto manca per toglierla,
+    // la prima frase della spiegazione sul retro
+    in property <bool> c-terms;
+    in property <string> c-kicker;
+    in property <string> c-help;
+    in property <string> c-back-note;
+    // termini da fissare adesso (pagina Flashcard e invito in Home)
+    in property <int> terms-n;
+    in property <bool> terms-yesterday;
 
     // libri e lettore
     in property <[BookVM]> books;
@@ -1477,6 +1489,8 @@ export global AppState {
 
     callback card-flip();
     callback card-grade(int);
+    // quiz: segna o toglie la domanda dai termini da fissare
+    callback term-toggle();
     callback card-toggle-unsure();
 
     callback flag-toggle(string);

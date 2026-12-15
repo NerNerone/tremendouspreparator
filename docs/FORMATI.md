@@ -144,12 +144,24 @@ resta il conteggio di tutte le risposte e il suo `passed` è vero solo se passan
 sessioni scritte prima di questo campo `score.passed` era sul totale: va ricalcolato per materia
 dagli item (materia dall'argomento), come fanno l'app e `prep report`.
 
-`kind`: `practice` · `exam` · `review` · `flashcards` (item con `grade` 0–3) · `flags` (item con `flag` true/false) · `drill`.
+`kind`: `practice` · `exam` · `review` · `flashcards` (item con `grade` 0–3) · `flags` (item con `flag` true/false) · `drill` · `terms`.
 `drill`: «Rifai le N sbagliate ora», la ripetizione subito dopo un allenamento, un ripasso o
 un'altra ripetizione delle sole domande sbagliate o «Non lo so», con le opzioni rimescolate. Le
 risposte sono appena viste: la sessione conta solo come tempo di studio, non per padronanza,
 ripasso, insicure, errori, tipi di errore né refusi (e non nei numeri del profilo in Squadra). Le
 versioni dell'app di prima non la leggono e la saltano.
+`terms`: ripasso del mazzo «Termini da fissare» (vedi sotto); item con `kind` `"term"`, `id` della
+domanda e `grade` 0 «Non lo so» · 1 «Quasi» · 2 «Lo so». Come `drill` conta solo come tempo di
+studio (e come carte nei numeri del profilo), non per padronanza, ripasso o errori. Le versioni
+dell'app di prima non la leggono e la saltano.
+`term: true` su un item (allenamento e ripasso, facoltativo): «Aggiungi ai termini» dopo la
+correzione di un completamento a parole, anche giusto. La risposta resta quella che è.
+
+Il mazzo **Termini da fissare** non è un file: l'app lo calcola dalle sessioni. Ci entrano i
+completamenti a parole (non quelli con `numeric`) sbagliati, saltati, «Non lo so» o `why` `lacuna`
+negli ultimi 7 giorni, più quelli con `term: true` (senza limite di giorni). Davanti la frase con lo
+spazio, dietro la prima risposta accettata e la prima frase di `explanation`. Una carta esce dopo 2
+«Lo so» dati dopo l'ultimo errore (o l'ultima aggiunta a mano); un errore nuovo la rimette dentro.
 `contested: true` su un item: completamento giusto grazie a una contestazione (vedi sotto).
 `dontknow: true` su un item (allenamento e ripasso, facoltativo): «Non lo so», nessuna risposta
 data (`given` null, `correct` false). Conta come errore per il ripasso ma a parte: è una lacuna,

@@ -669,7 +669,7 @@ fn main() {
                 // le ripetizioni no: risposte appena viste (vedi SessionKind::Drill)
                 sessions
                     .iter()
-                    .filter(|s| s.kind != SessionKind::Drill)
+                    .filter(|s| !matches!(s.kind, SessionKind::Drill | SessionKind::Terms))
                     .flat_map(|s| s.items.iter())
                     .filter(|i| i.why.is_some())
                     .collect();
@@ -709,8 +709,11 @@ fn main() {
             }
             // completamenti riscritti giusti dopo l'avviso di refuso (campo `typo`)
             let mut typos: std::collections::BTreeMap<String, u32> = Default::default();
-            for it in
-                sessions.iter().filter(|s| s.kind != SessionKind::Drill).flat_map(|s| s.items.iter()).filter(|i| i.typo)
+            for it in sessions
+                .iter()
+                .filter(|s| !matches!(s.kind, SessionKind::Drill | SessionKind::Terms))
+                .flat_map(|s| s.items.iter())
+                .filter(|i| i.typo)
             {
                 *typos.entry(it.topic.clone()).or_default() += 1;
             }

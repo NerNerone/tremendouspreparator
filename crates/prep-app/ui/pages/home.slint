@@ -665,6 +665,15 @@ export component HomePage inherits Page {
                             AppState.start-review("");
                         }
                     }
+                    // termini da fissare: dai completamenti sbagliati di recente, quando sono abbastanza
+                    if AppState.terms-n >= 5: ReviewRow {
+                        icon: Icons.bolt;
+                        title: AppState.terms-yesterday ? "5 min sui termini sbagliati ieri" : "5 min sui termini da fissare";
+                        sub: AppState.terms-n + " termini dai tuoi errori";
+                        clicked => {
+                            AppState.start-cards("terms-short", "");
+                        }
+                    }
                     ReviewRow {
                         icon: Icons.cards;
                         title: "Flashcard di oggi";

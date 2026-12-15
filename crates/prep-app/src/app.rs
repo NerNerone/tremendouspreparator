@@ -233,6 +233,8 @@ struct Quiz {
     typo_warn: Vec<Option<(String, String)>>,
     /// riscritta giusta dopo l'avviso di refuso: conta come giusta, segnata nel registro
     typo: Vec<bool>,
+    /// «Aggiungi ai termini» premuto dopo la risposta
+    term: Vec<bool>,
 }
 
 /// «Prima la teoria»: sotto questa padronanza un argomento senza domande oggi parte dalla lettura…
@@ -304,6 +306,8 @@ struct SavedQuiz {
     #[serde(default)]
     typo: Vec<bool>,
     #[serde(default)]
+    term: Vec<bool>,
+    #[serde(default)]
     instant: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     weights: BTreeMap<String, prep_core::simweights::Weights>,
@@ -327,6 +331,9 @@ fn decode_given(s: &Option<String>) -> Given {
 
 struct CardRun {
     subject: Option<String>,
+    /// mazzo «Termini da fissare»: carte fatte dalle domande; `deadline` per i 5 minuti
+    terms: bool,
+    deadline: Option<Instant>,
     queue: Vec<String>,
     requeued: BTreeMap<String, u8>,
     idx: usize,
@@ -2039,6 +2046,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_results_drill(|| with_ctrl(|c| c.results_drill()));
     st.on_card_flip(|| with_ctrl(|c| c.card_flip()));
     st.on_card_grade(|g| with_ctrl(|c| c.card_grade(g)));
+    st.on_term_toggle(|| with_ctrl(|c| c.term_toggle()));
     st.on_card_toggle_unsure(|| with_ctrl(|c| c.card_toggle_unsure()));
     st.on_flag_toggle(|id| with_ctrl(|c| c.toggle_flag(&id, true)));
     st.on_side_study_open(|| with_ctrl(|c| c.side_study_open()));

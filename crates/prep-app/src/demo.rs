@@ -59,6 +59,8 @@ pub fn maybe_run(ui: &AppWindow) {
             let st = ui.global::<AppState>();
             match op {
                 "tab" => st.invoke_go_tab(arg.parse().unwrap_or(0)),
+                // sub:N — pagina di Studia (6 quiz, 8 flashcard)
+                "sub" => st.invoke_open_sub(arg.parse().unwrap_or(6)),
                 "subject" => st.invoke_select_subject(arg.into()),
                 "unit" => st.invoke_open_unit(arg.into()),
                 "goals" => st.invoke_goals_confirm(),
@@ -439,6 +441,8 @@ pub fn maybe_run(ui: &AppWindow) {
                 "ok" => st.invoke_dialog_ok(),
                 "newsclose" => st.set_news_visible(false),
                 "flip" => st.invoke_card_flip(),
+                // quiz: «Aggiungi ai termini» sulla domanda corrente
+                "term" => st.invoke_term_toggle(),
                 "grade" => st.invoke_card_grade(arg.parse().unwrap_or(2)),
                 "flagres" => st.invoke_result_toggle_flag(arg.parse().unwrap_or(0)),
                 "contestq" => st.invoke_contest_quiz(),

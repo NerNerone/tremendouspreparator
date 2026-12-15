@@ -219,7 +219,8 @@ impl Ctrl {
                         p.sims += 1;
                     }
                 }
-                SessionKind::Flashcards => {
+                // i termini da fissare sono carte anche loro
+                SessionKind::Flashcards | SessionKind::Terms => {
                     let n = s.items.iter().filter(|i| i.grade.is_some()).count() as u32;
                     p.cards_all += n;
                     if on_today {
@@ -2114,7 +2115,6 @@ impl Ctrl {
         // scia di gruppo: gli altri in pista adesso
         self.racing_others =
             all.iter().filter(|(id, s, on, _)| *id != me_id && *on && s.state == State::Studying).count();
-        // circuito del gruppo: cambia (e cresce) con il numero dei membri
         // circuito del giorno (o quello fissato dall'amministratore)
         let ci = prep_core::group::circuit_today(&g.code, g.circuit, Utc::now().timestamp().div_euclid(86_400));
         st.set_circuit_fixed(g.circuit.map(|c| c as i32).unwrap_or(-1));

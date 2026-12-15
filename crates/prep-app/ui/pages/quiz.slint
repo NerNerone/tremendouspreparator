@@ -497,6 +497,21 @@ export component QuizPage inherits Page {
                     }
                 }
 
+                // completamento a parole: nei termini da fissare, anche se giusto
+                if AppState.q-term-shown: HorizontalLayout {
+                    alignment: start;
+                    padding-top: 4px;
+                    M3Button {
+                        kind: 2;
+                        has-icon: true;
+                        icon: AppState.q-term ? Icons.bookmark-added : Icons.bookmark;
+                        text: AppState.q-term ? "Nei termini da fissare" : "Aggiungi ai termini";
+                        clicked => {
+                            AppState.term-toggle();
+                        }
+                    }
+                }
+
                 fbend := Rectangle {
                     height: 0px;
                 }

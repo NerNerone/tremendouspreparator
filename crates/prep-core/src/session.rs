@@ -21,6 +21,11 @@ pub enum SessionKind {
     /// solo come tempo di studio, non per padronanza, ripasso, insicure o errori (le risposte
     /// appena viste non dicono quanto si sa). Le versioni dell'app di prima la ignorano.
     Drill,
+    /// mazzo «Termini da fissare»: completamenti sbagliati di recente ripassati come carte
+    /// (item `kind: "term"`, id della domanda, `grade` 0 non lo so, 1 quasi, 2 lo so). Conta solo
+    /// come tempo di studio; due «Lo so» tolgono la carta dal mazzo (vedi [`crate::terms`]). Le
+    /// versioni dell'app di prima la ignorano.
+    Terms,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -68,6 +73,10 @@ pub struct Item {
     /// (allenamento e ripasso): conta come giusta
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub typo: bool,
+    /// domanda messa a mano nel mazzo «Termini da fissare» («Aggiungi ai termini» dopo la
+    /// risposta, allenamento e ripasso)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub term: bool,
 }
 
 /// Tipi di errore di `Item::why`, con il nome mostrato: distrazione, lacuna (non lo sapevo),
@@ -240,6 +249,7 @@ impl Session {
             SessionKind::Flashcards => "cards",
             SessionKind::Flags => "flags",
             SessionKind::Drill => "drill",
+            SessionKind::Terms => "terms",
         };
         format!("{}-{}-{}-{:04x}", at.format("%Y%m%dT%H%M%SZ"), subject.unwrap_or("mix"), k, fastrand::u16(..))
     }
@@ -285,6 +295,10 @@ impl Session {
             (SessionKind::Flashcards, _) => {
                 let unsure = self.items.iter().filter(|i| i.unsure).count();
                 format!("flashcard {who}: {} ripassate, {} insicure", self.items.len(), unsure)
+            }
+            (SessionKind::Terms, _) => {
+                let known = self.items.iter().filter(|i| i.grade == Some(2)).count();
+                format!("termini da fissare: {} ripassati, {known} saputi", self.items.len())
             }
             (SessionKind::Flags, _) => {
                 let on = self.items.iter().filter(|i| i.flag == Some(true)).count();

@@ -149,6 +149,82 @@ export component DecksPage inherits Page {
             pad: 16px;
             pad-top: 4px;
             gap: 12px;
+            // due sezioni: il mazzo dai propri errori (completamenti sbagliati, saltati o non saputi
+            // di recente) e, sotto, i mazzi del pacchetto
+            Text {
+                text: "Dai tuoi errori";
+                font-size: Type.title;
+                font-weight: 700;
+                color: M3.on-surface;
+            }
+            if AppState.terms-n == 0: Text {
+                text: "Nessun termine da fissare. Qui arrivano i completamenti a parole che sbagli, salti o non sai, e quelli che aggiungi con «Aggiungi ai termini».";
+                font-size: Type.label;
+                color: M3.on-surface-variant;
+                wrap: word-wrap;
+            }
+            if AppState.terms-n > 0: Rectangle {
+                border-radius: 28px;
+                background: M3.tertiary-container;
+                height: th.preferred-height;
+                th := VerticalLayout {
+                    padding: 20px;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Text {
+                                text: "Termini da fissare";
+                                font-size: Type.title-large;
+                                font-weight: 800;
+                                color: M3.on-tertiary-container;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: "completamenti sbagliati negli ultimi 7 giorni";
+                                font-size: Type.label;
+                                color: M3.on-tertiary-container;
+                                wrap: word-wrap;
+                            }
+                        }
+                        Text {
+                            text: AppState.terms-n;
+                            font-size: 40px;
+                            font-weight: 900;
+                            color: M3.on-tertiary-container;
+                            vertical-alignment: center;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: start;
+                        M3Button {
+                            text: "5 minuti";
+                            has-icon: true;
+                            icon: Icons.bolt;
+                            clicked => {
+                                AppState.start-cards("terms-short", "");
+                            }
+                        }
+                        M3Button {
+                            text: "Tutti";
+                            kind: 2;
+                            clicked => {
+                                AppState.start-cards("terms", "");
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text {
+                text: "Mazzi del pacchetto";
+                font-size: Type.title;
+                font-weight: 700;
+                color: M3.on-surface;
+            }
             M3Button {
                 text: "Ripassa tutte le materie";
                 has-icon: true;

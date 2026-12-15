@@ -38,6 +38,7 @@ impl Ctrl {
             dontknow: q.dontknow.clone(),
             why: q.why.clone(),
             typo: q.typo.clone(),
+            term: q.term.clone(),
             instant: q.instant,
         };
         if let Ok(j) = serde_json::to_string(&saved) {
@@ -96,6 +97,7 @@ impl Ctrl {
         let mut dontknow = Vec::new();
         let mut why = Vec::new();
         let mut typo = Vec::new();
+        let mut term = Vec::new();
         let mut idx = 0;
         for (k, id) in sq.ids.iter().enumerate() {
             if let Some(q) = self.content.question(id) {
@@ -120,6 +122,7 @@ impl Ctrl {
                 dontknow.push(sq.dontknow.get(k).copied().unwrap_or(false));
                 why.push(sq.why.get(k).cloned().flatten());
                 typo.push(sq.typo.get(k).copied().unwrap_or(false));
+                term.push(sq.term.get(k).copied().unwrap_or(false));
             }
         }
         if questions.is_empty() {
@@ -167,6 +170,7 @@ impl Ctrl {
             dontknow,
             why,
             typo,
+            term,
             instant: sq.instant && sq.kind == SessionKind::Exam,
         });
         self.tick.start(TimerMode::Repeated, Duration::from_millis(500), || {
@@ -316,6 +320,7 @@ impl Ctrl {
             instant: kind == SessionKind::Exam && self.store.settings().sim_instant,
             typo_warn: vec![None; n],
             typo: vec![false; n],
+            term: vec![false; n],
         });
         // cronometro: per domanda in tutte le modalità, tempo residuo in simulazione
         self.tick.start(TimerMode::Repeated, Duration::from_millis(500), || {
@@ -455,6 +460,10 @@ impl Ctrl {
         st.set_q_dontknow(answered && q.dontknow[i]);
         // perché hai sbagliato: solo allenamento e ripasso, non per «Non lo so» (è già una lacuna)
         st.set_q_why_shown(answered && !correct && !q.dontknow[i] && !q.is_sim() && q.kind != SessionKind::Drill);
+        // «Aggiungi ai termini»: completamenti a parole, anche giusti, fuori dalle simulazioni
+        let word_fill = question.kind == QKind::Fill && question.numeric.is_none();
+        st.set_q_term_shown(answered && word_fill && !q.is_sim() && q.kind != SessionKind::Drill);
+        st.set_q_term(q.term.get(i).copied().unwrap_or(false));
         st.set_q_why(
             q.why[i]
                 .as_deref()
@@ -641,6 +650,18 @@ impl Ctrl {
         self.render_question();
     }
 
+    pub(super) fn term_toggle(&mut self) {
+        let Some(q) = &mut self.quiz else { return };
+        let i = q.idx;
+        if !q.checked[i] || q.is_sim() || i >= q.term.len() {
+            return;
+        }
+        q.term[i] = !q.term[i];
+        let on = q.term[i];
+        self.render_question();
+        self.toast(if on { "Aggiunta ai termini da fissare" } else { "Tolta dai termini da fissare" });
+    }
+
     fn check(&mut self, dontknow: bool) {
         let Some(q) = &mut self.quiz else { return };
         let i = q.idx;
@@ -778,6 +799,7 @@ impl Ctrl {
                 note: None,
                 dontknow: q.dontknow[k],
                 typo: q.typo[k] && is_correct(question, &q.given[k]),
+                term: q.term.get(k).copied().unwrap_or(false),
             });
         }
         if items.is_empty() {
@@ -1111,6 +1133,7 @@ impl Ctrl {
                     why: None,
                     contested: false,
                     typo: false,
+                    term: false,
                 }
             })
             .collect();

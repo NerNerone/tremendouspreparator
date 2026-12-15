@@ -38,6 +38,7 @@ pub mod simweights;
 pub mod srs;
 pub mod store;
 pub mod sync;
+pub mod terms;
 pub mod tools;
 pub mod vfs;
 

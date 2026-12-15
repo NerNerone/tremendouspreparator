@@ -15,6 +15,7 @@ l'aggiornamento che lo porta.
 - Libri e formulari: le formule sono più nette sugli schermi del computer, con lo stesso spessore del testo intorno invece che grigie e sfocate.
 - Libri e formulari, formule larghe: sul telefono restano su una riga a grandezza piena invece di rimpicciolirsi, e si scorrono di lato (il bordo sfumato dice che continuano). Un tocco su una formula su righe proprie la apre intera a tutto schermo, più grande, con − e + per lo zoom; se esce dallo schermo la trascini. Indietro o la × la chiudono. Le formule scritte con «\\comando» per errore ora si leggono giuste, dopo aver rigenerato le formule con `tools/mathsvg.mjs`.
 - Le figure delle domande e delle flashcard (`content/figure/`) ora arrivano anche con la sincronizzazione da GitHub, non solo importando il pacchetto.
+- Flashcard, Termini da fissare: un mazzo che si fa da solo con i completamenti a parole che hai sbagliato, saltato o non sapevi negli ultimi 7 giorni. Davanti la frase con lo spazio, dietro la risposta e la prima frase della spiegazione; voti «Non lo so», «Quasi», «Lo so». Una carta esce dal mazzo dopo due «Lo so»; se la sbagli di nuovo in un allenamento torna dentro. Nella pagina Flashcard sta in alto, separato dai mazzi del pacchetto, con «5 minuti» e «Tutti». In Home, nel ripasso, compare «5 min sui termini sbagliati ieri» quando ce ne sono almeno 5. Dopo aver risposto a un completamento a parole, anche giusto, «Aggiungi ai termini» lo mette nel mazzo a mano. Non cambia padronanza né ripasso: conta il tempo di studio.
 
 ## 14 dicembre 2026
 
