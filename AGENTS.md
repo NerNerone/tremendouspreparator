@@ -136,7 +136,11 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
    completamento giusto solo dopo l'avviso di refuso (all'esame sarebbe sbagliato): se sono tanti,
    segnala l'ortografia dei termini. Le sessioni `drill` sono ripetizioni delle sbagliate fatte
    subito dopo, con la risposta appena vista: non sono prove di cosa si sa, contale solo come
-   tempo (il report le tiene già fuori da padronanza, errori e tipi di errore). Guarda il testo delle domande in
+   tempo (il report le tiene già fuori da padronanza, errori e tipi di errore). Lo stesso vale per
+   le sessioni `terms` (il mazzo «Termini da fissare», fatto dai completamenti sbagliati di recente):
+   voti 0–2 su carte già corrette, solo tempo. `term: true` su un item vuol dire che chi studia ha
+   messo quel completamento tra i termini da fissare: è un termine che sente debole, anche se giusto.
+   Guarda il testo delle domande in
    `content/questions/` per capire *che tipo* di errore è (concetto, calcolo, unità di misura,
    distrazione). Usa la sezione **Tempi** del report: segnala gli argomenti lenti rispetto al
    ritmo d'esame anche quando l'accuratezza è buona. Guarda anche gli obiettivi confermati in
