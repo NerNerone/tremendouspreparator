@@ -41,8 +41,9 @@ inventare formati.
   mantenendo l'id solo se il significato non cambia; altrimenti nuovo id.
 - Il materiale protetto da diritto d'autore resta in un repository **privato** e per uso
   personale.
-- Il pacchetto d'esempio (`content/*/esempio.json` e l'esame «esempio» del syllabus) va
-  sostituito con l'esame vero: cancellalo quando scrivi il tuo `content/syllabus.json`.
+- Il pacchetto d'esempio (`content/*/esempio.json`, `content/formulari/sci-u1.md`,
+  `content/figure/moto-uniforme.svg` e l'esame «esempio» del syllabus) va sostituito con l'esame
+  vero: cancellalo quando scrivi il tuo `content/syllabus.json`.
 
 ## Dove sono le istruzioni complete
 
@@ -128,7 +129,9 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
    tempo fino alla risposta e `read_secs` quello passato poi a leggere la correzione: errori con
    `read_secs` di pochi secondi vogliono dire spiegazione saltata, segnalalo. Il campo `why`, se
    c'è, è il tipo di errore scelto da chi studia (`distrazione`, `lacuna`, `calcolo`, `tranello`;
-   sezione «Tipi di errore» del report): parti da lì e controllalo sul testo. Guarda il testo delle domande in
+   sezione «Tipi di errore» del report): parti da lì e controllalo sul testo. `typo: true` è un
+   completamento giusto solo dopo l'avviso di refuso (all'esame sarebbe sbagliato): se sono tanti,
+   segnala l'ortografia dei termini. Guarda il testo delle domande in
    `content/questions/` per capire *che tipo* di errore è (concetto, calcolo, unità di misura,
    distrazione). Usa la sezione **Tempi** del report: segnala gli argomenti lenti rispetto al
    ritmo d'esame anche quando l'accuratezza è buona. Guarda anche gli obiettivi confermati in
@@ -177,5 +180,8 @@ git merge modello/modello-dati            # la prima volta, se il ramo l'ha crea
 - In caso di conflitto, per `docs/`, `tools/`, `CLAUDE.md`, `AGENTS.md` e `README.md` tieni la
   versione del modello (`git checkout --theirs <file>`); `content/`, `books/` e `progress/` sono
   dell'esame: non vanno mai sostituiti con quelli del modello (il pacchetto d'esempio no).
-- Se il modello aggiunge `content/*/esempio.json` e l'esame ha già il suo syllabus, toglili.
+- Se il modello aggiunge file del pacchetto d'esempio (`content/*/esempio.json`,
+  `content/formulari/sci-u1.md`, `content/figure/moto-uniforme.svg`) e l'esame ha già il suo
+  syllabus, toglili: `prep -- validate .` li segnala (per esempio «nessuna unità «sci-u1» nel
+  syllabus»).
 - Poi `git pull --rebase` e push, come sempre.
