@@ -84,7 +84,11 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
      capitolo (`NN-titolo.md`); registra il libro in `content/books.json` con gli argomenti del
      syllabus di ogni capitolo.
    - Formule a blocco (`$$…$$`) come SVG: `npm --prefix tools install && node tools/mathsvg.mjs`
-     dalla radice del ramo (scrive `books/_math/`, anche per i formulari).
+     dalla radice del ramo (scrive `books/_math/`, anche per i formulari). Le formule troppo larghe
+     per un telefono le spezza da solo in righe (a capo prima di `=`, delle frecce, al posto di
+     `\quad`): rilancialo dopo ogni modifica e committa anche i nuovi SVG. Per la lettura sul
+     telefono: niente catene lunghe di `\text{…}` con frecce in una sola formula (meglio un elenco
+     puntato), separa con `\quad` le formule indipendenti scritte sulla stessa riga.
 3. **Quiz** — `content/questions/<materia>-<fonte>.json`, un capitolo alla volta. Proporzione
    come all'esame (da `exam.mcq` e `exam.fill`, di solito ~2 risposte multiple ogni
    completamento). Risposta multipla: il numero di opzioni di `exam.options`, tutte plausibili,
