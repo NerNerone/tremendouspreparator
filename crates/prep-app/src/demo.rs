@@ -288,6 +288,8 @@ pub fn maybe_run(ui: &AppWindow) {
                 "theme" => st.invoke_theme_color(arg.parse::<u32>().unwrap_or(0) as i32),
                 // chiaro/scuro: mode:1, mode:2 (0 = come il sistema)
                 "mode" => st.invoke_theme_set_mode(arg.parse().unwrap_or(0)),
+                // animazioni ridotte: reduce:1 / reduce:0
+                "reduce" => st.invoke_reduce_motion_set(arg == "1"),
                 "pickphoto" => st.invoke_pick_photo(arg.into()),
                 "member" => st.set_member_sel(arg.into()),
                 "gping" => st.invoke_group_ping(arg.into()),

@@ -189,7 +189,7 @@ pub(crate) fn tile(top: bool, cheer: bool, accent: u32, scale: f32) -> Pixmap {
 /// In bianco e nero, più contrastato (il fermo immagine del foto finish).
 pub(crate) fn mono(pm: &Pixmap) -> Pixmap {
     let mut out = pm.clone();
-    for px in out.data_mut().chunks_exact_mut(4) {
+    for px in out.data_mut().as_chunks_mut::<4>().0 {
         let l = 0.2126 * px[0] as f32 + 0.7152 * px[1] as f32 + 0.0722 * px[2] as f32;
         let a = px[3] as f32;
         let v = (((l - a / 2.0) * 1.35 + a / 2.0) * 1.05).clamp(0.0, a) as u8;
@@ -218,6 +218,6 @@ mod tests {
         let c = tile(true, true, 0x1a73e8, 1.0);
         assert_ne!(a.data(), c.data());
         let m = mono(&a);
-        assert!(m.data().chunks_exact(4).all(|p| p[0] == p[1] && p[1] == p[2]));
+        assert!(m.data().as_chunks::<4>().0.iter().all(|p| p[0] == p[1] && p[1] == p[2]));
     }
 }

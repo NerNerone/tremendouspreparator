@@ -306,6 +306,8 @@ impl Ctrl {
                 if me_pos.is_none() {
                     res.push(crate::GpRes { rank: ss("–"), name: ss("Tu"), line: ss("nessuno studio"), me: true });
                 }
+                // al massimo 5 righe, per non coprire le monoposto sul podio
+                let res = cap_rows(res, |r| r.me);
                 let w = &v[0];
                 Some(PodShow::Gp(super::gpview::GpShow {
                     title: format!("GRAN PREMIO DI {}", month.to_uppercase()),
@@ -391,8 +393,34 @@ impl Ctrl {
     }
 }
 
+/// Classifica del Gran Premio in 5 righe al massimo: le prime 5, o le prime 4 e io se sono più giù.
+fn cap_rows<T>(mut rows: Vec<T>, me: impl Fn(&T) -> bool) -> Vec<T> {
+    const MAX: usize = 5;
+    if rows.len() <= MAX {
+        return rows;
+    }
+    match rows.iter().position(&me) {
+        Some(i) if i >= MAX => {
+            let mine = rows.swap_remove(i);
+            rows.truncate(MAX - 1);
+            rows.push(mine);
+        }
+        _ => rows.truncate(MAX),
+    }
+    rows
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn race_results_fit_in_five_rows() {
+        let v: Vec<u8> = (0..12).collect();
+        assert_eq!(super::cap_rows(v.clone(), |&x| x == 9), vec![0, 1, 2, 3, 9]);
+        assert_eq!(super::cap_rows(v.clone(), |&x| x == 2), vec![0, 1, 2, 3, 4]);
+        assert_eq!(super::cap_rows(v.clone(), |&x| x == 99), vec![0, 1, 2, 3, 4]);
+        assert_eq!(super::cap_rows(vec![0u8, 1, 2], |&x| x == 2), vec![0, 1, 2]);
+    }
+
     use super::*;
 
     #[test]
