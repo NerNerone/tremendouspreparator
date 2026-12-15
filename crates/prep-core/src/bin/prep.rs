@@ -701,6 +701,23 @@ fn main() {
                     println!("- {name} (`{t}`): {}", fmt(prep_core::session::why_counts(v.iter().copied())));
                 }
             }
+            // completamenti riscritti giusti dopo l'avviso di refuso (campo `typo`)
+            let mut typos: std::collections::BTreeMap<String, u32> = Default::default();
+            for it in sessions.iter().flat_map(|s| s.items.iter()).filter(|i| i.typo) {
+                *typos.entry(it.topic.clone()).or_default() += 1;
+            }
+            if !typos.is_empty() {
+                let total: u32 = typos.values().sum();
+                let mut v: Vec<_> = typos.into_iter().collect();
+                v.sort_by_key(|(t, n)| (std::cmp::Reverse(*n), t.clone()));
+                let list = v
+                    .iter()
+                    .take(10)
+                    .map(|(t, n)| format!("{} {n}", content.topic(t).map(|x| x.name.as_str()).unwrap_or(t)))
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                println!("\nRefusi corretti (giuste solo dopo l'avviso, all'esame sbagliate): {total} — {list}");
+            }
             println!("\n## Spiegazioni scritte sulle flashcard (ultime 30)\n");
             let mut notes: Vec<(&Session, &prep_core::session::Item)> = sessions
                 .iter()

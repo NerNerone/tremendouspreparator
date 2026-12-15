@@ -150,6 +150,13 @@ dagli item (materia dall'argomento), come fanno l'app e `prep report`.
 data (`given` null, `correct` false). Conta come errore per il ripasso ma a parte: è una lacuna,
 non una distrazione, e non è mai una risposta «di fretta». Nelle sessioni scritte prima di questo
 campo un completamento sbagliato di 1–2 caratteri vale come «Non lo so».
+`typo: true` su un item (allenamento e ripasso, facoltativo): completamento giusto solo dopo
+l'avviso di refuso. Un completamento non numerico a una lettera da una risposta accettata (una
+lettera in più, in meno, cambiata o due scambiate; risposta di almeno 5 caratteri, senza cifre né
+simboli chimici) non viene corretto: l'app chiede di riscriverlo. Riscritto giusto conta come giusto
+(`correct` true, `given` la risposta riscritta), con il segno di refuso; riscritto in altro modo è
+sbagliato come sempre. Nelle simulazioni l'avviso non c'è. `prep report` li conta in fondo a «Tipi
+di errore».
 `secs`: secondi fino alla risposta. `read_secs` (facoltativo): secondi passati sulla domanda dopo la
 conferma, a leggere la correzione (al massimo 300; 0 o assente nelle simulazioni con correzione alla
 consegna). Nelle sessioni scritte prima di `read_secs` la lettura è compresa in `secs`. Il tempo di

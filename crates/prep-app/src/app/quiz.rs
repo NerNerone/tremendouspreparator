@@ -37,6 +37,7 @@ impl Ctrl {
             read_secs,
             dontknow: q.dontknow.clone(),
             why: q.why.clone(),
+            typo: q.typo.clone(),
             instant: q.instant,
         };
         if let Ok(j) = serde_json::to_string(&saved) {
@@ -94,6 +95,7 @@ impl Ctrl {
         let exam_mode = sq.kind == SessionKind::Exam && !sq.instant;
         let mut dontknow = Vec::new();
         let mut why = Vec::new();
+        let mut typo = Vec::new();
         let mut idx = 0;
         for (k, id) in sq.ids.iter().enumerate() {
             if let Some(q) = self.content.question(id) {
@@ -117,6 +119,7 @@ impl Ctrl {
                 }
                 dontknow.push(sq.dontknow.get(k).copied().unwrap_or(false));
                 why.push(sq.why.get(k).cloned().flatten());
+                typo.push(sq.typo.get(k).copied().unwrap_or(false));
             }
         }
         if questions.is_empty() {
@@ -160,8 +163,10 @@ impl Ctrl {
             pace,
             banner: None,
             next_at: None,
+            typo_warn: vec![None; dontknow.len()],
             dontknow,
             why,
+            typo,
             instant: sq.instant && sq.kind == SessionKind::Exam,
         });
         self.tick.start(TimerMode::Repeated, Duration::from_millis(500), || {
@@ -309,6 +314,8 @@ impl Ctrl {
             dontknow: vec![false; n],
             why: vec![None; n],
             instant: kind == SessionKind::Exam && self.store.settings().sim_instant,
+            typo_warn: vec![None; n],
+            typo: vec![false; n],
         });
         // cronometro: per domanda in tutte le modalità, tempo residuo in simulazione
         self.tick.start(TimerMode::Repeated, Duration::from_millis(500), || {
@@ -485,7 +492,23 @@ impl Ctrl {
             .resolve_ref(question.book_ref.as_ref(), &question.topic)
             .map(|r| self.content.ref_label(&r))
             .unwrap_or_default()));
-        st.set_q_can_confirm(!q.given[i].is_none());
+        // avviso di refuso: «Conferma» spenta finché la risposta non è riscritta
+        let warned = q.typo_warn[i].as_ref().filter(|_| !answered);
+        let same = warned.is_some_and(|(w, _)| {
+            matches!(&q.given[i], Given::Text(t) if prep_core::answer::normalize(t) == prep_core::answer::normalize(w))
+        });
+        st.set_q_can_confirm(!q.given[i].is_none() && !same);
+        st.set_q_typo(warned.is_some());
+        st.set_q_typo_msg(ss(warned.map_or_else(String::new, |(w, right)| {
+            let pen = self.content.syllabus().exam.wrong;
+            let at_exam = if pen < 0.0 {
+                format!("all'esame vale {}", format!("{pen}").replace('.', ",").replace('-', "−"))
+            } else {
+                "all'esame sarebbe sbagliata".to_string()
+            };
+            format!("Hai scritto «{}» invece di «{right}» ({at_exam}). Riscrivila corretta per continuare.", w.trim())
+        })));
+        st.set_q_typo_fixed(answered && q.typo[i] && correct);
         st.set_q_rush(ss(match &q.banner {
             Some((t, until)) if i <= *until => t.as_str(),
             _ => "",
@@ -528,8 +551,12 @@ impl Ctrl {
         if q.checked[i] && !q.is_exam() {
             return;
         }
+        // dopo l'avviso di refuso si conferma solo riscrivendo la risposta
+        let same = q.typo_warn[i]
+            .as_ref()
+            .is_some_and(|(w, _)| prep_core::answer::normalize(w) == prep_core::answer::normalize(&text));
         q.given[i] = Given::Text(text);
-        let can = !q.given[i].is_none();
+        let can = !q.given[i].is_none() && !same;
         let count = q.given.iter().filter(|g| !g.is_none()).count() as i32;
         let exam = q.is_exam();
         let ui = self.ui();
@@ -552,9 +579,33 @@ impl Ctrl {
     }
 
     pub(super) fn confirm(&mut self) {
-        let Some(q) = &self.quiz else { return };
-        if q.given[q.idx].is_none() {
+        let Some(q) = &mut self.quiz else { return };
+        let i = q.idx;
+        if q.given[i].is_none() || q.checked[i] {
             return;
+        }
+        let text = match &q.given[i] {
+            Given::Text(t) => Some(t.clone()),
+            _ => None,
+        };
+        if let Some(t) = text {
+            let norm = prep_core::answer::normalize;
+            if let Some((w, _)) = &q.typo_warn[i] {
+                // con l'avviso si conferma solo riscrivendo; riscritta: giusta (con il segno di
+                // refuso) o sbagliata come sempre
+                if norm(w) == norm(&t) {
+                    return;
+                }
+                q.typo_warn[i] = None;
+                q.typo[i] = is_correct(&q.questions[i], &q.given[i]);
+            } else if !q.is_sim() && !q.is_exam() {
+                // refuso di una lettera, solo in allenamento e ripasso: prima si riscrive
+                if let Some(right) = prep_core::answer::typo_of(&q.questions[i], &t) {
+                    q.typo_warn[i] = Some((t, right));
+                    self.render_question();
+                    return;
+                }
+            }
         }
         self.check(false);
     }
@@ -570,6 +621,7 @@ impl Ctrl {
         }
         q.given[i] = Given::None;
         q.dontknow[i] = true;
+        q.typo_warn[i] = None;
         self.check(true);
     }
 
@@ -722,6 +774,7 @@ impl Ctrl {
                 why: q.why[k].clone(),
                 note: None,
                 dontknow: q.dontknow[k],
+                typo: q.typo[k] && is_correct(question, &q.given[k]),
             });
         }
         if items.is_empty() {
@@ -1024,6 +1077,7 @@ impl Ctrl {
                     read_secs: 0,
                     why: None,
                     contested: false,
+                    typo: false,
                 }
             })
             .collect();

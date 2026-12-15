@@ -228,6 +228,11 @@ struct Quiz {
     /// simulazione con la correzione a ogni domanda, come nei quiz (resta una simulazione:
     /// tempo, punteggio, registro)
     instant: bool,
+    /// avviso di refuso in corso: (risposta scritta, risposta giusta vicina); si conferma solo
+    /// riscrivendola
+    typo_warn: Vec<Option<(String, String)>>,
+    /// riscritta giusta dopo l'avviso di refuso: conta come giusta, segnata nel registro
+    typo: Vec<bool>,
 }
 
 /// «Prima la teoria»: sotto questa padronanza un argomento senza domande oggi parte dalla lettura…
@@ -296,6 +301,8 @@ struct SavedQuiz {
     dontknow: Vec<bool>,
     #[serde(default)]
     why: Vec<Option<String>>,
+    #[serde(default)]
+    typo: Vec<bool>,
     #[serde(default)]
     instant: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

@@ -143,6 +143,7 @@ impl Ctrl {
             dontknow: false,
             read_secs: 0,
             why: None,
+            typo: false,
         });
         if g == 0 {
             let n = r.requeued.entry(id.clone()).or_insert(0);

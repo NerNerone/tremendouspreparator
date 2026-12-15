@@ -270,7 +270,7 @@ export component QuizPage inherits Page {
                 if !AppState.q-is-mcq: Rectangle {
                     height: 64px;
                     border-radius: 16px;
-                    background: fill-in.has-focus ? M3.primary-container : M3.surface-container;
+                    background: AppState.q-typo ? M3.warn-container : fill-in.has-focus ? M3.primary-container : M3.surface-container;
                     animate background { duration: 150ms; }
                     TouchArea {
                         clicked => {
@@ -313,12 +313,46 @@ export component QuizPage inherits Page {
                         x: 14px;
                         y: parent.height - 5px;
                         width: parent.width - 28px;
-                        height: fill-in.has-focus ? 3px : 2px;
+                        height: fill-in.has-focus || AppState.q-typo ? 3px : 2px;
                         border-radius: 1.5px;
-                        background: fill-in.has-focus ? M3.primary : M3.outline;
+                        background: AppState.q-typo ? M3.warn : fill-in.has-focus ? M3.primary : M3.outline;
                     }
                 }
-                if !AppState.q-is-mcq && !AppState.q-answered: Text {
+                // refuso di una lettera: si riscrive prima di confermare
+                if AppState.q-typo && !AppState.q-answered: Rectangle {
+                    border-radius: 16px;
+                    background: M3.warn-container;
+                    HorizontalLayout {
+                        padding: 12px;
+                        padding-left: 14px;
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: start;
+                            Icon {
+                                width: 22px;
+                                height: 22px;
+                                source: Icons.report;
+                                tint: M3.warn;
+                            }
+                        }
+                        VerticalLayout {
+                            spacing: 2px;
+                            Text {
+                                text: "Refuso di 1 lettera";
+                                font-size: 14px;
+                                font-weight: 700;
+                                color: M3.on-warn-container;
+                            }
+                            Text {
+                                text: AppState.q-typo-msg;
+                                font-size: 13px;
+                                color: M3.on-warn-container;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+                if !AppState.q-is-mcq && !AppState.q-answered && !AppState.q-typo: Text {
                     text: "Maiuscole e accenti non contano";
                     font-size: 12px;
                     color: M3.on-surface-variant;
@@ -342,6 +376,21 @@ export component QuizPage inherits Page {
                                 font-weight: 700;
                                 vertical-alignment: center;
                                 color: AppState.q-correct ? M3.on-success-container : M3.on-error-container;
+                            }
+                            if AppState.q-typo-fixed: VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    height: 20px;
+                                    width: typo-tag.preferred-width + 14px;
+                                    border-radius: 8px;
+                                    background: M3.warn-container;
+                                    typo-tag := Text {
+                                        text: "refuso corretto";
+                                        font-size: 11px;
+                                        font-weight: 700;
+                                        color: M3.on-warn-container;
+                                    }
+                                }
                             }
                         }
 

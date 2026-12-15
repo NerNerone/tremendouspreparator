@@ -60,6 +60,10 @@ pub struct Item {
     /// punteggio è omessa; per la ripetizione conta come un errore; nel report è a parte
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dontknow: bool,
+    /// completamento scritto con un refuso di una lettera, segnalato dall'app e riscritto giusto
+    /// (allenamento e ripasso): conta come giusta
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub typo: bool,
 }
 
 /// Tipi di errore di `Item::why`, con il nome mostrato: distrazione, lacuna (non lo sapevo),

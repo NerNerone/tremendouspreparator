@@ -811,6 +811,10 @@ export global AppState {
     in property <bool> q-correct;
     // «Non lo so»: confermata senza risposta
     in property <bool> q-dontknow;
+    // refuso di una lettera (allenamento e ripasso): avviso in corso e messaggio; riscritta giusta
+    in property <bool> q-typo;
+    in property <string> q-typo-msg;
+    in property <bool> q-typo-fixed;
     // dopo un errore: chip «Perché hai sbagliato?» e quella scelta (-1 nessuna)
     in property <bool> q-why-shown;
     in property <int> q-why: -1;

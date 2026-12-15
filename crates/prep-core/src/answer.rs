@@ -225,9 +225,98 @@ pub fn is_correct(q: &Question, given: &Given) -> bool {
     }
 }
 
+/// Lunghezza minima (senza spazi ai bordi) di una risposta perché valga l'avviso di refuso.
+pub const TYPO_MIN_CHARS: usize = 5;
+
+/// Simboli e formule: niente tolleranza (CO e CO₂, Na e Ne sono cose diverse). Una risposta con
+/// cifre, pedici o apici, cariche, o una parola con due maiuscole (NaCl, ATP, DNA).
+fn symbolic(s: &str) -> bool {
+    s.chars().any(|c| c.is_ascii_digit() || "₀₁₂₃₄₅₆₇₈₉⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻+".contains(c))
+        || s.split_whitespace().any(|w| {
+            // formule come NaCl o CaCO: maiuscole e minuscole mescolate (tutto maiuscolo è solo scritto così)
+            w.chars().filter(|c| c.is_uppercase()).count() >= 2 && w.chars().any(|c| c.is_lowercase())
+        })
+}
+
+/// Distanza di una sola modifica: una lettera aggiunta, tolta, cambiata, o due vicine scambiate.
+fn one_edit(a: &[char], b: &[char]) -> bool {
+    let (la, lb) = (a.len(), b.len());
+    if la.abs_diff(lb) > 1 || a == b {
+        return false;
+    }
+    let p = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    if la == lb {
+        // una cambiata, o due vicine scambiate
+        a[p + 1..] == b[p + 1..] || (p + 1 < la && a[p] == b[p + 1] && a[p + 1] == b[p] && a[p + 2..] == b[p + 2..])
+    } else if la > lb {
+        a[p + 1..] == b[p..]
+    } else {
+        a[p..] == b[p + 1..]
+    }
+}
+
+/// Avviso di refuso (solo allenamento e ripasso): la risposta scritta è sbagliata ma dista una
+/// sola lettera da una giusta di almeno [`TYPO_MIN_CHARS`] caratteri, senza cifre né simboli. Dà
+/// la risposta giusta più vicina, così com'è scritta nel pacchetto.
+pub fn typo_of(q: &Question, given: &str) -> Option<String> {
+    if q.kind != QKind::Fill || q.numeric.is_some() || symbolic(given) {
+        return None;
+    }
+    if is_correct(q, &Given::Text(given.to_string())) {
+        return None;
+    }
+    let g: Vec<char> = normalize(given).chars().collect();
+    q.answers
+        .iter()
+        .filter(|a| !symbolic(a))
+        .find(|a| {
+            let n: Vec<char> = normalize(a).chars().collect();
+            n.len() >= TYPO_MIN_CHARS && one_edit(&g, &n)
+        })
+        .cloned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fill(answers: &[&str]) -> Question {
+        serde_json::from_value(serde_json::json!({
+            "id": "q", "topic": "t", "type": "fill", "text": "___",
+            "answers": answers, "explanation": "."
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn typos_of_one_letter() {
+        let q = fill(&["lattica"]);
+        // cambiata, tolta, aggiunta, scambiate
+        for w in ["latrica", "latica", "latttica", "ltatica", "LATRICA"] {
+            assert_eq!(typo_of(&q, w).as_deref(), Some("lattica"), "{w}");
+        }
+        // giusta, troppo lontana, vuota: niente avviso
+        for w in ["lattica", "Lattica ", "alcolica", "lttca", ""] {
+            assert_eq!(typo_of(&q, w), None, "{w}");
+        }
+        // sotto i 5 caratteri no
+        assert_eq!(typo_of(&fill(&["seno"]), "sena"), None);
+        // simboli e formule no
+        assert_eq!(typo_of(&fill(&["CO2"]), "CO"), None);
+        assert_eq!(typo_of(&fill(&["NaCl"]), "NaCi"), None);
+        assert_eq!(typo_of(&fill(&["ipoclorito", "NaClO"]), "NaCIO"), None);
+        assert_eq!(typo_of(&fill(&["anidride carbonica"]), "CO₂"), None);
+        assert_eq!(typo_of(&fill(&["vitamina B12"]), "vitamina B13"), None);
+        // con più varianti, quella vicina
+        assert_eq!(typo_of(&fill(&["mitocondrio", "mitocondri"]), "mitocondrii").as_deref(), Some("mitocondrio"));
+        // numerica: mai
+        let n: Question = serde_json::from_value(serde_json::json!({
+            "id": "n", "topic": "t", "type": "fill", "text": "___",
+            "numeric": { "value": 12345.0, "tolerance": 0.0 }, "explanation": "."
+        }))
+        .unwrap();
+        assert_eq!(typo_of(&n, "12346"), None);
+    }
 
     #[test]
     fn numbers() {
