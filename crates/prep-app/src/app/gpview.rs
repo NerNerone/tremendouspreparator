@@ -32,6 +32,34 @@ pub(super) struct GpRun {
     tiles: Rc<VecModel<GpTile>>,
     olas: Rc<VecModel<GpBand>>,
     labels: Rc<VecModel<GpLabel>>,
+    /// gli spalti in preparazione su un altro thread: intanto la gara resta ferma al via
+    pending: Option<std::sync::mpsc::Receiver<Stands>>,
+    /// animazioni ridotte: un solo fotogramma, l'arrivo
+    still: bool,
+}
+
+/// Spalti sopra e sotto: tranquilli, in piedi, in bianco e nero.
+type Stands = [tiny_skia::Pixmap; 6];
+
+fn build_stands(accent: u32, scale: f32) -> Stands {
+    let one = |top| {
+        let a = super::stands::tile(top, false, accent, scale);
+        let b = super::stands::tile(top, true, accent, scale);
+        let m = super::stands::mono(&a);
+        (a, b, m)
+    };
+    let ((a, b, m), (c, d, n)) = (one(true), one(false));
+    [a, b, m, c, d, n]
+}
+
+fn set_stands(g: &Gp, s: &Stands) {
+    let i = |k: usize| super::stands::image(&s[k]);
+    g.set_top_calm(i(0));
+    g.set_top_cheer(i(1));
+    g.set_top_mono(i(2));
+    g.set_bot_calm(i(3));
+    g.set_bot_cheer(i(4));
+    g.set_bot_mono(i(5));
 }
 
 fn col(argb: u32) -> slint::Color {
@@ -62,24 +90,25 @@ impl Ctrl {
     pub(super) fn gp_start(&mut self, show: GpShow) {
         let ui = self.ui();
         let g = ui.global::<Gp>();
-        let accent = ui.global::<M3>().get_primary().as_argb_encoded() & 0xffffff;
+        let accent = ui.global::<M3>().get_accent().as_argb_encoded() & 0xffffff;
         let scale = (ui.window().scale_factor() * 1.2).clamp(1.0, 2.0);
-        for (top, calm, cheer, mono) in [(true, 0, 1, 2), (false, 3, 4, 5)] {
-            let a = super::stands::tile(top, false, accent, scale);
-            let b = super::stands::tile(top, true, accent, scale);
-            let m = super::stands::mono(&a);
-            let imgs = [super::stands::image(&a), super::stands::image(&b), super::stands::image(&m)];
-            let _ = (calm, cheer, mono);
-            if top {
-                g.set_top_calm(imgs[0].clone());
-                g.set_top_cheer(imgs[1].clone());
-                g.set_top_mono(imgs[2].clone());
-            } else {
-                g.set_bot_calm(imgs[0].clone());
-                g.set_bot_cheer(imgs[1].clone());
-                g.set_bot_mono(imgs[2].clone());
-            }
-        }
+        // disegnarli costa qualche centinaio di millisecondi su un telefono: non sul thread
+        // dell'interfaccia (sul web non ci sono thread, lì è veloce)
+        #[cfg(not(target_arch = "wasm32"))]
+        let pending = {
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(build_stands(accent, scale));
+            });
+            Some(rx)
+        };
+        #[cfg(target_arch = "wasm32")]
+        let pending = {
+            set_stands(&g, &build_stands(accent, scale));
+            None
+        };
+        // animazioni ridotte: subito l'arrivo con la classifica
+        let still = ui.global::<AppState>().get_reduce_motion();
         let run = GpRun {
             race: Race::new(show.racers.len()),
             start: web_time::Instant::now(),
@@ -92,6 +121,8 @@ impl Ctrl {
             tiles: Rc::new(VecModel::default()),
             olas: Rc::new(VecModel::default()),
             labels: Rc::new(VecModel::default()),
+            pending,
+            still,
         };
         g.set_cars(run.cars.clone().into());
         g.set_under(run.under.clone().into());
@@ -106,20 +137,16 @@ impl Ctrl {
         g.set_win_line(ss(show.win_line));
         g.set_res(model(show.res));
         g.set_wait(1.0);
-        // animazioni ridotte: subito l'arrivo con la classifica
-        let reduce = ui.global::<AppState>().get_reduce_motion();
         self.gp_run = Some(run);
-        if reduce {
+        if still {
             if let Some(r) = self.gp_run.as_mut() {
                 r.at = Some(r.race.real_end());
             }
         }
         self.gp_tick();
-        g.set_visible(true);
-        if !reduce {
-            self.gp_timer
-                .start(TimerMode::Repeated, std::time::Duration::from_millis(16), || with_ctrl(|c| c.gp_tick()));
-        }
+        // si apre quando gli spalti sono pronti, per non mostrare la pista vuota
+        g.set_visible(self.gp_run.as_ref().is_some_and(|r| r.pending.is_none()));
+        self.gp_timer.start(TimerMode::Repeated, std::time::Duration::from_millis(16), || with_ctrl(|c| c.gp_tick()));
     }
 
     /// Modalità dimostrativa: ferma la gara al tempo della scena `t` (senza: a metà del foto
@@ -132,12 +159,31 @@ impl Ctrl {
                 None => r.race.real_of(gp::FIN) + 0.45,
             });
         }
-        self.gp_timer.stop();
+        // il timer si ferma da solo quando gli spalti sono pronti
         self.gp_tick();
     }
 
     fn gp_tick(&mut self) {
         let ui = self.ui();
+        if let Some(run) = self.gp_run.as_mut() {
+            if let Some(rx) = &run.pending {
+                match rx.try_recv() {
+                    Ok(s) => {
+                        set_stands(&ui.global::<Gp>(), &s);
+                        run.pending = None;
+                        ui.global::<Gp>().set_visible(true);
+                    }
+                    // senza spalti (il thread è caduto): si corre lo stesso
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        run.pending = None;
+                        ui.global::<Gp>().set_visible(true);
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                }
+                // la gara parte quando gli spalti sono pronti
+                run.start = web_time::Instant::now();
+            }
+        }
         let Some(run) = self.gp_run.as_ref() else {
             self.gp_timer.stop();
             return;
@@ -217,7 +263,8 @@ impl Ctrl {
         g.set_title_a(f.title_a);
         g.set_res_a(f.res_a);
         g.set_wait(1.0 - (r / run.race.r_go).clamp(0.0, 1.0));
-        if t >= END && r >= run.race.r_go {
+        let ready = run.pending.is_none();
+        if ready && ((t >= END && r >= run.race.r_go) || run.still || run.at.is_some()) {
             self.gp_timer.stop();
         }
     }

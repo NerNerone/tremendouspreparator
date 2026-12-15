@@ -286,6 +286,8 @@ pub fn maybe_run(ui: &AppWindow) {
                 "cartapme" => st.invoke_car_tap(st.get_my_user_id()),
                 "carclose" => st.invoke_car_close(),
                 "theme" => st.invoke_theme_color(arg.parse::<u32>().unwrap_or(0) as i32),
+                // chiaro/scuro: mode:1, mode:2 (0 = come il sistema)
+                "mode" => st.invoke_theme_set_mode(arg.parse().unwrap_or(0)),
                 "pickphoto" => st.invoke_pick_photo(arg.into()),
                 "member" => st.set_member_sel(arg.into()),
                 "gping" => st.invoke_group_ping(arg.into()),

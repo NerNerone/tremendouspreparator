@@ -180,11 +180,11 @@ impl Race {
                         let j = i as usize;
                         let mut k = K_CRASH[j % 2].to_vec();
                         // gli altri dietro: stesso schianto, un po' più indietro e un attimo dopo
-                        let back = 0.05 * (j / 2) as f32;
+                        let back = 0.09 * (j / 2) as f32;
                         for p in k.iter_mut().skip(2) {
                             p[1] -= back;
                             p[2] =
-                                cl(p[2] + if j.is_multiple_of(2) { -0.06 } else { 0.06 } * (j / 2) as f32, 0.08, 0.92);
+                                cl(p[2] + if j.is_multiple_of(2) { -0.12 } else { 0.12 } * (j / 2) as f32, 0.08, 0.92);
                         }
                         (k, 5.0 + 0.06 * (j / 2) as f32, if j.is_multiple_of(2) { 1.0 } else { -1.0 })
                     }
@@ -200,7 +200,8 @@ impl Race {
             let r = &mut racers[i];
             if n > 7 {
                 let x = 0.80 - g as f32 * step;
-                let lane = if g % 2 == 0 { 0.38 } else { 0.62 };
+                // quattro corsie: due macchine sulla stessa corsia non si toccano
+                let lane = [0.15, 0.38, 0.62, 0.85][g % 4];
                 r.k[0] = [0.0, x, lane];
                 r.k[1] = [3.4, x, lane];
             }
@@ -215,6 +216,12 @@ impl Race {
         }
         if zap {
             seg.push([6.45, 6.95, 0.4, 0.0]);
+        }
+        // in pochi non succede niente tra il via e il testa a testa: si va veloci
+        if !crash && !zap && !chute {
+            seg.push([5.0, 9.0, 3.0, 0.0]);
+        } else if !crash && !zap {
+            seg.push([5.0, 7.3, 2.5, 0.0]);
         }
         seg.extend([[13.4, FIN, 0.3, 0.0], [FIN, FIN, 0.0, 0.9], [FIN, 14.2, 0.35, 0.0]]);
         let all = [

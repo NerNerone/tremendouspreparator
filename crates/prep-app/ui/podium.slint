@@ -55,7 +55,7 @@ export component PodiumView inherits Rectangle {
     property <length> cx: (root.width - root.cw) / 2;
     property <length> colw: (root.cw - 40px) / 3;
     property <length> base: root.height - root.bottom-inset - 190px;
-    background: M3.primary.darker(0.6);
+    background: M3.accent.darker(0.6);
     clip: true;
     TouchArea { }
     // luce dell'accento in alto
@@ -65,7 +65,7 @@ export component PodiumView inherits Rectangle {
         height: self.width;
         x: (root.width - self.width) / 2;
         y: root.height * 0.2 - self.height / 2;
-        background: @radial-gradient(circle, M3.primary 0%, M3.primary.with-alpha(0) 55%);
+        background: @radial-gradient(circle, M3.accent 0%, M3.accent.with-alpha(0) 55%);
     }
 
     VerticalLayout {
@@ -151,7 +151,7 @@ export component PodiumView inherits Rectangle {
                     y: (parent.height - self.height) / 2;
                     transform-scale-x: i == 0 ? 2.4 : 2.0;
                     transform-scale-y: i == 0 ? 2.4 : 2.0;
-                    road: M3.primary.darker(0.6);
+                    road: M3.accent.darker(0.6);
                     // la scia solo mentre entra
                     on-road: slot.arrive < 1;
                     opacity: slot.arrive > 0 ? 1 : 0;

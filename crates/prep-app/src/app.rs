@@ -990,14 +990,36 @@ pub(crate) fn demo_podium(arg: &str) {
                 c.study_log.pts.insert(d, 4000.0 + i as f64 * 900.0);
             }
         } else if let Some(g) = c.groups.active_mut() {
-            let people: [(&str, u32, u32); 6] = [
+            if kind == "month" {
+                // anche tu in gara nel mese appena finito
+                let (from, to) = prep_core::podium::range(prep_core::podium::Kind::Month, today);
+                let mut d = from;
+                while d <= to {
+                    let k = d.format("%Y-%m-%d").to_string();
+                    c.study_log.days.insert(k.clone(), 5200);
+                    c.study_log.pts.insert(k, 6600.0);
+                    d += chrono::Duration::days(1);
+                }
+            }
+            let mut people: Vec<(String, u32, u32)> = [
                 ("Giulia", 0xffe5484d, 7400),
                 ("Marco", 0xff2fb36d, 6600),
                 ("Sara", 0xfff2a33a, 5100),
                 ("Luca", 0xffb48cff, 4300),
                 ("Anna", 0xff14b8a6, 3000),
                 ("Pietro", 0xffc7cbd3, 1600),
-            ];
+            ]
+            .iter()
+            .map(|(a, b, c)| (a.to_string(), *b, *c))
+            .collect();
+            // più di sei: altri compagni finti
+            for e in 0..n.saturating_sub(6) {
+                people.push((
+                    format!("Extra {}", e + 1),
+                    [0xff00acc1, 0xfff06292, 0xff8e24aa, 0xfffb8c00][e % 4],
+                    1400 - 80 * e as u32,
+                ));
+            }
             for (k, (name, color, avg)) in people.iter().enumerate().take(n) {
                 let secs: Vec<u32> =
                     (0..HIST_DAYS as u32).map(|i| avg * (3 + (i * 7 + k as u32 * 3) % 5) / 5).collect();
@@ -1016,7 +1038,10 @@ pub(crate) fn demo_podium(arg: &str) {
         prep_core::podium::mark(&mut s.podium_seen, today);
         match kind {
             "day" => s.podium_seen.day.clear(),
-            "month" => s.podium_seen.month.clear(),
+            "month" => {
+                s.podium_seen.month.clear();
+                s.podium_seen.gp_tried.clear();
+            }
             _ => s.podium_seen.week.clear(),
         }
         let _ = c.store.save_settings(&s);

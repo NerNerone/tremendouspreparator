@@ -94,6 +94,10 @@ pub struct Seen {
     pub week: String,
     #[serde(default)]
     pub month: String,
+    /// mese il cui Gran Premio è già partito: se l'app si chiude (o si blocca) prima di
+    /// «Continua», la volta dopo si mostra il podio semplice al suo posto
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub gp_tried: String,
 }
 
 fn key(k: Kind, today: NaiveDate) -> String {
@@ -144,6 +148,16 @@ pub fn complete<'a>(others: impl Iterator<Item = &'a Status>, from: NaiveDate, t
     others
         .filter_map(|s| s.hist.as_ref())
         .all(|h| NaiveDate::parse_from_str(&h.day, "%Y-%m-%d").map_or(true, |d| d < from || d > to))
+}
+
+/// Il Gran Premio del mese appena finito è già partito una volta su questo dispositivo.
+pub fn gp_tried(seen: &Seen, today: NaiveDate) -> bool {
+    seen.gp_tried == key(Kind::Month, today)
+}
+
+/// Segna che il Gran Premio sta per partire (prima di mostrarlo).
+pub fn mark_gp_tried(seen: &mut Seen, today: NaiveDate) {
+    seen.gp_tried = key(Kind::Month, today);
 }
 
 /// Nome del mese («novembre»).
@@ -290,5 +304,21 @@ mod tests {
         // l'ultima mappa di b è di domenica: forse ha studiato ancora, si aspetta
         assert!(!complete([&after, &during].into_iter(), from, to));
         assert!(complete(std::iter::empty(), from, to));
+    }
+
+    #[test]
+    fn a_race_that_never_reached_continue_is_not_replayed() {
+        let dec15 = d(2026, 12, 15);
+        let mut seen = Seen::default();
+        assert!(!gp_tried(&seen, dec15));
+        mark_gp_tried(&mut seen, dec15);
+        // ancora da vedere (il podio semplice al suo posto), ma la gara non riparte
+        assert_eq!(due(&seen, dec15)[0], Kind::Month);
+        assert!(gp_tried(&seen, dec15));
+        // il mese dopo si riprova
+        assert!(!gp_tried(&seen, d(2027, 1, 2)));
+        // le impostazioni vecchie senza il campo si leggono
+        let old: Seen = serde_json::from_str(r#"{"day":"","week":"","month":""}"#).unwrap();
+        assert!(old.gp_tried.is_empty());
     }
 }

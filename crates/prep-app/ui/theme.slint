@@ -11,6 +11,9 @@ export global M3 {
     property <[color]> dyn: dark ? dyn-dark : dyn-light;
 
     out property <color> primary: dynamic ? dyn[0] : (dark ? #D0BCFF : #6750A4);
+    // l'accento scelto, uguale in chiaro e in scuro (il primario del tema chiaro): per le scene a
+    // tutto schermo con un fondo proprio (podio, Gran Premio)
+    out property <color> accent: dynamic ? dyn-light[0] : #6750A4;
     out property <color> on-primary: dynamic ? dyn[1] : (dark ? #381E72 : #FFFFFF);
     out property <color> primary-container: dynamic ? dyn[2] : (dark ? #4F378B : #EADDFF);
     out property <color> on-primary-container: dynamic ? dyn[3] : (dark ? #EADDFF : #21005D);

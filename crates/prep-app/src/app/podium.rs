@@ -96,8 +96,10 @@ impl Ctrl {
         }
         self.podium_wait = 0;
         let mut shows = std::collections::VecDeque::new();
+        // una gara partita e mai arrivata a «Continua» (app chiusa o bloccata): il podio semplice
+        let gp_ok = !podium::gp_tried(&s.podium_seen, today);
         for k in due {
-            match self.podium_build(&people, k, today) {
+            match self.podium_build(&people, k, today, gp_ok) {
                 Some(show) => shows.push_back((k, show)),
                 None => podium::mark_one(&mut s.podium_seen, k, today),
             }
@@ -160,6 +162,9 @@ impl Ctrl {
             }
             Some((k, PodShow::Gp(show))) => {
                 self.podium_cur = Some(k);
+                let mut s = self.store.settings();
+                podium::mark_gp_tried(&mut s.podium_seen, Local::now().date_naive());
+                let _ = self.store.save_settings(&s);
                 st.set_pod_visible(false);
                 st.set_day_visible(false);
                 self.gp_start(show);
@@ -198,7 +203,7 @@ impl Ctrl {
         Some(People { group: g.name.clone(), me, all })
     }
 
-    fn podium_build(&self, people: &People, k: Kind, today: NaiveDate) -> Option<PodShow> {
+    fn podium_build(&self, people: &People, k: Kind, today: NaiveDate, gp_ok: bool) -> Option<PodShow> {
         let (all, me_id) = (&people.all, people.me.as_str());
         let (from, to) = podium::range(k, today);
         let rank = |from: NaiveDate, to: NaiveDate| {
@@ -274,7 +279,7 @@ impl Ctrl {
                     open: true,
                 })
             }
-            Kind::Month if v.len() >= 2 => {
+            Kind::Month if v.len() >= 2 && gp_ok => {
                 let month = podium::month_name(from);
                 let racers = v.iter().map(|p| (name(p), p.status.color, p.id == me_id)).collect();
                 let hours = |secs: u64| {
