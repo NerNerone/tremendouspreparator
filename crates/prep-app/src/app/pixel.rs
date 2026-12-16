@@ -16,8 +16,8 @@ use prep_px::track::Env;
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use std::collections::HashMap;
 
-/// Accesa di predefinito? Per ora no: si accende a mano finché non è pronta.
-const DEFAULT_ON: bool = false;
+/// Accesa di predefinito (in prova: si torna a quella di prima dalla Squadra o dalle Opzioni).
+const DEFAULT_ON: bool = true;
 /// pixel del quadro al più (costo del disegno), prima del regolatore
 const CAP: f64 = 46_000.0;
 /// quadri riusciti dopo i quali si spegne il segnale di ripiego
@@ -149,7 +149,20 @@ impl Ctrl {
                 2 => false,
                 _ => DEFAULT_ON,
             };
-        self.ui().global::<AppState>().set_px_on(on);
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_px_on(on);
+        st.set_px_beta_note(on && !s.px_beta_seen);
+    }
+
+    /// Avviso della vista in prova letto: non si mostra più su questo dispositivo.
+    pub(super) fn px_beta_ok(&mut self) {
+        let mut s = self.store.settings();
+        if !s.px_beta_seen {
+            s.px_beta_seen = true;
+            let _ = self.store.save_settings(&s);
+        }
+        self.ui().global::<AppState>().set_px_beta_note(false);
     }
 
     /// Accende o spegne la vista a pixel (solo su questo dispositivo).
@@ -157,7 +170,10 @@ impl Ctrl {
         let mut s = self.store.settings();
         s.px_view = if on { 1 } else { 2 };
         let _ = self.store.save_settings(&s);
-        self.ui().global::<AppState>().set_px_on(on);
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_px_on(on);
+        st.set_px_beta_note(on && !s.px_beta_seen);
         if !on {
             self.px_stop();
         }
@@ -241,6 +257,7 @@ impl Ctrl {
         let cam_f = st.get_cam_f() as f64;
         let cam_v = st.get_cam_speed() as f64;
         let my = (0..cars_m.row_count()).filter_map(|i| cars_m.row_data(i)).find(|c| c.me);
+        let go = self.px_go.is_some_and(|g| g.elapsed() < Duration::from_secs(3));
         let req = std::mem::take(&mut self.px_intro_req);
         let Some(p) = self.px.as_mut() else { return };
         // misura: pixel interi dello schermo per ogni pixel del quadro (niente sfocature)
@@ -275,11 +292,14 @@ impl Ctrl {
         // scendi in pista: quando la propria entra in gara mentre si guarda (non con le
         // animazioni ridotte, non aprendo la vista a gara già partita)
         let racing = my.as_ref().is_some_and(|c| c.racing && !c.pit && !c.parked);
-        if !reduce && (req || (p.was_racing == Some(false) && racing)) {
+        if !reduce && (req || (racing && (go || p.was_racing == Some(false)))) {
             p.intro = Some(now);
             p.intro_end = None;
         }
         p.was_racing = Some(racing);
+        if racing || !go {
+            self.px_go = None;
+        }
         let mut iu = p.intro.map(|i| now.duration_since(i).as_secs_f64());
         if iu.is_some_and(|u| u >= intro::DUR) || reduce {
             if p.intro.take().is_some() {

@@ -861,6 +861,28 @@ component PixelRace inherits Rectangle {
         image-rendering: pixelated;
         image-fit: fill;
     }
+    // la vista è in prova: si torna sempre a quella di prima con un tocco
+    if !AppState.px-beta-note: Rectangle {
+        x: 8px;
+        y: 8px;
+        width: bl.preferred-width + 16px;
+        height: 24px;
+        border-radius: 12px;
+        background: #0a0e1ccc;
+        bl := Text {
+            text: "BETA · vista classica";
+            font-size: 11px;
+            font-weight: 800;
+            color: #ffffff;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea {
+            clicked => {
+                AppState.px-set(false);
+            }
+        }
+    }
     for t in AppState.px-tags: Rectangle {
         x: t.x * 1px - self.width / 2;
         y: t.y * 1px - self.height - 3px;
@@ -2779,6 +2801,77 @@ export component GroupPage inherits Page {
                         hud: "";
                         flash: AppState.lap-flash;
                         foot-h: foot-box.visible ? foot-box.height + 10px : 0px;
+                    }
+                }
+                // avviso della vista in prova, una volta per dispositivo
+                if AppState.px-beta-note: Rectangle {
+                    x: 10px;
+                    y: 56px;
+                    width: parent.width - 20px;
+                    height: note.preferred-height;
+                    border-radius: 22px;
+                    background: M3.surface;
+                    drop-shadow-blur: 12px;
+                    drop-shadow-color: #0004;
+                    note := VerticalLayout {
+                        padding: 14px;
+                        spacing: 8px;
+                        Text {
+                            text: "Nuova vista della gara · beta";
+                            font-size: 16px;
+                            font-weight: 800;
+                            color: M3.on-surface;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: "Quando sei in pista la gara si vede a pixel, col mezzo che scegli nelle Opzioni. È in prova: se è lenta o dà problemi sul tuo dispositivo, torna alla vista di prima quando vuoi.";
+                            font-size: 13px;
+                            color: M3.on-surface-variant;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: end;
+                            M3Button {
+                                text: "Torna alla vecchia";
+                                kind: 3;
+                                small: true;
+                                clicked => {
+                                    AppState.px-set(false);
+                                    AppState.px-beta-ok();
+                                }
+                            }
+                            M3Button {
+                                text: "Ho capito";
+                                kind: 0;
+                                small: true;
+                                clicked => {
+                                    AppState.px-beta-ok();
+                                }
+                            }
+                        }
+                    }
+                }
+                // la vista a pixel è in prova: un tocco per provarla
+                if !AppState.px-on && !AppState.race-overview && foot-box.visible: Rectangle {
+                    x: 18px;
+                    y: foot-box.y - self.height - 8px;
+                    width: tl-px.preferred-width + 16px;
+                    height: 24px;
+                    border-radius: 12px;
+                    background: M3.secondary-container;
+                    tl-px := Text {
+                        text: "Prova la vista a pixel · beta";
+                        font-size: 11px;
+                        font-weight: 800;
+                        color: M3.on-secondary-container;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        clicked => {
+                            AppState.px-set(true);
+                        }
                     }
                 }
                 // piede della gara (Traguardo, proposta A): tempo, punti e giro; in pista il moltiplicatore e

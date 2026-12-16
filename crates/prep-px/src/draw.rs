@@ -79,7 +79,7 @@ pub struct Cache {
     spr: HashMap<SKey, Ent<Sprite>>,
     /// le varianti pronte di ogni modello (stesso id, colore, variante, cielo)
     fam: HashMap<(&'static str, u32, u32, u8), Vec<SKey>>,
-    gens: HashMap<(Gen, i64, u32, u8), Ent<Img>>,
+    gens: HashMap<(Gen, i64, u32, u8, u32), Ent<Img>>,
     sb: usize,
     gb: usize,
     tick: u64,
@@ -193,14 +193,14 @@ impl Cache {
         Some(sp)
     }
 
-    fn gen(&mut self, g: Gen, hp: i64, pal: &GenPal, u: u32, sky: Sky) -> Rc<Img> {
-        let k = (g, hp, u, sky_n(sky));
+    fn gen(&mut self, g: Gen, hp: i64, pal: &GenPal, u: u32, sky: Sky, var: u32) -> Rc<Img> {
+        let k = (g, hp, u, sky_n(sky), var);
         let tick = self.tick;
         if let Some(en) = self.gens.get_mut(&k) {
             en.used = tick;
             return en.v.clone();
         }
-        let im = Rc::new(gen(g, hp as f64, pal));
+        let im = Rc::new(gen(g, hp as f64, pal, var));
         let bytes = im.px.len() * 4 + 64;
         self.gb += bytes;
         self.gens.insert(k, Ent { v: im.clone(), used: tick, bytes });
@@ -533,7 +533,7 @@ fn draw_prop(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, i: u32, p
                 // nei mockup «#fff» letto come 0x000fff: righe blu, l'aspetto approvato
                 uw: ti(0x000fff),
             };
-            let im = cache.gen(*g, hp, &pal, u, sky);
+            let im = cache.gen(*g, hp, &pal, u, sky, i % crate::gen::VARIANTS);
             fr.pell(p.x, p.y, im.w as f64 * 0.35, (p.s * 3.0).max(1.0), NERO, 0.22, None);
             fr.img(&im.px, im.w, r(p.x - im.w as f64 / 2.0), r(p.y - im.h as f64 + 1.0));
         }

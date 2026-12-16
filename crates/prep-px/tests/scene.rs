@@ -178,6 +178,19 @@ fn quadri_come_nei_mockup() {
         if diversi > std::env::var("TOLL").map(|v| v.parse().unwrap()).unwrap_or(10) {
             falliti.push(format!("{}: {diversi} pixel diversi", c["png"]));
         }
+        // gli alberi hanno ormai una forma fissa per oggetto (nei mockup cambiava con l'altezza
+        // e in movimento sfarfallava): i quadri di riferimento si rifanno con AGGIORNA=1
+        if std::env::var("AGGIORNA").is_ok() {
+            let mut im = image::RgbImage::new(pw as u32, ph as u32);
+            for (i, v) in fr.px.iter().enumerate() {
+                im.put_pixel(
+                    (i % pw) as u32,
+                    (i / pw) as u32,
+                    image::Rgb([*v as u8, (*v >> 8) as u8, (*v >> 16) as u8]),
+                );
+            }
+            im.save(dir().join(c["png"].as_str().unwrap())).unwrap();
+        }
         if std::env::var("SALVA").is_ok() {
             let mut im = image::RgbImage::new(pw as u32, ph as u32);
             for (i, v) in fr.px.iter().enumerate() {

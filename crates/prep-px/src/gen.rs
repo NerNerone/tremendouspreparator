@@ -234,14 +234,19 @@ fn umbrella(h: usize, p: &GenPal) -> Img {
     g
 }
 
-/// L'immagine di un oggetto alto `hpx` pixel.
-pub fn gen(kind: Gen, hpx: f64, p: &GenPal) -> Img {
+/// Quante forme diverse per tipo di oggetto.
+pub const VARIANTS: u32 = 5;
+
+/// L'immagine di un oggetto alto `hpx` pixel, nella forma `var` (0..[`VARIANTS`]). La forma non
+/// dipende dall'altezza: avvicinandosi lo stesso albero cresce, non cambia (nei mockup il seme
+/// era l'altezza, e in movimento le chiome si ridisegnavano a ogni pixel).
+pub fn gen(kind: Gen, hpx: f64, p: &GenPal, var: u32) -> Img {
     let h = 3f64.max(round(hpx)) as usize;
     let name_len = match kind {
         Gen::Umbrella => 8.0,
         _ => 4.0,
     };
-    let seed = h as f64 * 7.0 + name_len;
+    let seed = (var % VARIANTS) as f64 * 131.0 + 17.0 + name_len;
     match kind {
         Gen::Tree => tree(h, p, seed),
         Gen::Pine => pine(h, p, seed),

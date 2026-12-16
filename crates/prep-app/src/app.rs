@@ -602,6 +602,8 @@ pub struct Ctrl {
     px_seen: Option<Instant>,
     /// intro «scendi in pista» chiesta a mano (dimostrazione)
     px_intro_req: bool,
+    /// quando si è premuto «Scendi in pista»: l'intro parte anche se la vista nasce adesso
+    px_go: Option<Instant>,
     /// anteprime delle skin (colore con cui sono disegnate)
     skin_previews: Option<(u32, Vec<slint::Image>)>,
     /// modalità dimostrativa: vetrina degli effetti sulle monoposto
@@ -1747,6 +1749,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         px_size: (0.0, 0.0, 0.0),
         px_seen: None,
         px_intro_req: false,
+        px_go: None,
         skin_previews: None,
         fx_demo: false,
         fx_stage: 0,
@@ -2398,6 +2401,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_car_color(|v| with_ctrl(|c| c.set_car_color(v as u32)));
     st.on_px_ping(|w, h, f| with_ctrl(|c| c.px_ping(w, h, f)));
     st.on_px_set(|on| with_ctrl(|c| c.px_set(on)));
+    st.on_px_beta_ok(|| with_ctrl(|c| c.px_beta_ok()));
     st.on_car_skin(|id| with_ctrl(|c| c.set_car_skin(&id)));
     st.on_theme_color(|v| with_ctrl(|c| c.set_theme_color(v as u32)));
     st.on_theme_set_mode(|v| with_ctrl(|c| c.set_theme_mode(v)));
@@ -2466,7 +2470,12 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_focus_launch(|p| crate::focus::launch(&p));
     st.on_focus_dial(crate::focus::dial);
     st.on_group_ping(|u| with_ctrl(|c| c.group_ping(&u)));
-    st.on_study_start(|| with_ctrl(|c| c.study_set(prep_core::group::State::Studying)));
+    st.on_study_start(|| {
+        with_ctrl(|c| {
+            c.px_go = Some(Instant::now());
+            c.study_set(prep_core::group::State::Studying)
+        })
+    });
     st.on_study_pause(|| with_ctrl(|c| c.study_set(prep_core::group::State::Pause)));
     st.on_study_stop(|| with_ctrl(|c| c.study_set(prep_core::group::State::Idle)));
     st.on_car_tap(|id| {
