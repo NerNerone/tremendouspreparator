@@ -1,7 +1,8 @@
 //! Una gara con più mezzi, distanziati come nell'app (`griglia`), con la telecamera che segue la
 //! propria: `cargo run -p prep-px --example gara -- cartella [ambiente] [quadri] [larghezza]
 //! [altezza] [prima]`. Con `prima` i mezzi stanno nella posizione vera, senza distanze (per
-//! confronto). Quadri a 30 al secondo.
+//! confronto). Quadri a 30 al secondo. In `cartella/tag.txt` una riga per quadro con, per ogni
+//! mezzo visibile, `n x y` (indice, centro e bordo alto dello sprite): per le etichette.
 use prep_px::canvas::Frame;
 use prep_px::draw::{draw_all, prop_items, skin_item, Cache, SkinOpt};
 use prep_px::griglia::{arretra, verso, Auto};
@@ -35,6 +36,7 @@ fn main() {
     ];
     let v = tr.l / 60.0;
     let mut gap = vec![0.0; cars.len()];
+    let mut tags = String::new();
     for i in 0..n {
         let t = 2.0 + i as f64 / 30.0;
         let pos: Vec<f64> = cars.iter().map(|c| 1200.0 + c.3 + v * t * c.4).collect();
@@ -78,11 +80,19 @@ fn main() {
             };
             items.extend(skin_item(&cam, p.x, p.y, 0.0, p.h, o));
         }
-        draw_all(&mut fr, &wd, &cam, &mut cache, &mut items, t);
+        let dr = draw_all(&mut fr, &wd, &cam, &mut cache, &mut items, t);
+        for d in &dr {
+            if d.tag > 0 {
+                let b = d.bounds();
+                tags += &format!("{} {:.0} {} ", d.tag - 1, d.x, b.1);
+            }
+        }
+        tags += "\n";
         let mut im = image::RgbImage::new(w as u32, h as u32);
         for (j, p) in fr.px.iter().enumerate() {
             im.put_pixel((j % w) as u32, (j / w) as u32, image::Rgb([*p as u8, (*p >> 8) as u8, (*p >> 16) as u8]));
         }
         im.save(format!("{dir}/f{i:03}.png")).unwrap();
     }
+    std::fs::write(format!("{dir}/tag.txt"), tags).unwrap();
 }

@@ -1,7 +1,8 @@
 //! Le distanze tra i mezzi in pista. La posizione vera (quanto si è studiato) può mettere due mezzi
 //! uno sopra l'altro; per vederli bene ognuno arretra quanto basta per non toccare chi gli sta
-//! davanti. Due mezzi in corsie vicine possono stare affiancati solo se le corsie sono abbastanza
-//! distanti per la loro larghezza; altrimenti uno sta dietro all'altro. La pista è un anello: chi
+//! davanti. Due mezzi in corsie diverse stanno affiancati solo se tra le corsie c'è posto per
+//! entrambi interi (visti di tre quarti, quello sulla corsia lontana non deve finire dietro
+//! all'altro); altrimenti uno sta dietro all'altro. La pista è un anello: chi
 //! è indietro di un giro e passa nello stesso punto viene distanziato come gli altri.
 
 /// Un mezzo in pista: posizione vera lungo la pista (anche oltre un giro), corsia (-1, 0, 1) e
@@ -14,14 +15,13 @@ pub struct Auto {
     pub largo: f64,
 }
 
-/// Aria tra due mezzi in fila e tra due affiancati.
+/// Aria tra due mezzi in fila.
 const ARIA: f64 = 12.0;
-const ARIA_LATO: f64 = 3.0;
 
 /// Di quanto deve stare dietro `b` rispetto ad `a` (davanti), con le corsie a `passo` di distanza.
 fn distanza(a: &Auto, b: &Auto, passo: f64) -> f64 {
     let lato = (a.corsia - b.corsia).abs() as f64 * passo;
-    if lato >= (a.largo + b.largo) / 2.0 + ARIA_LATO {
+    if lato >= a.largo + b.largo {
         0.0
     } else {
         (a.lungo + b.lungo) / 2.0 + ARIA
@@ -91,13 +91,13 @@ mod tests {
         let d = arretra(&[a(500.0, -1), a(500.0, 0), a(500.0, 1)], L, 23.0);
         assert_eq!(d[0], 0.0);
         assert_eq!(d[1], -78.0);
-        // due corsie più in là c'è spazio: si affianca al primo, ma resta dietro al secondo
+        // anche due corsie più in là non c'è posto per entrambi: in fila
         assert_eq!(d[2], -156.0);
     }
 
     #[test]
     fn corsie_larghe_affiancati() {
-        let d = arretra(&[a(500.0, -1), a(500.0, 0), a(500.0, 1)], L, 49.5);
+        let d = arretra(&[a(500.0, -1), a(500.0, 0), a(500.0, 1)], L, 62.0);
         assert_eq!(d, vec![0.0, 0.0, 0.0]);
     }
 
