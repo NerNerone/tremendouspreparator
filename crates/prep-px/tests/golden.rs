@@ -51,6 +51,14 @@ fn modelli_come_nei_mockup() {
                 diversi += (s.at(x, y) != atteso) as usize;
             }
         }
+        // il podio: la mappa delle facce in su (dove cadono le ombre di chi ci sta sopra)
+        if let Some(up) = c["up"].as_str() {
+            let got: String = s.up.iter().map(|u| char::from_digit(*u as u32, 10).unwrap_or('?')).collect();
+            let diff = got.bytes().zip(up.bytes()).filter(|(a, b)| a != b).count();
+            if got.len() != up.len() || diff > 3 + pieni / 200 {
+                falliti.push(format!("{nome}: facce in su diverse in {diff} pixel"));
+            }
+        }
         if diversi > std::env::var("TOLL").map(|v| v.parse().unwrap()).unwrap_or(3 + pieni / 200) {
             falliti.push(format!("{nome}: {diversi} pixel diversi su {pieni}"));
         }

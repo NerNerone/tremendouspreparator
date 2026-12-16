@@ -1,6 +1,11 @@
+#![allow(non_snake_case)]
 //! Vista a pixel delle gare: skin solide, piste, scene e regie, disegnate in un buffer di pixel.
 //! Nessuna dipendenza dalla UI: l'app mostra il buffer come immagine.
 
+pub mod canvas;
+pub mod gen;
 pub mod js;
 pub mod models;
+pub mod scene;
 pub mod sol;
+pub mod track;
