@@ -678,6 +678,8 @@ pub struct Ctrl {
     study_notified: (i64, i32),
     /// skin e colore del mezzo già disegnato per la barra della notifica (vedi `notify_car`)
     notify_car: String,
+    /// riga della gara per la notifica della concentrazione («Circuito … · giro N · 2° in squadra»)
+    notify_race: String,
     /// APK della versione più nuova trovata (vedi `updates`)
     update_url: String,
     /// rami del repository GitHub (vedi `github::gh_load_branches`)
@@ -1797,6 +1799,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         last_rank: None,
         study_notified: (0, -1),
         notify_car: String::new(),
+        notify_race: String::new(),
         update_url: String::new(),
         gh_branches: Vec::new(),
         exam_minutes: None,

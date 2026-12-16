@@ -268,6 +268,16 @@ public class MainActivity extends NativeActivity {
 
     private void handleIntent(Intent intent) {
         if (intent == null) return;
+        String action = intent.getAction();
+        if (action != null && action.startsWith(StudyNotify.ACTION_PREFIX)) {
+            // pulsante delle notifiche: solo un verbo noto, che porta nell'app dove si decide
+            if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+            String rest = action.substring(StudyNotify.ACTION_PREFIX.length());
+            int dot = rest.indexOf('.');
+            String verb = dot < 0 ? rest : rest.substring(0, dot);
+            if (verb.equals("studia") || verb.equals("box") || verb.equals("termina")) saveAction(verb);
+            return;
+        }
         Uri uri = null;
         if (Intent.ACTION_VIEW.equals(intent.getAction())) {
             uri = intent.getData();
@@ -290,6 +300,20 @@ public class MainActivity extends NativeActivity {
         if (uri != null && "content".equalsIgnoreCase(uri.getScheme())) {
             receive(uri, "intent", "");
         }
+    }
+
+    private void saveAction(String verb) {
+        File dir = new File(getFilesDir(), "import");
+        dir.mkdirs();
+        String name = "notifica-" + System.currentTimeMillis() + ".action";
+        File tmp = new File(dir, name + ".tmp");
+        try (OutputStream out = new FileOutputStream(tmp)) {
+            out.write(verb.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            tmp.delete();
+            return;
+        }
+        if (!tmp.renameTo(new File(dir, name))) tmp.delete();
     }
 
     private void saveInvite(String link) {

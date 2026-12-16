@@ -2044,6 +2044,8 @@ impl Ctrl {
         let now_ms = Utc::now().timestamp_millis();
         let at = Instant::now();
         let now = now_ms.div_euclid(1000);
+        // senza gruppo la notifica non ha la riga della gara
+        self.notify_race.clear();
         let ck = prep_core::group::Clock::local(now);
         let today = ck.today;
         let me_dev = self.device_id();
@@ -2725,6 +2727,7 @@ impl Ctrl {
             .next()
             .map(|c| c.to_uppercase().to_string())
             .unwrap_or_default()));
+        self.notify_race = race_line(circuit.name, laps, my_pos, all.len());
         st.set_race_hud(ss(match self.study_state {
             State::Idle => format!("Circuito {}", circuit.name),
             State::Pause => format!("Pit stop · giro {} · {}° su {}", laps + 1, my_pos, all.len()),
@@ -2881,6 +2884,28 @@ impl Ctrl {
             return;
         }
         let files = vfs::list_dir(&self.store.base.join("import"));
+        // 0. pulsanti della notifica (`notifica-<ms>.action`): si cancellano subito (non vanno mai
+        //    importati come contenuti) e vale solo l'ultimo, se recente
+        let actions: Vec<_> = files.iter().filter(|p| p.extension().is_some_and(|x| x == "action")).cloned().collect();
+        if !actions.is_empty() {
+            let now_ms = Utc::now().timestamp_millis();
+            let mut best: Option<(i64, String)> = None;
+            for a in &actions {
+                let verb = vfs::read_to_string(a).unwrap_or_default();
+                let _ = vfs::remove_file(a);
+                let at = a
+                    .file_stem()
+                    .and_then(|n| n.to_string_lossy().strip_prefix("notifica-").and_then(|t| t.parse::<i64>().ok()))
+                    .unwrap_or(0);
+                if (now_ms - at).abs() < 60_000 && best.as_ref().is_none_or(|b| at > b.0) {
+                    best = Some((at, verb.trim().to_string()));
+                }
+            }
+            if let Some((_, verb)) = best {
+                self.notify_action(&verb);
+            }
+            return;
+        }
         // 1. file singoli scelti esplicitamente in «Contenuti» o Strumenti PDF (`file-<ora>--<nome>`):
         //    vanno controllati PRIMA delle estensioni .photo/.invite per evitare dirottamenti
         if let Some(f) = files.iter().find(|p| {
@@ -3624,58 +3649,201 @@ impl Ctrl {
             State::Studying => 1,
             State::Pause => 2,
         };
-        let (last, last_code) = self.study_notified;
-        if code == last_code && (code == 0 || now - last < 30) {
+        let focus_state = crate::focus::state().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+        let focus_until = focus_state.as_ref().and_then(|j| j["until"].as_i64()).unwrap_or(0);
+        let focus_on = focus_state.as_ref().and_then(|j| j["active"].as_bool()).unwrap_or(false);
+        // l'inizio e la fine della concentrazione cambiano notifica: subito, non al prossimo giro
+        let key = code + if focus_on { 10 } else { 0 };
+        let (last, last_key) = self.study_notified;
+        if key == last_key && (key == 0 || now - last < 30) {
             return;
         }
-        self.study_notified = (now, code);
-        if code == 0 {
+        self.study_notified = (now, key);
+        if key == 0 {
             crate::study_notify(r#"{"state":0}"#);
             return;
         }
-        let today = {
-            let s = self.my_group_status(now, false);
-            s.today
-        };
-        let doing = self.doing();
         let color = self.accent.unwrap_or(crate::palette::DEFAULT_SEED);
-        let focus_until = crate::focus::state()
-            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-            .and_then(|j| j["until"].as_i64())
-            .unwrap_or(0);
-        let (title, since, progress, max, segment) = if self.study_state == State::Studying {
-            let streak = self.run.streak(now);
-            let sc = self.score_now(now);
-            (
-                format!("In pista ×{} · oggi {}", fmt_mult(sc.mult), fmt_secs(today)),
-                now - streak,
-                (streak / 60).min(200),
-                200,
-                25,
-            )
-        } else {
-            let start = self.pit_since.unwrap_or(now);
-            let mins = (now - start).max(0) / 60;
-            (format!("Pit stop · oggi {}", fmt_secs(today)), start, mins.min(10), 10, 10)
-        };
         let car = self.notify_car();
-        let json = serde_json::json!({
+        let mut json = serde_json::json!({
             "state": code,
+            "color": color,
             // il proprio mezzo sulla barra: corre in pista, fermo ai box
             "car": car,
             "car_frames": NOTIFY_FRAMES,
             "moving": self.study_state == State::Studying,
-            "title": title,
-            "text": doing,
-            "since": since * 1000,
-            "progress": progress,
-            "max": max,
-            "segment": segment,
-            "color": color,
-            "focus_until": focus_until,
         });
+        if code != 0 {
+            let today = self.my_group_status(now, false).today;
+            let doing = self.doing();
+            let (title, since, progress, max, segment) = if self.study_state == State::Studying {
+                let streak = self.run.streak(now);
+                let sc = self.score_now(now);
+                (
+                    format!("In pista ×{} · oggi {}", fmt_mult(sc.mult), fmt_secs(today)),
+                    now - streak,
+                    (streak / 60).min(200),
+                    200,
+                    25,
+                )
+            } else {
+                let start = self.pit_since.unwrap_or(now);
+                let mins = (now - start).max(0) / 60;
+                (format!("Pit stop · oggi {}", fmt_secs(today)), start, mins.min(10), 10, 10)
+            };
+            json["title"] = title.into();
+            json["text"] = doing.into();
+            json["since"] = (since * 1000).into();
+            json["progress"] = progress.into();
+            json["max"] = max.into();
+            json["segment"] = segment.into();
+        }
+        if focus_on {
+            json["focus"] = self.focus_notice(now, focus_until);
+        }
         crate::study_notify(&json.to_string());
     }
+
+    /// La notifica della concentrazione (Android): fine e minuti che mancano, obiettivi di oggi
+    /// (uno spicchio della barra per obiettivo, grande quanto le sue domande, nel colore della
+    /// materia), quello su cui si è e la gara. I pulsanti aprono solo l'app: si conferma lì.
+    fn focus_notice(&mut self, now: i64, until_ms: i64) -> serde_json::Value {
+        use prep_core::group::State;
+        let today = Local::now().date_naive();
+        let done = prep_core::plan::done_on(&self.content, &self.history, today);
+        let goals: Vec<(String, u32, u32, u32)> = self
+            .today_goals()
+            .map(|g| {
+                g.topics
+                    .iter()
+                    .zip(&g.targets)
+                    .map(|(t, &target)| {
+                        let name = self.content.topic(t).map(|x| x.name.clone()).unwrap_or_else(|| t.clone());
+                        (name, (*done.get(t).unwrap_or(&0)).min(target), target, self.subject_argb(t))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let end = (until_ms > now * 1000).then(|| {
+            chrono::DateTime::from_timestamp_millis(until_ms)
+                .map(|t| t.with_timezone(&Local).format("%H:%M").to_string())
+                .unwrap_or_default()
+        });
+        let start = self.study_log.focus.as_ref().map(|b| b.start * 1000).unwrap_or(0);
+        let (title, lines) = focus_lines(
+            end.as_deref(),
+            ((until_ms - now * 1000).max(0) as u64).div_ceil(60_000),
+            &goals,
+            self.study_state,
+            self.pit_since.map(|t| (now - t).max(0) / 60),
+            &self.notify_race,
+        );
+        let mut actions = vec![serde_json::json!(["studia", "Studia ora"])];
+        actions.push(match self.study_state {
+            State::Studying => serde_json::json!(["box", "Pit stop"]),
+            State::Pause => serde_json::json!(["box", "Riprendi ora"]),
+            State::Idle => serde_json::json!(["box", "In pista"]),
+        });
+        if self.study_state != State::Idle {
+            actions.push(serde_json::json!(["termina", "Termina"]));
+        }
+        serde_json::json!({
+            "title": title,
+            "lines": lines,
+            "until": end.as_ref().map_or(0, |_| until_ms),
+            "start": start,
+            "plan": goals.iter().map(|(_, d, t, c)| serde_json::json!({"size": t, "done": d, "color": c})).collect::<Vec<_>>(),
+            "actions": actions,
+        })
+    }
+
+    /// Colore della materia dell'argomento (ARGB), chiaro per stare sul fondo della notifica.
+    pub(super) fn subject_argb(&self, topic: &str) -> u32 {
+        const CHIARI: [u32; 6] = [0x9ECAFF, 0x7DD99A, 0xFFB4A8, 0xD0BCFF, 0xFFB870, 0x80D5D4];
+        let own = self.content.subject_of_topic(topic).and_then(|s| prep_core::icons::parse_color(&s.color));
+        0xff00_0000 | own.unwrap_or(CHIARI[self.subject_n(topic).max(0) as usize % 6])
+    }
+
+    /// Pulsante della notifica (scritto da MainActivity in `import/`): porta solo dove si decide.
+    pub(super) fn notify_action(&mut self, verb: &str) {
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        match verb {
+            "studia" => {
+                // a quiz aperto resta lì; altrimenti «Come vuoi studiarlo?» del prossimo obiettivo
+                if st.get_page() == 3 {
+                    return;
+                }
+                let today = Local::now().date_naive();
+                let done = prep_core::plan::done_on(&self.content, &self.history, today);
+                let next = self.today_goals().and_then(|g| {
+                    g.topics
+                        .iter()
+                        .zip(&g.targets)
+                        .find(|(t, &n)| *done.get(*t).unwrap_or(&0) < n)
+                        .map(|(t, _)| t.clone())
+                });
+                if let Some(t) = next {
+                    st.set_focus_dock_open(false);
+                    self.goals_play(t, false);
+                    st.set_gp_open(true);
+                }
+            }
+            "box" | "termina" => st.set_focus_dock_open(true),
+            _ => {}
+        }
+    }
+}
+
+/// Riga della gara per la notifica.
+fn race_line(circuit: &str, laps: u64, pos: usize, members: usize) -> String {
+    if members <= 1 {
+        format!("Circuito {circuit} · giro {} · in pista da solo", laps + 1)
+    } else {
+        format!("Circuito {circuit} · giro {} · {pos}° in squadra", laps + 1)
+    }
+}
+
+/// Titolo e righe della notifica della concentrazione. `goals`: nome, fatte, da fare, colore.
+fn focus_lines(
+    end: Option<&str>,
+    minutes_left: u64,
+    goals: &[(String, u32, u32, u32)],
+    state: prep_core::group::State,
+    pit_minutes: Option<i64>,
+    race: &str,
+) -> (String, Vec<String>) {
+    use prep_core::group::State;
+    let title = match end {
+        Some(e) => format!("Concentrazione · fino alle {e}"),
+        None => "Concentrazione · fino a «Termina»".to_string(),
+    };
+    let mut first = match end {
+        Some(_) if minutes_left == 1 => "Ancora 1 minuto".to_string(),
+        Some(_) => format!("Ancora {minutes_left} minuti"),
+        None => "Blocco finito, sessione aperta".to_string(),
+    };
+    if !goals.is_empty() {
+        let ok = goals.iter().filter(|g| g.1 >= g.2).count();
+        first += &format!(" · {ok} di {} obiettivi", goals.len());
+    }
+    let mut lines = vec![first];
+    let mut todo = goals.iter().filter(|g| g.1 < g.2);
+    let now = todo.next();
+    let then = todo.next().map(|g| format!(" · poi {}", g.0)).unwrap_or_default();
+    match (state, now) {
+        (State::Pause, Some(g)) => {
+            lines.push(format!("Ai box da {} min · poi {}", pit_minutes.unwrap_or(0), g.0));
+        }
+        (State::Pause, None) => lines.push(format!("Ai box da {} min", pit_minutes.unwrap_or(0))),
+        (_, Some(g)) => lines.push(format!("Ora: {} · {} di {}{then}", g.0, g.1, g.2)),
+        (_, None) if !goals.is_empty() => lines.push("Obiettivi di oggi fatti".to_string()),
+        _ => {}
+    }
+    if !race.is_empty() {
+        lines.push(race.to_string());
+    }
+    (title, lines)
 }
 
 /// Fotogrammi del mezzo che corre sulla barra della notifica, e loro lato in pixel.
@@ -3817,7 +3985,35 @@ fn msg_kind(msg: &prep_core::group::GroupMsg) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{month_start, png_argb, smooth_step};
+    use super::{focus_lines, month_start, png_argb, race_line, smooth_step};
+    use prep_core::group::State;
+
+    #[test]
+    fn notifica_della_concentrazione() {
+        let g = |n: &str, d, t| (n.to_string(), d, t, 0xff9ecaffu32);
+        let goals = [g("Cinematica", 10, 10), g("Acidi e basi", 4, 10), g("Ottica", 0, 8)];
+        let (t, l) =
+            focus_lines(Some("18:30"), 42, &goals, State::Studying, None, "Circuito Monza · giro 3 · 2° in squadra");
+        assert_eq!(t, "Concentrazione · fino alle 18:30");
+        assert_eq!(
+            l,
+            [
+                "Ancora 42 minuti · 1 di 3 obiettivi",
+                "Ora: Acidi e basi · 4 di 10 · poi Ottica",
+                "Circuito Monza · giro 3 · 2° in squadra"
+            ]
+        );
+        let (_, l) = focus_lines(Some("18:30"), 1, &goals, State::Pause, Some(4), "");
+        assert_eq!(l, ["Ancora 1 minuto · 1 di 3 obiettivi", "Ai box da 4 min · poi Acidi e basi"]);
+        // blocco scaduto con la sessione aperta, senza obiettivi né gruppo
+        let (t, l) = focus_lines(None, 0, &[], State::Studying, None, "");
+        assert_eq!(t, "Concentrazione · fino a «Termina»");
+        assert_eq!(l, ["Blocco finito, sessione aperta"]);
+        let done = [g("Cinematica", 10, 10)];
+        assert_eq!(focus_lines(Some("9:00"), 5, &done, State::Studying, None, "").1[1], "Obiettivi di oggi fatti");
+        assert_eq!(race_line("Monza", 0, 1, 1), "Circuito Monza · giro 1 · in pista da solo");
+        assert_eq!(race_line("Monza", 2, 3, 5), "Circuito Monza · giro 3 · 3° in squadra");
+    }
 
     #[test]
     fn mezzo_della_notifica_in_png() {

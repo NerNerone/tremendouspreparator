@@ -148,8 +148,11 @@ fn android_call(method: &str, arg: Option<&str>) -> Result<(), String> {
 pub(crate) fn study_notify(json: &str) {
     #[cfg(target_os = "android")]
     let _ = android_call("studyNotify", Some(json));
+    // prove sul computer (solo debug): PREP_NOTIFY_LOG=1 stampa lo stato mandato alla notifica
     #[cfg(not(target_os = "android"))]
-    let _ = json;
+    if cfg!(debug_assertions) && std::env::var_os("PREP_NOTIFY_LOG").is_some() {
+        eprintln!("notifica: {json}");
+    }
 }
 
 /// Notifica di sistema immediata (Android, browser): titolo e testo separati da un a capo.

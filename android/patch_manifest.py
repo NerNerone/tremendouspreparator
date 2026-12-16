@@ -56,6 +56,8 @@ FOCUS_PERMS = (
     '<uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY"/>'
     '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>'
     '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>'
+    # Android 16: notifiche di studio e concentrazione come «aggiornamenti in tempo reale»
+    '<uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS"/>'
 )
 # app avviabili (per scegliere quelle permesse) e app del telefono (chiamate sempre possibili)
 QUERIES = (

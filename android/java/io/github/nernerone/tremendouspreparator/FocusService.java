@@ -3,9 +3,7 @@ package io.github.nernerone.tremendouspreparator;
 import android.app.AppOpsManager;
 import android.app.KeyguardManager;
 import android.app.Notification;
-import android.app.NotificationChannel;
 import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.app.Service;
 import android.app.usage.UsageEvents;
 import android.app.usage.UsageStatsManager;
@@ -34,10 +32,7 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import java.text.SimpleDateFormat;
-import java.util.Date;
 import java.util.HashSet;
-import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -51,8 +46,8 @@ import java.util.Set;
 public class FocusService extends Service {
     static final String PREFS = "focus";
     private static final String SVC_PREFS = "focus_svc";
-    /** Stessa notifica della sessione di studio (vedi StudyNotify). */
-    private static final int NOTIFICATION_ID = StudyNotify.ID;
+    /** Notifica della concentrazione (vedi StudyNotify): l'app poi la riempie. */
+    private static final int NOTIFICATION_ID = StudyNotify.FOCUS_ID;
     private static final long POLL_MS = 300;
     /** Durata dell'avviso sovrapposto. */
     private static final long WARNING_MS = 9000;
@@ -383,22 +378,7 @@ public class FocusService extends Service {
     }
 
     private Notification notification() {
-        StudyNotify.channel(this);
-        long until = svc().getLong("until", 0);
-        String text = until > System.currentTimeMillis()
-            ? "Solo Tremendous e le app scelte fino alle " + new SimpleDateFormat("HH:mm", Locale.ITALY).format(new Date(until))
-            : "Solo Tremendous e le app scelte finché non termini la sessione";
-        Intent open = getPackageManager().getLaunchIntentForPackage(getPackageName());
-        PendingIntent pi = PendingIntent.getActivity(this, 1, open, PendingIntent.FLAG_IMMUTABLE);
-        // il contenuto (cronometro, avanzamento) lo aggiorna poi l'app con StudyNotify
-        return new Notification.Builder(this, StudyNotify.CHANNEL)
-            .setSmallIcon(StudyNotify.smallIcon(this))
-            .setContentTitle("Concentrazione attiva")
-            .setContentText(text)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setContentIntent(pi)
-            .build();
+        return StudyNotify.focusForService(this, svc().getLong("until", 0));
     }
 
     private final Runnable poll = new Runnable() {
