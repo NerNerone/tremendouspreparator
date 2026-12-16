@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/prep-core", "crates/prep-app"]
+members = ["crates/prep-core", "crates/prep-app", "crates/prep-px"]
 
 [workspace.package]
 version = "0.2.1" # versionCode 16777729
@@ -19,6 +19,9 @@ strip = true
 debug = "line-tables-only"
 
 # l'OCR in debug sarebbe lentissimo: le sue dipendenze si compilano sempre ottimizzate
+# la vista a pixel disegna ogni sprite pixel per pixel: anche in debug va ottimizzata
+[profile.dev.package.prep-px]
+opt-level = 3
 [profile.dev.package.rten]
 opt-level = 3
 [profile.dev.package.pbkdf2]

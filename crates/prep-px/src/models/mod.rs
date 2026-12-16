@@ -1,0 +1,217 @@
+//! I modelli solidi: le 30 skin e gli oggetti della scena. Porta fedele dei mockup approvati
+//! (`models1.js`, `models2.js`, `models3.js`): stesse forme, stessi numeri.
+#![allow(
+    non_snake_case,
+    clippy::too_many_arguments,
+    clippy::excessive_precision,
+    clippy::needless_range_loop,
+    clippy::manual_range_contains
+)]
+
+use crate::js::modp;
+use crate::sol::*;
+
+mod animali;
+mod ruote;
+mod scena;
+
+/// Un modello: colore della skin, fotogramma (0..8) e variante (1 = senza pilota, dove serve).
+pub type Model = fn(u32, u32, u32) -> Vec<Prim>;
+
+/// Le skin che si possono scegliere, nell'ordine della galleria.
+pub const SKINS: [&str; 30] = [
+    "mono",
+    "kart",
+    "gabbiano",
+    "atos",
+    "taxi",
+    "furgone",
+    "moto",
+    "bici",
+    "monopattino",
+    "trattore",
+    "motocarro",
+    "spazzaneve",
+    "carrello",
+    "sedia",
+    "vasca",
+    "razzo",
+    "aereo",
+    "ufo",
+    "mucca",
+    "cavallo",
+    "unicorno",
+    "patrick",
+    "carletto",
+    "signorina",
+    "drago",
+    "tartaruga",
+    "lumaca",
+    "papera",
+    "pesce",
+    "pinguino",
+];
+
+/// Il modello con questo nome, se c'è.
+pub fn model(id: &str) -> Option<Model> {
+    ruote::get(id).or_else(|| animali::get(id)).or_else(|| scena::get(id))
+}
+
+pub(crate) const TY: Pal = p3(0x43464d, 0x22252a, 0x101114);
+pub(crate) const RIM: Pal = p3(0xe9edf3, 0xb9c0c8, 0x6d7584);
+pub(crate) const RD: Pal = p3(0x5a5f68, 0x3a3f47, 0x26292f);
+pub(crate) const KB: Pal = p3(0x454a53, 0x26292f, 0x14161a);
+pub(crate) const WT: Pal = p3(0xffffff, 0xe9ecf0, 0xa9b0bb);
+pub(crate) const GL: Pal = p3(0xb8d6f2, 0x4a6a92, 0x1f2e46);
+pub(crate) const VIS: Pal = p3(0x7f93b8, 0x2c3756, 0x141a2a);
+pub(crate) const SU: Pal = p3(0x5d6884, 0x3a4252, 0x22283a);
+pub(crate) const BK: Pal = p3(0x55555e, 0x2a2b30, 0x141518);
+pub(crate) const CH: Pal = p3(0xffffff, 0xc9ced6, 0x7d8590);
+pub(crate) const HL: Pal = p3(EM | 0xfffbe8, EM | 0xfff3c4, EM | 0xffe08a);
+pub(crate) const TL: Pal = p3(EM | 0xff8a80, EM | 0xe53935, EM | 0xa02a26);
+pub(crate) const YL: Pal = p3(0xfff08a, 0xffd23a, 0xb8901a);
+pub(crate) const OR: Pal = p3(0xffc47a, 0xf28c28, 0xa85a10);
+pub(crate) const FL: Pal = p3(EM | 0xfff6b0, EM | 0xffb13b, EM | 0xf4511e);
+
+pub(crate) fn sym(p: V3) -> [V3; 2] {
+    [[p[0], -p[1], p[2]], [p[0], p[1], p[2]]]
+}
+
+pub(crate) fn hypot(a: f64, b: f64) -> f64 {
+    (a * a + b * b).sqrt()
+}
+
+/// Angolo delle ruote al fotogramma f.
+pub(crate) fn sp8(f: u32) -> f64 {
+    f as f64 * PI / 8.0
+}
+
+/// Opzioni della ruota.
+#[derive(Clone, Copy)]
+pub(crate) struct Wo {
+    pub rim: Pal,
+    pub hub: Pal,
+    pub marks: bool,
+    pub n: f64,
+    pub g: Option<i32>,
+}
+pub(crate) const WO: Wo = Wo { rim: RIM, hub: RD, marks: true, n: 6.0, g: None };
+/// Ruota senza le scritte gialle sulla spalla.
+pub(crate) const WN: Wo = Wo { marks: false, ..WO };
+
+/// Il disegno del fianco della ruota: mozzo, razze, scritte.
+pub(crate) fn wd(R: f64, hw: f64, spin: f64, o: Wo) -> impl Fn(V3, &Hit) -> Option<Pal> {
+    move |L, _| {
+        if (L[1].abs() - hw).abs() > 0.06 {
+            return None;
+        }
+        let rr = hypot(L[0], L[2]) / R;
+        let m = L[2].atan2(L[0]) + spin;
+        if rr < 0.2 {
+            return Some(o.hub);
+        }
+        if rr < 0.62 {
+            return Some(if modp(m, TAU / o.n) < 0.36 * 6.0 / o.n { o.rim } else { RD });
+        }
+        if o.marks && rr > 0.7 && rr < 0.86 {
+            return (modp(m, PI) < 0.55).then_some(YL);
+        }
+        None
+    }
+}
+
+pub(crate) fn wh(P: &mut Vec<Prim>, c: V3, R: f64, hw: f64, spin: f64, o: Wo) {
+    let mut w = cy(c, R, hw, TY).dec(wd(R, hw, spin, o));
+    w.g = o.g;
+    P.push(w);
+}
+
+/// Casco con visiera e striscia bianca.
+pub(crate) fn helm(c: V3, C: Pal, r: f64) -> Prim {
+    e(c, [r, r * 0.92, r], C).dec(move |L, _| {
+        if L[0] > r * 0.42 && L[2] > -r * 0.22 && L[2] < r * 0.36 {
+            Some(VIS)
+        } else {
+            (L[2] > r * 0.55 && L[1].abs() < r * 0.28).then_some(WT)
+        }
+    })
+}
+
+/// Il pilota: busto, casco, braccia e gambe (se date).
+pub(crate) struct Rider {
+    pub hip: V3,
+    pub lean: f64,
+    pub c: u32,
+    pub helm: Option<Pal>,
+    pub suit: Option<Pal>,
+    pub hands: Option<[V3; 2]>,
+    pub knees: Option<[V3; 2]>,
+    pub feet: [V3; 2],
+}
+impl Default for Rider {
+    fn default() -> Self {
+        Rider { hip: [0.0; 3], lean: 0.3, c: 0, helm: None, suit: None, hands: None, knees: None, feet: [[0.0; 3]; 2] }
+    }
+}
+
+pub(crate) fn rider(P: &mut Vec<Prim>, o: Rider) {
+    let lean = o.lean;
+    let hip = o.hip;
+    let sh = add(hip, [lean.sin() * 10.0, 0.0, lean.cos() * 10.0]);
+    let suit = o.suit.unwrap_or(SU);
+    P.push(cap(hip, sh, 3.2, suit).g(50));
+    P.push(helm(add(sh, [lean.sin() * 4.6 + 0.6, 0.0, lean.cos() * 4.6]), o.helm.unwrap_or_else(|| pal(o.c)), 3.6));
+    if let Some(hands) = o.hands {
+        for (i, hd) in hands.into_iter().enumerate() {
+            let sg = if i > 0 { 1.0 } else { -1.0 };
+            let s0 = add(sh, [0.0, 3.0 * sg, -0.5]);
+            P.push(cap(s0, hd, 1.3, suit));
+            P.push(e(hd, [1.3, 1.3, 1.3], BK));
+        }
+    }
+    if let Some(knees) = o.knees {
+        for (i, kn) in knees.into_iter().enumerate() {
+            let sg = if i > 0 { 1.0 } else { -1.0 };
+            let hp = add(hip, [0.0, 3.6 * sg, 0.0]);
+            let ft = o.feet[i];
+            P.push(cap(hp, kn, 2.0, suit));
+            P.push(cap(kn, ft, 1.7, suit));
+            P.push(e(add(ft, [0.6, 0.0, 0.0]), [2.1, 1.5, 1.2], BK));
+        }
+    }
+}
+
+/// Colore → tre toni scuriti (es. le linee sul fianco).
+pub(crate) fn sh3(C: u32, a: f64, b: f64, c: f64) -> Pal {
+    p3(shade(C, a), shade(C, b), shade(C, c))
+}
+
+// —— come Math.* dei mockup ——
+pub(crate) fn abs(x: f64) -> f64 {
+    x.abs()
+}
+pub(crate) fn floor(x: f64) -> f64 {
+    x.floor()
+}
+pub(crate) fn sin(x: f64) -> f64 {
+    x.sin()
+}
+pub(crate) fn cos(x: f64) -> f64 {
+    x.cos()
+}
+pub(crate) fn sqrt(x: f64) -> f64 {
+    x.sqrt()
+}
+pub(crate) fn atan2(y: f64, x: f64) -> f64 {
+    y.atan2(x)
+}
+pub(crate) fn max(a: f64, b: f64) -> f64 {
+    a.max(b)
+}
+pub(crate) fn min(a: f64, b: f64) -> f64 {
+    a.min(b)
+}
+/// `Math.floor(x) & 1` vero.
+pub(crate) fn odd(x: f64) -> bool {
+    crate::js::to_i32(x.floor()) & 1 != 0
+}

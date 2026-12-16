@@ -60,7 +60,7 @@ jobs:
 
       - name: Test e validazione dell'esempio
         run: |
-          cargo test --locked -p prep-core
+          cargo test --locked -p prep-core -p prep-px
           cargo run --locked -q -p prep-core --bin prep -- validate examples/esempio
 
       - name: Versione

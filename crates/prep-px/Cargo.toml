@@ -1,0 +1,13 @@
+[package]
+name = "prep-px"
+description = "Vista a pixel della gara: skin solide disegnate pixel per pixel, piste e scenari, senza interfaccia"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde_json = "1"
