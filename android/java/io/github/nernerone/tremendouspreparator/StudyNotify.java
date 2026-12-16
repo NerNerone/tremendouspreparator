@@ -42,7 +42,7 @@ final class StudyNotify {
 
     static final String CHANNEL = "studio";
     static final int ID = 4320;
-    static final String FOCUS_CHANNEL = "concentrazione";
+    static final String FOCUS_CHANNEL = "concentrazione-fissa";
     static final int FOCUS_ID = 4321;
     /** Azione degli intent dei pulsanti: prefisso + verbo (+ indice, perché siano distinti). */
     static final String ACTION_PREFIX = "io.github.nernerone.tremendouspreparator.NOTIFICA.";
@@ -157,7 +157,7 @@ final class StudyNotify {
     }
 
     /** Pulsante: apre l'app (MainActivity) con il verbo nell'azione; codici 20+ (0..7 già usati). */
-    private static PendingIntent button(Context c, String verb, int k) {
+    static PendingIntent button(Context c, String verb, int k) {
         Intent i = new Intent(c, MainActivity.class)
             .setAction(ACTION_PREFIX + verb + "." + k)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);

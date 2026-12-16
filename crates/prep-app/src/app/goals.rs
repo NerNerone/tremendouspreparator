@@ -590,8 +590,28 @@ impl Ctrl {
                         name: self.content.topic(t).map(|x| x.name.clone()).unwrap_or_else(|| t.clone()),
                         done: *done.get(t).unwrap_or(&0),
                         target,
+                        topic: t.clone(),
+                        color: self.subject_argb(t),
                     })
                     .collect(),
+                review: prep_core::plan::review_of_day(
+                    &self.content,
+                    &self.progress,
+                    &self.history,
+                    today,
+                    REVIEW_AFTER_DAYS,
+                    4,
+                )
+                .into_iter()
+                .filter(|r| !g.topics.contains(&r.topic))
+                .map(|r| prep_core::reminder::GoalItem {
+                    done: *done.get(&r.topic).unwrap_or(&0),
+                    target: r.target,
+                    color: self.subject_argb(&r.topic),
+                    name: r.name,
+                    topic: r.topic,
+                })
+                .collect(),
             }
         });
         let st = ReminderState {

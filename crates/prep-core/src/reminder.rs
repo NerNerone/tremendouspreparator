@@ -27,11 +27,21 @@ pub struct DayCount {
     pub n: usize,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct GoalItem {
     pub name: String,
     pub done: u32,
     pub target: u32,
+    /// id dell'argomento (vuoto nei file scritti da versioni precedenti)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub topic: String,
+    /// colore della materia, ARGB (0 = quello dell'app), per la barra della notifica
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub color: u32,
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
 }
 
 /// Obiettivi confermati per un giorno, con l'avanzamento al momento della scrittura.
@@ -39,6 +49,9 @@ pub struct GoalItem {
 pub struct GoalsState {
     pub date: String,
     pub items: Vec<GoalItem>,
+    /// argomenti da ripassare oggi (non contano per «completati»)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub review: Vec<GoalItem>,
 }
 
 impl GoalsState {
@@ -421,15 +434,31 @@ mod tests {
     }
 
     #[test]
+    fn obiettivi_scritti_da_versioni_precedenti() {
+        // senza argomento, colore e ripasso: si leggono uguale, e si riscrivono senza
+        let old = r#"{"date":"2026-11-10","items":[{"name":"pH","done":2,"target":10}]}"#;
+        let g: GoalsState = serde_json::from_str(old).unwrap();
+        assert_eq!(g.items[0], GoalItem { name: "pH".into(), done: 2, target: 10, ..Default::default() });
+        assert!(g.review.is_empty());
+        assert_eq!(serde_json::to_string(&g).unwrap(), old);
+        let mut g = g;
+        g.items[0].topic = "ph".into();
+        g.items[0].color = 0xff9ecaff;
+        let back: GoalsState = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
+        assert_eq!(back, g);
+    }
+
+    #[test]
     fn evening() {
         let mut s = st();
         assert!(s.evening_message(d("2026-11-10")).is_none());
         s.goals = Some(GoalsState {
             date: "2026-11-10".into(),
             items: vec![
-                GoalItem { name: "Cinematica".into(), done: 4, target: 10 },
-                GoalItem { name: "pH".into(), done: 12, target: 10 },
+                GoalItem { name: "Cinematica".into(), done: 4, target: 10, ..Default::default() },
+                GoalItem { name: "pH".into(), done: 12, target: 10, ..Default::default() },
             ],
+            review: vec![],
         });
         assert_eq!(s.evening_message(d("2026-11-10")).unwrap().1, "Ti mancano: Cinematica (6 domande).");
         assert_eq!(s.goals.as_ref().unwrap().summary(), "Cinematica 4/10 · pH 10/10");
@@ -452,7 +481,8 @@ mod tests {
         assert_eq!(s.slot_message(day, 3, 4, 0, 30).unwrap().0, "Ti mancano 3 h 30′ per oggi");
         s.goals = Some(GoalsState {
             date: "2026-11-10".into(),
-            items: vec![GoalItem { name: "pH".into(), done: 2, target: 10 }],
+            items: vec![GoalItem { name: "pH".into(), done: 2, target: 10, ..Default::default() }],
+            review: vec![],
         });
         assert_eq!(
             s.slot_message(day, 0, 4, 0, 0).unwrap().1,

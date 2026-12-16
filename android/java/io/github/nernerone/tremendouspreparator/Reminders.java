@@ -132,20 +132,6 @@ final class Reminders {
         return null;
     }
 
-    private static String goalsSummary(JSONObject g) {
-        JSONArray items = g.optJSONArray("items");
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; items != null && i < items.length(); i++) {
-            JSONObject it = items.optJSONObject(i);
-            if (it == null) continue;
-            int target = it.optInt("target");
-            int done = Math.min(it.optInt("done"), target);
-            if (sb.length() > 0) sb.append("\n");
-            sb.append(it.optString("name")).append(": ").append(done).append("/").append(target);
-        }
-        return sb.toString();
-    }
-
     private static PendingIntent openApp(Context c) {
         Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
         if (open == null) open = new Intent(c, MainActivity.class);
@@ -212,30 +198,165 @@ final class Reminders {
         nm.notify(GROUP_ID, n);
     }
 
-    /** Notifica fissa con l'avanzamento degli obiettivi di oggi (tolta quando sono completati). */
+    /** «Domani» dalla notifica degli obiettivi: per oggi non si mostra più. */
+    static final String ACTION_LATER = "io.github.nernerone.tremendouspreparator.OBIETTIVI_DOMANI";
+    private static final String GOALS_PREFS = "obiettivi";
+
+    /** Obiettivi di oggi (aperti o completati), oppure null. */
+    private static JSONObject todayGoals(JSONObject j) {
+        if (j == null || !j.optBoolean("enabled", true)) return null;
+        JSONObject g = j.optJSONObject("goals");
+        if (g == null || !LocalDate.now().toString().equals(g.optString("date"))) return null;
+        JSONArray items = g.optJSONArray("items");
+        return items == null || items.length() == 0 ? null : g;
+    }
+
+    /** Righe dell'elenco: ✓ fatto, › il prossimo, ○ da fare; poi il ripasso. */
+    static String goalsLines(JSONObject g) {
+        JSONArray items = g.optJSONArray("items");
+        StringBuilder sb = new StringBuilder();
+        boolean next = true;
+        for (int i = 0; items != null && i < items.length(); i++) {
+            JSONObject it = items.optJSONObject(i);
+            if (it == null) continue;
+            int target = it.optInt("target");
+            int done = Math.min(it.optInt("done"), target);
+            String mark = done >= target ? "✓" : next ? "›" : "○";
+            if (done < target) next = false;
+            if (sb.length() > 0) sb.append("\n");
+            sb.append(mark).append(' ').append(it.optString("name")).append(" · ").append(done).append(" di ").append(target);
+        }
+        JSONArray rev = g.optJSONArray("review");
+        if (rev != null && rev.length() > 0) {
+            StringBuilder names = new StringBuilder();
+            int done = 0;
+            int target = 0;
+            for (int i = 0; i < rev.length(); i++) {
+                JSONObject it = rev.optJSONObject(i);
+                if (it == null) continue;
+                if (names.length() > 0) names.append(", ");
+                names.append(it.optString("name"));
+                target += it.optInt("target");
+                done += Math.min(it.optInt("done"), it.optInt("target"));
+            }
+            sb.append("\nRipasso: ").append(names).append(" · ").append(done).append(" di ").append(target);
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Notifica fissa del piano di oggi: barra a spicchi (uno per obiettivo, grande quanto le sue
+     * domande, nel colore della materia) col proprio mezzo, l'elenco e «Studia: …». La sera anche
+     * «Domani» (per oggi basta). A piano completato un riepilogo che si può togliere, una volta.
+     * Silenziosa: suona solo il promemoria della sera.
+     */
     static void showGoals(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null) return;
-        JSONObject g = openGoals(config(c));
-        if (g == null) {
+        JSONObject j = config(c);
+        JSONObject g = todayGoals(j);
+        String today = LocalDate.now().toString();
+        android.content.SharedPreferences p = c.getSharedPreferences(GOALS_PREFS, Context.MODE_PRIVATE);
+        if (g == null || today.equals(p.getString("later", ""))) {
             nm.cancel(GOALS_ID);
             return;
         }
+        JSONArray items = g.optJSONArray("items");
+        int n = 0;
+        int ok = 0;
+        int missing = 0;
+        int progress = 0;
+        String nextName = null;
+        java.util.List<int[]> segs = new java.util.ArrayList<>();
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject it = items.optJSONObject(i);
+            if (it == null) continue;
+            int target = Math.max(0, it.optInt("target"));
+            int done = Math.max(0, Math.min(it.optInt("done"), target));
+            n++;
+            if (done >= target) ok++;
+            else if (nextName == null) nextName = it.optString("name");
+            missing += target - done;
+            progress += done;
+            if (target > 0) segs.add(new int[] {target, (int) it.optLong("color", 0xff1565c0L)});
+        }
+        boolean complete = ok == n;
+        if (complete && today.equals(p.getString("done_shown", ""))) return;
         NotificationChannel goals = new NotificationChannel(CHANNEL_GOALS, "Obiettivi del giorno", NotificationManager.IMPORTANCE_DEFAULT);
         goals.setSound(null, null);
         goals.enableVibration(false);
         nm.createNotificationChannel(goals);
-        String body = goalsSummary(g);
-        Notification n = new Notification.Builder(c, CHANNEL_GOALS)
+        String lines = goalsLines(g);
+        String title = complete ? "Piano di oggi completato · " + n + " di " + n : "Piano di oggi · " + ok + " di " + n;
+        String text = complete
+            ? "Tutti gli obiettivi di oggi fatti"
+            : (missing == 1 ? "Manca 1 domanda" : "Mancano " + missing + " domande") + " · ora: " + nextName;
+        Notification.Builder b = new Notification.Builder(c, CHANNEL_GOALS)
             .setSmallIcon(smallIcon(c))
-            .setContentTitle("Obiettivi di oggi")
-            .setContentText(body.replace("\n", " · "))
-            .setStyle(new Notification.BigTextStyle().bigText(body))
+            .setContentTitle(title)
+            .setContentText(text)
             .setContentIntent(openApp(c))
-            .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .build();
-        nm.notify(GOALS_ID, n);
+            .setShowWhen(false);
+        if (complete) {
+            b.setAutoCancel(true).setStyle(new Notification.BigTextStyle().bigText(lines));
+            p.edit().putString("done_shown", today).apply();
+            nm.notify(GOALS_ID, b.build());
+            return;
+        }
+        b.setOngoing(true);
+        int max = 0;
+        for (int[] s : segs) max += s[0];
+        if (!(max > 0 && goalsBar(c, b, progress, segs, text + "\n" + lines))) {
+            b.setStyle(new Notification.BigTextStyle().bigText(text + "\n" + lines));
+            if (max > 0) b.setProgress(max, progress, false);
+        }
+        if (nextName != null) {
+            b.addAction(new Notification.Action.Builder(null, "Studia: " + nextName, StudyNotify.button(c, "studia", 10)).build());
+        }
+        b.addAction(new Notification.Action.Builder(null, "Piano", StudyNotify.button(c, "piano", 11)).build());
+        int evening = (j == null ? 21 : j.optInt("evening_hour", 21)) * 60 + (j == null ? 30 : j.optInt("evening_minute", 30));
+        LocalDateTime now = LocalDateTime.now();
+        if (now.getHour() * 60 + now.getMinute() >= evening) {
+            b.addAction(new Notification.Action.Builder(null, "Domani", alarmIntent(c, ACTION_LATER, 32)).build());
+        }
+        nm.notify(GOALS_ID, b.build());
+    }
+
+    /** «Domani»: per oggi la notifica degli obiettivi non torna. */
+    static void goalsLater(Context c) {
+        c.getSharedPreferences(GOALS_PREFS, Context.MODE_PRIVATE).edit().putString("later", LocalDate.now().toString()).apply();
+        clearGoals(c);
+    }
+
+    /** Barra a spicchi (Android 16+, per riflessione), col proprio mezzo fermo se c'è. */
+    private static boolean goalsBar(Context c, Notification.Builder b, int progress, java.util.List<int[]> parts, String text) {
+        if (android.os.Build.VERSION.SDK_INT < 36) return false;
+        try {
+            Class<?> ps = Class.forName("android.app.Notification$ProgressStyle");
+            Class<?> seg = Class.forName("android.app.Notification$ProgressStyle$Segment");
+            Object style = ps.getConstructor().newInstance();
+            java.util.List<Object> segs = new java.util.ArrayList<>();
+            for (int[] p : parts) {
+                Object s = seg.getConstructor(int.class).newInstance(p[0]);
+                seg.getMethod("setColor", int.class).invoke(s, p[1]);
+                segs.add(s);
+            }
+            ps.getMethod("setProgressSegments", java.util.List.class).invoke(style, segs);
+            ps.getMethod("setProgress", int.class).invoke(style, progress);
+            ps.getMethod("setStyledByProgress", boolean.class).invoke(style, true);
+            android.graphics.Bitmap car = android.graphics.BitmapFactory.decodeFile(
+                new File(c.getFilesDir(), "notifica/mezzo-0.png").getPath());
+            if (car != null) {
+                ps.getMethod("setProgressTrackerIcon", android.graphics.drawable.Icon.class)
+                    .invoke(style, android.graphics.drawable.Icon.createWithBitmap(car));
+            }
+            b.setContentText(text);
+            b.setStyle((Notification.Style) style);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     static void clearGoals(Context c) {

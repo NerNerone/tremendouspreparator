@@ -12,6 +12,9 @@ public class ReminderReceiver extends BroadcastReceiver {
         String a = intent.getAction();
         if (Reminders.ACTION.equals(a)) {
             Reminders.show(context);
+        } else if (Reminders.ACTION_LATER.equals(a)) {
+            Reminders.goalsLater(context);
+            return;
         } else if (Reminders.ACTION_CLEAR.equals(a)) {
             Reminders.clearGoals(context);
         } else if (Intent.ACTION_BOOT_COMPLETED.equals(a) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) {

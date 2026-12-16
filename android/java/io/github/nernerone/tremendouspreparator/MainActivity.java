@@ -275,7 +275,9 @@ public class MainActivity extends NativeActivity {
             String rest = action.substring(StudyNotify.ACTION_PREFIX.length());
             int dot = rest.indexOf('.');
             String verb = dot < 0 ? rest : rest.substring(0, dot);
-            if (verb.equals("studia") || verb.equals("box") || verb.equals("termina")) saveAction(verb);
+            if (verb.equals("studia") || verb.equals("box") || verb.equals("termina") || verb.equals("piano")) {
+                saveAction(verb);
+            }
             return;
         }
         Uri uri = null;

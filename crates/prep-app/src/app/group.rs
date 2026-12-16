@@ -3790,6 +3790,15 @@ impl Ctrl {
                 }
             }
             "box" | "termina" => st.set_focus_dock_open(true),
+            // la pagina del piano (a quiz aperto resta lì)
+            "piano" if st.get_page() != 3 => {
+                st.set_focus_dock_open(false);
+                self.set_page(super::P_GOALS);
+                let v = st.get_goals_view();
+                if v > 0 {
+                    self.plan_view(v);
+                }
+            }
             _ => {}
         }
     }
