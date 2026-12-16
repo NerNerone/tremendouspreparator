@@ -3658,8 +3658,13 @@ impl Ctrl {
             let mins = (now - start).max(0) / 60;
             (format!("Pit stop · oggi {}", fmt_secs(today)), start, mins.min(10), 10, 10)
         };
+        let car = self.notify_car();
         let json = serde_json::json!({
             "state": code,
+            // il proprio mezzo sulla barra: corre in pista, fermo ai box
+            "car": car,
+            "car_frames": NOTIFY_FRAMES,
+            "moving": self.study_state == State::Studying,
             "title": title,
             "text": doing,
             "since": since * 1000,
@@ -3671,6 +3676,52 @@ impl Ctrl {
         });
         crate::study_notify(&json.to_string());
     }
+}
+
+/// Fotogrammi del mezzo che corre sulla barra della notifica, e loro lato in pixel.
+const NOTIFY_FRAMES: usize = 4;
+const NOTIFY_SIDE: usize = 96;
+
+impl Ctrl {
+    /// Il proprio mezzo di lato per la barra della notifica (Android): `NOTIFY_FRAMES` immagini in
+    /// `notifica/mezzo-<k>.png`, rifatte solo quando cambiano skin o colore. Dà la chiave di
+    /// skin e colore, così la notifica sa quando rileggerle.
+    fn notify_car(&mut self) -> String {
+        let skin = prep_px::draw::skin_id(&self.store.settings().car_skin).to_string();
+        let c = self.my_color() & 0xff_ffff;
+        let key = format!("{skin}-{c:06x}");
+        if !cfg!(target_os = "android") || self.notify_car == key {
+            return key;
+        }
+        let dir = self.store.base.join("notifica");
+        let _ = std::fs::create_dir_all(&dir);
+        let mut ok = true;
+        for (k, f) in prep_px::models::di_lato(&skin, c, NOTIFY_FRAMES, NOTIFY_SIDE).iter().enumerate() {
+            let png = png_argb(f, NOTIFY_SIDE);
+            ok &= !png.is_empty()
+                && prep_core::store::write_atomic_private(&dir.join(format!("mezzo-{k}.png")), &png).is_ok();
+        }
+        if !ok {
+            // senza tutti i fotogrammi la notifica usa la monoposto stilizzata
+            return String::new();
+        }
+        self.notify_car = key.clone();
+        key
+    }
+}
+
+/// Immagine PNG da pixel ARGB (0 = trasparente), quadrata di lato `lato`; vuota se non riesce.
+fn png_argb(px: &[u32], lato: usize) -> Vec<u8> {
+    if px.len() != lato * lato {
+        return vec![];
+    }
+    let raw: Vec<u8> = px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8, (p >> 24) as u8]).collect();
+    let Some(im) = image::RgbaImage::from_raw(lato as u32, lato as u32, raw) else { return vec![] };
+    let mut out = std::io::Cursor::new(Vec::new());
+    if im.write_to(&mut out, image::ImageFormat::Png).is_err() {
+        return vec![];
+    }
+    out.into_inner()
 }
 
 /// Punti con il separatore delle migliaia («12.480»).
@@ -3766,7 +3817,23 @@ fn msg_kind(msg: &prep_core::group::GroupMsg) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{month_start, smooth_step};
+    use super::{month_start, png_argb, smooth_step};
+
+    #[test]
+    fn mezzo_della_notifica_in_png() {
+        let f = &prep_px::models::di_lato("mono", 0x2b8fd6, 1, 96)[0];
+        let png = png_argb(f, 96);
+        let im = image::load_from_memory(&png).unwrap().to_rgba8();
+        assert_eq!((im.width(), im.height()), (96, 96));
+        // trasparente dove non c'è il mezzo, pieno dove c'è, con lo stesso colore
+        for (i, p) in im.pixels().enumerate() {
+            assert_eq!(p[3] == 0, f[i] == 0, "{i}");
+            if f[i] != 0 {
+                assert_eq!([p[0], p[1], p[2]], [(f[i] >> 16) as u8, (f[i] >> 8) as u8, f[i] as u8]);
+            }
+        }
+        assert!(png_argb(f, 95).is_empty());
+    }
 
     #[test]
     fn month_after_december_is_january() {

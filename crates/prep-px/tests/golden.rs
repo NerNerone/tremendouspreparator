@@ -117,3 +117,27 @@ fn modelli_come_nei_mockup() {
     assert!(falliti.is_empty(), "{}", falliti.join("\n"));
     assert!(mancano.is_empty(), "modelli non ancora portati: {mancano:?}");
 }
+
+/// Il mezzo della notifica: fotogrammi quadrati, pieni (nessuna skin sparisce), appoggiati in
+/// basso, col muso a destra (la monoposto ha l'alettone, alto, dietro: a sinistra).
+#[test]
+fn di_lato_per_la_notifica() {
+    let lato = 96;
+    for k in prep_px::models::SKINS {
+        let fr = prep_px::models::di_lato(k, 0x2b8fd6, 4, lato);
+        assert_eq!(fr.len(), 4, "{k}");
+        for f in &fr {
+            assert_eq!(f.len(), lato * lato, "{k}");
+            let pieni = f.iter().filter(|p| **p != 0).count();
+            assert!(pieni > 150, "{k}: {pieni} pixel");
+            // l'ultima riga occupata è nella parte bassa
+            let basso = (0..lato).rev().find(|y| (0..lato).any(|x| f[y * lato + x] != 0)).unwrap();
+            assert!(basso > lato * 3 / 4, "{k}: {basso}");
+        }
+    }
+    // monoposto: la colonna più alta (l'alettone) sta nella metà sinistra
+    let f = &prep_px::models::di_lato("mono", 0x2b8fd6, 1, lato)[0];
+    let alto = |x: usize| (0..lato).find(|y| f[y * lato + x] != 0).unwrap_or(lato);
+    let piu_alta = (0..lato).min_by_key(|&x| alto(x)).unwrap();
+    assert!(piu_alta < lato / 2, "alettone a {piu_alta}");
+}

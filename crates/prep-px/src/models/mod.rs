@@ -134,6 +134,76 @@ pub fn ingombro(id: &str) -> (f64, f64) {
     SKINS.iter().position(|k| *k == id).map_or((66.0, 30.0), |i| t[i])
 }
 
+/// Il mezzo visto di lato, col muso a destra, in `n` fotogrammi quadrati di `lato` pixel (ARGB,
+/// 0 = trasparente): per la barra di avanzamento delle notifiche, dove corre verso destra.
+/// Pixel interi ingranditi (niente sfocature), appoggiato in basso al centro.
+pub fn di_lato(id: &str, c: u32, n: usize, lato: usize) -> Vec<Vec<u32>> {
+    let Some(m) = model(id).or_else(|| model("mono")) else { return vec![] };
+    let n = n.max(1);
+    let tutti = |s: f64| -> Vec<crate::sol::Sprite> {
+        (0..n)
+            .map(|k| {
+                let f = (k * 8 / n) as u32;
+                crate::sol::render(&m(c, f, 0), -PI / 2.0, 8f64.to_radians(), s, crate::sol::Sky::Day)
+            })
+            .collect()
+    };
+    // un solo riquadro per tutti i fotogrammi (stessa misura e stesso posto mentre corre), con
+    // i fotogrammi centrati come li disegna il motore
+    let riquadro = |sps: &[crate::sol::Sprite]| {
+        let (mut x0, mut x1, mut y0, mut y1) = (i64::MAX, i64::MIN, i64::MAX, i64::MIN);
+        for sp in sps {
+            let (cx, cy) = ((sp.w / 2) as i64, sp.h as i64);
+            for y in 0..sp.h {
+                for x in 0..sp.w {
+                    if sp.at(x, y).is_some() {
+                        let (u, v) = (x as i64 - cx, y as i64 - cy);
+                        (x0, x1, y0, y1) = (x0.min(u), x1.max(u), y0.min(v), y1.max(v));
+                    }
+                }
+            }
+        }
+        (x0, x1, y0, y1)
+    };
+    // prima una misura, poi il disegno alla scala che riempie il riquadro con pixel doppi (tutte
+    // le skin con pixel della stessa grandezza)
+    let (x0, x1, y0, y1) = riquadro(&tutti(0.42));
+    if x0 > x1 || y0 > y1 {
+        return vec![vec![0; lato * lato]; n];
+    }
+    let grande = (x1 - x0 + 1).max(y1 - y0 + 1) as f64;
+    let sps = tutti((0.42 * (lato as f64 * 0.94 / 2.0) / grande).clamp(0.1, 2.0));
+    let (x0, x1, y0, y1) = riquadro(&sps);
+    if x0 > x1 || y0 > y1 {
+        return vec![vec![0; lato * lato]; n];
+    }
+    let (w, h) = ((x1 - x0 + 1) as usize, (y1 - y0 + 1) as usize);
+    let z = (lato / w.max(h)).max(1);
+    let ox = lato.saturating_sub(w * z) / 2;
+    let oy = lato.saturating_sub(h * z) - lato.saturating_sub(h * z) / 8;
+    sps.iter()
+        .map(|sp| {
+            let mut out = vec![0u32; lato * lato];
+            let (cx, cy) = ((sp.w / 2) as i64, sp.h as i64);
+            for y in 0..sp.h {
+                for x in 0..sp.w {
+                    let Some(p) = sp.at(x, y) else { continue };
+                    let (u, v) = ((x as i64 - cx - x0) as usize, (y as i64 - cy - y0) as usize);
+                    for dy in 0..z {
+                        for dx in 0..z {
+                            let (px, py) = (ox + u * z + dx, oy + v * z + dy);
+                            if px < lato && py < lato {
+                                out[py * lato + px] = 0xff00_0000 | p;
+                            }
+                        }
+                    }
+                }
+            }
+            out
+        })
+        .collect()
+}
+
 /// Il nome di una skin (quella di base se sconosciuta).
 pub fn name(id: &str) -> &'static str {
     SKINS.iter().position(|k| *k == id).map_or(NAMES[0], |i| NAMES[i])

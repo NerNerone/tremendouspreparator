@@ -676,6 +676,8 @@ pub struct Ctrl {
     last_rank: Option<usize>,
     /// ultima notifica della sessione: (istante, stato)
     study_notified: (i64, i32),
+    /// skin e colore del mezzo già disegnato per la barra della notifica (vedi `notify_car`)
+    notify_car: String,
     /// APK della versione più nuova trovata (vedi `updates`)
     update_url: String,
     /// rami del repository GitHub (vedi `github::gh_load_branches`)
@@ -1794,6 +1796,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         pass_sign: 0,
         last_rank: None,
         study_notified: (0, -1),
+        notify_car: String::new(),
         update_url: String::new(),
         gh_branches: Vec::new(),
         exam_minutes: None,
