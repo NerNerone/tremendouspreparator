@@ -958,19 +958,62 @@ fn orsogufo(C: u32, f: u32, _: u32) -> Vec<Prim> {
             .g(1)
             .dec(|L, _| (modp(L[1] + 0.6, 2.6) < 0.55 || modp(L[2] + 0.3 * L[1], 4.0) < 0.5).then_some(BRD)),
     );
-    for i in 0..7 {
-        let y = (i as f64 - 3.0) * 2.9;
-        let sw = sin(q * TAU + i as f64) * 0.15;
-        P.push(
-            e([14.6 - abs(y) * 0.25, y, 8.6 + bob + abs(y) * 0.2], [1.8, 1.4, 4.4], if i % 2 == 0 { BRE } else { BRD })
-                .ax(rot_y(sw)),
-        );
+    for row in 0..2 {
+        for i in 0..8 {
+            let r_ = row as f64;
+            let y = (i as f64 - 3.5) * 2.6 + r_ * 1.3 - 0.65;
+            let sw = sin(q * TAU + i as f64) * 0.4;
+            let base = [16.0 - abs(y) * 0.3 - r_ * 0.4, y, 18.0 + bob - r_ * 5.0 + abs(y) * 0.2];
+            let tip = [base[0] + 1.0 + sw, y * 1.1, 2.5 + bob + abs(y) * 0.3 + r_ * 0.8];
+            quill(&mut P, base, tip, 1.8, if (i + row) % 2 == 0 { BRE } else { BRD }, BRE);
+        }
     }
     // testa senza collo, grossa, raccordata al manto da un collare di piume
     let Hc = [15.0, 0.0, 31.0 + bob * 1.2];
     P.push(cap([7.0, 0.0, 25.0 + bob], add(Hc, [-3.0, 0.0, -1.0]), 8.6, FEA).g(1).dec(|L, _| Some(scale(L, FEA, FED))));
     P.push(e(Hc, [8.0, 9.0, 8.2], FEA).g(2).dec(|L, _| Some(scale(L, FEA, FED))));
-    P.push(e(add(Hc, [5.0, 0.0, -0.6]), [3.6, 7.8, 6.6], FACE).g(2));
+    // disco facciale fatto di piume: raggi più scuri dal becco verso il bordo, il bordo che sfuma nel
+    // colore del manto
+    const FACD: Pal = p3(0xcdb890, 0xa8946e, 0x5e5038);
+    P.push(e(add(Hc, [5.0, 0.0, -0.6]), [3.6, 7.8, 6.6], FACE).g(2).dec(|L, _| {
+        let r = hypot(L[1] / 7.8, L[2] / 6.6);
+        let a = atan2(L[2], L[1]);
+        // chiaro attorno agli occhi, poi sfuma: raggi più fitti e scuri verso il bordo, che è già manto
+        let raggio = modp(a * 14.0 / TAU, 1.0) < 0.1 + r * 0.15;
+        if r > 0.9 {
+            Some(scale(L, FEA, FED))
+        } else if r > 0.74 {
+            Some(if raggio { FED } else { FACD })
+        } else if r > 0.5 && raggio {
+            Some(FACD)
+        } else {
+            None
+        }
+    }));
+    // sotto il becco il volto non finisce: piume lunghe partono dal mento e scendono sul petto,
+    // sopra la gorgiera, come in un gufo reale; ai lati le guance si sfrangiano nel manto
+    for i in 0..9 {
+        let y = (i as f64 - 4.0) * 1.7;
+        let base = add(Hc, [5.6 - abs(y) * 0.25, y, -4.2 + abs(y) * 0.35]);
+        let len = 7.5 - abs(y) * 0.45;
+        let tip = add(base, [1.2, y * 0.15, -len]);
+        quill(&mut P, base, tip, 1.5, if i % 2 == 0 { FACE } else { BRE }, BRD);
+    }
+    for sg in [-1.0, 1.0] {
+        for j in 0..4 {
+            let z = 2.0 - j as f64 * 2.2;
+            let base = add(Hc, [2.6, 8.0 * sg, z]);
+            quill(&mut P, base, add(base, [-3.6, 2.2 * sg, -2.6]), 1.3, FEA, FED);
+        }
+    }
+    // piume della fronte: una V fra gli occhi che sale sulla testa
+    for sg in [-1.0, 1.0] {
+        for j in 0..2 {
+            let j_ = j as f64;
+            let base = add(Hc, [7.6 - j_ * 2.0, (0.8 + j_ * 0.6) * sg, 2.4 + j_ * 1.8]);
+            quill(&mut P, base, add(base, [-3.4, 1.4 * sg, 2.6]), 1.0, FACE, FEA);
+        }
+    }
     for sg in [-1.0, 1.0] {
         P.push(e(add(Hc, [7.5, 3.2 * sg, 1.0]), [1.2, 2.0, 2.0], EYE).g(5));
         P.push(e(add(Hc, [8.4, 3.0 * sg, 1.0]), [0.6, 0.9, 1.0], p3(0x15161a, 0x0c0c10, 0x000000)).g(5));
@@ -991,21 +1034,28 @@ fn orsogufo(C: u32, f: u32, _: u32) -> Vec<Prim> {
     }
     const TIP: Pal = p3(0xf4d29a, 0xd0a066, 0x7a5430);
     let sw = sin(q * TAU) * 0.6;
-    // ventaglio di penne alte dietro la sella, che si apre come una cresta
-    for i in 0..9 {
-        let u = i as f64 / 8.0;
-        let a = (u - 0.5) * 2.6;
-        let base = [-9.0, sin(a) * 6.0, 26.0 + bob];
-        let len = 13.0 + (1.0 - (u - 0.5).abs() * 2.0) * 9.0;
-        let tip = add(base, [-len * 0.55 + sw, sin(a) * len * 0.55, cos(a) * len * 0.8]);
-        quill(&mut P, base, tip, 1.5, if i % 2 == 0 { FEA } else { FED }, TIP);
+    // manto di penne lunghe sul dorso: file sovrapposte che si alzano all'indietro, più lunghe
+    // in mezzo, come le copritrici di un gufo arruffato
+    for row in 0..3 {
+        let r_ = row as f64;
+        for i in 0..7 {
+            let u = i as f64 / 6.0;
+            let a = (u - 0.5) * (2.4 - r_ * 0.4);
+            let base = [-4.0 - r_ * 4.0, sin(a) * (8.0 - r_), 25.0 + bob - r_ * 0.6 + cos(a) * 1.5];
+            let len = (12.0 + (1.0 - (u - 0.5).abs() * 2.0) * 10.0) * (1.0 - r_ * 0.15);
+            let tip = add(base, [-len * 0.45 + sw, sin(a) * len * 0.5, len * (0.85 - r_ * 0.12)]);
+            quill(&mut P, base, tip, 1.9 - r_ * 0.2, if (i + row) % 2 == 0 { FEA } else { FED }, TIP);
+        }
     }
     // ali di piume dalle spalle, a strati, verso dietro e in fuori
     for sg in [-1.0, 1.0] {
-        for i in 0..5 {
-            let base = [8.0 - i as f64 * 2.6, 10.0 * sg, 25.0 + bob - i as f64 * 0.8];
-            let tip = add(base, [-9.0 - i as f64 * 0.6, (3.6 + i as f64 * 0.5) * sg, 4.0 - i as f64 * 1.6 + sw * 0.5]);
-            quill(&mut P, base, tip, 1.4, if i % 2 == 0 { FEA } else { FED }, TIP);
+        for row in 0..2 {
+            for i in 0..6 {
+                let (i_, r_) = (i as f64, row as f64);
+                let base = [10.0 - i_ * 2.8, (10.0 + r_ * 0.8) * sg, 26.0 + bob - i_ * 0.7 - r_ * 4.0];
+                let tip = add(base, [-7.0 - i_ * 0.5, (2.6 + i_ * 0.3) * sg, -3.0 - r_ * 2.0 - i_ * 0.6 + sw * 0.5]);
+                quill(&mut P, base, tip, 1.5, if (i + row) % 2 == 0 { FEA } else { FED }, TIP);
+            }
         }
         // frange sui gomiti e sui fianchi
         for (x, z) in [(9.0, 14.0), (-10.0, 14.0)] {
@@ -1030,14 +1080,6 @@ fn orsogufo(C: u32, f: u32, _: u32) -> Vec<Prim> {
         let tip = add(base, [-8.0, cy * 2.6, cz * 1.2 - 3.4]);
         quill(&mut P, base, tip, 1.8, if i % 2 == 0 { FEA } else { FED }, TIP);
     }
-    // corona di piume appuntite attorno alla testa
-    for i in 0..11 {
-        let a = PI * (0.05 + 0.9 * i as f64 / 10.0);
-        let (cy, cz) = (cos(a), -sin(a));
-        let base = add([15.0, 0.0, 31.0 + bob * 1.2], [0.0, cy * 7.6, cz * 6.4 + 1.0]);
-        let tip = add(base, [-1.0, cy * 4.4, cz * 4.6 - 1.4]);
-        quill(&mut P, base, tip, 1.3, if i % 2 == 0 { BRE } else { BRD }, BRE);
-    }
     // coda corta
     P.push(e([-19.0, 0.0, 19.0 + bob], [3.0, 3.0, 2.4], FUR));
     // zampe d'orso tozze, artigli lunghi
@@ -1054,9 +1096,17 @@ fn orsogufo(C: u32, f: u32, _: u32) -> Vec<Prim> {
         let ft = add(k, [sin(t2) * 6.2, 0.0, -cos(t2) * 6.2]);
         P.push(cap(hip, k, 4.8, FUR));
         P.push(cap(k, ft, 3.8, FUR));
-        P.push(e(add(ft, [0.8, 0.0, 0.4]), [4.0, 3.6, 1.6], FUR));
-        for dy in [-1.8, 0.0, 1.8] {
-            P.push(cap(add(ft, [3.4, dy, 0.8]), add(ft, [6.6, dy * 1.2, -0.6]), 0.75, CLAW));
+        P.push(e(add(ft, [0.8, 0.0, 0.4]), [4.4, 4.0, 1.8], FUR));
+        // ciuffo di pelo lungo sopra la zampa
+        P.push(
+            e(add(ft, [0.0, 0.0, 2.8]), [4.6, 4.4, 2.0], FUR)
+                .dec(|L, _| (modp(L[1] * 1.3, 1.0) < 0.3).then_some(p3(0x6e5440, 0x4a3828, 0x241a12))),
+        );
+        for dy in [-2.4, -0.8, 0.8, 2.4] {
+            let a = add(ft, [3.6, dy, 1.0]);
+            let m = add(a, [3.2, dy * 0.12, 0.4]);
+            P.push(cap(a, m, 1.0, CLAW));
+            P.push(cap(m, add(m, [2.0, 0.0, -2.2]), 0.7, CLAW));
         }
     }
     P.push(b([-3.0, 0.0, 31.0 + bob], [5.0, 8.4, 0.9], Cp));
