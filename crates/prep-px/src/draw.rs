@@ -69,31 +69,61 @@ struct SKey {
 struct Ent<T> {
     v: Rc<T>,
     used: u64,
+    bytes: usize,
 }
 
-/// Sprite e alberi già disegnati. Limitata: oltre `max` voci butta le meno usate. Per quadro
-/// disegna al più `budget` sprite nuovi; oltre, riusa quello già pronto più vicino (stesso modello,
-/// angolo o fotogramma accanto), così una curva veloce non blocca un quadro.
+/// Sprite e alberi già disegnati, limitati in memoria (`max_bytes`: oltre, via i meno usati).
+/// Per quadro disegna al più `budget` sprite nuovi; oltre, riusa la variante pronta più vicina dello
+/// stesso modello (angolo, elevazione, scala o fotogramma). Un modello mai visto si disegna sempre.
 pub struct Cache {
     spr: HashMap<SKey, Ent<Sprite>>,
+    /// le varianti pronte di ogni modello (stesso id, colore, variante, cielo)
+    fam: HashMap<(&'static str, u32, u32, u8), Vec<SKey>>,
     gens: HashMap<(Gen, i64, u32, u8), Ent<Img>>,
+    sb: usize,
+    gb: usize,
     tick: u64,
     misses: usize,
     pub budget: usize,
-    pub max: usize,
+    pub max_bytes: usize,
     /// sprite disegnati da capo nell'ultimo quadro
     pub rendered: usize,
 }
 
 impl Default for Cache {
     fn default() -> Self {
-        Cache::new(8, 1500)
+        Cache::new(6, 12 << 20)
     }
 }
 
+fn lod_i(bits: u64) -> i32 {
+    LODS2.iter().position(|x| x.to_bits() == bits).map_or(99, |i| i as i32)
+}
+
+/// Quanto una variante pronta è lontana da quella voluta.
+fn dist(a: &SKey, k: &SKey) -> i32 {
+    let daz = (a.az - k.az).rem_euclid(48);
+    daz.min(48 - daz) * 2 + (a.e - k.e).abs() * 3 + (lod_i(a.s) - lod_i(k.s)).abs() * 4 + (a.f != k.f) as i32
+}
+
+fn sbytes(s: &Sprite) -> usize {
+    s.px.len() * 6 + 96
+}
+
 impl Cache {
-    pub fn new(budget: usize, max: usize) -> Cache {
-        Cache { spr: HashMap::new(), gens: HashMap::new(), tick: 0, misses: 0, budget, max: max.max(16), rendered: 0 }
+    pub fn new(budget: usize, max_bytes: usize) -> Cache {
+        Cache {
+            spr: HashMap::new(),
+            fam: HashMap::new(),
+            gens: HashMap::new(),
+            sb: 0,
+            gb: 0,
+            tick: 0,
+            misses: 0,
+            budget,
+            max_bytes: max_bytes.max(4096),
+            rendered: 0,
+        }
     }
     /// Senza limiti: ogni sprite esatto (per i confronti).
     pub fn exact() -> Cache {
@@ -105,14 +135,25 @@ impl Cache {
     pub fn is_empty(&self) -> bool {
         self.spr.is_empty()
     }
+    /// Memoria occupata (stima).
+    pub fn bytes(&self) -> usize {
+        self.sb + self.gb
+    }
 
     /// Da chiamare all'inizio di ogni quadro.
     pub fn begin_frame(&mut self) {
         self.tick += 1;
         self.misses = 0;
         self.rendered = 0;
-        trim(&mut self.spr, self.max);
-        trim(&mut self.gens, self.max / 4);
+        let m = self.max_bytes;
+        if trim(&mut self.spr, &mut self.sb, m - m / 4) {
+            let spr = &self.spr;
+            self.fam.retain(|_, v| {
+                v.retain(|k| spr.contains_key(k));
+                !v.is_empty()
+            });
+        }
+        trim(&mut self.gens, &mut self.gb, m / 4);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -133,24 +174,22 @@ impl Cache {
             en.used = tick;
             return Some(en.v.clone());
         }
+        let fk = (id, c, v, k.sky);
         if self.misses >= self.budget {
-            let near = [1, -1, 2, -2, 3, -3]
-                .iter()
-                .map(|d| SKey { az: k.az + d, ..k })
-                .chain((1..8).map(|d| SKey { f: (k.f + d) % 8, ..k }))
-                .chain([1, -1].iter().map(|d| SKey { e: k.e + d, ..k }));
-            for kk in near {
-                if let Some(en) = self.spr.get_mut(&kk) {
-                    en.used = tick;
-                    return Some(en.v.clone());
-                }
+            if let Some(best) = self.fam.get(&fk).and_then(|vs| vs.iter().min_by_key(|x| dist(x, &k))) {
+                let en = self.spr.get_mut(best).expect("famiglia allineata");
+                en.used = tick;
+                return Some(en.v.clone());
             }
         }
         let m = model(id)?;
         self.misses += 1;
         self.rendered += 1;
         let sp = Rc::new(render(&m(c, f, v), az.1, e.1, s, sky));
-        self.spr.insert(k, Ent { v: sp.clone(), used: tick });
+        let bytes = sbytes(&sp);
+        self.sb += bytes;
+        self.spr.insert(k, Ent { v: sp.clone(), used: tick, bytes });
+        self.fam.entry(fk).or_default().push(k);
         Some(sp)
     }
 
@@ -162,21 +201,27 @@ impl Cache {
             return en.v.clone();
         }
         let im = Rc::new(gen(g, hp as f64, pal));
-        self.gens.insert(k, Ent { v: im.clone(), used: tick });
+        let bytes = im.px.len() * 4 + 64;
+        self.gb += bytes;
+        self.gens.insert(k, Ent { v: im.clone(), used: tick, bytes });
         im
     }
 }
 
-fn trim<K: Copy + Eq + std::hash::Hash, T>(m: &mut HashMap<K, Ent<T>>, max: usize) {
-    if m.len() <= max {
-        return;
+fn trim<K: Copy + Eq + std::hash::Hash, T>(m: &mut HashMap<K, Ent<T>>, tot: &mut usize, max: usize) -> bool {
+    if *tot <= max {
+        return false;
     }
-    let mut v: Vec<(u64, K)> = m.iter().map(|(k, e)| (e.used, *k)).collect();
+    let mut v: Vec<(u64, K, usize)> = m.iter().map(|(k, e)| (e.used, *k, e.bytes)).collect();
     v.sort_by_key(|x| x.0);
-    let drop = m.len() - max * 3 / 4;
-    for (_, k) in v.into_iter().take(drop) {
+    for (_, k, b) in v {
+        if *tot <= max - max / 4 {
+            break;
+        }
         m.remove(&k);
+        *tot -= b;
     }
+    true
 }
 
 /// Una skin in scena.

@@ -174,7 +174,7 @@ fn quadri_come_nei_mockup() {
             let p = png.get_pixel((i % pw) as u32, (i / pw) as u32).0;
             diversi += ([(*v & 255) as u8, (*v >> 8 & 255) as u8, (*v >> 16 & 255) as u8] != p) as usize;
         }
-        if diversi > std::env::var("TOLL").map(|v| v.parse().unwrap()).unwrap_or(pw * ph / 300) {
+        if diversi > std::env::var("TOLL").map(|v| v.parse().unwrap()).unwrap_or(10) {
             falliti.push(format!("{}: {diversi} pixel diversi", c["png"]));
         }
         if std::env::var("SALVA").is_ok() {
@@ -196,7 +196,7 @@ fn quadri_come_nei_mockup() {
 /// cache limitata come nell'app.
 #[test]
 fn nessun_panico() {
-    let mut cache = Cache::new(3, 64);
+    let mut cache = Cache::new(3, 200_000);
     for (k, env) in Env::ALL.iter().enumerate() {
         for sky in [Sky::Day, Sky::Sunset, Sky::Night] {
             let w = World::new(*env, sky);
@@ -208,7 +208,7 @@ fn nessun_panico() {
                 let cam = Camera::new(a.x, a.y, 14.0, a.h, fo * 1.02, fo, *pw, *ph, AZ0, EL0, 34.0, None);
                 let mut fr = Frame::new(*pw, *ph);
                 cache.begin_frame();
-                assert!(cache.len() <= 64);
+                assert!(cache.bytes() <= 200_000);
                 background(&w, &mut fr.px, &cam, 3.0);
                 let mut items = vec![];
                 prop_items(&w, &cam, &mut items, 3.0);

@@ -14,6 +14,7 @@ fn main() {
             let mut cache = Cache::default();
             let mut fr = Frame::new(w, h);
             let (mut tot, mut max, mut first, mut bg) = (0f64, 0f64, 0f64, 0f64);
+            let (mut rn, mut rmax) = (0usize, 0usize);
             let n: usize = std::env::var("N").map(|v| v.parse().unwrap()).unwrap_or(150);
             for k in 0..n {
                 let t0 = Instant::now();
@@ -36,6 +37,8 @@ fn main() {
                 }
                 items.extend(skin_item(&cam, a.x, a.y, 0.0, a.h, SkinOpt { s: Some(1.0), ..Default::default() }));
                 draw_all(&mut fr, &wd, &cam, &mut cache, &mut items, t);
+                rn += cache.rendered;
+                rmax = rmax.max(cache.rendered);
                 let ms = t0.elapsed().as_secs_f64() * 1000.0;
                 if k == 0 {
                     first = ms;
@@ -45,11 +48,13 @@ fn main() {
                 }
             }
             println!(
-                "{w}x{h} {:<10} primo {first:6.1} ms  medio {:5.2} ms  max {max:5.1} ms  cache {} sfondo {:5.2}",
+                "{w}x{h} {:<10} primo {first:6.1} ms  medio {:5.2} ms  max {max:5.1} ms  cache {} ({} kB) sfondo {:5.2} nuovi {:.1}/{rmax}",
                 env.name(),
                 tot / (n - 1) as f64,
                 cache.len(),
-                bg / n as f64
+                cache.bytes() / 1024,
+                bg / n as f64,
+                rn as f64 / n as f64
             );
         }
     }
