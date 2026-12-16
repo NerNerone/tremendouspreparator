@@ -199,7 +199,17 @@ impl Ctrl {
 
     fn px_tick(&mut self) {
         if !self.px_should_run() {
-            self.px_stop();
+            // il segnale «visibile» in ritardo (telefono occupato): si salta il quadro ma si tiene
+            // tutto (mondo, posizioni, telecamera), altrimenti si ripartirebbe da capo con un
+            // salto; si libera la memoria solo con la vista spenta o non vista da un po'
+            let ui = self.ui();
+            let st = ui.global::<AppState>();
+            let late = st.get_px_on()
+                && !st.get_race_overview()
+                && self.px_seen.is_some_and(|t| t.elapsed() < Duration::from_secs(5));
+            if !late {
+                self.px_stop();
+            }
             return;
         }
         let t_start = Instant::now();
@@ -251,6 +261,7 @@ impl Ctrl {
         let my = (0..cars_m.row_count()).filter_map(|i| cars_m.row_data(i)).find(|c| c.me);
         let go = self.px_go.is_some_and(|g| g.elapsed() < Duration::from_secs(3));
         let req = std::mem::take(&mut self.px_intro_req);
+        let cars_at = self.cars_at;
         let Some(p) = self.px.as_mut() else { return };
         // misura: pixel interi dello schermo per ogni pixel del quadro (niente sfocature)
         let (pw, ph) = (lw * sf, lh * sf);
@@ -267,6 +278,16 @@ impl Ctrl {
         p.last = Some(now);
         // tempo per seguire le posizioni (secondi da quando la vista è aperta)
         let secs = now.duration_since(p.start).as_secs_f64();
+        // e quando la gara ha calcolato le posizioni che si stanno seguendo
+        let dato = cars_at
+            .map(|a| {
+                if a >= p.start {
+                    a.duration_since(p.start).as_secs_f64()
+                } else {
+                    -p.start.duration_since(a).as_secs_f64()
+                }
+            })
+            .unwrap_or(secs);
         let w = &p.world;
         let tr = &w.t;
         // dove sono le macchine in pista (giri) e, per non vederle una sopra l'altra, di quanto
@@ -284,8 +305,8 @@ impl Ctrl {
                 continue;
             }
             let id = c.id.to_string();
-            let slot = p.cars.entry(id.clone()).or_insert_with(|| Segui::new(c.f as f64, c.v as f64, secs));
-            let f = slot.passo(c.f as f64, c.v as f64, secs);
+            let slot = p.cars.entry(id.clone()).or_insert_with(|| Segui::new(c.f as f64, c.v as f64, dato, secs));
+            let f = slot.passo(c.f as f64, c.v as f64, dato, secs);
             if c.f == cam_f as f32 && !c.me {
                 cam_id.get_or_insert(id.clone());
             }
@@ -311,9 +332,20 @@ impl Ctrl {
                 g.passo(d, dt);
             }
         }
-        p.gap.retain(|k, _| on.iter().any(|(id, ..)| id == k));
+        // ai box l'arretramento torna a zero piano (e da lì riparte all'uscita), senza salti
+        for (id, g) in p.gap.iter_mut() {
+            if !on.iter().any(|(k, ..)| k == id) {
+                if reduce {
+                    *g = Scivola::new(0.0);
+                } else {
+                    g.passo(0.0, dt);
+                }
+            }
+        }
+        p.gap.retain(|k, _| pos.contains_key(k));
         // telecamera: la stessa posizione che segue la gara (la propria o quella scelta)
-        let raw = p.cam.get_or_insert_with(|| Segui::new(cam_f, cam_v, secs)).passo(cam_f, cam_v, secs) * tr.l;
+        let raw =
+            p.cam.get_or_insert_with(|| Segui::new(cam_f, cam_v, dato, secs)).passo(cam_f, cam_v, dato, secs) * tr.l;
         let cs = cam_id
             .or(my_id)
             .and_then(|id| Some(pos.get(&id)? * tr.l + p.gap.get(&id).map_or(0.0, |g| g.g)))
@@ -373,7 +405,7 @@ impl Ctrl {
             let id = c.id.to_string();
             let f = pos.get(&id).copied().unwrap_or(c.f as f64);
             let d = if c.pit { c.side as f64 * (tr.hw + 20.0) } else { c.lane as f64 * tr.hw * 0.55 };
-            let back = if c.pit { 0.0 } else { p.gap.get(&id).map_or(0.0, |g| g.g) };
+            let back = p.gap.get(&id).map_or(0.0, |g| g.g);
             let a = tr.pt(f * tr.l + back, d);
             let tag = ids.len() as u32 + 1;
             let col = rgb_of(c.color);

@@ -517,6 +517,8 @@ pub struct Ctrl {
     /// monoposto in gara: posizione e velocità mandate all'interfaccia e quando (secondi Unix
     /// con i millesimi), per correggere a poco a poco invece che a scatti
     car_track: std::collections::HashMap<String, (f64, f64, f64)>,
+    /// quando sono state calcolate le posizioni delle monoposto mandate all'interfaccia
+    cars_at: Option<Instant>,
     /// posti dei pit stop già calcolati: (circuito, membri, soste) → (lato, fila)
     pit_cache: Option<(PitKey, Vec<(f64, u32)>)>,
     /// foto già decodificate per l'interfaccia (hash → immagine)
@@ -1707,6 +1709,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         read_hidden: false,
         focus_orphan_since: 0,
         car_track: std::collections::HashMap::new(),
+        cars_at: None,
         pit_cache: None,
         photos: BTreeMap::new(),
         crop: None,

@@ -86,14 +86,17 @@ const SALTO: f64 = 0.05;
 const RECUPERO: f64 = 0.4;
 
 impl Segui {
-    pub fn new(f: f64, v: f64, t: f64) -> Segui {
-        Segui { f, v, t, x: f, ultimo: t }
+    /// `dato`: quando sono stati calcolati `f` e `v`; `t`: adesso (secondi).
+    pub fn new(f: f64, v: f64, dato: f64, t: f64) -> Segui {
+        let x = f + v * (t - dato).clamp(0.0, 5.0);
+        Segui { f, v, t: dato, x, ultimo: t }
     }
 
-    /// Un quadro: `f` e `v` come li dà la gara adesso (giri, giri al secondo), `t` in secondi.
-    pub fn passo(&mut self, f: f64, v: f64, t: f64) -> f64 {
+    /// Un quadro: `f` e `v` come li dà la gara (giri, giri al secondo), calcolati all'istante
+    /// `dato`; `t` adesso (secondi).
+    pub fn passo(&mut self, f: f64, v: f64, dato: f64, t: f64) -> f64 {
         if f != self.f || v != self.v {
-            (self.f, self.v, self.t) = (f, v, t);
+            (self.f, self.v, self.t) = (f, v, dato.min(t).max(t - 5.0));
         }
         let dt = (t - self.ultimo).clamp(0.0, 0.5);
         self.ultimo = t;
@@ -225,17 +228,19 @@ mod tests {
     fn segui_senza_rimbalzi() {
         let v = 1.0 / 60.0;
         let mut seg: Option<Segui> = None;
-        let (mut dato, mut prossimo) = ((0.0, v), 0.0);
+        let (mut dato, mut prossimo, mut prossimo_dato) = ((0.0, v), 0.0, 0.0);
         let mut prima: Option<(f64, f64)> = None;
         let mut t = 0.0;
         for k in 0..6000 {
             if t >= prossimo {
                 dato = (10.0 + v * t, v);
+                prossimo_dato = t;
                 prossimo = t + 0.7 + (k % 7) as f64 * 0.11;
             }
             let ora = t + 0.01 + (k % 3) as f64 * 0.002;
-            let s = seg.get_or_insert(Segui::new(dato.0, dato.1, ora));
-            let x = s.passo(dato.0, dato.1, ora);
+            // la posizione è del momento dell'aggiornamento, il quadro arriva un po' dopo
+            let s = seg.get_or_insert(Segui::new(dato.0, dato.1, prossimo_dato, ora));
+            let x = s.passo(dato.0, dato.1, prossimo_dato, ora);
             if let Some((px, pt)) = prima {
                 let vel = (x - px) / (ora - pt);
                 assert!((vel - v).abs() < v * 0.05, "{k}: {vel} invece di {v}");
@@ -248,15 +253,19 @@ mod tests {
     #[test]
     fn segui_recupera_senza_tornare_indietro_e_salta_se_lontano() {
         let v = 0.01;
-        let mut s = Segui::new(5.0, v, 0.0);
+        let mut s = Segui::new(5.0, v, 0.0, 0.0);
         let mut x = 5.0;
         // il dato arriva più indietro di quanto disegnato: si rallenta, mai all'indietro
         for k in 1..120 {
-            let y = s.passo(5.0 - 0.01, v, k as f64 / 60.0);
+            let t = k as f64 / 60.0;
+            let y = s.passo(5.0 - 0.01, v, 0.5, t);
             assert!(y >= x, "{k}");
             x = y;
         }
         // molto più avanti (entrata in vista): si salta
-        assert_eq!(s.passo(7.0, v, 2.0), 7.0);
+        assert_eq!(s.passo(7.0, v, 2.0, 2.0), 7.0);
+        // aperta la vista con un dato di mezzo secondo fa: parte già dove deve essere
+        let mut s = Segui::new(5.0, v, 1.5, 2.0);
+        assert!((s.passo(5.0, v, 1.5, 2.0) - (5.0 + v * 0.5)).abs() < 1e-12);
     }
 }

@@ -2042,6 +2042,7 @@ impl Ctrl {
         // un solo istante per secondi e millesimi: letti in due momenti, al cambio di secondo la
         // posizione delle monoposto risultava indietro di un secondo e poi scattava in avanti
         let now_ms = Utc::now().timestamp_millis();
+        let at = Instant::now();
         let now = now_ms.div_euclid(1000);
         let ck = prep_core::group::Clock::local(now);
         let today = ck.today;
@@ -2777,6 +2778,7 @@ impl Ctrl {
         if let Some(m) = sync_model(st.get_paddock_cars(), cars.iter().filter(|c| c.parked).cloned().collect()) {
             st.set_paddock_cars(m);
         }
+        self.cars_at = Some(at);
         let m = &self.cars_model;
         for (i, c) in cars.into_iter().enumerate() {
             if i < m.row_count() {

@@ -75,6 +75,14 @@ export component AppWindow inherits Window {
     property <length> div-x: AppState.side-right ? root.rail-w + root.main-w : root.rail-w + root.comp-w;
     // finestra larga (da 840 px): libri e strumenti possono aprirsi accanto a un quiz
     property <bool> wide-screen: root.width >= 840px;
+    // gara a tutto schermo: quando smette di vedersi (fuori pista, vista d'insieme, altra pagina)
+    // si chiude, così non si riapre da sola e Indietro non va a vuoto
+    property <bool> px-full-shown: AppState.px-full && AppState.px-on && !AppState.race-overview && (AppState.page == 13 || AppState.side-page == 13);
+    changed px-full-shown => {
+        if (!root.px-full-shown) {
+            AppState.px-full = false;
+        }
+    }
     changed wide-screen => {
         AppState.wide-window = root.wide-screen;
     }
@@ -836,7 +844,7 @@ export component AppWindow inherits Window {
     }
 
     // la gara a pixel a tutto schermo, sopra tutta l'app (si chiude con indietro)
-    if AppState.px-full && AppState.px-on && !AppState.race-overview && (AppState.page == 13 || AppState.side-page == 13): PixelFull {
+    if root.px-full-shown: PixelFull {
         x: 0px;
         y: 0px;
         width: root.width;
