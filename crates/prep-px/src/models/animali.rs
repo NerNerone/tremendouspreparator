@@ -37,8 +37,11 @@ fn gait(ph: f64) -> (f64, f64) {
     (-0.6 + 1.15 * u, sin(u * PI) * 1.4)
 }
 
-fn leg(P: &mut Vec<Prim>, hip: V3, ph: f64, fore: bool, L1: f64, L2: f64, r1: f64, r2: f64, LP: Pal, HP: Pal) {
+/// Una zampa: `amp` è l'ampiezza del passo (1 = falcata piena del cavallo).
+fn leg(P: &mut Vec<Prim>, hip: V3, ph: f64, fore: bool, L: [f64; 4], amp: f64, LP: Pal, HP: Pal) {
+    let [L1, L2, r1, r2] = L;
     let (th, kb) = gait(ph);
+    let (th, kb) = (th * amp, kb * amp);
     let k = add(hip, [sin(th) * L1, 0.0, -cos(th) * L1]);
     let t2 = th + if fore { -kb } else { kb };
     let ft = add(k, [sin(t2) * L2, 0.0, -cos(t2) * L2]);
@@ -47,23 +50,12 @@ fn leg(P: &mut Vec<Prim>, hip: V3, ph: f64, fore: bool, L1: f64, L2: f64, r1: f6
     P.push(e(add(ft, [0.3, 0.0, 0.4]), [r2 * 1.1, r2 * 1.05, r2 * 0.75], HP));
 }
 
-fn four(
-    P: &mut Vec<Prim>,
-    q: f64,
-    rear: [f64; 2],
-    front: [f64; 2],
-    w: f64,
-    L1: f64,
-    L2: f64,
-    r1: f64,
-    r2: f64,
-    LP: Pal,
-    HP: Pal,
-) {
-    leg(P, [rear[0], w, rear[1]], q + 0.08, false, L1, L2, r1, r2, LP, HP);
-    leg(P, [front[0], w, front[1]], q + 0.58, true, L1, L2, r1, r2, LP, HP);
-    leg(P, [rear[0], -w, rear[1]], q, false, L1, L2, r1, r2, LP, HP);
-    leg(P, [front[0], -w, front[1]], q + 0.5, true, L1, L2, r1, r2, LP, HP);
+/// Quattro zampe: `L` = lunghezze e raggi di coscia e stinco, `amp` = ampiezza del passo.
+fn four(P: &mut Vec<Prim>, q: f64, rear: [f64; 2], front: [f64; 2], w: f64, L: [f64; 4], amp: f64, LP: Pal, HP: Pal) {
+    leg(P, [rear[0], w, rear[1]], q + 0.08, false, L, amp, LP, HP);
+    leg(P, [front[0], w, front[1]], q + 0.58, true, L, amp, LP, HP);
+    leg(P, [rear[0], -w, rear[1]], q, false, L, amp, LP, HP);
+    leg(P, [front[0], -w, front[1]], q + 0.5, true, L, amp, LP, HP);
 }
 
 // —— mucca ——
@@ -84,7 +76,7 @@ const SPOTS: [[f64; 4]; 7] = [
 fn mucca(C: u32, f: u32, v: u32) -> Vec<Prim> {
     let Cp = pal(C);
     let q = f as f64 / 8.0;
-    let bob = -sin(q * TAU) * 1.5;
+    let bob = -sin(q * TAU) * 0.8;
     let hb = sin(q * TAU + 1.0) * 1.3;
     let mut P = vec![];
     P.push(e([0.0, 0.0, 22.0 + bob], [17.0, 9.0, 8.6], WHC).g(1).dec(|L, _| {
@@ -105,7 +97,8 @@ fn mucca(C: u32, f: u32, v: u32) -> Vec<Prim> {
         P.push(cap(add(Hc, [-2.0, 3.0 * sg, 4.0]), add(Hc, [-1.6, 5.2 * sg, 7.4]), 0.9, HN));
         P.push(cap(add(Hc, [-3.0, 4.4 * sg, 2.4]), add(Hc, [-3.6, 8.6 * sg, 3.0]), 1.2, WHC));
     }
-    four(&mut P, q, [-11.0, 18.0 + bob], [11.0, 18.0 + bob], 4.6, 8.5, 8.5, 2.7, 1.9, WHC, HF);
+    // passo corto e fitto: la mucca trotterella, non galoppa
+    four(&mut P, q, [-11.0, 18.0 + bob], [11.0, 18.0 + bob], 4.6, [8.5, 8.5, 2.7, 1.9], 0.55, WHC, HF);
     let w = sin(q * TAU) * 0.5;
     let t0 = [-16.5, 0.0, 27.0 + bob];
     let t1 = add(t0, [-4.0, -w * 3.0, -3.0]);
@@ -196,10 +189,8 @@ fn horse(BR: Pal, MN: Pal, uni: bool, C: u32, f: u32) -> Vec<Prim> {
         [-11.0, 23.0 + bob],
         [11.0, 23.0 + bob],
         4.4,
-        11.5,
-        11.5,
-        2.6,
-        1.6,
+        [11.5, 11.5, 2.6, 1.6],
+        1.0,
         BR,
         p3(0x4a3a30, 0x2a2220, 0x141010),
     );
@@ -464,8 +455,9 @@ fn signorina(C: u32, f: u32, _: u32) -> Vec<Prim> {
     // braccia e gambe ad arco come zampe di ragno: gomiti e ginocchia alti e larghi, movimento a scatti
     let limb = |P: &mut Vec<Prim>, base: V3, ph: f64, mid: V3, end: V3, R: f64, LP: Pal, SP: Pal, isLeg: bool| {
         let a = modp(ph, 1.0) * TAU;
-        let up = max(0.0, sin(a)) * 5.0;
-        let fw = cos(a) * 4.5;
+        // passettini rapidi: piede poco avanti e poco alto
+        let up = max(0.0, sin(a)) * 2.2;
+        let fw = cos(a) * 1.8;
         let e_ = add(end, [fw, 0.0, up]);
         let m = add(mid, [fw * 0.4, 0.0, up * 0.5]);
         let lo = add(m, mul(sub(e_, m), 0.45));
@@ -537,7 +529,8 @@ fn drago(C: u32, f: u32, _: u32) -> Vec<Prim> {
     const HN2: Pal = p3(0xfff6dc, 0xe9dcc0, 0x9a8a68);
     const CL: Pal = p3(0x4a4a52, 0x2a2a30, 0x101014);
     let WG = pal_k(shade(C, 1.25), 1.2, 0.6);
-    let wig = move |x: f64| sin(x * 0.09 - q * TAU) * 2.4;
+    // sguscia: il corpo fa un'onda larga, le zampe fanno passi brevi
+    let wig = move |x: f64| sin(x * 0.09 - q * TAU) * 4.2;
     let scl = move |L: V3, _: &Hit| -> Option<Pal> {
         if L[2] < -2.2 {
             Some(if modp(L[0], 3.0) < 0.6 { p3(0xe8d29a, 0xc9b070, 0x8a7040) } else { BEL })
@@ -583,8 +576,8 @@ fn drago(C: u32, f: u32, _: u32) -> Vec<Prim> {
     // zampe da lucertola: la coscia esce di lato, il ginocchio sta in alto e in fuori, il piede a terra
     let legL = |P: &mut Vec<Prim>, x0: f64, sg: f64, ph: f64, fore: bool| {
         let a = modp(ph, 1.0) * TAU;
-        let sw = cos(a) * 6.0;
-        let up = max(0.0, sin(a)) * 4.0;
+        let sw = cos(a) * 2.8;
+        let up = max(0.0, sin(a)) * 2.0;
         let hip = [x0, wig(x0) + 5.4 * sg, 10.0];
         let kn = [x0 + sw * 0.5 + if fore { 2.0 } else { -2.0 }, 12.5 * sg, 13.0 + up * 0.4];
         let ft = [x0 + sw + if fore { 4.0 } else { -1.0 }, 13.6 * sg, 1.2 + up];
@@ -603,7 +596,7 @@ fn drago(C: u32, f: u32, _: u32) -> Vec<Prim> {
     for i in 1..=7 {
         let u = i as f64 / 7.0;
         let x = -17.0 - 30.0 * u;
-        let np = [x, sin(x * 0.09 - q * TAU) * (2.4 + 6.0 * u), 10.0 - 6.0 * u + sin(u * 3.0) * 1.2];
+        let np = [x, wig(x) * (1.0 + 2.2 * u), 10.0 - 6.0 * u + sin(u * 3.0) * 1.2];
         P.push(cap(tp, np, 4.4 - u * 3.6, Cp).g(1).dec(scl));
         tp = np;
     }
@@ -940,9 +933,9 @@ fn orsogufo(C: u32, f: u32, _: u32) -> Vec<Prim> {
     const EYE: Pal = p3(0xffc23a, 0xf29a1e, 0x8a5010);
     const CLAW: Pal = p3(0xf4eee4, 0xccc4b4, 0x6e6658);
     let Cp = pal(C);
-    // passo pesante e basso, la testa dondola poco
+    // falcate ampie e lente: il corpaccione sale e scende a ogni passo
     let q = f as f64 / 8.0;
-    let bob = -sin(q * TAU) * 1.0;
+    let bob = -sin(q * TAU) * 1.8;
     let mut P = vec![];
     // piume a scaglie sfalsate, punta più scura in basso a ogni piuma
     fn scale(L: V3, a: Pal, b: Pal) -> Pal {
@@ -1055,7 +1048,7 @@ fn orsogufo(C: u32, f: u32, _: u32) -> Vec<Prim> {
         ([9.0, -7.6, 13.0 + bob], q + 0.5, true),
     ] {
         let (th, kb) = gait(ph);
-        let (th, kb) = (th * 0.7, kb * 0.6);
+        let (th, kb) = (th * 1.2, kb * 0.95);
         let k = add(hip, [sin(th) * 6.6, 0.0, -cos(th) * 6.6]);
         let t2 = th + if fore { -kb } else { kb };
         let ft = add(k, [sin(t2) * 6.2, 0.0, -cos(t2) * 6.2]);

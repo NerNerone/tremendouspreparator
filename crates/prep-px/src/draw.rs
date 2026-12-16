@@ -16,7 +16,6 @@ const STEP: f64 = 7.5 * PI / 180.0;
 const LODS: [f64; 13] = [1.25, 1.0, 0.84, 0.7, 0.58, 0.48, 0.4, 0.33, 0.27, 0.22, 0.18, 0.15, 0.12];
 const LODS2: [f64; 18] =
     [2.6, 2.3, 2.0, 1.75, 1.5, 1.25, 1.0, 0.84, 0.7, 0.58, 0.48, 0.4, 0.33, 0.27, 0.22, 0.18, 0.15, 0.12];
-const ANIMALI: [&str; 8] = ["mucca", "cavallo", "unicorno", "patrick", "carletto", "signorina", "drago", "pinguino"];
 const NERO: u32 = 0xff00_0000;
 
 fn near(t: &[f64], s: f64) -> f64 {
@@ -463,7 +462,7 @@ fn draw_skin(
     let s = o.s.unwrap_or(if o.big { lod2(p.s) } else { lod(p.s) });
     let az = qa(c.cam_az(it.x, it.y) - it.hd - o.yaw);
     let eq = qe(c.spr_e(it.x, it.y, it.z));
-    let fps = if ANIMALI.iter().any(|a| o.skin.contains(a)) { 16.0 } else { 18.0 };
+    let fps = crate::models::cadence(o.skin);
     let f = o.fr.unwrap_or_else(|| ((t * fps + o.i as f64 * 3.0).floor() as i64).rem_euclid(8) as u32);
     let spr = cache
         .sprite(o.skin, o.c, f, az, eq, s, w.sky, o.v)

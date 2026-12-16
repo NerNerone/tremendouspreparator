@@ -88,6 +88,19 @@ pub const NAMES: [&str; 31] = [
     "Orsogufo",
 ];
 
+/// Fotogrammi al secondo dell'animazione (8 per ciclo): ogni mezzo ha il suo passo, fitto per chi
+/// fa passettini o sguscia, lento per chi fa falcate ampie.
+pub fn cadence(id: &str) -> f64 {
+    match id {
+        "signorina" => 30.0,
+        "drago" => 26.0,
+        "mucca" => 22.0,
+        "cavallo" | "unicorno" | "patrick" | "carletto" | "pinguino" => 16.0,
+        "orsogufo" => 11.0,
+        _ => 18.0,
+    }
+}
+
 /// Il nome di una skin (quella di base se sconosciuta).
 pub fn name(id: &str) -> &'static str {
     SKINS.iter().position(|k| *k == id).map_or(NAMES[0], |i| NAMES[i])
