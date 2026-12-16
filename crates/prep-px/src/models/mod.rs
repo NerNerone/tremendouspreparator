@@ -53,6 +53,45 @@ pub const SKINS: [&str; 30] = [
 ];
 
 /// Il modello con questo nome, se c'è.
+/// Il nome da mostrare di ogni skin, nello stesso ordine di [`SKINS`].
+pub const NAMES: [&str; 30] = [
+    "Monoposto",
+    "Kart",
+    "Ala di gabbiano",
+    "Utilitaria",
+    "Taxi",
+    "Furgone dei panini",
+    "Moto",
+    "Bici da corsa",
+    "Monopattino",
+    "Trattore",
+    "Motocarro",
+    "Spazzaneve",
+    "Carrello della spesa",
+    "Sedia da ufficio",
+    "Vasca da bagno",
+    "Razzo",
+    "Aereo",
+    "UFO",
+    "Mucca",
+    "Cavallo",
+    "Unicorno",
+    "Patrick la lepre",
+    "Carletto",
+    "La Signorina",
+    "Drago",
+    "Tartaruga",
+    "Lumaca",
+    "Papera",
+    "Pesce",
+    "Tux",
+];
+
+/// Il nome di una skin (quella di base se sconosciuta).
+pub fn name(id: &str) -> &'static str {
+    SKINS.iter().position(|k| *k == id).map_or(NAMES[0], |i| NAMES[i])
+}
+
 pub fn model(id: &str) -> Option<Model> {
     ruote::get(id).or_else(|| animali::get(id)).or_else(|| scena::get(id))
 }

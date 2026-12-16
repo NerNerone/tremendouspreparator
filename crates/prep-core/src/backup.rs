@@ -40,6 +40,7 @@ pub const SETTINGS_KEYS: &[&str] = &[
     "reminder_off",
     "username",
     "car_color",
+    "car_skin",
     "theme_color",
     "theme_mode",
     "reduce_motion",

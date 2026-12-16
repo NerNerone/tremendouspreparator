@@ -4,10 +4,11 @@
 //! sopra il quadro, nei punti che il motore restituisce.
 
 use super::*;
-use crate::PxTagVM;
+use crate::{PxTagVM, SkinVM};
 use chrono::Timelike;
 use prep_px::canvas::Frame;
 use prep_px::draw::{draw_all, prop_items, skin_item, Cache, SkinOpt};
+use prep_px::fx;
 use prep_px::scene::{background, Camera, World, AZ0, EL0};
 use prep_px::sol::Sky;
 use prep_px::track::Env;
@@ -72,7 +73,61 @@ fn follow(slot: &mut (f64, f64, Instant), f: f64, v: f64, now: Instant) -> f64 {
     pred
 }
 
+/// Anteprima di una skin (tre quarti davanti, di giorno) come immagine con lo sfondo trasparente.
+fn preview(id: &str, c: u32) -> Option<Image> {
+    let m = prep_px::models::model(id)?;
+    let sp = prep_px::sol::render(&m(c, 0, 0), 0.75, 0.32, 1.0, Sky::Day);
+    if sp.w == 0 || sp.h == 0 {
+        return None;
+    }
+    let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(sp.w as u32, sp.h as u32);
+    for (d, v) in buf.make_mut_slice().iter_mut().zip(&sp.px) {
+        *d = if *v == 0 {
+            Rgba8Pixel::new(0, 0, 0, 0)
+        } else {
+            Rgba8Pixel::new((v >> 16) as u8, (v >> 8) as u8, *v as u8, 255)
+        };
+    }
+    Some(Image::from_rgba8(buf))
+}
+
 impl Ctrl {
+    /// Le skin da scegliere in Opzioni, nel colore della propria monoposto.
+    pub(super) fn px_refresh_skins(&mut self) {
+        let chosen = prep_px::draw::skin_id(&self.store.settings().car_skin);
+        let c = self.my_color() & 0xff_ffff;
+        if self.skin_previews.as_ref().is_none_or(|(pc, _)| *pc != c) {
+            let imgs = prep_px::models::SKINS.iter().map(|k| preview(k, c).unwrap_or_default()).collect();
+            self.skin_previews = Some((c, imgs));
+        }
+        let Some((_, imgs)) = &self.skin_previews else { return };
+        let v: Vec<SkinVM> = prep_px::models::SKINS
+            .iter()
+            .zip(imgs)
+            .map(|(k, img)| SkinVM {
+                id: ss(k),
+                name: ss(prep_px::models::name(k)),
+                img: img.clone(),
+                sel: *k == chosen,
+            })
+            .collect();
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_car_skins(model(v));
+        st.set_car_skin_name(ss(prep_px::models::name(chosen)));
+    }
+
+    /// Sceglie la skin (va anche agli altri della squadra).
+    pub(super) fn set_car_skin(&mut self, id: &str) {
+        let id = prep_px::draw::skin_id(id);
+        let mut s = self.store.settings();
+        s.car_skin = if id == "mono" { String::new() } else { id.to_string() };
+        let _ = self.store.save_settings(&s);
+        self.px_refresh_skins();
+        self.group_send();
+        self.refresh_group();
+    }
+
     /// All'avvio: la vista a pixel accesa o no su questo dispositivo. Se l'ultima volta l'app si è
     /// chiusa mentre la disegnava, si torna a quella di prima.
     pub(super) fn px_init(&mut self) {
@@ -216,6 +271,7 @@ impl Ctrl {
         prop_items(w, &cam, &mut items, t);
         let mut ids: Vec<(String, String, u32, bool)> = vec![];
         let mut seen: Vec<String> = vec![];
+        let mut fxc: Vec<fx::FxCar> = vec![];
         for i in 0..cars_m.row_count() {
             let Some(c) = cars_m.row_data(i) else { continue };
             // chi ha finito o non è collegato aspetta nel paddock (sotto, in Slint)
@@ -228,21 +284,40 @@ impl Ctrl {
             let f = follow(slot, c.f as f64, c.v as f64, now);
             let d = if c.pit { c.side as f64 * (tr.hw + 20.0) } else { c.lane as f64 * tr.hw * 0.55 };
             let a = tr.pt(f * tr.l, d);
+            let tag = ids.len() as u32 + 1;
+            let col = rgb_of(c.color);
             let o = SkinOpt {
-                skin: "mono",
-                c: rgb_of(c.color),
+                skin: prep_px::draw::skin_id(&c.skin),
+                c: col,
                 i: i as u32,
                 s: c.me.then_some(1.0),
-                tag: ids.len() as u32 + 1,
+                shade: if c.zap { fx::zap_shade(t, i as u32) } else { 0.0 },
+                tag,
                 ..Default::default()
             };
             if let Some(it) = skin_item(&cam, a.x, a.y, 0.0, a.h, o) {
                 items.push(it);
-                ids.push((id, c.label.to_string(), rgb_of(c.color), c.me));
+                ids.push((id, c.label.to_string(), col, c.me));
+                let chute = c.chute && !c.parked;
+                fxc.push(fx::FxCar {
+                    tag,
+                    x: a.x,
+                    y: a.y,
+                    h: a.h,
+                    c: col,
+                    fx: fx::gate(c.fx.max(0) as u32, c.racing, c.parked, chute, c.zap),
+                    zap: c.zap,
+                    chute,
+                    level: c.level as f64,
+                    plan: c.plan as f64,
+                    seed: i as u32,
+                });
             }
         }
         p.cars.retain(|k, _| seen.contains(k));
+        fx::items(&cam, &fxc, t, &mut items);
         let drawn = draw_all(&mut p.frame, w, &cam, &mut p.cache, &mut items, t);
+        fx::overlays(&mut p.frame, &fxc, &drawn, t);
         // nel buffer i byte sono già r, g, b, a
         let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(aw as u32, ah as u32);
         for (d, s) in buf.make_mut_slice().iter_mut().zip(&p.frame.px) {
@@ -260,7 +335,7 @@ impl Ctrl {
                     color: slint::Color::from_argb_encoded(0xff00_0000 | col),
                     me: *me,
                     x: d.x as f32 * kl,
-                    y: d.sy as f32 * kl,
+                    y: d.bounds().1 as f32 * kl,
                 })
             })
             .collect();

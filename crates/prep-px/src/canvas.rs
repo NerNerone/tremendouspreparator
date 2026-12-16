@@ -161,6 +161,19 @@ impl Frame {
         }
     }
 
+    /// Segmento a pixel interi; `dot` lo tratteggia (due accesi, uno spento).
+    #[allow(clippy::too_many_arguments)]
+    pub fn line(&mut self, x0: f64, y0: f64, x1: f64, y1: f64, c: u32, a: f64, dot: bool) {
+        let n = (x1 - x0).abs().max((y1 - y0).abs()).ceil().clamp(1.0, 400.0) as i64;
+        for i in 0..=n {
+            if dot && i % 3 == 2 {
+                continue;
+            }
+            let u = i as f64 / n as f64;
+            self.put_a(round(x0 + (x1 - x0) * u) as i64, round(y0 + (y1 - y0) * u) as i64, c, a);
+        }
+    }
+
     /// Scritta a pixel (lettere 3×5), scala `sc`.
     pub fn text(&mut self, s: &str, x: i64, y: i64, c: u32, sc: i64) {
         let mut cx = x;

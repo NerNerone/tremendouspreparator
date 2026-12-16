@@ -298,6 +298,18 @@ struct SkinIt {
 enum What {
     Prop(u32, Proj),
     Skin(Box<SkinIt>),
+    Fx(Vec<Prim>),
+}
+
+/// Un tocco di effetto (vedi [`crate::fx`]), in coordinate dello schermo.
+#[derive(Clone, Debug)]
+pub enum Prim {
+    /// punto (x, y, colore, opacità)
+    Dot(f64, f64, u32, f64),
+    /// ellisse piena (x, y, rx, ry, colore, opacità)
+    Ell(f64, f64, f64, f64, u32, f64),
+    /// segmento (x0, y0, x1, y1, colore, opacità, tratteggiato)
+    Line(f64, f64, f64, f64, u32, f64, bool),
 }
 
 /// Un elemento da ordinare per profondità.
@@ -305,6 +317,13 @@ enum What {
 pub struct Item {
     pub d: f64,
     what: What,
+}
+
+impl Item {
+    /// Effetti da disegnare alla profondità `d`.
+    pub fn fx(d: f64, p: Vec<Prim>) -> Item {
+        Item { d, what: What::Fx(p) }
+    }
 }
 
 /// Quello che è stato disegnato di una skin: per i nomi e le foto sopra, e per le ombre altrui.
@@ -319,6 +338,28 @@ pub struct Drawn {
     pub x: f64,
     pub y: f64,
     pub s: f64,
+}
+
+impl Drawn {
+    /// Il riquadro dei pixel davvero colorati (x0, y0, x1, y1), x1 e y1 esclusi.
+    pub fn bounds(&self) -> (i64, i64, i64, i64) {
+        let (w, h) = (self.spr.w, self.spr.h);
+        let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+        for y in 0..h {
+            for x in 0..w {
+                if self.spr.px[y * w + x] != 0 {
+                    x0 = x0.min(x);
+                    x1 = x1.max(x + 1);
+                    y0 = y0.min(y);
+                    y1 = y1.max(y + 1);
+                }
+            }
+        }
+        if x1 == 0 {
+            return (self.sx, self.sy, self.sx, self.sy);
+        }
+        (self.sx + x0 as i64, self.sy + y0 as i64, self.sx + x1 as i64, self.sy + y1 as i64)
+    }
 }
 
 /// Una skin a (x, y, z) che guarda verso `hd`; `None` se dietro la cinepresa.
@@ -381,6 +422,15 @@ pub fn draw_all(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, items:
             What::Skin(s) => {
                 if let Some(d) = draw_skin(fr, w, c, cache, s, t, &out) {
                     out.push(d);
+                }
+            }
+            What::Fx(ps) => {
+                for p in ps {
+                    match *p {
+                        Prim::Dot(x, y, c, a) => fr.put_a(round(x) as i64, round(y) as i64, c, a),
+                        Prim::Ell(x, y, rx, ry, c, a) => fr.pell(x, y, rx, ry, c, a, None),
+                        Prim::Line(x0, y0, x1, y1, c, a, dot) => fr.line(x0, y0, x1, y1, c, a, dot),
+                    }
                 }
             }
         }

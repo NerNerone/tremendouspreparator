@@ -3,6 +3,7 @@
 
 use prep_px::canvas::Frame;
 use prep_px::draw::{draw_all, edges, prop_items, skin_id, skin_item, Cache, SkinOpt};
+use prep_px::fx;
 use prep_px::models::SKINS;
 use prep_px::scene::{background, Camera, World, AZ0, EL0};
 use prep_px::sol::Sky;
@@ -212,12 +213,29 @@ fn nessun_panico() {
                 background(&w, &mut fr.px, &cam, 3.0);
                 let mut items = vec![];
                 prop_items(&w, &cam, &mut items, 3.0);
+                let mut fxc = vec![];
                 for (i, sk) in SKINS.iter().enumerate() {
                     let b = w.t.pt(s + i as f64 * 9.0 - 40.0, (i % 5) as f64 * 6.0 - 12.0);
-                    let o = SkinOpt { skin: sk, i: i as u32, shade: (i % 3) as f64 * 0.4, ..Default::default() };
+                    let tag = i as u32 + 1;
+                    let o = SkinOpt { skin: sk, i: i as u32, shade: (i % 3) as f64 * 0.4, tag, ..Default::default() };
                     items.extend(skin_item(&cam, b.x, b.y, (i % 4) as f64 * 10.0, b.h, o));
+                    fxc.push(fx::FxCar {
+                        tag,
+                        x: b.x,
+                        y: b.y,
+                        h: b.h,
+                        c: 0xe53935,
+                        fx: 1 << (i % 11) | 1 << ((i + 3) % 11),
+                        zap: i % 3 == 0,
+                        chute: i % 4 == 0,
+                        level: (i % 4) as f64 / 3.0,
+                        plan: 0.5,
+                        seed: i as u32,
+                    });
                 }
-                draw_all(&mut fr, &w, &cam, &mut cache, &mut items, 3.0);
+                fx::items(&cam, &fxc, 3.0, &mut items);
+                let drawn = draw_all(&mut fr, &w, &cam, &mut cache, &mut items, 3.0);
+                fx::overlays(&mut fr, &fxc, &drawn, 3.0);
                 edges(&mut fr);
             }
         }

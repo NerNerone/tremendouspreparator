@@ -366,6 +366,14 @@ export struct CrewVM {
     alt: bool,
 }
 
+// una skin da scegliere: id, nome, anteprima
+export struct SkinVM {
+    id: string,
+    name: string,
+    img: image,
+    sel: bool,
+}
+
 // nome sopra una monoposto della vista a pixel (in pixel logici dal riquadro)
 export struct PxTagVM {
     id: string,
@@ -378,6 +386,8 @@ export struct PxTagVM {
 
 export struct CarVM {
     id: string,
+    // skin della vista a pixel (vuota = quella di base)
+    skin: string,
     crew: [CrewVM],
     f: float,
     // velocità in giri al secondo (0 se ferma): tra un aggiornamento e l'altro la posizione
@@ -1264,6 +1274,10 @@ export global AppState {
     callback offer-branch-save(string);
     in-out property <string> s-username;
     in property <[SwatchVM]> car-swatches;
+    // skin della monoposto (vista a pixel): anteprime disegnate dal motore, nome di quella scelta
+    in property <[SkinVM]> car-skins;
+    in property <string> car-skin-name;
+    callback car-skin(string);
     callback car-color(int);
     // colore del tema (Aspetto)
     in property <[SwatchVM]> theme-swatches;

@@ -54,6 +54,10 @@ pub enum State {
 pub struct Status {
     pub name: String,
     pub color: u32,
+    /// skin della monoposto (vista a pixel), vuota = quella di base; chi la riceve la controlla
+    /// contro l'elenco delle skin e se non la conosce usa quella di base
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub skin: String,
     pub state: State,
     /// secondi di studio del giorno `day` fino all'istante `at`
     pub today: u64,
@@ -481,7 +485,7 @@ pub fn combine(devs: &[(Status, bool)], c: &Clock) -> (Status, bool) {
     let mut pit_since = 0;
     let mut doing = String::new();
     // colore: quello del dispositivo che ha aperto la sessione in corso (se c'è)
-    let mut session_color: Option<u32> = None;
+    let mut session_color: Option<(u32, String)> = None;
     // due dispositivi dello stesso utente in sessione insieme (per un momento: senza rete uno
     // non sapeva dell'altro): resta la sessione iniziata prima (a parità, del dispositivo con
     // l'id minore) e quella dell'altro, che cederà, non conta né va avanti
@@ -527,7 +531,7 @@ pub fn combine(devs: &[(Status, bool)], c: &Clock) -> (Status, bool) {
             continue;
         }
         if *on && s.state != State::Idle && (session_color.is_none() || s.state == State::Studying) {
-            session_color = Some(s.color);
+            session_color = Some((s.color, s.skin.clone()));
         }
         // moltiplicatore ed effetti: quelli del dispositivo che sta studiando
         if *on && s.state == State::Studying && s.mult >= mult {
@@ -546,8 +550,9 @@ pub fn combine(devs: &[(Status, bool)], c: &Clock) -> (Status, bool) {
         }
     }
     out.state = state;
-    if let Some(c) = session_color {
+    if let Some((c, k)) = session_color {
         out.color = c;
+        out.skin = k;
     }
     out.today = t;
     out.week = w;
@@ -5257,12 +5262,20 @@ mod tests {
         let today = NaiveDate::from_ymd_opt(2026, 11, 12).unwrap();
         let now = 1_000_000;
         let ck = Clock { now, today, day0: 0, week0: 0, month0: 0 };
-        let pc = Status { color: 0x0000ff, state: State::Studying, at: now - 5, ..Default::default() };
+        let pc =
+            Status { color: 0x0000ff, skin: "ufo".into(), state: State::Studying, at: now - 5, ..Default::default() };
         let phone = Status { color: 0xff0000, state: State::Idle, focus: true, at: now, ..Default::default() };
         let (c, _) = combine(&[(pc.clone(), true), (phone.clone(), true)], &ck);
         assert_eq!(c.color, 0x0000ff, "colore del PC che studia, anche se il telefono è più recente");
+        assert_eq!(c.skin, "ufo", "e la sua skin");
         let (c, _) = combine(&[(Status { state: State::Idle, ..pc }, true), (phone, true)], &ck);
         assert_eq!(c.color, 0xff0000, "nessuna sessione: il più recente");
+        assert_eq!(c.skin, "");
+        // gli stati vecchi senza skin si leggono ancora; la skin vuota non si manda
+        let js = serde_json::to_string(&Status { name: "a".into(), ..Default::default() }).unwrap();
+        assert!(!js.contains("skin"));
+        let old: Status = serde_json::from_str(&js).unwrap();
+        assert_eq!(old.skin, "");
     }
 
     #[test]

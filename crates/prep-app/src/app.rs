@@ -600,6 +600,8 @@ pub struct Ctrl {
     px_timer: Timer,
     px_size: (f32, f32, f32),
     px_seen: Option<Instant>,
+    /// anteprime delle skin (colore con cui sono disegnate)
+    skin_previews: Option<(u32, Vec<slint::Image>)>,
     /// modalità dimostrativa: vetrina degli effetti sulle monoposto
     fx_demo: bool,
     /// passo della vetrina degli effetti (il secondo accende record, paracadute e altro)
@@ -1736,6 +1738,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         px_timer: Timer::default(),
         px_size: (0.0, 0.0, 0.0),
         px_seen: None,
+        skin_previews: None,
         fx_demo: false,
         fx_stage: 0,
         focus_query: String::new(),
@@ -2386,6 +2389,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_car_color(|v| with_ctrl(|c| c.set_car_color(v as u32)));
     st.on_px_ping(|w, h, f| with_ctrl(|c| c.px_ping(w, h, f)));
     st.on_px_set(|on| with_ctrl(|c| c.px_set(on)));
+    st.on_car_skin(|id| with_ctrl(|c| c.set_car_skin(&id)));
     st.on_theme_color(|v| with_ctrl(|c| c.set_theme_color(v as u32)));
     st.on_theme_set_mode(|v| with_ctrl(|c| c.set_theme_mode(v)));
     st.on_reduce_motion_set(|v| with_ctrl(|c| c.set_reduce_motion(v)));

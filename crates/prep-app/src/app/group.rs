@@ -154,6 +154,7 @@ impl Ctrl {
             auto: false,
         }));
         self.ui().global::<AppState>().set_car_swatches(model(v));
+        self.px_refresh_skins();
     }
 
     /// Stato da mandare al gruppo; con `hist` anche la mappa di calore (si manda ogni tanto).
@@ -173,6 +174,7 @@ impl Ctrl {
             self.score_now(now),
         );
         s.pit_since = self.pit_since.unwrap_or(0);
+        s.skin = self.store.settings().car_skin;
         // l'istante al millesimo (se è ancora lo stesso secondo): gli altri stimano meglio lo
         // scarto degli orologi
         let ms = Utc::now().timestamp_millis();
@@ -2023,6 +2025,7 @@ impl Ctrl {
         c.name = here.name;
         if self.study_state != State::Idle || c.state == State::Idle {
             c.color = here.color;
+            c.skin = here.skin.clone();
         }
         c.photo = here.photo;
         if self.study_state != State::Idle {
@@ -2222,6 +2225,7 @@ impl Ctrl {
                 chute: s.chute_until > now,
                 zap: s.short_until > now,
                 id: ss(id),
+                skin: ss(&s.skin),
                 crew,
                 f: f as f32,
                 v: v as f32,

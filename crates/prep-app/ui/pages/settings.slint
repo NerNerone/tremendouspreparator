@@ -204,6 +204,77 @@ export component SettingsPage inherits Page {
                         }
                     }
                 }
+                GItem {
+                    first: false;
+                    last: false;
+                    pad: 14px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            ItemTitle {
+                                text: "Gara a pixel (beta)";
+                            }
+                            ItemText {
+                                text: "In Squadra la gara vista da vicino, disegnata a pixel. Solo su questo dispositivo.";
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            M3Switch {
+                                checked: AppState.px-on;
+                                toggled(v) => {
+                                    AppState.px-set(v);
+                                }
+                            }
+                        }
+                    }
+                }
+                GItem {
+                    first: false;
+                    ItemTitle {
+                        text: "Mezzo in gara";
+                    }
+                    ItemText {
+                        text: AppState.car-skin-name;
+                    }
+                    // tutte le skin in una griglia (niente file che scorrono di lato)
+                    skin-grid := Rectangle {
+                        property <int> cols: max(4, floor(self.width / 72px));
+                        property <length> cell: self.width / self.cols;
+                        height: ceil(AppState.car-skins.length / self.cols) * self.cell;
+                        for k[i] in AppState.car-skins: Rectangle {
+                            x: mod(i, skin-grid.cols) * skin-grid.cell;
+                            y: floor(i / skin-grid.cols) * skin-grid.cell;
+                            width: skin-grid.cell;
+                            height: skin-grid.cell;
+                            Rectangle {
+                                x: 3px;
+                                y: 3px;
+                                width: parent.width - 6px;
+                                height: parent.height - 6px;
+                                border-radius: 16px;
+                                background: k.sel ? M3.primary-container : (ska.pressed ? M3.surface-container-highest : M3.surface-container);
+                                border-width: k.sel ? 2px : 0px;
+                                border-color: M3.primary;
+                                Image {
+                                    width: min(parent.width - 8px, self.source.width * 1px);
+                                    height: min(parent.height - 8px, self.source.height * 1px);
+                                    source: k.img;
+                                    image-rendering: pixelated;
+                                    image-fit: contain;
+                                }
+                                ska := TouchArea {
+                                    clicked => {
+                                        AppState.car-skin(k.id);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             if grp == 0: GroupLabel {
                 text: "Aspetto";

@@ -83,6 +83,9 @@ pub struct Settings {
     /// colore della propria monoposto (ARGB); 0 = accento di sistema (o un colore fisso)
     #[serde(default)]
     pub car_color: u32,
+    /// skin della monoposto nella vista a pixel (id dell'elenco delle skin), vuota = quella di base
+    #[serde(default)]
+    pub car_skin: String,
     /// vista a pixel della gara in Squadra, solo su questo dispositivo (non va nei backup):
     /// 0 = quella predefinita, 1 = sì, 2 = no
     #[serde(default)]
@@ -222,6 +225,7 @@ impl Default for Settings {
             direct_only: false,
             card_secret: String::new(),
             car_color: 0,
+            car_skin: String::new(),
             px_view: 0,
             px_beta_seen: false,
             px_guard: false,

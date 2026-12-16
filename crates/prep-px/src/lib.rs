@@ -4,6 +4,7 @@
 
 pub mod canvas;
 pub mod draw;
+pub mod fx;
 pub mod gen;
 pub mod js;
 pub mod models;
