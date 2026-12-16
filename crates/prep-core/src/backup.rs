@@ -467,6 +467,16 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
+    /// la vista a pixel e i suoi segnali restano sul dispositivo (prove, avvisi, ripiego)
+    #[test]
+    fn vista_pixel_solo_sul_dispositivo() {
+        for k in ["px_view", "px_beta_seen", "px_guard"] {
+            assert!(!SETTINGS_KEYS.contains(&k), "{k}");
+        }
+        let s: crate::store::Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!((s.px_view, s.px_beta_seen, s.px_guard), (0, false, false));
+    }
+
     fn tmp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("prep-backup-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);

@@ -83,6 +83,17 @@ pub struct Settings {
     /// colore della propria monoposto (ARGB); 0 = accento di sistema (o un colore fisso)
     #[serde(default)]
     pub car_color: u32,
+    /// vista a pixel della gara in Squadra, solo su questo dispositivo (non va nei backup):
+    /// 0 = quella predefinita, 1 = sì, 2 = no
+    #[serde(default)]
+    pub px_view: u8,
+    /// avviso «nuova visuale (beta)» già visto su questo dispositivo
+    #[serde(default)]
+    pub px_beta_seen: bool,
+    /// acceso prima dei primi quadri a pixel e spento quando vanno: se all'avvio è ancora acceso,
+    /// l'app si è chiusa mentre disegnava e si torna alla vista di prima
+    #[serde(default)]
+    pub px_guard: bool,
     /// colore del tema (ARGB); 0 = quello di sistema se c'è, altrimenti il blu predefinito
     #[serde(default)]
     pub theme_color: u32,
@@ -211,6 +222,9 @@ impl Default for Settings {
             direct_only: false,
             card_secret: String::new(),
             car_color: 0,
+            px_view: 0,
+            px_beta_seen: false,
+            px_guard: false,
             theme_color: 0,
             theme_mode: 0,
             reduce_motion: 0,

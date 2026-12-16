@@ -50,6 +50,7 @@ mod group;
 mod modello;
 mod news;
 mod pdftools;
+mod pixel;
 mod planner;
 mod podium;
 mod quiz;
@@ -594,6 +595,11 @@ pub struct Ctrl {
     /// Gran Premio in corso e il suo orologio dei fotogrammi
     gp_run: Option<gpview::GpRun>,
     gp_timer: Timer,
+    /// vista a pixel della gara in Squadra: motore, orologio, misura del riquadro, ultimo segnale
+    px: Option<pixel::Px>,
+    px_timer: Timer,
+    px_size: (f32, f32, f32),
+    px_seen: Option<Instant>,
     /// modalità dimostrativa: vetrina degli effetti sulle monoposto
     fx_demo: bool,
     /// passo della vetrina degli effetti (il secondo accende record, paracadute e altro)
@@ -1726,6 +1732,10 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         intro_done: false,
         gp_run: None,
         gp_timer: Timer::default(),
+        px: None,
+        px_timer: Timer::default(),
+        px_size: (0.0, 0.0, 0.0),
+        px_seen: None,
         fx_demo: false,
         fx_stage: 0,
         focus_query: String::new(),
@@ -1789,6 +1799,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         c.reload_content();
         c.reload_progress();
         c.load_settings_into_ui();
+        c.px_init();
         c.refresh_all();
         c.refresh_exams();
         c.refresh_sessions();
@@ -2373,6 +2384,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_save_username(|n| with_ctrl(|c| c.save_username(&n)));
     st.on_legal_accept(|| with_ctrl(|c| c.legal_accept()));
     st.on_car_color(|v| with_ctrl(|c| c.set_car_color(v as u32)));
+    st.on_px_ping(|w, h, f| with_ctrl(|c| c.px_ping(w, h, f)));
+    st.on_px_set(|on| with_ctrl(|c| c.px_set(on)));
     st.on_theme_color(|v| with_ctrl(|c| c.set_theme_color(v as u32)));
     st.on_theme_set_mode(|v| with_ctrl(|c| c.set_theme_mode(v)));
     st.on_reduce_motion_set(|v| with_ctrl(|c| c.set_reduce_motion(v)));

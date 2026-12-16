@@ -6266,6 +6266,7 @@ dependencies = [
  "ocrs",
  "png 0.17.16",
  "prep-core",
+ "prep-px",
  "raw-window-handle",
  "rfd",
  "rten",

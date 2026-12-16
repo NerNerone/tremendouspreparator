@@ -835,6 +835,55 @@ component MiniMap inherits Rectangle {
     }
 }
 
+// la gara vista a pixel: il quadro arriva dal motore in Rust; i nomi sopra le monoposto in Slint
+component PixelRace inherits Rectangle {
+    in property <length> foot-h;
+    clip: true;
+    background: #2f7fd0;
+    function ping() {
+        AppState.px-ping(self.width / 1px, self.height / 1px, self.foot-h / 1px);
+    }
+    init => { root.ping(); }
+    changed width => { root.ping(); }
+    changed height => { root.ping(); }
+    changed foot-h => { root.ping(); }
+    Timer {
+        interval: 500ms;
+        running: true;
+        triggered => { root.ping(); }
+    }
+    Image {
+        x: 0px;
+        y: 0px;
+        width: self.source.width * AppState.px-k * 1px;
+        height: self.source.height * AppState.px-k * 1px;
+        source: AppState.px-frame;
+        image-rendering: pixelated;
+        image-fit: fill;
+    }
+    for t in AppState.px-tags: Rectangle {
+        x: t.x * 1px - self.width / 2;
+        y: t.y * 1px - self.height - 3px;
+        width: tl.preferred-width + 12px;
+        height: 18px;
+        border-radius: 9px;
+        background: t.me ? M3.primary : #0a0e1ccc;
+        tl := Text {
+            text: t.label;
+            font-size: 11px;
+            font-weight: 800;
+            color: t.me ? M3.on-primary : #ffffff;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        TouchArea {
+            clicked => {
+                AppState.car-tap(t.id);
+            }
+        }
+    }
+}
+
 // la gara: da vicino la telecamera segue la tua macchina; altrimenti tutto il circuito.
 // Le posizioni vengono dal tracciato stesso (frazione di giro), quindi lo zoom non le sposta.
 component RaceView inherits Rectangle {
@@ -2706,7 +2755,11 @@ export component GroupPage inherits Page {
                             }
                         }
                     }
-                    RaceView {
+                    if AppState.px-on && !AppState.race-overview: PixelRace {
+                        vertical-stretch: 1;
+                        foot-h: foot-box.visible ? foot-box.height + 10px : 0px;
+                    }
+                    if !AppState.px-on || AppState.race-overview: RaceView {
                         vertical-stretch: 1;
                         cars: AppState.cars;
                         cam-f: AppState.cam-f;

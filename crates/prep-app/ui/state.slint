@@ -366,6 +366,16 @@ export struct CrewVM {
     alt: bool,
 }
 
+// nome sopra una monoposto della vista a pixel (in pixel logici dal riquadro)
+export struct PxTagVM {
+    id: string,
+    label: string,
+    color: color,
+    me: bool,
+    x: float,
+    y: float,
+}
+
 export struct CarVM {
     id: string,
     crew: [CrewVM],
@@ -1001,6 +1011,15 @@ export global AppState {
     in property <bool> race-live;
     // vista d'insieme del circuito (chi è in pausa o fermo) invece della telecamera ravvicinata
     in-out property <bool> race-overview: true;
+    // vista a pixel (motore in Rust), solo su questo dispositivo: il quadro, i pixel logici per
+    // pixel del quadro, i nomi sopra le monoposto
+    in property <bool> px-on;
+    in property <image> px-frame;
+    in property <float> px-k: 2;
+    in property <[PxTagVM]> px-tags;
+    // il riquadro è sullo schermo: larghezza, altezza e piede che lo copre in basso (pixel logici)
+    callback px-ping(float, float, float);
+    callback px-set(bool);
     in property <[RankVM]> ranking;
     in property <int> study-state;
     in property <string> study-today;

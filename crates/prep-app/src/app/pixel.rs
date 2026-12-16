@@ -1,0 +1,313 @@
+//! La gara di Squadra vista a pixel (motore [`prep_px`]): un quadro circa 30 volte al secondo, solo
+//! mentre la vista è accesa, si segue la propria monoposto e il riquadro è sullo schermo (lo dice il
+//! componente stesso, che ogni mezzo secondo chiama `px-ping`). Nomi e tocchi restano in Slint,
+//! sopra il quadro, nei punti che il motore restituisce.
+
+use super::*;
+use crate::PxTagVM;
+use chrono::Timelike;
+use prep_px::canvas::Frame;
+use prep_px::draw::{draw_all, prop_items, skin_item, Cache, SkinOpt};
+use prep_px::scene::{background, Camera, World, AZ0, EL0};
+use prep_px::sol::Sky;
+use prep_px::track::Env;
+use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
+use std::collections::HashMap;
+
+/// Accesa di predefinito? Per ora no: si accende a mano finché non è pronta.
+const DEFAULT_ON: bool = false;
+/// pixel del quadro al più (costo del disegno), prima del regolatore
+const CAP: f64 = 46_000.0;
+/// quadri riusciti dopo i quali si spegne il segnale di ripiego
+const GOOD: u32 = 45;
+
+pub(super) struct Px {
+    env: Env,
+    sky: Sky,
+    world: World,
+    cache: Cache,
+    frame: Frame,
+    tags: Rc<VecModel<PxTagVM>>,
+    /// posizione e velocità (giri, giri/s) di ogni macchina, con l'istante in cui sono arrivate
+    cars: HashMap<String, (f64, f64, Instant)>,
+    cam: (f64, f64, Instant),
+    cam_h: Option<f64>,
+    start: Instant,
+    last: Option<Instant>,
+    /// quadri riusciti in questa apertura
+    good: u32,
+    /// regolatore: pixel in più per lato se il telefono non ce la fa, e media dei tempi (ms)
+    extra: u32,
+    avg: f64,
+    slow: bool,
+}
+
+/// Il circuito del giorno diventa uno dei cinque ambienti.
+fn env_of(ci: usize) -> Env {
+    Env::ALL[ci % Env::ALL.len()]
+}
+
+/// La luce dell'ora del giorno (ora locale).
+fn sky_now() -> Sky {
+    match Local::now().hour() {
+        7..=17 => Sky::Day,
+        6 | 18 | 19 => Sky::Sunset,
+        _ => Sky::Night,
+    }
+}
+
+fn rgb_of(c: slint::Color) -> u32 {
+    (c.red() as u32) << 16 | (c.green() as u32) << 8 | c.blue() as u32
+}
+
+/// Avanza (f, v) solo quando cambiano davvero: tra un aggiornamento e l'altro la posizione cresce da sola.
+fn follow(slot: &mut (f64, f64, Instant), f: f64, v: f64, now: Instant) -> f64 {
+    let pred = slot.0 + slot.1 * now.duration_since(slot.2).as_secs_f64();
+    if (f - slot.0).abs() > 1e-9 || (v - slot.1).abs() > 1e-12 {
+        // piccoli scarti: si riparte da dove si era, senza salti
+        let f0 = if (pred - f).abs() < 0.004 { pred } else { f };
+        *slot = (f0, v, now);
+        return f0;
+    }
+    pred
+}
+
+impl Ctrl {
+    /// All'avvio: la vista a pixel accesa o no su questo dispositivo. Se l'ultima volta l'app si è
+    /// chiusa mentre la disegnava, si torna a quella di prima.
+    pub(super) fn px_init(&mut self) {
+        let mut s = self.store.settings();
+        if s.px_guard {
+            s.px_guard = false;
+            s.px_view = 2;
+            let _ = self.store.save_settings(&s);
+        }
+        let env_on = std::env::var("PREP_PX").ok().as_deref() == Some("1");
+        let on = env_on
+            || match s.px_view {
+                1 => true,
+                2 => false,
+                _ => DEFAULT_ON,
+            };
+        self.ui().global::<AppState>().set_px_on(on);
+    }
+
+    /// Accende o spegne la vista a pixel (solo su questo dispositivo).
+    pub(super) fn px_set(&mut self, on: bool) {
+        let mut s = self.store.settings();
+        s.px_view = if on { 1 } else { 2 };
+        let _ = self.store.save_settings(&s);
+        self.ui().global::<AppState>().set_px_on(on);
+        if !on {
+            self.px_stop();
+        }
+    }
+
+    /// Il riquadro a pixel è sullo schermo (ogni mezzo secondo) e la sua misura.
+    pub(super) fn px_ping(&mut self, w: f32, h: f32, foot: f32) {
+        self.px_size = (w, h, foot);
+        self.px_seen = Some(Instant::now());
+        if !self.px_timer.running() && self.px_should_run() {
+            let ms = if self.px.as_ref().is_some_and(|p| p.slow) { 66 } else { 33 };
+            self.px_timer.start(TimerMode::Repeated, Duration::from_millis(ms), || with_ctrl(|c| c.px_tick()));
+            self.px_tick();
+        }
+    }
+
+    fn px_stop(&mut self) {
+        self.px_timer.stop();
+        // via sprite e quadro: la memoria torna libera finché non si riapre
+        self.px = None;
+    }
+
+    fn px_should_run(&self) -> bool {
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.get_px_on()
+            && !st.get_race_overview()
+            && self.px_seen.is_some_and(|t| t.elapsed() < Duration::from_millis(1500))
+            && self.px_size.0 >= 1.0
+            && self.px_size.1 >= 1.0
+    }
+
+    fn px_tick(&mut self) {
+        if !self.px_should_run() {
+            self.px_stop();
+            return;
+        }
+        let t_start = Instant::now();
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        let reduce = ui.global::<crate::Motion>().get_reduce();
+        let env = env_of(self.circuit_shown.unwrap_or(0));
+        let sky = sky_now();
+        let fresh = self.px.as_ref().is_none_or(|p| p.env != env || p.sky != sky);
+        if fresh {
+            let tags = self.px.as_ref().map(|p| p.tags.clone()).unwrap_or_default();
+            let keep = self.px.take();
+            self.px = Some(Px {
+                env,
+                sky,
+                world: World::new(env, sky),
+                cache: Cache::default(),
+                frame: Frame::new(0, 0),
+                tags,
+                cars: HashMap::new(),
+                cam: (0.0, 0.0, Instant::now()),
+                cam_h: None,
+                start: keep.as_ref().map(|p| p.start).unwrap_or_else(Instant::now),
+                last: None,
+                good: keep.as_ref().map(|p| p.good).unwrap_or(0),
+                extra: keep.as_ref().map(|p| p.extra).unwrap_or(0),
+                avg: 0.0,
+                slow: keep.as_ref().is_some_and(|p| p.slow),
+            });
+        }
+        // segnale di ripiego: acceso finché i primi quadri non sono andati
+        let first = self.px.as_ref().is_some_and(|p| p.good == 0);
+        if first {
+            let mut s = self.store.settings();
+            if !s.px_guard {
+                s.px_guard = true;
+                let _ = self.store.save_settings(&s);
+            }
+        }
+        let sf = ui.window().scale_factor().max(0.5) as f64;
+        let (lw, lh, foot) = (self.px_size.0 as f64, self.px_size.1 as f64, self.px_size.2 as f64);
+        let cars_m = st.get_cars();
+        let cam_f = st.get_cam_f() as f64;
+        let cam_v = st.get_cam_speed() as f64;
+        let Some(p) = self.px.as_mut() else { return };
+        // misura: pixel interi dello schermo per ogni pixel del quadro (niente sfocature)
+        let (pw, ph) = (lw * sf, lh * sf);
+        let mut k = (2.0 * sf).round().max(1.0);
+        while (pw / k).ceil() * (ph / k).ceil() > CAP {
+            k += 1.0;
+        }
+        k += p.extra as f64;
+        let (aw, ah) = ((pw / k).ceil() as usize, (ph / k).ceil() as usize);
+        p.frame.resize(aw, ah);
+        let now = Instant::now();
+        let t = if reduce { 1.2 } else { now.duration_since(p.start).as_secs_f64() };
+        let dt = p.last.map(|l| now.duration_since(l).as_secs_f64()).unwrap_or(0.0).min(0.5);
+        p.last = Some(now);
+        let w = &p.world;
+        let tr = &w.t;
+        // telecamera: la stessa posizione che segue la gara (la propria o quella scelta)
+        let cf = follow(&mut p.cam, cam_f, cam_v, now);
+        let me = tr.at(cf * tr.l);
+        let look = tr.at(cf * tr.l + 60.0);
+        let ch = match p.cam_h {
+            Some(h) if !reduce => {
+                let d = look.h - h;
+                let d = d.sin().atan2(d.cos());
+                // come nei mockup (6% a quadro a 60 al secondo), ma a tempo
+                h + d * (1.0 - 0.94f64.powf(dt * 60.0))
+            }
+            _ => look.h,
+        };
+        p.cam_h = Some(ch);
+        let fo = (aw as f64 * 0.95).min(ah as f64 * 1.5);
+        let lift = foot * sf / k / 2.0;
+        let cam = Camera::new(me.x, me.y, 14.0, ch, fo * 1.02, fo, aw, ah, AZ0, EL0, 34.0, Some((0.0, -lift)));
+        p.cache.begin_frame();
+        background(w, &mut p.frame.px, &cam, t);
+        let mut items = vec![];
+        prop_items(w, &cam, &mut items, t);
+        let mut ids: Vec<(String, String, u32, bool)> = vec![];
+        let mut seen: Vec<String> = vec![];
+        for i in 0..cars_m.row_count() {
+            let Some(c) = cars_m.row_data(i) else { continue };
+            // chi ha finito o non è collegato aspetta nel paddock (sotto, in Slint)
+            if c.parked || c.offline {
+                continue;
+            }
+            let id = c.id.to_string();
+            seen.push(id.clone());
+            let slot = p.cars.entry(id.clone()).or_insert((c.f as f64, c.v as f64, now));
+            let f = follow(slot, c.f as f64, c.v as f64, now);
+            let d = if c.pit { c.side as f64 * (tr.hw + 20.0) } else { c.lane as f64 * tr.hw * 0.55 };
+            let a = tr.pt(f * tr.l, d);
+            let o = SkinOpt {
+                skin: "mono",
+                c: rgb_of(c.color),
+                i: i as u32,
+                s: c.me.then_some(1.0),
+                tag: ids.len() as u32 + 1,
+                ..Default::default()
+            };
+            if let Some(it) = skin_item(&cam, a.x, a.y, 0.0, a.h, o) {
+                items.push(it);
+                ids.push((id, c.label.to_string(), rgb_of(c.color), c.me));
+            }
+        }
+        p.cars.retain(|k, _| seen.contains(k));
+        let drawn = draw_all(&mut p.frame, w, &cam, &mut p.cache, &mut items, t);
+        // nel buffer i byte sono già r, g, b, a
+        let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(aw as u32, ah as u32);
+        for (d, s) in buf.make_mut_slice().iter_mut().zip(&p.frame.px) {
+            let [r, g, b, _] = s.to_le_bytes();
+            *d = Rgba8Pixel::new(r, g, b, 255);
+        }
+        let kl = (k / sf) as f32;
+        let tags: Vec<PxTagVM> = drawn
+            .iter()
+            .filter_map(|d| {
+                let (id, label, col, me) = ids.get((d.tag as usize).checked_sub(1)?)?;
+                Some(PxTagVM {
+                    id: ss(id),
+                    label: ss(label),
+                    color: slint::Color::from_argb_encoded(0xff00_0000 | col),
+                    me: *me,
+                    x: d.x as f32 * kl,
+                    y: d.sy as f32 * kl,
+                })
+            })
+            .collect();
+        let tm = p.tags.clone();
+        while tm.row_count() > tags.len() {
+            tm.remove(tm.row_count() - 1);
+        }
+        for (i, tg) in tags.into_iter().enumerate() {
+            if i < tm.row_count() {
+                if tm.row_data(i).as_ref() != Some(&tg) {
+                    tm.set_row_data(i, tg);
+                }
+            } else {
+                tm.push(tg);
+            }
+        }
+        // regolatore: se un quadro costa troppo, pixel più grossi; poi metà dei quadri
+        let ms = t_start.elapsed().as_secs_f64() * 1000.0;
+        p.avg = if p.good < 3 { ms } else { p.avg * 0.9 + ms * 0.1 };
+        p.good += 1;
+        let mut retime = false;
+        if p.good > 20 && p.avg > 24.0 {
+            if p.extra < 2 {
+                p.extra += 1;
+            } else if !p.slow {
+                p.slow = true;
+                retime = true;
+            }
+            p.avg = 12.0;
+        }
+        let good = p.good;
+        st.set_px_k(kl);
+        if fresh {
+            st.set_px_tags(ModelRc::from(tm));
+        }
+        st.set_px_frame(Image::from_rgba8(buf));
+        if good == GOOD {
+            let mut s = self.store.settings();
+            s.px_guard = false;
+            let _ = self.store.save_settings(&s);
+        }
+        if reduce {
+            // animazioni ridotte: un solo quadro fermo (si ridisegna al prossimo segnale)
+            self.px_timer.stop();
+        } else if retime {
+            self.px_timer.stop();
+            self.px_timer.start(TimerMode::Repeated, Duration::from_millis(66), || with_ctrl(|c| c.px_tick()));
+        }
+    }
+}
