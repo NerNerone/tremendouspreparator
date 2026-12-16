@@ -19,7 +19,7 @@ mod scena;
 pub type Model = fn(u32, u32, u32) -> Vec<Prim>;
 
 /// Le skin che si possono scegliere, nell'ordine della galleria.
-pub const SKINS: [&str; 30] = [
+pub const SKINS: [&str; 31] = [
     "mono",
     "kart",
     "gabbiano",
@@ -50,11 +50,11 @@ pub const SKINS: [&str; 30] = [
     "papera",
     "pesce",
     "pinguino",
+    "orsogufo",
 ];
 
-/// Il modello con questo nome, se c'è.
 /// Il nome da mostrare di ogni skin, nello stesso ordine di [`SKINS`].
-pub const NAMES: [&str; 30] = [
+pub const NAMES: [&str; 31] = [
     "Monoposto",
     "Kart",
     "Ala di gabbiano",
@@ -85,6 +85,7 @@ pub const NAMES: [&str; 30] = [
     "Papera",
     "Pesce",
     "Tux",
+    "Orsogufo",
 ];
 
 /// Il nome di una skin (quella di base se sconosciuta).
@@ -92,6 +93,7 @@ pub fn name(id: &str) -> &'static str {
     SKINS.iter().position(|k| *k == id).map_or(NAMES[0], |i| NAMES[i])
 }
 
+/// Il modello con questo nome, se c'è.
 pub fn model(id: &str) -> Option<Model> {
     ruote::get(id).or_else(|| animali::get(id)).or_else(|| scena::get(id))
 }

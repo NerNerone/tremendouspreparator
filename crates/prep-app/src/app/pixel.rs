@@ -9,6 +9,7 @@ use chrono::Timelike;
 use prep_px::canvas::Frame;
 use prep_px::draw::{draw_all, prop_items, skin_item, Cache, SkinOpt};
 use prep_px::fx;
+use prep_px::intro;
 use prep_px::scene::{background, Camera, World, AZ0, EL0};
 use prep_px::sol::Sky;
 use prep_px::track::Env;
@@ -41,6 +42,10 @@ pub(super) struct Px {
     extra: u32,
     avg: f64,
     slow: bool,
+    /// «Scendi in pista» in corso (da quando), fine (per la dissolvenza) e se si era in gara
+    intro: Option<Instant>,
+    intro_end: Option<Instant>,
+    was_racing: Option<bool>,
 }
 
 /// Il circuito del giorno diventa uno dei cinque ambienti.
@@ -216,6 +221,9 @@ impl Ctrl {
                 extra: keep.as_ref().map(|p| p.extra).unwrap_or(0),
                 avg: 0.0,
                 slow: keep.as_ref().is_some_and(|p| p.slow),
+                intro: keep.as_ref().and_then(|p| p.intro),
+                intro_end: keep.as_ref().and_then(|p| p.intro_end),
+                was_racing: keep.as_ref().and_then(|p| p.was_racing),
             });
         }
         // segnale di ripiego: acceso finché i primi quadri non sono andati
@@ -232,6 +240,8 @@ impl Ctrl {
         let cars_m = st.get_cars();
         let cam_f = st.get_cam_f() as f64;
         let cam_v = st.get_cam_speed() as f64;
+        let my = (0..cars_m.row_count()).filter_map(|i| cars_m.row_data(i)).find(|c| c.me);
+        let req = std::mem::take(&mut self.px_intro_req);
         let Some(p) = self.px.as_mut() else { return };
         // misura: pixel interi dello schermo per ogni pixel del quadro (niente sfocature)
         let (pw, ph) = (lw * sf, lh * sf);
@@ -262,9 +272,31 @@ impl Ctrl {
             _ => look.h,
         };
         p.cam_h = Some(ch);
+        // scendi in pista: quando la propria entra in gara mentre si guarda (non con le
+        // animazioni ridotte, non aprendo la vista a gara già partita)
+        let racing = my.as_ref().is_some_and(|c| c.racing && !c.pit && !c.parked);
+        if !reduce && (req || (p.was_racing == Some(false) && racing)) {
+            p.intro = Some(now);
+            p.intro_end = None;
+        }
+        p.was_racing = Some(racing);
+        let mut iu = p.intro.map(|i| now.duration_since(i).as_secs_f64());
+        if iu.is_some_and(|u| u >= intro::DUR) || reduce {
+            if p.intro.take().is_some() {
+                p.intro_end = Some(now);
+            }
+            iu = None;
+        }
         let fo = (aw as f64 * 0.95).min(ah as f64 * 1.5);
         let lift = foot * sf / k / 2.0;
-        let cam = Camera::new(me.x, me.y, 14.0, ch, fo * 1.02, fo, aw, ah, AZ0, EL0, 34.0, Some((0.0, -lift)));
+        let cam = match iu {
+            Some(u) => {
+                let lane = my.as_ref().map(|c| c.lane as f64 * tr.hw * 0.55).unwrap_or(0.0);
+                let a = tr.pt(cf * tr.l + intro::advance(u), lane);
+                intro::camera(a.x, a.y, a.h, aw, ah, lift * 2.0)
+            }
+            None => Camera::new(me.x, me.y, 14.0, ch, fo * 1.02, fo, aw, ah, AZ0, EL0, 34.0, Some((0.0, -lift))),
+        };
         p.cache.begin_frame();
         background(w, &mut p.frame.px, &cam, t);
         let mut items = vec![];
@@ -275,7 +307,7 @@ impl Ctrl {
         for i in 0..cars_m.row_count() {
             let Some(c) = cars_m.row_data(i) else { continue };
             // chi ha finito o non è collegato aspetta nel paddock (sotto, in Slint)
-            if c.parked || c.offline {
+            if c.parked || c.offline || (iu.is_some() && c.me) {
                 continue;
             }
             let id = c.id.to_string();
@@ -318,6 +350,23 @@ impl Ctrl {
         fx::items(&cam, &fxc, t, &mut items);
         let drawn = draw_all(&mut p.frame, w, &cam, &mut p.cache, &mut items, t);
         fx::overlays(&mut p.frame, &fxc, &drawn, t);
+        if let Some(u) = iu {
+            let (skin, col) = my.as_ref().map(|c| (c.skin.to_string(), rgb_of(c.color))).unwrap_or_default();
+            intro::overlay(&mut p.frame, prep_px::draw::skin_id(&skin), col, u, (lift * 2.0).round() as i64);
+            if u < intro::FADE {
+                intro::dither(&mut p.frame, 1.0 - u / intro::FADE);
+            } else if u > intro::DUR - intro::FADE {
+                intro::dither(&mut p.frame, (u - (intro::DUR - intro::FADE)) / intro::FADE);
+            }
+        } else if let Some(e) = p.intro_end {
+            let v = now.duration_since(e).as_secs_f64();
+            if v < intro::FADE {
+                intro::dither(&mut p.frame, 1.0 - v / intro::FADE);
+            } else {
+                p.intro_end = None;
+            }
+        }
+        let drawn = if iu.is_some() { vec![] } else { drawn };
         // nel buffer i byte sono già r, g, b, a
         let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(aw as u32, ah as u32);
         for (d, s) in buf.make_mut_slice().iter_mut().zip(&p.frame.px) {

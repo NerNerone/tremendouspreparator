@@ -600,6 +600,8 @@ pub struct Ctrl {
     px_timer: Timer,
     px_size: (f32, f32, f32),
     px_seen: Option<Instant>,
+    /// intro «scendi in pista» chiesta a mano (dimostrazione)
+    px_intro_req: bool,
     /// anteprime delle skin (colore con cui sono disegnate)
     skin_previews: Option<(u32, Vec<slint::Image>)>,
     /// modalità dimostrativa: vetrina degli effetti sulle monoposto
@@ -979,6 +981,12 @@ pub(crate) fn demo_profile_me() {
         c.profile_sel = Some(c.user_id());
         c.refresh_group();
     });
+}
+
+/// Modalità dimostrativa: l'intro in prima persona della vista a pixel.
+#[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn demo_px_intro() {
+    with_ctrl(|c| c.px_intro_req = true);
 }
 
 /// Modalità dimostrativa: vetrina degli effetti delle monoposto.
@@ -1738,6 +1746,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         px_timer: Timer::default(),
         px_size: (0.0, 0.0, 0.0),
         px_seen: None,
+        px_intro_req: false,
         skin_previews: None,
         fx_demo: false,
         fx_stage: 0,

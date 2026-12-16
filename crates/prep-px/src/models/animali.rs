@@ -17,6 +17,7 @@ pub(super) fn get(id: &str) -> Option<Model> {
         "papera" => papera,
         "pesce" => pesce,
         "pinguino" => pinguino,
+        "orsogufo" => orsogufo,
         _ => return None,
     })
 }
@@ -919,5 +920,168 @@ fn pinguino(C: u32, f: u32, _: u32) -> Vec<Prim> {
             ..Default::default()
         },
     );
+    P
+}
+
+// —— orsogufo ——
+// creatura del fantasy classico, disegnata da capo: massiccio e ingobbito, spalle più alte dei
+// fianchi, niente collo; testa grossa da gufo reale (disco facciale chiaro, sopracciglia scure,
+// occhi ambra, becco a uncino, ciuffi alti), gorgiera di piume grigio-chiare che pende sul petto,
+// dorso di piume fulve a scaglie, zampe d'orso corte e scure con artigli lunghi e chiari
+fn orsogufo(C: u32, f: u32, _: u32) -> Vec<Prim> {
+    const FUR: Pal = p3(0x5a4232, 0x3a2a20, 0x1c140f);
+    const FEA: Pal = p3(0xd8a46a, 0xa8784a, 0x5e4228);
+    const FED: Pal = p3(0xa87a4e, 0x7a5434, 0x40281a);
+    const BRE: Pal = p3(0xe8e4dc, 0xbab4aa, 0x6e6a64);
+    const BRD: Pal = p3(0xb4aea4, 0x8a847a, 0x4a4640);
+    const FACE: Pal = p3(0xeadcc0, 0xc8b694, 0x7e6e54);
+    const BROW: Pal = p3(0x6a5038, 0x4a3424, 0x221810);
+    const BEAK: Pal = p3(0x8e9096, 0x5a5c62, 0x2a2c30);
+    const EYE: Pal = p3(0xffc23a, 0xf29a1e, 0x8a5010);
+    const CLAW: Pal = p3(0xf4eee4, 0xccc4b4, 0x6e6658);
+    let Cp = pal(C);
+    // passo pesante e basso, la testa dondola poco
+    let q = f as f64 / 8.0;
+    let bob = -sin(q * TAU) * 1.0;
+    let mut P = vec![];
+    // piume a scaglie sfalsate, punta più scura in basso a ogni piuma
+    fn scale(L: V3, a: Pal, b: Pal) -> Pal {
+        let row = (L[2] / 2.4).floor();
+        let off = if modp(row, 2.0) < 1.0 { 0.0 } else { 1.5 };
+        if modp(L[2], 2.4) < 0.7 && modp(L[1] + off, 3.0) < 1.7 {
+            b
+        } else {
+            a
+        }
+    }
+    // fianchi d'orso, più bassi
+    P.push(e([-9.0, 0.0, 17.0 + bob], [11.0, 10.0, 9.6], FUR).g(1));
+    // spalle alte e dorso di piume
+    P.push(e([4.0, 0.0, 21.0 + bob], [12.0, 11.6, 11.6], FEA).g(1).dec(|L, _| Some(scale(L, FEA, FED))));
+    P.push(e([-3.0, 0.0, 25.5 + bob], [9.0, 9.0, 5.0], FEA).g(1).dec(|L, _| Some(scale(L, FEA, FED))));
+    // gorgiera sul petto: piume lunghe che pendono
+    P.push(
+        e([12.0, 0.0, 17.0 + bob], [6.4, 10.4, 11.0], BRE)
+            .g(1)
+            .dec(|L, _| (modp(L[1] + 0.6, 2.6) < 0.55 || modp(L[2] + 0.3 * L[1], 4.0) < 0.5).then_some(BRD)),
+    );
+    for i in 0..7 {
+        let y = (i as f64 - 3.0) * 2.9;
+        let sw = sin(q * TAU + i as f64) * 0.15;
+        P.push(
+            e([14.6 - abs(y) * 0.25, y, 8.6 + bob + abs(y) * 0.2], [1.8, 1.4, 4.4], if i % 2 == 0 { BRE } else { BRD })
+                .ax(rot_y(sw)),
+        );
+    }
+    // testa senza collo, grossa, raccordata al manto da un collare di piume
+    let Hc = [15.0, 0.0, 31.0 + bob * 1.2];
+    P.push(cap([7.0, 0.0, 25.0 + bob], add(Hc, [-3.0, 0.0, -1.0]), 8.6, FEA).g(1).dec(|L, _| Some(scale(L, FEA, FED))));
+    P.push(e(Hc, [8.0, 9.0, 8.2], FEA).g(2).dec(|L, _| Some(scale(L, FEA, FED))));
+    P.push(e(add(Hc, [5.0, 0.0, -0.6]), [3.6, 7.8, 6.6], FACE).g(2));
+    for sg in [-1.0, 1.0] {
+        P.push(e(add(Hc, [7.5, 3.2 * sg, 1.0]), [1.2, 2.0, 2.0], EYE).g(5));
+        P.push(e(add(Hc, [8.4, 3.0 * sg, 1.0]), [0.6, 0.9, 1.0], p3(0x15161a, 0x0c0c10, 0x000000)).g(5));
+        P.push(e(add(Hc, [8.7, 2.6 * sg, 1.7]), [0.3, 0.3, 0.3], WHT));
+        // sopracciglia scure e severe
+        P.push(cap(add(Hc, [7.6, 1.0 * sg, 2.6]), add(Hc, [6.6, 5.4 * sg, 3.8]), 0.9, BROW));
+        // ciuffi alti sulle orecchie
+        P.push(cap(add(Hc, [1.0, 5.0 * sg, 6.0]), add(Hc, [-2.4, 7.4 * sg, 12.0]), 1.7, FEA));
+        P.push(cap(add(Hc, [-2.4, 7.4 * sg, 12.0]), add(Hc, [-3.4, 8.0 * sg, 14.0]), 0.8, FED));
+    }
+    P.push(cap(add(Hc, [8.2, 0.0, 0.2]), add(Hc, [10.4, 0.0, -2.2]), 1.4, BEAK).g(6));
+    P.push(cap(add(Hc, [10.4, 0.0, -2.2]), add(Hc, [10.0, 0.0, -3.8]), 0.8, BEAK).g(6));
+    // penne appuntite: una base spessa e una punta sottile, chiara
+    fn quill(P: &mut Vec<Prim>, a: V3, b: V3, r: f64, base: Pal, tip: Pal) {
+        let m = add(a, mul(sub(b, a), 0.6));
+        P.push(cap(a, m, r, base));
+        P.push(cap(m, b, r * 0.55, tip));
+    }
+    const TIP: Pal = p3(0xf4d29a, 0xd0a066, 0x7a5430);
+    let sw = sin(q * TAU) * 0.6;
+    // ventaglio di penne alte dietro la sella, che si apre come una cresta
+    for i in 0..9 {
+        let u = i as f64 / 8.0;
+        let a = (u - 0.5) * 2.6;
+        let base = [-9.0, sin(a) * 6.0, 26.0 + bob];
+        let len = 13.0 + (1.0 - (u - 0.5).abs() * 2.0) * 9.0;
+        let tip = add(base, [-len * 0.55 + sw, sin(a) * len * 0.55, cos(a) * len * 0.8]);
+        quill(&mut P, base, tip, 1.5, if i % 2 == 0 { FEA } else { FED }, TIP);
+    }
+    // ali di piume dalle spalle, a strati, verso dietro e in fuori
+    for sg in [-1.0, 1.0] {
+        for i in 0..5 {
+            let base = [8.0 - i as f64 * 2.6, 10.0 * sg, 25.0 + bob - i as f64 * 0.8];
+            let tip = add(base, [-9.0 - i as f64 * 0.6, (3.6 + i as f64 * 0.5) * sg, 4.0 - i as f64 * 1.6 + sw * 0.5]);
+            quill(&mut P, base, tip, 1.4, if i % 2 == 0 { FEA } else { FED }, TIP);
+        }
+        // frange sui gomiti e sui fianchi
+        for (x, z) in [(9.0, 14.0), (-10.0, 14.0)] {
+            for j in 0..3 {
+                let base = [x + 1.0, (7.6 + 1.6) * sg, z + bob - j as f64 * 1.6];
+                quill(
+                    &mut P,
+                    base,
+                    add(base, [-4.6, 1.6 * sg, -2.6]),
+                    1.0,
+                    if x > 0.0 { BRD } else { FUR },
+                    if x > 0.0 { BRE } else { FED },
+                );
+            }
+        }
+    }
+    // dalla nuca le penne scendono a cascata sulle spalle e coprono la giuntura
+    for i in 0..9 {
+        let a = PI * (0.08 + 0.84 * i as f64 / 8.0);
+        let (cy, cz) = (cos(a), sin(a));
+        let base = add([15.0, 0.0, 31.0 + bob * 1.2], [-4.0, cy * 6.4, cz * 5.4]);
+        let tip = add(base, [-8.0, cy * 2.6, cz * 1.2 - 3.4]);
+        quill(&mut P, base, tip, 1.8, if i % 2 == 0 { FEA } else { FED }, TIP);
+    }
+    // corona di piume appuntite attorno alla testa
+    for i in 0..11 {
+        let a = PI * (0.05 + 0.9 * i as f64 / 10.0);
+        let (cy, cz) = (cos(a), -sin(a));
+        let base = add([15.0, 0.0, 31.0 + bob * 1.2], [0.0, cy * 7.6, cz * 6.4 + 1.0]);
+        let tip = add(base, [-1.0, cy * 4.4, cz * 4.6 - 1.4]);
+        quill(&mut P, base, tip, 1.3, if i % 2 == 0 { BRE } else { BRD }, BRE);
+    }
+    // coda corta
+    P.push(e([-19.0, 0.0, 19.0 + bob], [3.0, 3.0, 2.4], FUR));
+    // zampe d'orso tozze, artigli lunghi
+    for (hip, ph, fore) in [
+        ([-10.0, 7.2, 13.0 + bob], q + 0.08, false),
+        ([9.0, 7.6, 13.0 + bob], q + 0.58, true),
+        ([-10.0, -7.2, 13.0 + bob], q, false),
+        ([9.0, -7.6, 13.0 + bob], q + 0.5, true),
+    ] {
+        let (th, kb) = gait(ph);
+        let (th, kb) = (th * 0.7, kb * 0.6);
+        let k = add(hip, [sin(th) * 6.6, 0.0, -cos(th) * 6.6]);
+        let t2 = th + if fore { -kb } else { kb };
+        let ft = add(k, [sin(t2) * 6.2, 0.0, -cos(t2) * 6.2]);
+        P.push(cap(hip, k, 4.8, FUR));
+        P.push(cap(k, ft, 3.8, FUR));
+        P.push(e(add(ft, [0.8, 0.0, 0.4]), [4.0, 3.6, 1.6], FUR));
+        for dy in [-1.8, 0.0, 1.8] {
+            P.push(cap(add(ft, [3.4, dy, 0.8]), add(ft, [6.6, dy * 1.2, -0.6]), 0.75, CLAW));
+        }
+    }
+    P.push(b([-3.0, 0.0, 31.0 + bob], [5.0, 8.4, 0.9], Cp));
+    P.push(b([-2.0, 0.0, 32.0 + bob], [4.0, 4.4, 1.0], KB));
+    rider(
+        &mut P,
+        Rider {
+            hip: [-3.0, 0.0, 33.0 + bob],
+            lean: 0.55,
+            c: PIL,
+            hands: Some(sym([6.5, 3.2, 34.0 + bob])),
+            knees: Some(sym([2.0, 10.0, 29.0 + bob])),
+            feet: sym([-1.0, 11.0, 23.0 + bob]),
+            ..Default::default()
+        },
+    );
+    for sg in [-1.0, 1.0] {
+        P.push(cap([6.5, 3.2 * sg, 34.0 + bob], add(Hc, [8.6, 3.8 * sg, -1.6]), 0.35, LE));
+    }
     P
 }

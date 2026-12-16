@@ -210,6 +210,7 @@ pub fn maybe_run(ui: &AppWindow) {
                 }
                 "gcircuit" => st.invoke_group_set_circuit(arg.parse().unwrap_or(-1)),
                 "fxdemo" => crate::app::demo_fx(arg.parse().unwrap_or(1)),
+                "pxintro" => crate::app::demo_px_intro(),
                 // podio all'avvio con membri finti: podium:week, podium:month, podium:day, podium:alone
                 // (podium:week2 = due compagni in gara)
                 "podium" => crate::app::demo_podium(arg),
