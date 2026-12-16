@@ -3649,7 +3649,14 @@ impl Ctrl {
             State::Studying => 1,
             State::Pause => 2,
         };
-        let focus_state = crate::focus::state().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+        // lo stato della concentrazione (chiamata al sistema): ogni secondo con una sessione o
+        // un blocco in corso, altrimenti ogni 5 (un blocco nuovo parte dall'app, che lo segna)
+        let ask = code != 0 || self.focus_on || self.study_notified.1 >= 10 || now % 5 == 0;
+        let focus_state = if ask {
+            crate::focus::state().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        } else {
+            None
+        };
         let focus_until = focus_state.as_ref().and_then(|j| j["until"].as_i64()).unwrap_or(0);
         let focus_on = focus_state.as_ref().and_then(|j| j["active"].as_bool()).unwrap_or(false);
         // l'inizio e la fine della concentrazione cambiano notifica: subito, non al prossimo giro

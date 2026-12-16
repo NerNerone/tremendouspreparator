@@ -12,6 +12,8 @@ public class ReminderReceiver extends BroadcastReceiver {
         String a = intent.getAction();
         if (Reminders.ACTION.equals(a)) {
             Reminders.show(context);
+            // anche la notifica degli obiettivi si aggiorna (la sera prende «Domani»)
+            Reminders.showGoals(context);
         } else if (Reminders.ACTION_LATER.equals(a)) {
             Reminders.goalsLater(context);
             return;

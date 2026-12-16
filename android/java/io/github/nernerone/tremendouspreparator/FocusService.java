@@ -378,7 +378,12 @@ public class FocusService extends Service {
     }
 
     private Notification notification() {
-        return StudyNotify.focusForService(this, svc().getLong("until", 0));
+        try {
+            return StudyNotify.focusForService(this, svc().getLong("until", 0));
+        } catch (Throwable t) {
+            // mai senza notifica: senza, il servizio non parte e il blocco non c'è
+            return StudyNotify.focusPlain(this);
+        }
     }
 
     private final Runnable poll = new Runnable() {

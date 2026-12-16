@@ -62,13 +62,21 @@ final class StudyNotify {
     private static final Runnable TICK = new Runnable() {
         @Override
         public void run() {
+            try {
+                tick();
+            } catch (Exception e) {
+                // un fotogramma perso: l'animazione si ferma, la notifica resta
+            }
+        }
+
+        private void tick() {
             JSONObject j = last;
             Context c = app;
             Icon[] fr = carFrames;
             if (j == null || c == null || fr == null || !j.optBoolean("moving", false)) return;
             PowerManager pm = c.getSystemService(PowerManager.class);
             if (pm != null && !pm.isInteractive()) {
-                ANIM.postDelayed(this, 2000);
+                ANIM.postDelayed(TICK, 2000);
                 return;
             }
             NotificationManager nm = c.getSystemService(NotificationManager.class);
@@ -84,7 +92,7 @@ final class StudyNotify {
             } else {
                 nm.notify(ID, build(c, j));
             }
-            ANIM.postDelayed(this, FRAME_MS);
+            ANIM.postDelayed(TICK, FRAME_MS);
         }
     };
 
@@ -172,7 +180,29 @@ final class StudyNotify {
      */
     static void show(Context c, String json) {
         final Context ctx = c.getApplicationContext();
-        ANIM.post(() -> showNow(ctx, json));
+        ANIM.post(() -> {
+            try {
+                showNow(ctx, json);
+            } catch (Exception e) {
+                // stato illeggibile o notifica rifiutata: resta quella di prima
+            }
+        });
+    }
+
+    /** Notifica minima della concentrazione, se quella completa non si riesce a costruire. */
+    static Notification focusPlain(Context c) {
+        try {
+            focusChannel(c);
+        } catch (Exception e) {
+            // canale già com'è
+        }
+        return new Notification.Builder(c, FOCUS_CHANNEL)
+            .setSmallIcon(smallIcon(c))
+            .setContentTitle("Concentrazione attiva")
+            .setContentText("Solo Tremendous e le app scelte")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build();
     }
 
     private static void showNow(Context c, String json) {
@@ -184,6 +214,8 @@ final class StudyNotify {
         } catch (Exception e) {
             return;
         }
+        // concentrazione già finita (stato in ritardo): niente notifica che resta appesa
+        if (j.has("focus") && !FocusService.enforcing(c)) j.remove("focus");
         if (j.has("focus")) {
             focusChannel(c);
             loadCar(c, j);
@@ -264,10 +296,17 @@ final class StudyNotify {
         StringBuilder text = new StringBuilder();
         JSONArray lines = f.optJSONArray("lines");
         for (int k = 0; lines != null && k < lines.length(); k++) {
+            String line = lines.optString(k);
+            // i minuti che mancano si rifanno qui: l'app può restare ferma a lungo
+            if (k == 0 && until > now && line.startsWith("Ancora ")) {
+                long m = Math.max(1, (until - now + 59_999) / 60_000);
+                int dot = line.indexOf(" · ");
+                line = (m == 1 ? "Ancora 1 minuto" : "Ancora " + m + " minuti") + (dot < 0 ? "" : line.substring(dot));
+            }
             if (k > 0) text.append('\n');
-            text.append(lines.optString(k));
+            text.append(line);
         }
-        String first = lines != null && lines.length() > 0 ? lines.optString(0) : "";
+        String first = text.indexOf("\n") < 0 ? text.toString() : text.substring(0, text.indexOf("\n"));
         Notification.Builder b = new Notification.Builder(c, FOCUS_CHANNEL)
             .setSmallIcon(smallIcon(c))
             .setContentTitle(f.optString("title", "Concentrazione"))
@@ -278,6 +317,9 @@ final class StudyNotify {
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setGroup(FOCUS_CHANNEL)
             .setColor(color);
+        // fino ad Android 15 sullo sfondo nel colore dell'app (notifica del servizio in primo
+        // piano); dal 16 no, se no non diventa un aggiornamento in tempo reale
+        if (android.os.Build.VERSION.SDK_INT < 36) b.setColorized(true);
         if (until > now) {
             // conto alla rovescia del sistema: non serve ripubblicare
             b.setShowWhen(true).setWhen(until).setUsesChronometer(true).setChronometerCountDown(true);

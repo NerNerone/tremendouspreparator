@@ -282,6 +282,8 @@ final class Reminders {
         }
         boolean complete = ok == n;
         if (complete && today.equals(p.getString("done_shown", ""))) return;
+        // piano riaperto (obiettivo aggiunto): il riepilogo tornerà quando sarà di nuovo completo
+        if (!complete && p.contains("done_shown")) p.edit().remove("done_shown").apply();
         NotificationChannel goals = new NotificationChannel(CHANNEL_GOALS, "Obiettivi del giorno", NotificationManager.IMPORTANCE_DEFAULT);
         goals.setSound(null, null);
         goals.enableVibration(false);
@@ -315,7 +317,11 @@ final class Reminders {
             b.addAction(new Notification.Action.Builder(null, "Studia: " + nextName, StudyNotify.button(c, "studia", 10)).build());
         }
         b.addAction(new Notification.Action.Builder(null, "Piano", StudyNotify.button(c, "piano", 11)).build());
+        // la sera: dall'ultimo promemoria della giornata (o dall'ora della sera, se prima)
         int evening = (j == null ? 21 : j.optInt("evening_hour", 21)) * 60 + (j == null ? 30 : j.optInt("evening_minute", 30));
+        int last = 0;
+        for (int m : times(j)) last = Math.max(last, m);
+        evening = Math.min(evening, Math.max(last, 17 * 60));
         LocalDateTime now = LocalDateTime.now();
         if (now.getHour() * 60 + now.getMinute() >= evening) {
             b.addAction(new Notification.Action.Builder(null, "Domani", alarmIntent(c, ACTION_LATER, 32)).build());
