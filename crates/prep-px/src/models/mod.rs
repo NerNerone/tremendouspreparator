@@ -12,6 +12,7 @@ use crate::js::modp;
 use crate::sol::*;
 
 mod animali;
+pub mod pilota;
 mod ruote;
 mod scena;
 
@@ -97,6 +98,8 @@ pub fn cadence(id: &str) -> f64 {
         "mucca" => 22.0,
         "cavallo" | "unicorno" | "patrick" | "carletto" | "pinguino" => 16.0,
         "orsogufo" => 11.0,
+        // l'UFO galleggia piano: un ciclo quasi al secondo
+        "ufo" => 9.0,
         _ => 18.0,
     }
 }
@@ -117,6 +120,8 @@ pub(crate) const RD: Pal = p3(0x5a5f68, 0x3a3f47, 0x26292f);
 pub(crate) const KB: Pal = p3(0x454a53, 0x26292f, 0x14161a);
 pub(crate) const WT: Pal = p3(0xffffff, 0xe9ecf0, 0xa9b0bb);
 pub(crate) const GL: Pal = p3(0xb8d6f2, 0x4a6a92, 0x1f2e46);
+/// Vetro trasparente: si vede il pilota dentro.
+pub(crate) const GV: Pal = p3(VT | 0xc8e2f8, VT | 0x7a9ac0, VT | 0x4a6a92);
 pub(crate) const VIS: Pal = p3(0x7f93b8, 0x2c3756, 0x141a2a);
 pub(crate) const SU: Pal = p3(0x5d6884, 0x3a4252, 0x22283a);
 pub(crate) const BK: Pal = p3(0x55555e, 0x2a2b30, 0x141518);

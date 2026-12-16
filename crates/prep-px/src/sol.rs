@@ -10,6 +10,17 @@ pub type M3 = [V3; 3];
 
 /// Colore 0xRRGGBB; con questo bit acceso è una luce propria («!» nei mockup): niente tinta del cielo.
 pub const EM: u32 = 1 << 24;
+/// Con questo bit acceso è vetro: si vede quello che c'è dietro, velato da questo colore.
+pub const VT: u32 = 1 << 25;
+
+/// Mescola due colori 0xRRGGBB: `k` è la parte di `b`. Se `a` è una luce lo resta.
+pub fn mix(a: u32, b: u32, k: f64) -> u32 {
+    let f = |s: u32| {
+        let (x, y) = ((a >> s & 255) as f64, (b >> s & 255) as f64);
+        (round(x + (y - x) * k).clamp(0.0, 255.0) as u32) << s
+    };
+    (a & EM) | f(16) | f(8) | f(0)
+}
 
 pub const TAU: f64 = std::f64::consts::TAU;
 pub const PI: f64 = std::f64::consts::PI;
@@ -506,35 +517,59 @@ pub fn render(prims: &[Prim], a: f64, el: f64, s: f64, sky: Sky) -> Sprite {
             let xx = (fx + 0.5 - ox) / s;
             let yy = (oy - fy - 0.5) / s;
             let org = add(add(mul(r, xx), mul(u, yy)), mul(c, 600.0));
-            let mut best: Option<(Hit, usize)> = None;
-            let mut bg = 0;
-            for (k, q) in ps.iter().enumerate() {
-                if fx < q.x0 || fx > q.x1 || fy < q.y0 || fy > q.y1 {
+            // il vetro si attraversa: si cerca cosa c'è dietro e lo si vela col colore del vetro
+            let mut skip = [usize::MAX; 2];
+            let mut vetro: Option<u32> = None;
+            let mut found = None;
+            for pass in 0..3 {
+                let mut best: Option<(Hit, usize)> = None;
+                let mut bg = 0;
+                for (k, q) in ps.iter().enumerate() {
+                    if fx < q.x0 || fx > q.x1 || fy < q.y0 || fy > q.y1 || skip.contains(&k) {
+                        continue;
+                    }
+                    let p = &prims[k];
+                    let Some(hh) = hit(p, org, d) else { continue };
+                    if let Some((b, _)) = &best {
+                        if hh.t >= b.t {
+                            continue;
+                        }
+                    }
+                    if let Some(cut) = &p.cut {
+                        if cut(hh.l, &hh) {
+                            continue;
+                        }
+                    }
+                    best = Some((hh, k));
+                    bg = q.gi;
+                }
+                let Some((hh, k)) = best else { break };
+                let p = &prims[k];
+                let mut pal_ = p.p;
+                if let Some(dec) = &p.dec {
+                    if let Some(rp) = dec(hh.l, &hh) {
+                        pal_ = rp;
+                    }
+                }
+                if pal_.c[0] & VT != 0 && pass < 2 {
+                    let kk = dot(hh.n, lt);
+                    vetro.get_or_insert(pal_.c[if kk > 0.5 { 0 } else { 1 }] & !VT);
+                    skip[pass] = k;
                     continue;
                 }
-                let p = &prims[k];
-                let Some(hh) = hit(p, org, d) else { continue };
-                if let Some((b, _)) = &best {
-                    if hh.t >= b.t {
-                        continue;
-                    }
-                }
-                if let Some(cut) = &p.cut {
-                    if cut(hh.l, &hh) {
-                        continue;
-                    }
-                }
-                best = Some((hh, k));
-                bg = q.gi;
+                found = Some((hh, k, pal_, bg));
+                break;
             }
-            let Some((hh, k)) = best else { continue };
-            let p = &prims[k];
-            let mut pal_ = p.p;
-            if let Some(dec) = &p.dec {
-                if let Some(rp) = dec(hh.l, &hh) {
-                    pal_ = rp;
+            let Some((hh, k, pal_, bg)) = found else {
+                if let Some(v) = vetro {
+                    let i = py * w + px;
+                    col[i] = v;
+                    dk[i] = v;
+                    dep[i] = 0.0;
+                    gid[i] = -2;
                 }
-            }
+                continue;
+            };
             let kk = dot(hh.n, lt);
             let i = py * w + px;
             if hh.n[2] > 0.9 {
@@ -553,10 +588,13 @@ pub fn render(prims: &[Prim], a: f64, el: f64, s: f64, sky: Sky) -> Sprite {
             if pal_.n == 1 {
                 tone = 0;
             }
-            col[i] = pal_.c[tone];
+            col[i] = match vetro {
+                Some(v) => mix(pal_.c[tone] & !VT, v, 0.4),
+                None => pal_.c[tone],
+            };
             dep[i] = hh.t as f32;
             gid[i] = bg;
-            dk[i] = pal_.last();
+            dk[i] = pal_.last() & !VT;
         }
     }
     let mut out = col.clone();

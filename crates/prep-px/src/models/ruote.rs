@@ -113,7 +113,7 @@ fn gabbiano(C: u32, f: u32, _: u32) -> Vec<Prim> {
         if L[2] < 6.2 {
             return Some(KB);
         }
-        if n[0] > 0.7 && L[2] < 9.0 && abs(L[1]) > 7.5 && abs(L[1]) < 12.5 {
+        if n[0] > 0.7 && L[2] > 7.0 && L[2] < 10.0 && abs(L[1]) > 7.5 && abs(L[1]) < 12.5 {
             return Some(HL);
         }
         if n[0] > 0.7 && L[2] < 9.0 {
@@ -135,7 +135,16 @@ fn gabbiano(C: u32, f: u32, _: u32) -> Vec<Prim> {
     };
     P.push(
         pr(
-            &[[33.0, 5.0], [33.0, 9.0], [-32.0, 13.5], [-33.0, 13.0], [-33.0, 4.0], [-30.0, 2.5], [30.0, 2.5]],
+            &[
+                [34.0, 6.0],
+                [34.6, 10.6],
+                [22.0, 14.0],
+                [-32.0, 14.4],
+                [-33.0, 13.9],
+                [-33.0, 4.0],
+                [-30.0, 3.0],
+                [30.0, 3.0],
+            ],
             14.5,
             Cp,
             top(13.5),
@@ -143,16 +152,16 @@ fn gabbiano(C: u32, f: u32, _: u32) -> Vec<Prim> {
         .dec(body)
         .g(1),
     );
-    P.push(pr(&[[17.0, 10.8], [3.0, 20.5], [-10.0, 20.5], [-30.0, 12.6]], 13.0, Cp, top(10.0)).g(1).dec(|L, h| {
+    P.push(pr(&[[17.0, 13.6], [3.0, 21.0], [-10.0, 21.0], [-30.0, 13.8]], 13.0, Cp, top(10.0)).g(1).dec(|L, h| {
         let n = h.n;
         if n[0] > 0.35 {
-            return Some(GL);
+            return Some(GV);
         }
         if n[0] < -0.25 {
             return odd(L[2] * 1.2).then_some(KB);
         }
-        if abs(n[1]) > 0.6 && L[2] > 13.6 && L[0] > -15.0 && L[0] < 11.0 && abs(L[0] + 2.0) > 0.7 {
-            return Some(GL);
+        if abs(n[1]) > 0.6 && L[2] > 14.8 && L[0] > -15.0 && L[0] < 11.0 && abs(L[0] + 2.0) > 0.7 {
+            return Some(GV);
         }
         if n[2] > 0.9 && abs(L[1]) < 0.5 {
             return Some(KB);
@@ -162,8 +171,10 @@ fn gabbiano(C: u32, f: u32, _: u32) -> Vec<Prim> {
     for sg in [-1.0, 1.0] {
         wh(&mut P, [-20.0, 13.6 * sg, 6.8], 6.8, 3.4, sp, Wo { rim: CH, ..WN });
         wh(&mut P, [20.0, 13.6 * sg, 6.4], 6.4, 3.2, sp, Wo { rim: CH, ..WN });
-        P.push(e([10.0, 14.6 * sg, 13.4], [1.4, 1.2, 0.9], Cp));
+        P.push(e([10.0, 14.6 * sg, 15.6], [1.4, 1.2, 0.9], Cp));
     }
+    pilota::interno(&mut P, -24.0, 12.0, 14.0, 12.0, [-6.0, 4.4, 7.5], false);
+    pilota::al_volante(&mut P, [-6.0, 4.4, 7.5], [4.0, 4.4, 14.4], &pilota::Pilota::default());
     P
 }
 
@@ -250,28 +261,29 @@ fn atos(C: u32, f: u32, _: u32) -> Vec<Prim> {
         let n = h.n;
         let z = L[2];
         if n[0] > 0.3 {
-            return (z > 21.0 && abs(L[1]) < 8.4 && z < 30.0).then_some(GL);
+            return (z > 21.0 && abs(L[1]) < 8.4 && z < 30.0).then_some(GV);
         }
         if n[0] < -0.5 {
-            return (z > 21.5 && z < 29.8 && abs(L[1]) < 7.6).then_some(GL);
+            return (z > 21.5 && z < 29.8 && abs(L[1]) < 7.6).then_some(GV);
         }
         if abs(n[1]) > 0.6 && z > 21.6 && z < 29.8 {
             let x = L[0];
             if x > -21.0 && x < 10.4 - (z - 21.6) * 0.62 && abs(x + 3.0) > 0.9 && abs(x + 15.0) > 0.7 {
-                return Some(GL);
+                return Some(GV);
             }
         }
         None
     }));
     let rim = Wo { rim: p3(0xd8dce2, 0xa8afb8, 0x6a7079), n: 5.0, ..WN };
     for sg in [-1.0, 1.0] {
-        P.push(b([-8.0, 9.4 * sg, 31.9], [14.5, 0.6, 0.5], KB));
         P.push(e([12.6, 12.4 * sg, 22.0], [1.6, 1.3, 1.6], KB));
         P.push(cap([13.4, 11.2 * sg, 21.2], [12.6, 12.0 * sg, 21.8], 0.5, KB));
         wh(&mut P, [17.0, 11.4 * sg, 5.0], 5.0, 2.6, sp, rim);
         wh(&mut P, [-17.5, 11.4 * sg, 5.0], 5.0, 2.6, sp, rim);
     }
     P.push(cap([-20.0, -9.0, 32.4], [-21.0, -9.4, 35.0], 0.3, KB));
+    pilota::interno(&mut P, -24.0, 11.0, 20.6, 10.6, [-6.0, 4.4, 14.5], false);
+    pilota::al_volante(&mut P, [-6.0, 4.4, 14.5], [3.0, 4.4, 21.0], &pilota::Pilota::default());
     P
 }
 
@@ -320,9 +332,9 @@ fn taxi(C: u32, f: u32, _: u32) -> Vec<Prim> {
     P.push(pr(&[[17.0, 13.5], [7.0, 23.0], [-14.0, 23.0], [-25.0, 14.0]], 12.0, Cp, top(10.0)).g(1).dec(|L, h| {
         let n = h.n;
         if abs(n[0]) > 0.35 {
-            return Some(GL);
+            return Some(GV);
         }
-        (abs(n[1]) > 0.6 && L[2] > 15.5 && abs(L[0] + 3.0) > 0.8).then_some(GL)
+        (abs(n[1]) > 0.6 && L[2] > 15.5 && abs(L[0] + 3.0) > 0.8).then_some(GV)
     }));
     P.push(
         b([-3.0, 0.0, 24.6], [3.0, 6.5, 1.6], p3(EM | 0xfffbe0, EM | 0xffe9a0, EM | 0xd9b040))
@@ -332,6 +344,8 @@ fn taxi(C: u32, f: u32, _: u32) -> Vec<Prim> {
         wh(&mut P, [21.0, 12.8 * sg, 6.0], 6.0, 3.0, sp, WN);
         wh(&mut P, [-21.0, 12.8 * sg, 6.0], 6.0, 3.0, sp, WN);
     }
+    pilota::interno(&mut P, -23.0, 12.0, 14.2, 11.0, [-5.0, 4.4, 8.0], false);
+    pilota::al_volante(&mut P, [-5.0, 4.4, 8.0], [4.0, 4.4, 14.6], &pilota::Pilota::default());
     P
 }
 
@@ -356,7 +370,7 @@ fn furgone(C: u32, f: u32, _: u32) -> Vec<Prim> {
                 return Some(KB);
             }
             if n[0] > 0.3 && n[0] < 0.95 && L[2] > 18.0 {
-                return Some(GL);
+                return Some(GV);
             }
             if n[0] > 0.9 && L[2] > 9.0 && L[2] < 12.0 && abs(L[1]) > 7.0 {
                 return Some(HL);
@@ -365,7 +379,7 @@ fn furgone(C: u32, f: u32, _: u32) -> Vec<Prim> {
                 return Some(KB);
             }
             if abs(n[1]) > 0.6 && L[0] > 13.0 && L[0] < 26.0 && L[2] > 19.0 && L[2] < 30.0 {
-                return Some(GL);
+                return Some(GV);
             }
             // sportello di servizio aperto: banco, dentro scuro con la griglia
             if abs(n[1]) > 0.6 && L[0] > -26.0 && L[0] < 6.0 && L[2] > 17.0 && L[2] < 29.0 {
@@ -425,6 +439,8 @@ fn furgone(C: u32, f: u32, _: u32) -> Vec<Prim> {
         wh(&mut P, [-22.0, 13.2 * sg, 6.5], 6.5, 3.2, sp, WN);
         P.push(e([24.0, 14.8 * sg, 24.0], [1.3, 1.2, 1.8], KB));
     }
+    pilota::interno(&mut P, 12.0, 30.0, 18.4, 13.0, [16.0, 4.6, 17.5], true);
+    pilota::al_volante(&mut P, [16.0, 4.6, 17.5], [25.0, 4.6, 24.0], &pilota::Pilota::default());
     P
 }
 
@@ -654,10 +670,10 @@ fn motocarro(C: u32, f: u32, _: u32) -> Vec<Prim> {
             .dec(|L, h| {
                 let n = h.n;
                 if n[0] > 0.3 && L[2] > 16.0 {
-                    return Some(GL);
+                    return Some(GV);
                 }
                 if abs(n[1]) > 0.6 && L[2] > 17.0 && L[0] > -1.0 {
-                    return Some(GL);
+                    return Some(GV);
                 }
                 (n[0] > 0.7 && L[2] > 11.0 && L[2] < 13.0 && abs(L[1]) < 3.0).then_some(HL)
             }),
@@ -675,7 +691,8 @@ fn motocarro(C: u32, f: u32, _: u32) -> Vec<Prim> {
     for sg in [-1.0, 1.0] {
         wh(&mut P, [-24.0, 10.5 * sg, 5.0], 5.0, 2.0, sp, Wo { n: 4.0, ..WN });
     }
-    P.push(helm([5.0, 0.0, 25.0], pal(C), 3.4));
+    pilota::interno(&mut P, -3.0, 17.0, 15.6, 7.4, [4.0, 0.0, 14.5], true);
+    pilota::al_volante(&mut P, [4.0, 0.0, 14.5], [12.0, 0.0, 20.6], &pilota::Pilota::default());
     P
 }
 
@@ -687,10 +704,10 @@ fn spazzaneve(C: u32, f: u32, _: u32) -> Vec<Prim> {
         |L, h| {
             let n = h.n;
             if n[0] > 0.3 && n[0] < 0.95 && L[2] > 21.0 {
-                return Some(GL);
+                return Some(GV);
             }
             if abs(n[1]) > 0.6 && L[2] > 21.0 && L[0] > -6.0 && L[0] < 13.0 {
-                return Some(GL);
+                return Some(GV);
             }
             (n[0] > 0.9 && L[2] > 12.0 && L[2] < 15.0 && abs(L[1]) > 7.0).then_some(HL)
         },
@@ -719,6 +736,8 @@ fn spazzaneve(C: u32, f: u32, _: u32) -> Vec<Prim> {
         wh(&mut P, [10.0, 12.4 * sg, 7.0], 7.0, 3.0, sp, WN);
         wh(&mut P, [-26.0, 12.4 * sg, 7.0], 7.0, 3.0, sp, WN);
     }
+    pilota::interno(&mut P, -7.0, 15.0, 20.8, 11.0, [1.0, 4.4, 20.0], true);
+    pilota::al_volante(&mut P, [1.0, 4.4, 20.0], [10.0, 4.4, 26.6], &pilota::Pilota::default());
     P
 }
 
@@ -909,15 +928,17 @@ fn aereo(C: u32, f: u32, _: u32) -> Vec<Prim> {
 fn ufo(C: u32, f: u32, _: u32) -> Vec<Prim> {
     let mut P = vec![];
     let q = f as f64 / 8.0;
-    let bob = sin(q * TAU) * 1.5;
-    let z = 16.0 + bob;
-    let wob = rot_x(sin(q * TAU) * 0.1);
+    let bob = sin(q * TAU) * 1.2;
+    // il disco vola alto: sotto, nel raggio traente, c'è il pilota in caduta libera
+    let z = 36.0 + bob;
+    let wob = rot_x(sin(q * TAU) * 0.08);
     let Cp = pal(C);
-    P.push(e([0.0, 0.0, z], [23.0, 23.0, 5.4], p3(0xeef1f4, 0xaab1bd, 0x5f6672)).ax(wob).g(1).dec(move |L, _| {
-        if L[2] > 2.2 {
+    const LUCE: Pal = p3(EM | 0xd8ffe8, EM | 0x8cf5b8, EM | 0x48c888);
+    P.push(e([0.0, 0.0, z], [17.0, 17.0, 3.8], p3(0xeef1f4, 0xaab1bd, 0x5f6672)).ax(wob).g(1).dec(move |L, _| {
+        if L[2] > 1.6 {
             return Some(Cp);
         }
-        if abs(L[2]) > 1.2 {
+        if abs(L[2]) > 0.9 {
             return None;
         }
         let a = atan2(L[1], L[0]);
@@ -928,18 +949,50 @@ fn ufo(C: u32, f: u32, _: u32) -> Vec<Prim> {
             p3(EM | 0xb8ffd0, EM | 0x4cd37b, EM | 0x1f8a4a)
         })
     }));
-    P.push(e([0.0, 0.0, z - 4.8], [9.0, 9.0, 1.6], p3(EM | 0xd8fbff, EM | 0x5ad1ff, EM | 0x2b8fd6)).ax(wob));
-    P.push(e([0.0, 0.0, z + 4.0], [9.5, 9.5, 3.0], p3(0xdfe4ea, 0x9aa3b0, 0x4f5866)).g(2).ax(wob));
-    P.push(cy([0.0, 0.0, z + 6.6], 9.6, 0.7, p3(0xe6f6ff, 0x9fd0f2, 0x4a8ab8)).ax(rot_x(PI / 2.0)));
+    // l'emettitore sotto il disco
+    P.push(e([0.0, 0.0, z - 3.4], [6.4, 6.4, 1.4], LUCE).ax(wob));
+    // la cupola di vetro con l'alieno ai comandi
+    P.push(e([0.0, 0.0, z + 2.0], [9.0, 9.0, 14.0], GV).g(2).cut(|L, _| L[2] < -4.0));
+    P.push(cy([0.0, 0.0, z + 2.8], 9.0, 0.5, p3(0x9aa3b0, 0x6a7380, 0x3a414c)).ax(rot_x(PI / 2.0)));
     const AL: Pal = p3(0xc8f7b0, 0x7fd65a, 0x3f8a2a);
-    P.push(e([0.0, 0.0, z + 8.0], [3.4, 4.2, 3.0], Cp).g(3));
-    P.push(e([0.6, 0.0, z + 12.6], [3.8, 3.6, 4.0], AL).g(4));
-    P.push(e([3.6, -1.5, z + 13.2], [0.9, 0.8, 1.4], BK));
-    P.push(e([3.6, 1.5, z + 13.2], [0.9, 0.8, 1.4], BK));
+    // sedile, busto nella tuta del colore della squadra, testa grande con gli occhioni
+    P.push(e([-4.2, 0.0, z + 6.0], [1.4, 4.6, 3.8], p3(0x5a5f68, 0x3a3e46, 0x22252b)));
+    P.push(cap([-1.6, 0.0, z + 3.6], [-1.0, 0.0, z + 8.8], 3.0, Cp).g(3));
+    let hd = [0.2, 0.0, z + 12.0];
+    P.push(e(hd, [3.3, 3.6, 3.1], AL).g(4));
     for sg in [-1.0, 1.0] {
-        P.push(cap([0.0, 1.6 * sg, z + 16.0], [-1.5, 3.2 * sg, z + 20.0 + sin(q * TAU + sg) * 0.6], 0.35, AL));
-        P.push(e([-1.5, 3.2 * sg, z + 20.4], [0.8, 0.8, 0.8], p3(EM | 0xfff6a0, EM | 0xffd54a, EM | 0xc99a1a)));
-        P.push(cap([0.0, 3.4 * sg, z + 9.0], [4.5, 4.6 * sg, z + 9.6], 0.9, AL));
+        P.push(e(add(hd, [2.8, 1.4 * sg, 0.2]), [0.8, 1.0, 1.4], BK).ax(rot_z(0.35 * sg)));
+        // antenne che oscillano
+        let tip = add(hd, [-0.8, 2.2 * sg, 4.6 + sin(q * TAU + sg) * 0.4]);
+        P.push(cap(add(hd, [-0.2, 1.2 * sg, 2.4]), tip, 0.35, AL));
+        P.push(e(tip, [0.6, 0.6, 0.6], p3(EM | 0xfff6a0, EM | 0xffd54a, EM | 0xc99a1a)));
+        // braccia fino alla cloche
+        let s0 = [-0.8, 2.6 * sg, z + 8.2];
+        let mano = [4.0, 0.9 * sg, z + 6.6 + sin(q * TAU * 2.0) * 0.3 * sg];
+        P.push(cap(s0, mano, 0.9, AL));
+        P.push(e(mano, [0.9, 0.9, 0.9], AL));
     }
+    // cloche e cruscotto
+    P.push(cap([4.6, 0.0, z + 4.0], [4.2, 0.0, z + 6.4], 0.5, KB));
+    P.push(
+        b([6.8, 0.0, z + 4.6], [1.0, 3.4, 1.0], p3(0x5a5f68, 0x3a3e46, 0x22252b))
+            .dec(|L, h| (h.n[2] > 0.5 && abs(L[1]) < 2.4).then_some(p3(EM | 0x9df8ff, EM | 0x4ad0f0, EM | 0x2a90b8))),
+    );
+    // il raggio traente: anelli di luce che scendono verso terra
+    for k in 0..4 {
+        let t = (k as f64 + q) / 4.0;
+        let rz = z - 5.0 - t * (z - 6.0);
+        let rr = 6.5 + t * 8.0;
+        let hw = 0.3;
+        P.push(
+            cy([0.0, 0.0, rz], rr, hw, LUCE)
+                .ax(rot_x(PI / 2.0))
+                .cut(move |L, _| L[0] * L[0] + L[2] * L[2] < (rr - 0.9) * (rr - 0.9)),
+        );
+    }
+    // il pilota, preso nel raggio, cade senza mai arrivare a terra
+    // galleggia su e giù nel raggio, sfasato rispetto al disco, senza mai fermarsi
+    let gal = cos(q * TAU) * 4.5;
+    pilota::in_caduta(&mut P, [0.0, 0.0, 16.0 + gal], q, &pilota::Pilota::default());
     P
 }
