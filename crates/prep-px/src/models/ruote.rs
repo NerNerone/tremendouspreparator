@@ -955,9 +955,9 @@ fn ufo(C: u32, f: u32, _: u32) -> Vec<Prim> {
     P.push(e([0.0, 0.0, z + 2.0], [9.0, 9.0, 14.0], GV).g(2).cut(|L, _| L[2] < -4.0));
     P.push(cy([0.0, 0.0, z + 2.8], 9.0, 0.5, p3(0x9aa3b0, 0x6a7380, 0x3a414c)).ax(rot_x(PI / 2.0)));
     const AL: Pal = p3(0xc8f7b0, 0x7fd65a, 0x3f8a2a);
-    // sedile, busto nella tuta del colore della squadra, testa grande con gli occhioni
+    // sedile, busto verde (l'alieno non porta vestiti), testa grande con gli occhioni
     P.push(e([-4.2, 0.0, z + 6.0], [1.4, 4.6, 3.8], p3(0x5a5f68, 0x3a3e46, 0x22252b)));
-    P.push(cap([-1.6, 0.0, z + 3.6], [-1.0, 0.0, z + 8.8], 3.0, Cp).g(3));
+    P.push(cap([-1.6, 0.0, z + 3.6], [-1.0, 0.0, z + 8.8], 3.0, AL).g(3));
     let hd = [0.2, 0.0, z + 12.0];
     P.push(e(hd, [3.3, 3.6, 3.1], AL).g(4));
     for sg in [-1.0, 1.0] {
