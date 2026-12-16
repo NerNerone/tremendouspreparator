@@ -1,6 +1,9 @@
 //! La scena in Rust è quella dei mockup: stesse piste, stessi oggetti lungo la pista, stesso
 //! sfondo pixel per pixel (golden prodotti con `scene3.js`, `tests/golden/scena`).
 
+use prep_px::canvas::Frame;
+use prep_px::draw::{draw_all, edges, prop_items, skin_id, skin_item, Cache, SkinOpt};
+use prep_px::models::SKINS;
 use prep_px::scene::{background, Camera, World, AZ0, EL0};
 use prep_px::sol::Sky;
 use prep_px::track::{props, track, Env, Gen, Kind};
@@ -118,4 +121,105 @@ fn sfondi_come_nei_mockup() {
         }
     }
     assert!(falliti.is_empty(), "{}", falliti.join("\n"));
+}
+
+fn hex(v: &Value) -> u32 {
+    u32::from_str_radix(v.as_str().unwrap().trim_start_matches('#'), 16).unwrap()
+}
+
+fn sky_of(s: &str) -> Sky {
+    match s {
+        "night" => Sky::Night,
+        "sunset" => Sky::Sunset,
+        _ => Sky::Day,
+    }
+}
+
+/// Un quadro intero come nei mockup: sfondo, oggetti, tre avversari e la propria skin.
+#[test]
+fn quadri_come_nei_mockup() {
+    let m = load("quadri.json");
+    let mut falliti = vec![];
+    let mut cache = Cache::exact();
+    for c in m.as_array().unwrap() {
+        let env = Env::from_name(c["env"].as_str().unwrap()).unwrap();
+        let w = World::new(env, sky_of(c["sky"].as_str().unwrap()));
+        let png = image::open(dir().join(c["png"].as_str().unwrap())).unwrap().to_rgb8();
+        let (pw, ph) = (png.width() as usize, png.height() as usize);
+        let (t, s, fo) = (f(&c["t"]), f(&c["s"]), f(&c["f"]));
+        let cam = Camera::new(f(&c["x"]), f(&c["y"]), 14.0, f(&c["lh"]), fo * 1.02, fo, pw, ph, AZ0, EL0, 34.0, None);
+        let mut fr = Frame::new(pw, ph);
+        cache.begin_frame();
+        background(&w, &mut fr.px, &cam, t);
+        let mut items = vec![];
+        prop_items(&w, &cam, &mut items, t);
+        for (i, o) in c["others"].as_array().unwrap().iter().enumerate() {
+            let a = w.t.pt(s + f(&o["ds"]), f(&o["lane"]));
+            let so = SkinOpt {
+                skin: skin_id(o["skin"].as_str().unwrap()),
+                c: hex(&o["c"]),
+                i: i as u32 + 1,
+                shade: o["shade"].as_f64().unwrap_or(0.0),
+                ..Default::default()
+            };
+            items.extend(skin_item(&cam, a.x, a.y, o["z"].as_f64().unwrap_or(0.0), a.h, so));
+        }
+        let me = SkinOpt { skin: skin_id(c["me"].as_str().unwrap()), c: 0xe53935, s: Some(1.0), ..Default::default() };
+        items.extend(skin_item(&cam, f(&c["x"]), f(&c["y"]), 0.0, f(&c["hd"]), me));
+        let drawn = draw_all(&mut fr, &w, &cam, &mut cache, &mut items, t);
+        assert!(!drawn.is_empty());
+        edges(&mut fr);
+        let mut diversi = 0;
+        for (i, v) in fr.px.iter().enumerate() {
+            let p = png.get_pixel((i % pw) as u32, (i / pw) as u32).0;
+            diversi += ([(*v & 255) as u8, (*v >> 8 & 255) as u8, (*v >> 16 & 255) as u8] != p) as usize;
+        }
+        if diversi > std::env::var("TOLL").map(|v| v.parse().unwrap()).unwrap_or(pw * ph / 300) {
+            falliti.push(format!("{}: {diversi} pixel diversi", c["png"]));
+        }
+        if std::env::var("SALVA").is_ok() {
+            let mut im = image::RgbImage::new(pw as u32, ph as u32);
+            for (i, v) in fr.px.iter().enumerate() {
+                im.put_pixel(
+                    (i % pw) as u32,
+                    (i / pw) as u32,
+                    image::Rgb([*v as u8, (*v >> 8) as u8, (*v >> 16) as u8]),
+                );
+            }
+            im.save(std::env::temp_dir().join(format!("rs_{}", c["png"].as_str().unwrap()))).unwrap();
+        }
+    }
+    assert!(falliti.is_empty(), "{}", falliti.join("\n"));
+}
+
+/// Nessun panico in nessun caso: ogni ambiente, cielo, skin e misura (anche 0×0 e 1×1), con la
+/// cache limitata come nell'app.
+#[test]
+fn nessun_panico() {
+    let mut cache = Cache::new(3, 64);
+    for (k, env) in Env::ALL.iter().enumerate() {
+        for sky in [Sky::Day, Sky::Sunset, Sky::Night] {
+            let w = World::new(*env, sky);
+            for (j, (pw, ph)) in [(0usize, 0usize), (1, 1), (2, 300), (300, 2), (37, 61), (220, 140)].iter().enumerate()
+            {
+                let s = w.t.l * ((k * 7 + j) as f64 * 0.13 % 1.0);
+                let a = w.t.at(s);
+                let fo = (*pw as f64 * 0.95).min(*ph as f64 * 1.5);
+                let cam = Camera::new(a.x, a.y, 14.0, a.h, fo * 1.02, fo, *pw, *ph, AZ0, EL0, 34.0, None);
+                let mut fr = Frame::new(*pw, *ph);
+                cache.begin_frame();
+                assert!(cache.len() <= 64);
+                background(&w, &mut fr.px, &cam, 3.0);
+                let mut items = vec![];
+                prop_items(&w, &cam, &mut items, 3.0);
+                for (i, sk) in SKINS.iter().enumerate() {
+                    let b = w.t.pt(s + i as f64 * 9.0 - 40.0, (i % 5) as f64 * 6.0 - 12.0);
+                    let o = SkinOpt { skin: sk, i: i as u32, shade: (i % 3) as f64 * 0.4, ..Default::default() };
+                    items.extend(skin_item(&cam, b.x, b.y, (i % 4) as f64 * 10.0, b.h, o));
+                }
+                draw_all(&mut fr, &w, &cam, &mut cache, &mut items, 3.0);
+                edges(&mut fr);
+            }
+        }
+    }
 }

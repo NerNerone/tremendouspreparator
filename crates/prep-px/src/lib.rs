@@ -3,6 +3,7 @@
 //! Nessuna dipendenza dalla UI: l'app mostra il buffer come immagine.
 
 pub mod canvas;
+pub mod draw;
 pub mod gen;
 pub mod js;
 pub mod models;

@@ -6,6 +6,10 @@ pub fn to_i32(x: f64) -> i32 {
     if !x.is_finite() {
         return 0;
     }
+    // un intero sotto 2^63 sta in i64: il troncamento a 32 bit è il modulo 2^32 con segno
+    if x.abs() < 9.2e18 {
+        return x.trunc() as i64 as i32;
+    }
     let m = x.trunc().rem_euclid(4_294_967_296.0);
     (if m >= 2_147_483_648.0 { m - 4_294_967_296.0 } else { m }) as i32
 }
@@ -37,7 +41,19 @@ pub fn round(x: f64) -> f64 {
 
 /// Resto sempre positivo, come `mod` dei mockup.
 pub fn modp(a: f64, n: f64) -> f64 {
-    ((a % n) + n) % n
+    // `%` sui float è una funzione software lenta: per i valori della scena basta la divisione
+    if n > 0.0 && a.abs() < 1e12 {
+        let r = a - (a / n).floor() * n;
+        if r >= n {
+            r - n
+        } else if r < 0.0 {
+            r + n
+        } else {
+            r
+        }
+    } else {
+        ((a % n) + n) % n
+    }
 }
 
 pub fn clamp(x: f64, a: f64, b: f64) -> f64 {

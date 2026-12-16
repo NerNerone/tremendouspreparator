@@ -56,7 +56,10 @@ impl Frame {
         self.rect_a(x, y, w, h, c, 1.0);
     }
 
+    /// Come `fillRect`: larghezza o altezza negative vanno all'indietro.
     pub fn rect_a(&mut self, x: i64, y: i64, w: i64, h: i64, c: u32, a: f64) {
+        let (x, w) = if w < 0 { (x + w, -w) } else { (x, w) };
+        let (y, h) = if h < 0 { (y + h, -h) } else { (y, h) };
         let (x0, y0) = (x.max(0), y.max(0));
         let (x1, y1) = ((x + w).min(self.w as i64), (y + h).min(self.h as i64));
         for yy in y0..y1 {
@@ -85,6 +88,15 @@ impl Frame {
                     continue;
                 }
                 self.put_a(x + sx as i64, yy, map(rgb(v & 0xff_ffff)), a);
+            }
+        }
+    }
+
+    /// Immagine già con la luce (pixel abgr, 0 = vuoto) con l'angolo in alto a sinistra in (x, y).
+    pub fn img(&mut self, px: &[u32], w: usize, x: i64, y: i64) {
+        for (i, &v) in px.iter().enumerate() {
+            if v != 0 {
+                self.put(x + (i % w) as i64, y + (i / w) as i64, v);
             }
         }
     }

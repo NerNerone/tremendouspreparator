@@ -627,6 +627,7 @@ pub fn background(w_: &World, buf: &mut [u32], c: &Camera, t: f64) {
         }
     }
     let tr = &w_.t;
+    let mut last = (u32::MAX, 0u32);
     for y in yh.max(0) as usize..h {
         let yv = cy - y as f64 - 0.5;
         for x in 0..w {
@@ -644,7 +645,11 @@ pub fn background(w_: &World, buf: &mut [u32], c: &Camera, t: f64) {
             let Y = cam[1] + dy * tt;
             let q = 2f64.powf(round(fp.log2())).max(1.0);
             let nz = h2((X / q).floor(), (Y / q).floor());
-            buf[y * w + x] = ti(floor(w_.env, tr, tr.query(X, Y), X, Y, fp, nz, w_.night, t));
+            let col = floor(w_.env, tr, tr.query(X, Y), X, Y, fp, nz, w_.night, t);
+            if col != last.0 {
+                last = (col, ti(col));
+            }
+            buf[y * w + x] = last.1;
         }
     }
 }

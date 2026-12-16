@@ -48,7 +48,10 @@ pub struct Track {
     ring: Option<(f64, f64)>,
     g0: (i64, i64),
     gn: (i64, i64),
-    grid: Vec<Vec<u32>>,
+    /// per cella: inizio e numero dei campioni in `cand`
+    cells: Vec<(u32, u32)>,
+    /// campioni candidati delle celle, contigui: (x, y, indice)
+    cand: Vec<(f64, f64, u32)>,
 }
 
 pub const SP: f64 = 5.0;
@@ -123,7 +126,13 @@ impl Track {
                 *a = a.iter().step_by(step).copied().collect();
             }
         }
-        Track { sx, sy, ns, l: ns as f64 * SP, hw, ring, g0: lo, gn, grid }
+        let mut cells = Vec::with_capacity(grid.len());
+        let mut cand = vec![];
+        for a in &grid {
+            cells.push((cand.len() as u32, a.len() as u32));
+            cand.extend(a.iter().map(|&i| (sx[i as usize], sy[i as usize], i)));
+        }
+        Track { sx, sy, ns, l: ns as f64 * SP, hw, ring, g0: lo, gn, cells, cand }
     }
 
     pub fn at(&self, s: f64) -> At {
@@ -150,23 +159,23 @@ impl Track {
         if gx < 0 || gy < 0 || gx >= self.gn.0 || gy >= self.gn.1 {
             return None;
         }
-        let a = &self.grid[(gx * self.gn.1 + gy) as usize];
-        if a.is_empty() {
+        let (c0, cn) = self.cells[(gx * self.gn.1 + gy) as usize];
+        if cn == 0 {
             return None;
         }
         let (sx, sy, ns) = (&self.sx, &self.sy, self.ns);
-        let mut bi = 0usize;
+        let mut bi = 0u32;
         let mut bd = 1e18;
-        for &i in a {
-            let i = i as usize;
-            let dx = x - sx[i];
-            let dy = y - sy[i];
+        for &(px, py, i) in &self.cand[c0 as usize..(c0 + cn) as usize] {
+            let dx = x - px;
+            let dy = y - py;
             let d = dx * dx + dy * dy;
             if d < bd {
                 bd = d;
                 bi = i;
             }
         }
+        let mut bi = bi as usize;
         // rifinitura sui vicini: la griglia è sfoltita
         for _ in 0..6 {
             let mut moved = false;
