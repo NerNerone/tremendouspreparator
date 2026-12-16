@@ -19,7 +19,7 @@ import { InviteSheet } from "invitesheet.slint";
 import { GroupDiagSheet } from "groupdiag.slint";
 import { PodiumView, DayToast } from "podium.slint";
 import { GrandPrix, Gp } from "gp.slint";
-import { HomePage, StudyPage, UnitPage, QuizPage, ResultsPage, CardsPage, DecksPage, QuizHubPage, SettingsPage, ReaderPage, FeedbackPage, GoalsPage, ToolPage, GroupPage, ContentsPage, PdfToolsPage, CreatorPage, SimLogPage, TuPage, BesideMaterial, FocusSheet } from "pages.slint";
+import { HomePage, StudyPage, UnitPage, QuizPage, ResultsPage, CardsPage, DecksPage, QuizHubPage, SettingsPage, ReaderPage, FeedbackPage, GoalsPage, ToolPage, GroupPage, PixelFull, ContentsPage, PdfToolsPage, CreatorPage, SimLogPage, TuPage, BesideMaterial, FocusSheet } from "pages.slint";
 
 export { AppState, M3, FocusPill, Motion, Gp }
 
@@ -835,6 +835,15 @@ export component AppWindow inherits Window {
         }
     }
 
+    // la gara a pixel a tutto schermo, sopra tutta l'app (si chiude con indietro)
+    if AppState.px-full && AppState.px-on && !AppState.race-overview && (AppState.page == 13 || AppState.side-page == 13): PixelFull {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        top-inset: root.safe-area-insets.top;
+        bottom-inset: root.safe-area-insets.bottom;
+    }
     // podio della squadra all'avvio: sopra le novità, sotto note legali e aggiornamento obbligatorio
     if Gp.visible && !AppState.legal-visible && !AppState.update-required: GrandPrix {
         x: 0px;

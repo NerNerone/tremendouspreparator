@@ -1024,6 +1024,8 @@ export global AppState {
     // vista a pixel (motore in Rust), solo su questo dispositivo: il quadro, i pixel logici per
     // pixel del quadro, i nomi sopra le monoposto
     in property <bool> px-on;
+    // la gara a pixel a tutto schermo (sopra tutta l'app)
+    in-out property <bool> px-full: false;
     // avviso della vista a pixel in prova (una volta per dispositivo)
     in property <bool> px-beta-note;
     callback px-beta-ok();

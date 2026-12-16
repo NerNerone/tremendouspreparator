@@ -836,8 +836,11 @@ component MiniMap inherits Rectangle {
 }
 
 // la gara vista a pixel: il quadro arriva dal motore in Rust; i nomi sopra le monoposto in Slint
-component PixelRace inherits Rectangle {
+export component PixelRace inherits Rectangle {
     in property <length> foot-h;
+    // a tutto schermo: niente etichetta «BETA» in alto (c'è la barra) e un tocco su un nome segue
+    // quel mezzo invece di aprirne la scheda
+    in property <bool> full: false;
     clip: true;
     background: #2f7fd0;
     function ping() {
@@ -862,7 +865,7 @@ component PixelRace inherits Rectangle {
         image-fit: fill;
     }
     // la vista è in prova: si torna sempre a quella di prima con un tocco
-    if !AppState.px-beta-note: Rectangle {
+    if !AppState.px-beta-note && !root.full: Rectangle {
         x: 8px;
         y: 8px;
         width: bl.preferred-width + 16px;
@@ -900,7 +903,371 @@ component PixelRace inherits Rectangle {
         }
         TouchArea {
             clicked => {
-                AppState.car-tap(t.id);
+                if (!root.full) {
+                    AppState.car-tap(t.id);
+                } else if (t.me) {
+                    AppState.car-unfollow();
+                } else {
+                    AppState.show-in-circuit(t.id);
+                }
+            }
+        }
+    }
+}
+
+// un pulsante della barra a pillola sulla gara a tutto schermo
+component FullTool inherits Rectangle {
+    in property <image> icon;
+    in property <bool> on: false;
+    callback clicked();
+    width: root.on ? 60px : 46px;
+    height: 44px;
+    border-radius: 22px;
+    background: root.on ? M3.primary : (fta.pressed ? M3.primary-container.darker(0.08) : transparent);
+    animate width { duration: Motion.reduce ? 0ms : 180ms; easing: ease-out; }
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 22px;
+        height: 22px;
+        source: root.icon;
+        tint: root.on ? M3.on-primary : M3.on-primary-container;
+    }
+    fta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// la gara a pixel a tutto schermo: la pista da bordo a bordo, i comandi che galleggiano sopra
+// (indietro e titolo in alto, la barra a pillola) e in basso un foglio da tirare su con la
+// classifica (chiuso: il proprio tempo, il giro e le foto della squadra)
+export component PixelFull inherits Rectangle {
+    in property <length> top-inset;
+    in property <length> bottom-inset;
+    property <length> peek: 166px + root.bottom-inset;
+    property <length> open-h: max(root.peek, root.height * 0.7);
+    property <bool> open: false;
+    property <length> drag: 0px;
+    property <bool> dragging: false;
+    property <length> sheet-h: max(root.peek, min(root.open-h, (root.open ? root.open-h : root.peek) - root.drag));
+    animate sheet-h { duration: root.dragging || Motion.reduce ? 0ms : 240ms; easing: ease-out; }
+    background: #0b1020;
+    // niente tocchi alla pagina sotto
+    TouchArea { }
+    PixelRace {
+        width: parent.width;
+        height: parent.height;
+        full: true;
+        // la propria macchina resta sopra il foglio chiuso e la barra
+        foot-h: root.peek + 64px;
+    }
+    // in alto: indietro, titolo con lo stato della gara, chi si sta seguendo
+    HorizontalLayout {
+        x: 12px;
+        y: root.top-inset + 8px;
+        width: parent.width - 24px;
+        height: 48px;
+        spacing: 8px;
+        Rectangle {
+            width: 48px;
+            border-radius: 24px;
+            background: bka.pressed ? M3.surface-container-highest : M3.surface-container-high.with-alpha(0.92);
+            Icon {
+                x: 12px;
+                y: 12px;
+                width: 24px;
+                height: 24px;
+                source: Icons.back;
+                tint: M3.on-surface;
+            }
+            bka := TouchArea {
+                clicked => {
+                    AppState.px-full = false;
+                }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 24px;
+            background: M3.surface-container-high.with-alpha(0.92);
+            VerticalLayout {
+                padding-left: 16px;
+                padding-right: 14px;
+                alignment: center;
+                Text {
+                    text: AppState.cam-follow-name != "" ? "Segui " + AppState.cam-follow-name : "Gara di oggi";
+                    font-size: 14px;
+                    font-weight: 800;
+                    color: M3.on-surface;
+                    overflow: elide;
+                }
+                if AppState.race-hud != "": Text {
+                    text: AppState.race-hud;
+                    font-size: 11px;
+                    color: M3.on-surface-variant;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+    // la barra a pillola (Material 3 Expressive), appena sopra il foglio
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - root.sheet-h - self.height - 12px;
+        width: tools.preferred-width + 12px;
+        height: 56px;
+        border-radius: 28px;
+        background: M3.primary-container;
+        drop-shadow-blur: 12px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: #0006;
+        tools := HorizontalLayout {
+            x: 6px;
+            y: 6px;
+            height: 44px;
+            spacing: 4px;
+            // la telecamera torna sulla propria macchina
+            FullTool {
+                icon: Icons.focus;
+                on: AppState.cam-follow-name == "";
+                clicked => {
+                    AppState.car-unfollow();
+                }
+            }
+            FullTool {
+                icon: Icons.bar-chart;
+                on: root.open;
+                clicked => {
+                    root.open = !root.open;
+                }
+            }
+            // tutto il circuito (la vista dall'alto, non a tutto schermo)
+            FullTool {
+                icon: Icons.target;
+                clicked => {
+                    AppState.px-full = false;
+                    AppState.race-view-toggle();
+                }
+            }
+            FullTool {
+                icon: Icons.close;
+                clicked => {
+                    AppState.px-full = false;
+                }
+            }
+        }
+    }
+    // il foglio: si tira su per la classifica, giù per tornare alla pista
+    Rectangle {
+        y: parent.height - root.sheet-h;
+        height: root.sheet-h;
+        border-top-left-radius: 28px;
+        border-top-right-radius: 28px;
+        background: M3.surface-container-low;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: #0007;
+        clip: true;
+        VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: root.bottom-inset + 8px;
+            spacing: 8px;
+            // maniglia e riassunto: si trascinano (o si toccano) per aprire e chiudere
+            Rectangle {
+                height: head.preferred-height;
+                head := VerticalLayout {
+                    padding-top: 8px;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        alignment: center;
+                        padding-bottom: 6px;
+                        Rectangle {
+                            width: 32px;
+                            height: 4px;
+                            border-radius: 2px;
+                            background: M3.on-surface-variant.with-alpha(0.4);
+                        }
+                    }
+                    Text {
+                        text: AppState.study-state == 2 ? "Pit stop · gomme soft" : AppState.study-today + (AppState.focus-active && AppState.study-state == 1 ? " · DRS" : "");
+                        font-size: 20px;
+                        font-weight: 800;
+                        color: M3.on-surface;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: AppState.study-elsewhere ? "Sessione aperta su un altro tuo dispositivo"
+                            : AppState.study-state == 2 ? (AppState.pit-left != "" && AppState.pit-frac > 0 ? "rientra entro " + AppState.pit-left + " per il ×1,2 · " : "") + AppState.study-today
+                            : AppState.study-state == 1 ? (AppState.ahead-text != "" ? AppState.ahead-text : "in pista")
+                            : "al paddock";
+                        font-size: 13px;
+                        color: M3.on-surface-variant;
+                        overflow: elide;
+                    }
+                    if AppState.study-state != 2: Rectangle {
+                        height: 6px;
+                        border-radius: 3px;
+                        background: M3.surface-container-highest;
+                        Rectangle {
+                            x: 0px;
+                            width: parent.width * AppState.study-lap;
+                            border-radius: 3px;
+                            background: M3.primary;
+                        }
+                    }
+                }
+                TouchArea {
+                    moved => {
+                        if (self.pressed) {
+                            root.dragging = true;
+                            root.drag = self.mouse-y - self.pressed-y;
+                        }
+                    }
+                    pointer-event(e) => {
+                        if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                            if (root.dragging) {
+                                if (root.drag < -60px) {
+                                    root.open = true;
+                                } else if (root.drag > 60px) {
+                                    root.open = false;
+                                }
+                            } else if (e.kind == PointerEventKind.up) {
+                                root.open = !root.open;
+                            }
+                            root.dragging = false;
+                            root.drag = 0px;
+                        }
+                    }
+                }
+            }
+            // chiuso: le foto della squadra col tempo di ognuno
+            if !root.open: HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                for r in AppState.ranking: VerticalLayout {
+                    spacing: 2px;
+                    width: 52px;
+                    HorizontalLayout {
+                        alignment: center;
+                        Avatar {
+                            width: 40px;
+                            photo: r.photo;
+                            has-photo: r.has-photo;
+                            initial: r.initial;
+                            ring: r.color;
+                        }
+                    }
+                    Text {
+                        text: r.me ? "Tu" : r.name;
+                        font-size: 11px;
+                        font-weight: 700;
+                        color: M3.on-surface;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: r.time;
+                        font-size: 11px;
+                        color: M3.on-surface-variant;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+                    TouchArea {
+                        clicked => {
+                            if (r.me) {
+                                AppState.car-unfollow();
+                            } else if (r.racing) {
+                                AppState.show-in-circuit(r.id);
+                            }
+                        }
+                    }
+                }
+            }
+            // aperto: la classifica completa, per periodo
+            if root.open: HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                for p[i] in ["Oggi", "Settimana", "Mese", "Totale"]: Chip {
+                    text: p;
+                    selected: AppState.group-period == i;
+                    clicked => {
+                        AppState.group-period = i;
+                        AppState.group-set-period(i);
+                    }
+                }
+            }
+            if root.open: Flickable {
+                vertical-stretch: 1;
+                viewport-height: rows.preferred-height;
+                rows := VerticalLayout {
+                    width: parent.width;
+                    spacing: 3px;
+                    for r[ri] in AppState.ranking: Rectangle {
+                        min-height: 56px;
+                        border-radius: 16px;
+                        background: r.me ? M3.secondary-container : M3.surface-container;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 14px;
+                            spacing: 10px;
+                            Text {
+                                text: r.pos;
+                                font-weight: 900;
+                                font-size: 16px;
+                                color: r.pos == 1 ? #c79100 : M3.on-surface-variant;
+                                vertical-alignment: center;
+                                min-width: 16px;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Avatar {
+                                    width: 36px;
+                                    photo: r.photo;
+                                    has-photo: r.has-photo;
+                                    initial: r.initial;
+                                    ring: r.color;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: r.name;
+                                    font-size: 15px;
+                                    color: M3.on-surface;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: r.status + " · " + r.time;
+                                    font-size: 12px;
+                                    color: M3.on-surface-variant;
+                                    overflow: elide;
+                                }
+                            }
+                            Text {
+                                text: r.value;
+                                font-size: 16px;
+                                font-weight: 900;
+                                color: M3.on-surface;
+                                vertical-alignment: center;
+                                wrap: no-wrap;
+                            }
+                        }
+                        TouchArea {
+                            clicked => {
+                                if (r.me) {
+                                    AppState.car-unfollow();
+                                    root.open = false;
+                                } else if (r.racing) {
+                                    AppState.show-in-circuit(r.id);
+                                    root.open = false;
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -2723,6 +3090,29 @@ export component GroupPage inherits Page {
                                 }
                             }
                         }
+                        // la gara a pixel a tutto schermo
+                        if AppState.px-on && !AppState.race-overview: VerticalLayout {
+                            alignment: start;
+                            Rectangle {
+                                width: 34px;
+                                height: 34px;
+                                border-radius: 17px;
+                                background: fsa.pressed ? M3.surface-container-highest.darker(0.06) : M3.surface-container-highest;
+                                Icon {
+                                    x: 9px;
+                                    y: 9px;
+                                    width: 16px;
+                                    height: 16px;
+                                    source: Icons.open-full;
+                                    tint: M3.on-surface;
+                                }
+                                fsa := TouchArea {
+                                    clicked => {
+                                        AppState.px-full = true;
+                                    }
+                                }
+                            }
+                        }
                         // l'amministratore sceglie il circuito (o la rotazione giornaliera)
                         if has-group && AppState.group-admin: VerticalLayout {
                             alignment: start;
@@ -2777,7 +3167,7 @@ export component GroupPage inherits Page {
                             }
                         }
                     }
-                    if AppState.px-on && !AppState.race-overview: PixelRace {
+                    if AppState.px-on && !AppState.race-overview && !AppState.px-full: PixelRace {
                         vertical-stretch: 1;
                         foot-h: foot-box.visible ? foot-box.height + 10px : 0px;
                     }

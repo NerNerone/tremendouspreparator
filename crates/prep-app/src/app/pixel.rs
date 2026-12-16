@@ -9,6 +9,7 @@ use chrono::Timelike;
 use prep_px::canvas::Frame;
 use prep_px::draw::{draw_all, prop_items, skin_item, Cache, SkinOpt};
 use prep_px::fx;
+use prep_px::griglia::{Scivola, Segui};
 use prep_px::intro;
 use prep_px::scene::{background, Camera, World, AZ0, EL0};
 use prep_px::sol::Sky;
@@ -30,11 +31,11 @@ pub(super) struct Px {
     cache: Cache,
     frame: Frame,
     tags: Rc<VecModel<PxTagVM>>,
-    /// posizione e velocità (giri, giri/s) di ogni macchina, con l'istante in cui sono arrivate
-    cars: HashMap<String, (f64, f64, Instant)>,
+    /// posizione disegnata di ogni macchina (giri), che segue quella della gara senza scatti
+    cars: HashMap<String, Segui>,
     /// di quanto ognuna è disegnata più indietro per non toccare chi ha davanti (unità di pista)
-    gap: HashMap<String, f64>,
-    cam: (f64, f64, Instant),
+    gap: HashMap<String, Scivola>,
+    cam: Option<Segui>,
     cam_h: Option<f64>,
     start: Instant,
     last: Option<Instant>,
@@ -66,18 +67,6 @@ fn sky_now() -> Sky {
 
 fn rgb_of(c: slint::Color) -> u32 {
     (c.red() as u32) << 16 | (c.green() as u32) << 8 | c.blue() as u32
-}
-
-/// Avanza (f, v) solo quando cambiano davvero: tra un aggiornamento e l'altro la posizione cresce da sola.
-fn follow(slot: &mut (f64, f64, Instant), f: f64, v: f64, now: Instant) -> f64 {
-    let pred = slot.0 + slot.1 * now.duration_since(slot.2).as_secs_f64();
-    if (f - slot.0).abs() > 1e-9 || (v - slot.1).abs() > 1e-12 {
-        // piccoli scarti: si riparte da dove si era, senza salti
-        let f0 = if (pred - f).abs() < 0.004 { pred } else { f };
-        *slot = (f0, v, now);
-        return f0;
-    }
-    pred
 }
 
 /// Anteprima di una skin (tre quarti davanti, di giorno) come immagine con lo sfondo trasparente.
@@ -232,7 +221,7 @@ impl Ctrl {
                 tags,
                 cars: HashMap::new(),
                 gap: HashMap::new(),
-                cam: (0.0, 0.0, Instant::now()),
+                cam: None,
                 cam_h: None,
                 start: keep.as_ref().map(|p| p.start).unwrap_or_else(Instant::now),
                 last: None,
@@ -276,6 +265,8 @@ impl Ctrl {
         let t = if reduce { 1.2 } else { now.duration_since(p.start).as_secs_f64() };
         let dt = p.last.map(|l| now.duration_since(l).as_secs_f64()).unwrap_or(0.0).min(0.5);
         p.last = Some(now);
+        // tempo per seguire le posizioni (secondi da quando la vista è aperta)
+        let secs = now.duration_since(p.start).as_secs_f64();
         let w = &p.world;
         let tr = &w.t;
         // dove sono le macchine in pista (giri) e, per non vederle una sopra l'altra, di quanto
@@ -293,8 +284,8 @@ impl Ctrl {
                 continue;
             }
             let id = c.id.to_string();
-            let slot = p.cars.entry(id.clone()).or_insert((c.f as f64, c.v as f64, now));
-            let f = follow(slot, c.f as f64, c.v as f64, now);
+            let slot = p.cars.entry(id.clone()).or_insert_with(|| Segui::new(c.f as f64, c.v as f64, secs));
+            let f = slot.passo(c.f as f64, c.v as f64, secs);
             if c.f == cam_f as f32 && !c.me {
                 cam_id.get_or_insert(id.clone());
             }
@@ -313,15 +304,19 @@ impl Ctrl {
         let auto: Vec<prep_px::griglia::Auto> = on.iter().map(|(_, a)| *a).collect();
         let want = prep_px::griglia::arretra(&auto, tr.l, tr.hw * 0.55);
         for ((id, _), d) in on.iter().zip(want) {
-            let g = p.gap.entry(id.clone()).or_insert(d);
-            *g = if reduce { d } else { prep_px::griglia::verso(*g, d, dt) };
+            let g = p.gap.entry(id.clone()).or_insert_with(|| Scivola::new(d));
+            if reduce {
+                *g = Scivola::new(d);
+            } else {
+                g.passo(d, dt);
+            }
         }
         p.gap.retain(|k, _| on.iter().any(|(id, ..)| id == k));
         // telecamera: la stessa posizione che segue la gara (la propria o quella scelta)
-        let raw = follow(&mut p.cam, cam_f, cam_v, now) * tr.l;
+        let raw = p.cam.get_or_insert_with(|| Segui::new(cam_f, cam_v, secs)).passo(cam_f, cam_v, secs) * tr.l;
         let cs = cam_id
             .or(my_id)
-            .and_then(|id| Some(pos.get(&id)? * tr.l + p.gap.get(&id).copied().unwrap_or(0.0)))
+            .and_then(|id| Some(pos.get(&id)? * tr.l + p.gap.get(&id).map_or(0.0, |g| g.g)))
             .unwrap_or(raw);
         let me = tr.at(cs);
         let look = tr.at(cs + 60.0);
@@ -378,7 +373,7 @@ impl Ctrl {
             let id = c.id.to_string();
             let f = pos.get(&id).copied().unwrap_or(c.f as f64);
             let d = if c.pit { c.side as f64 * (tr.hw + 20.0) } else { c.lane as f64 * tr.hw * 0.55 };
-            let back = if c.pit { 0.0 } else { p.gap.get(&id).copied().unwrap_or(0.0) };
+            let back = if c.pit { 0.0 } else { p.gap.get(&id).map_or(0.0, |g| g.g) };
             let a = tr.pt(f * tr.l + back, d);
             let tag = ids.len() as u32 + 1;
             let col = rgb_of(c.color);

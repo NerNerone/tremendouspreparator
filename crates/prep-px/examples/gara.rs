@@ -5,7 +5,7 @@
 //! mezzo visibile, `n x y` (indice, centro e bordo alto dello sprite): per le etichette.
 use prep_px::canvas::Frame;
 use prep_px::draw::{draw_all, prop_items, skin_item, Cache, SkinOpt};
-use prep_px::griglia::{arretra, verso, Auto};
+use prep_px::griglia::{arretra, Auto, Scivola};
 use prep_px::scene::{background, Camera, World, AZ0, EL0};
 use prep_px::sol::Sky;
 use prep_px::track::Env;
@@ -36,6 +36,7 @@ fn main() {
     ];
     let v = tr.l / 60.0;
     let mut gap = vec![0.0; cars.len()];
+    let mut sc: Vec<Option<Scivola>> = vec![None; cars.len()];
     let mut tags = String::new();
     for i in 0..n {
         let t = 2.0 + i as f64 / 30.0;
@@ -49,14 +50,8 @@ fn main() {
             })
             .collect();
         let want = arretra(&auto, tr.l, tr.hw * 0.55);
-        for (g, d) in gap.iter_mut().zip(want) {
-            *g = if prima {
-                0.0
-            } else if i == 0 {
-                d
-            } else {
-                verso(*g, d, 1.0 / 30.0)
-            };
+        for ((g, d), s) in gap.iter_mut().zip(want).zip(sc.iter_mut()) {
+            *g = if prima { 0.0 } else { s.get_or_insert(Scivola::new(d)).passo(d, 1.0 / 30.0) };
         }
         let cs = pos[0] + gap[0];
         let me = tr.at(cs);

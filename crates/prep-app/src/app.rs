@@ -1329,6 +1329,11 @@ impl Ctrl {
             self.sim_w_close(false);
             return true;
         }
+        // la gara a tutto schermo: si torna alla pagina Squadra
+        if st.get_px_full() {
+            st.set_px_full(false);
+            return true;
+        }
         // impostazioni della concentrazione aperte (anche senza averla attivata): si chiudono
         if st.get_focus_open() {
             self.focus_setup(false);
