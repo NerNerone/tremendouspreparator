@@ -104,6 +104,36 @@ pub fn cadence(id: &str) -> f64 {
     }
 }
 
+/// Lunghezza e larghezza di un modello in unità di pista (viste dall'alto), per distanziare i mezzi
+/// in gara. Calcolate una volta sola per tutte le skin.
+pub fn ingombro(id: &str) -> (f64, f64) {
+    static TUTTE: std::sync::OnceLock<Vec<(f64, f64)>> = std::sync::OnceLock::new();
+    let t = TUTTE.get_or_init(|| {
+        SKINS
+            .iter()
+            .map(|k| {
+                let P = model(k).map(|m| m(0x888888, 0, 0)).unwrap_or_default();
+                let sp = crate::sol::render(&P, 0.0, PI / 2.0 - 1e-3, 1.0, crate::sol::Sky::Day);
+                // riquadro dei pixel pieni (lo sprite ha un margine attorno; il contorno ne
+                // aggiunge uno per lato)
+                let (mut x0, mut x1, mut y0, mut y1) = (usize::MAX, 0, usize::MAX, 0);
+                for y in 0..sp.h {
+                    for x in 0..sp.w {
+                        if sp.px[y * sp.w + x] & (1 << 24) != 0 {
+                            (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
+                        }
+                    }
+                }
+                if x0 > x1 || y0 > y1 {
+                    return (66.0, 30.0);
+                }
+                (((y1 - y0) as f64 - 1.0).max(8.0), ((x1 - x0) as f64 - 1.0).max(8.0))
+            })
+            .collect()
+    });
+    SKINS.iter().position(|k| *k == id).map_or((66.0, 30.0), |i| t[i])
+}
+
 /// Il nome di una skin (quella di base se sconosciuta).
 pub fn name(id: &str) -> &'static str {
     SKINS.iter().position(|k| *k == id).map_or(NAMES[0], |i| NAMES[i])

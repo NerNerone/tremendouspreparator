@@ -6,6 +6,7 @@ pub mod canvas;
 pub mod draw;
 pub mod fx;
 pub mod gen;
+pub mod griglia;
 pub mod intro;
 pub mod js;
 pub mod models;

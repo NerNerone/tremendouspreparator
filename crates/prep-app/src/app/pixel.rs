@@ -32,6 +32,8 @@ pub(super) struct Px {
     tags: Rc<VecModel<PxTagVM>>,
     /// posizione e velocità (giri, giri/s) di ogni macchina, con l'istante in cui sono arrivate
     cars: HashMap<String, (f64, f64, Instant)>,
+    /// di quanto ognuna è disegnata più indietro per non toccare chi ha davanti (unità di pista)
+    gap: HashMap<String, f64>,
     cam: (f64, f64, Instant),
     cam_h: Option<f64>,
     start: Instant,
@@ -229,6 +231,7 @@ impl Ctrl {
                 frame: Frame::new(0, 0),
                 tags,
                 cars: HashMap::new(),
+                gap: HashMap::new(),
                 cam: (0.0, 0.0, Instant::now()),
                 cam_h: None,
                 start: keep.as_ref().map(|p| p.start).unwrap_or_else(Instant::now),
@@ -275,10 +278,53 @@ impl Ctrl {
         p.last = Some(now);
         let w = &p.world;
         let tr = &w.t;
+        // dove sono le macchine in pista (giri) e, per non vederle una sopra l'altra, di quanto
+        // arretra ognuna rispetto a chi ha davanti; l'arretramento cambia piano, senza salti
+        let mut pos: HashMap<String, f64> = HashMap::new();
+        let mut on: Vec<(String, prep_px::griglia::Auto)> = vec![];
+        // la telecamera segue la macchina disegnata (quella scelta, il primo o la propria), non la
+        // posizione grezza: così la macchina resta ferma sullo schermo anche quando la sua
+        // posizione si sta riallineando (ingresso nella vista, paracadute, aggiornamenti in ritardo)
+        let mut cam_id: Option<String> = None;
+        let mut my_id: Option<String> = None;
+        for i in 0..cars_m.row_count() {
+            let Some(c) = cars_m.row_data(i) else { continue };
+            if c.parked || c.offline {
+                continue;
+            }
+            let id = c.id.to_string();
+            let slot = p.cars.entry(id.clone()).or_insert((c.f as f64, c.v as f64, now));
+            let f = follow(slot, c.f as f64, c.v as f64, now);
+            if c.f == cam_f as f32 && !c.me {
+                cam_id.get_or_insert(id.clone());
+            }
+            if c.me {
+                my_id = Some(id.clone());
+            }
+            if !c.pit {
+                let (lungo, largo) = prep_px::models::ingombro(prep_px::draw::skin_id(&c.skin));
+                on.push((
+                    id.clone(),
+                    prep_px::griglia::Auto { s: f * tr.l, corsia: c.lane.round() as i32, lungo, largo },
+                ));
+            }
+            pos.insert(id, f);
+        }
+        let auto: Vec<prep_px::griglia::Auto> = on.iter().map(|(_, a)| *a).collect();
+        let want = prep_px::griglia::arretra(&auto, tr.l, tr.hw * 0.55);
+        for ((id, _), d) in on.iter().zip(want) {
+            let g = p.gap.entry(id.clone()).or_insert(d);
+            *g = if reduce { d } else { prep_px::griglia::verso(*g, d, dt) };
+        }
+        p.gap.retain(|k, _| on.iter().any(|(id, ..)| id == k));
         // telecamera: la stessa posizione che segue la gara (la propria o quella scelta)
-        let cf = follow(&mut p.cam, cam_f, cam_v, now);
-        let me = tr.at(cf * tr.l);
-        let look = tr.at(cf * tr.l + 60.0);
+        let raw = follow(&mut p.cam, cam_f, cam_v, now) * tr.l;
+        let cs = cam_id
+            .or(my_id)
+            .and_then(|id| Some(pos.get(&id)? * tr.l + p.gap.get(&id).copied().unwrap_or(0.0)))
+            .unwrap_or(raw);
+        let me = tr.at(cs);
+        let look = tr.at(cs + 60.0);
         let ch = match p.cam_h {
             Some(h) if !reduce => {
                 let d = look.h - h;
@@ -312,7 +358,7 @@ impl Ctrl {
         let cam = match iu {
             Some(u) => {
                 let lane = my.as_ref().map(|c| c.lane as f64 * tr.hw * 0.55).unwrap_or(0.0);
-                let a = tr.pt(cf * tr.l + intro::advance(u), lane);
+                let a = tr.pt(cs + intro::advance(u), lane);
                 intro::camera(a.x, a.y, a.h, aw, ah, lift * 2.0)
             }
             None => Camera::new(me.x, me.y, 14.0, ch, fo * 1.02, fo, aw, ah, AZ0, EL0, 34.0, Some((0.0, -lift))),
@@ -322,7 +368,6 @@ impl Ctrl {
         let mut items = vec![];
         prop_items(w, &cam, &mut items, t);
         let mut ids: Vec<(String, String, u32, bool)> = vec![];
-        let mut seen: Vec<String> = vec![];
         let mut fxc: Vec<fx::FxCar> = vec![];
         for i in 0..cars_m.row_count() {
             let Some(c) = cars_m.row_data(i) else { continue };
@@ -331,11 +376,10 @@ impl Ctrl {
                 continue;
             }
             let id = c.id.to_string();
-            seen.push(id.clone());
-            let slot = p.cars.entry(id.clone()).or_insert((c.f as f64, c.v as f64, now));
-            let f = follow(slot, c.f as f64, c.v as f64, now);
+            let f = pos.get(&id).copied().unwrap_or(c.f as f64);
             let d = if c.pit { c.side as f64 * (tr.hw + 20.0) } else { c.lane as f64 * tr.hw * 0.55 };
-            let a = tr.pt(f * tr.l, d);
+            let back = if c.pit { 0.0 } else { p.gap.get(&id).copied().unwrap_or(0.0) };
+            let a = tr.pt(f * tr.l + back, d);
             let tag = ids.len() as u32 + 1;
             let col = rgb_of(c.color);
             let o = SkinOpt {
@@ -366,7 +410,7 @@ impl Ctrl {
                 });
             }
         }
-        p.cars.retain(|k, _| seen.contains(k));
+        p.cars.retain(|k, _| pos.contains_key(k));
         fx::items(&cam, &fxc, t, &mut items);
         let drawn = draw_all(&mut p.frame, w, &cam, &mut p.cache, &mut items, t);
         fx::overlays(&mut p.frame, &fxc, &drawn, t);
