@@ -254,6 +254,14 @@ fn main() {
                     }
                 }
             }
+            // file scritti dall'AI dopo una revisione: l'app scarterebbe in silenzio quelli illeggibili
+            if let Ok(txt) = fs::read_to_string(root.join("progress/assessment.json")) {
+                warnings.extend(prep_core::progress::check_assessment(&txt, &content, chrono::Utc::now()));
+            }
+            if let Ok(txt) = fs::read_to_string(root.join("progress/feedback_status.json")) {
+                let ids = load_feedback(&root).0.into_iter().map(|f| f.id).collect();
+                warnings.extend(prep_core::feedback::check_status(&txt, &ids));
+            }
             // piano giorno per giorno (progress/plan/): ogni versione si legge, con argomenti e
             // giorni validi (l'app li scarterebbe in silenzio)
             if let Ok(rd) = fs::read_dir(root.join(prep_core::schedule::PLAN_DIR)) {

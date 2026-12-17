@@ -529,6 +529,40 @@ pub fn compute(content: &Content, h: &History, assessment: Option<&Assessment>) 
     Progress { overall, total_secs, avg_secs, subjects, anchored_at: anchor_time }
 }
 
+/// Controlli di `prep validate` su `progress/assessment.json`, che scrive un'AI: formato, id che
+/// esistono nel pacchetto, padronanza tra 0 e 1 e data non nel futuro. L'app scarterebbe in
+/// silenzio un file illeggibile e ignorerebbe gli id sconosciuti; con `generated_at` nel futuro
+/// nessuna sessione verrebbe dopo l'ancoraggio.
+pub fn check_assessment(txt: &str, content: &Content, now: DateTime<Utc>) -> Vec<String> {
+    const F: &str = "progress/assessment.json";
+    let a: Assessment = match serde_json::from_str(txt) {
+        Ok(a) => a,
+        Err(e) => return vec![format!("{F}: formato non valido ({e})")],
+    };
+    let mut w = Vec::new();
+    if a.generated_at > now + chrono::Duration::minutes(10) {
+        w.push(format!("{F}: generated_at nel futuro ({})", a.generated_at.to_rfc3339()));
+    }
+    for id in a.subjects.keys().filter(|id| content.subject(id).is_none()) {
+        w.push(format!("{F}: materia sconosciuta '{id}'"));
+    }
+    for id in a.units.keys().filter(|id| content.unit(id).is_none()) {
+        w.push(format!("{F}: unità sconosciuta '{id}'"));
+    }
+    for (id, t) in &a.topics {
+        if content.topic(id).is_none() {
+            w.push(format!("{F}: argomento sconosciuto '{id}'"));
+        }
+        if !(0.0..=1.0).contains(&t.mastery) {
+            w.push(format!("{F}: {id}: mastery {} fuori da 0..1", t.mastery));
+        }
+    }
+    for p in a.priorities.iter().filter(|p| content.topic(&p.topic).is_none()) {
+        w.push(format!("{F}: priorità su un argomento sconosciuto '{}'", p.topic));
+    }
+    w
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -786,5 +820,26 @@ mod tests {
         assert!((topic(&p).mastery - 0.6).abs() < 1e-9);
         let p = compute(&c, &build_history(&[s0, session(10, vec![("a", true, false)])]), Some(&a));
         assert!((topic(&p).mastery - (4.0 * 0.6 + 1.0) / 5.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn revisione_ai_controllata() {
+        let c = content();
+        let now = Utc.timestamp_opt(1_790_000_000, 0).unwrap();
+        let ok = r#"{"schema":1,"generated_at":"2026-09-20T10:00:00Z","subjects":{"mat":{"note":"x"}},
+            "units":{"mat-u1":{"note":"y"}},"topics":{"mat-u1-t1":{"mastery":0.4}},
+            "priorities":[{"topic":"mat-u1-t1","reason":"z"}]}"#;
+        assert!(check_assessment(ok, &c, now).is_empty(), "{:?}", check_assessment(ok, &c, now));
+        let bad = r#"{"schema":1,"generated_at":"2030-01-01T00:00:00Z","subjects":{"zzz":{}},
+            "units":{"mat-u9":{}},"topics":{"mat-u1-t1":{"mastery":1.5},"nope":{"mastery":0.2}},
+            "priorities":[{"topic":"boh"}]}"#;
+        let w = check_assessment(bad, &c, now);
+        for want in ["nel futuro", "'zzz'", "'mat-u9'", "fuori da 0..1", "'nope'", "'boh'"] {
+            assert!(w.iter().any(|x| x.contains(want)), "manca {want}: {w:?}");
+        }
+        assert_eq!(w.len(), 6);
+        assert!(check_assessment("{", &c, now)[0].contains("formato non valido"));
+        // senza generated_at non si legge (l'app lo scarterebbe)
+        assert!(!check_assessment(r#"{"schema":1}"#, &c, now).is_empty());
     }
 }

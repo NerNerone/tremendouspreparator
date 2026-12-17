@@ -146,12 +146,13 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
    ritmo d'esame anche quando l'accuratezza è buona. Guarda anche gli obiettivi confermati in
    `progress/goals/<giorno>/` (formato in `docs/FORMATI.md`): cosa si era deciso di fare e quanto è
    stato fatto.
-3. Leggi le spiegazioni scritte sulle flashcard e confrontale con il retro: segnala gli errori
+3. Leggi le spiegazioni scritte sulle flashcard (`note` negli item delle sessioni `flashcards`) e confrontale con il retro: segnala gli errori
    concettuali ricorrenti.
 4. Scrivi `progress/assessment.json` (formato in `docs/FORMATI.md`): `generated_at` adesso (UTC),
    `mastery` 0..1 solo dove hai evidenza (le risposte insicure ma giuste valgono poco, una
    simulazione pesa più di un allenamento), `summary` di 2–3 frasi, 3–6 `priorities`, un `plan`
-   concreto per i prossimi giorni rispetto alla data d'esame.
+   concreto per i prossimi giorni rispetto alla data d'esame. Poi `prep -- validate .`: deve dare
+   0 avvisi (id che non esistono, `mastery` fuori da 0..1, data nel futuro).
 5. **Piano giorno per giorno** (`progress/plan/`, formato in `docs/FORMATI.md`): se serve
    cambiarlo, parti da `prep -- plan .` (il piano in vigore) o da `prep -- plan . --propose` (la
    proposta dell'app), e scrivi un file **nuovo** `progress/plan/<AAAAMMGGThhmmssZ>-ai.json` con
@@ -174,7 +175,8 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
      davvero giusta (sinonimo, termine tecnico equivalente, grafia diversa) aggiungila ad
      `answers` e rispondi `integrato`; se è sbagliata rispondi `non applicabile` spiegando
      perché: la risposta torna sbagliata nei progressi.
-3. Aggiorna `progress/feedback_status.json` con `status` e una `reply` breve; commit e push.
+3. Aggiorna `progress/feedback_status.json` con `status` (`letto` · `in lavorazione` · `integrato` ·
+   `non applicabile`) e una `reply` breve; `prep -- validate .` deve dare 0 avvisi; commit e push.
 
 ## Aggiornare dal modello
 
