@@ -1,7 +1,8 @@
 # Formati dei file
 
 Gli schemi JSON (draft 2020-12) di questi formati sono in [`schema/`](schema/): `syllabus`, `questions`,
-`flashcards`, `books`. Il controllo completo (anche di qualità) si fa con `prep check <cartella>` o con
+`flashcards`, `books`, `tools` (contenuti) e `plan`, `assessment`, `feedback_status` (file che scrive
+un'AI in `progress/`). Il controllo completo (anche di qualità) si fa con `prep check <cartella>` o con
 «Controlla» nella pagina Contenuti dell'app.
 
 ## Esame — `content/syllabus.json`
@@ -186,12 +187,15 @@ dell'esame, fuori da `progress/`) e non si sincronizza.
 studia dopo la correzione, `distrazione` · `lacuna` (non lo sapeva) · `calcolo` · `tranello`.
 Una `lacuna`, come «Non lo so», mette la domanda in testa al ripasso; gli altri tipi contano come
 un errore normale. Assente nelle sessioni di prima e quando non è stato scelto.
+`note` (flashcard, facoltativo): la spiegazione scritta a parole prima di girare la carta. Nella
+revisione serve a vedere come chi studia la spiega, non solo il voto che si è dato.
 
 ## Feedback — `progress/feedback/AAAA-MM/<id>.json` (scritti dall'app) e `progress/feedback_status.json`
 
 ```json
 { "schema": 1, "id": "20261206T140450Z-fb-b751", "created_at": "…", "kind": "question",
-  "category": "domanda", "session": "…", "context": "…", "item": "bio-ed04-f018", "text": "…" }
+  "category": "domanda", "session": "…", "context": "…", "item": "bio-ed04-f018", "text": "…",
+  "app_version": "0.1.9+12-abc1234" }
 ```
 
 `kind`: `session` (fine quiz, con `rating` 1–5) · `general` · `question` (domanda segnalata) ·
@@ -207,6 +211,9 @@ giusta (punteggio ricalcolato alla lettura, i file restano immutabili). Le rispo
 `status`: `letto` · `in lavorazione` · `integrato` · `non applicabile`. Una contestazione con
 `non applicabile` (o `respinto`) è respinta: la risposta torna sbagliata ovunque. Se è giusta,
 aggiungila ad `answers` della domanda e rispondi `integrato`.
+`prep -- validate .` controlla `feedback_status.json`: che si legga, che ogni risposta sia a un
+feedback che esiste e che lo stato sia uno di quelli sopra (un file illeggibile l'app lo ignora
+tutto, e le contestazioni respinte tornerebbero accettate).
 
 ## Obiettivi del giorno — `progress/goals/AAAA-MM-GG/<id>.json` (scritti dall'app)
 
@@ -263,6 +270,8 @@ obiettivi di oggi.
   argomento visto `target` volte), `sims` (simulazioni complete).
 - `prep -- plan .` mostra il piano in vigore; `prep -- plan . --propose` stampa la proposta
   dell'app in JSON, da cui partire.
+- `prep -- validate .` controlla che ogni versione si legga, con giorni AAAA-MM-GG e argomenti del
+  syllabus (l'app scarterebbe in silenzio il resto).
 
 ## Valutazione esterna — `progress/assessment.json` (facoltativa)
 
@@ -275,6 +284,11 @@ obiettivi di oggi.
   "priorities": [ { "topic": "fis-u3-t4", "reason": "…" } ],
   "plan": [ "Oggi: …", "Domani: …" ] }
 ```
+
+`mastery` (0..1) fa da ancora per l'argomento: vale come 4 risposte, poi contano quelle nuove:
+`(4 · mastery + somma dei punteggi delle risposte dopo generated_at) / (4 + numero di risposte)`. `prep -- validate .` controlla che il file si legga, che materie, unità e
+argomenti esistano nel syllabus, che `mastery` sia tra 0 e 1 e che `generated_at` non sia nel futuro
+(l'ancora non varrebbe per nessuna sessione).
 
 ## Catalogo libri — `content/books.json`
 

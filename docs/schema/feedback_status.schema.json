@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "progress/feedback_status.json — risposte ai feedback",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "items": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "letto",
+                  "in lavorazione",
+                  "integrato",
+                  "non applicabile"
+                ]
+              },
+              {
+                "type": "string",
+                "pattern": "^\\s*[Rr](espint|ifiutat)"
+              }
+            ],
+            "description": "letto · in lavorazione · integrato · non applicabile; per le contestazioni anche «respinto»"
+          },
+          "reply": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    }
+  }
+}
