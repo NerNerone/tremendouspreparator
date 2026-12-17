@@ -235,17 +235,36 @@ const CTRL: [[f64; 2]; 15] = [
     [-24.0, 20.0],
 ];
 
+/// Mezza carreggiata della pista di un ambiente.
+pub fn half_width(env: Env) -> f64 {
+    match env {
+        Env::Circuito => 60.0,
+        Env::Natura => 42.0,
+        Env::Centro => 52.0,
+        Env::Autostrada => 90.0,
+        Env::Mare => 48.0,
+    }
+}
+
+impl Track {
+    /// Una pista chiusa che passa per i punti dati (per la mappa del circuito della squadra).
+    pub fn from_loop(pts: &[[f64; 2]], hw: f64) -> Track {
+        Track::new(pts, hw, None)
+    }
+}
+
 /// La pista di un ambiente (costruita ogni volta: chi la usa la tiene).
 pub fn track(env: Env) -> Track {
+    let hw = half_width(env);
     if env == Env::Circuito {
         let pts: Vec<[f64; 2]> = CTRL.iter().map(|p| [p[0] * 12.5, p[1] * 12.5]).collect();
-        return Track::new(&pts, 60.0, None);
+        return Track::new(&pts, hw, None);
     }
-    let (r0, ph, hw) = match env {
-        Env::Natura => (1500.0, 0.4, 42.0),
-        Env::Centro => (1300.0, 1.9, 52.0),
-        Env::Autostrada => (2200.0, 3.1, 90.0),
-        _ => (1700.0, 5.0, 48.0),
+    let (r0, ph) = match env {
+        Env::Natura => (1500.0, 0.4),
+        Env::Centro => (1300.0, 1.9),
+        Env::Autostrada => (2200.0, 3.1),
+        _ => (1700.0, 5.0),
     };
     let pts: Vec<[f64; 2]> = (0..72)
         .map(|i| {

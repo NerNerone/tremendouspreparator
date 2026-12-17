@@ -9,6 +9,7 @@ pub mod gen;
 pub mod griglia;
 pub mod intro;
 pub mod js;
+pub mod mappa;
 pub mod models;
 pub mod scene;
 pub mod sol;

@@ -388,6 +388,9 @@ export struct CarVM {
     id: string,
     // skin della vista a pixel (vuota = quella di base)
     skin: string,
+    // la stessa vista dall'alto in 16 direzioni (una ogni 22,5°, da destra in senso orario) per
+    // il circuito a pixel; vuota con la vista a pixel spenta
+    spr: [image],
     crew: [CrewVM],
     f: float,
     // velocità in giri al secondo (0 se ferma): tra un aggiornamento e l'altro la posizione
@@ -1034,6 +1037,16 @@ export global AppState {
     in property <[PxTagVM]> px-tags;
     // il riquadro è sullo schermo: larghezza, altezza e piede che lo copre in basso (pixel logici)
     callback px-ping(float, float, float);
+    // circuito dall'alto a pixel: RaceView dice l'altezza del circuito (px logici, vista
+    // d'insieme) e il riquadro visibile in altezze (u0, v0, u1, v1); torna l'immagine con il
+    // riquadro disegnato davvero e i pixel logici per pixel
+    callback px-map-ping(float, float, float, float, float);
+    in property <image> px-map;
+    in property <float> px-map-u0;
+    in property <float> px-map-v0;
+    in property <float> px-map-u1;
+    in property <float> px-map-v1;
+    in property <float> px-map-q: 2;
     callback px-set(bool);
     in property <[RankVM]> ranking;
     in property <int> study-state;

@@ -98,6 +98,9 @@ export component Car inherits Rectangle {
     property <color> c: root.car.offline ? root.road.darker(0.4) : root.car.color;
     // di nuovo sulla carreggiata (dopo un pit stop la scia normale torna solo qui)
     in property <bool> on-road: true;
+    // la monoposto disegnata qui (sul circuito a pixel c'è al suo posto il mezzo a pixel: restano
+    // effetti, piazzola e meccanici)
+    in property <bool> body: true;
     // la piazzola e i meccanici compaiono quando la macchina è ferma sulla piazzola e
     // spariscono quando riparte: prima la piazzola, poi i meccanici uno dopo l'altro
     in property <bool> arrived;
@@ -489,6 +492,7 @@ export component Car inherits Rectangle {
     }
     // la monoposto (trema appena con il bloccaggio); nel paddock solo il contorno
     Rectangle {
+        visible: root.body;
         opacity: root.zap-o;
         x: 0.35px * root.sh;
         y: -0.3px * root.sh;
@@ -1320,8 +1324,41 @@ component RaceView inherits Rectangle {
     property <length> pit-off: root.sw / 2 + 30px * root.k;
     // monoposto in scala con la carreggiata: larghe circa 0,3 della strada, così tre stanno
     // affiancate nelle corsie a qualunque zoom (piazzola e meccanici seguono la stessa scala)
-    property <float> k: 0.24 * root.sw / 20px;
+    // sul circuito a pixel i mezzi sono più grandi (lunghi 0,8 della strada, come in Rust
+    // `Mappa::car_scale`): effetti, piazzole e meccanici li seguono
+    property <float> k: root.pxm ? max(0.8 * root.sw, 14px) / 36px : 0.24 * root.sw / 20px;
     property <float> phase: 0;
+    // circuito a pixel (vista a pixel accesa): Rust disegna il terreno del riquadro visibile nella
+    // vista d'insieme e lo si posa sotto la strada, che resta per le posizioni ma non si disegna
+    property <bool> pxm: AppState.px-on;
+    property <float> m-u0: root.aspect / 2 - root.width / 2 / root.fit-th;
+    property <float> m-u1: root.aspect / 2 + root.width / 2 / root.fit-th;
+    property <float> m-v0: 0.5 + (root.paddock-float ? 0 : 0.2) - ((root.height - root.foot-h) / 2 + 12px) / root.fit-th;
+    property <float> m-v1: root.m-v0 + root.height / root.fit-th;
+    property <bool> m-dirty: true;
+    changed fit-th => { root.m-dirty = true; }
+    changed width => { root.m-dirty = true; }
+    changed height => { root.m-dirty = true; }
+    changed foot-h => { root.m-dirty = true; }
+    changed commands => { root.m-dirty = true; }
+    changed scale => { root.m-dirty = true; }
+    changed pxm => { root.m-dirty = true; }
+    // a parte (non dentro un altro aggiornamento), e ogni 5 s per la luce del giorno
+    Timer {
+        interval: 150ms;
+        running: root.pxm && root.m-dirty;
+        triggered => {
+            root.m-dirty = false;
+            AppState.px-map-ping(root.fit-th / 1px, root.m-u0, root.m-v0, root.m-u1, root.m-v1);
+        }
+    }
+    Timer {
+        interval: 5s;
+        running: root.pxm;
+        triggered => {
+            root.m-dirty = true;
+        }
+    }
     // telecamera: la stessa animazione della propria macchina, così resta al centro
     in property <float> cam-v;
     property <float> cf0: root.cam-f;
@@ -1447,6 +1484,15 @@ component RaceView inherits Rectangle {
                 background: root.road.darker(0.25);
             }
         }
+        if root.pxm: Image {
+            x: root.P + AppState.px-map-u0 * root.TH;
+            y: root.P + AppState.px-map-v0 * root.TH;
+            width: (AppState.px-map-u1 - AppState.px-map-u0) * root.TH;
+            height: (AppState.px-map-v1 - AppState.px-map-v0) * root.TH;
+            source: AppState.px-map;
+            image-fit: fill;
+            image-rendering: pixelated;
+        }
         road-path := Path {
             x: root.P - root.sw / 2;
             y: root.P - root.sw / 2;
@@ -1456,11 +1502,11 @@ component RaceView inherits Rectangle {
             viewbox-height: 1000;
             fit: ImageFit.fill;
             commands: root.commands;
-            stroke: root.road;
+            stroke: root.pxm ? transparent : root.road;
             stroke-width: root.sw;
         }
         // linea di mezzeria tratteggiata
-        for i in 80: Rectangle {
+        for i in (root.pxm ? 0 : 80): Rectangle {
             property <float> t: (i + 0.25) / 80;
             property <Point> p: road-path.point-at(self.t);
             x: road-path.x + self.p.x - self.width / 2;
@@ -1479,7 +1525,7 @@ component RaceView inherits Rectangle {
             width: 2 * self.sq;
             height: root.sw;
             transform-rotation: root.heading(0);
-            for i in 16: Rectangle {
+            for i in (root.pxm ? 0 : 16): Rectangle {
                 x: mod(i, 2) * parent.sq;
                 y: floor(i / 2) * parent.sq;
                 width: parent.sq;
@@ -1603,9 +1649,21 @@ component RaceView inherits Rectangle {
                     on-road: abs(slot.off) <= root.sw / 2;
                     phase: root.phase;
                     road: root.road;
+                    body: !root.pxm || car.spr.length == 0;
                     // la piazzola e i meccanici dalla parte del pit
                     transform-scale-y: slot.l-side < 0 ? -1 : 1;
                 }
+            }
+            // il mezzo a pixel: la vista già girata più vicina (16 direzioni), mai ruotata qui
+            if root.pxm && car.spr.length > 0 && !car.parked: Image {
+                property <int> idx: mod(mod(round((parent.a + parent.yaw) / 22.5deg), 16) + 16, 16);
+                source: car.spr[self.idx];
+                width: self.source.width * AppState.px-map-q * 1px;
+                height: self.source.height * AppState.px-map-q * 1px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                image-rendering: pixelated;
+                opacity: car.offline ? 0.6 : 1;
             }
             // etichette dritte sopra la macchina
             if !car.parked: CarTags {
@@ -1705,7 +1763,12 @@ component RaceView inherits Rectangle {
         }
         TouchArea {
             clicked => {
-                root.flip = !root.flip;
+                // con la vista a pixel la propria monoposto si segue nella gara a pixel
+                if (root.pxm && root.wide) {
+                    AppState.race-view-toggle();
+                } else {
+                    root.flip = !root.flip;
+                }
             }
         }
     }
@@ -4714,5 +4777,15 @@ export component GroupPage inherits Page {
                 }
             }
         }
+    }
+    // in pista la gara a pixel occupa tutta la pagina Squadra; la barra delle schede resta sotto,
+    // così Oggi e Studia (e i quiz) sono a un tocco e tornando qui la gara è ancora lì
+    if AppState.px-full && AppState.px-on && !AppState.race-overview: PixelFull {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        top-inset: 0px;
+        bottom-inset: 0px;
     }
 }

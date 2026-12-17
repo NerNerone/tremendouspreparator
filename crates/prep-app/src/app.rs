@@ -47,6 +47,7 @@ mod goals;
 mod gp;
 mod gpview;
 mod group;
+mod mappa;
 mod modello;
 mod news;
 mod pdftools;
@@ -488,6 +489,8 @@ pub struct Ctrl {
     /// monoposto in pista: modello aggiornato riga per riga (sostituirlo ricreerebbe gli
     /// elementi e farebbe ripartire le animazioni)
     cars_model: Rc<VecModel<CarVM>>,
+    /// il circuito dall'alto a pixel (vista d'insieme)
+    map: mappa::MapState,
     /// squadra dei box di ogni sosta in corso: (membro, inizio sosta) → meccanici
     crews: BTreeMap<(String, i64), ModelRc<CrewVM>>,
     /// pagina da cui è partito il quiz (o il mazzo di flashcard) in corso: ci si torna alla fine
@@ -1335,8 +1338,8 @@ impl Ctrl {
             self.sim_w_close(false);
             return true;
         }
-        // la gara a tutto schermo: si torna alla pagina Squadra
-        if st.get_px_full() {
+        // la gara a tutta pagina (solo se la si sta guardando): si torna alla pagina Squadra
+        if st.get_px_full() && st.get_page() == P_GROUP {
             st.set_px_full(false);
             return true;
         }
@@ -1697,6 +1700,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         circuit_shown: None,
         race_view: None,
         cars_model: Rc::new(VecModel::default()),
+        map: Default::default(),
         crews: BTreeMap::new(),
         session_return: None,
         sim_src_draft: None,
@@ -2414,6 +2418,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_legal_accept(|| with_ctrl(|c| c.legal_accept()));
     st.on_car_color(|v| with_ctrl(|c| c.set_car_color(v as u32)));
     st.on_px_ping(|w, h, f| with_ctrl(|c| c.px_ping(w, h, f)));
+    st.on_px_map_ping(|th, u0, v0, u1, v1| with_ctrl(|c| c.map_ping(th, u0, v0, u1, v1)));
     st.on_px_set(|on| with_ctrl(|c| c.px_set(on)));
     st.on_px_beta_ok(|| with_ctrl(|c| c.px_beta_ok()));
     st.on_car_skin(|id| with_ctrl(|c| c.set_car_skin(&id)));

@@ -4732,8 +4732,9 @@ pub fn circuit_scale(members: usize) -> f64 {
 }
 
 /// Punti del circuito `i` a passo uniforme lungo la pista, in unità dell'altezza
-/// (x da 0 a `aspect`, y da 0 a 1), con la lunghezza totale.
-fn track_samples(i: usize) -> (Vec<(f64, f64)>, f64) {
+/// (x da 0 a `aspect`, y da 0 a 1, y verso il basso), con la lunghezza totale. Gli stessi punti
+/// della strada disegnata (`commands`): la mappa a pixel li usa per stare sotto la gara.
+pub fn track_samples(i: usize) -> (Vec<(f64, f64)>, f64) {
     let (_, pts) = LAYOUTS[i % LAYOUTS.len()];
     let raw = sample(&segments(pts), 48);
     let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);

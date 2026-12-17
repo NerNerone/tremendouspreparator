@@ -52,12 +52,12 @@ pub(super) struct Px {
 }
 
 /// Il circuito del giorno diventa uno dei cinque ambienti.
-fn env_of(ci: usize) -> Env {
+pub(super) fn env_of(ci: usize) -> Env {
     Env::ALL[ci % Env::ALL.len()]
 }
 
 /// La luce dell'ora del giorno (ora locale).
-fn sky_now() -> Sky {
+pub(super) fn sky_now() -> Sky {
     match Local::now().hour() {
         7..=17 => Sky::Day,
         6 | 18 | 19 => Sky::Sunset,

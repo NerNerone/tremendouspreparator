@@ -319,6 +319,10 @@ pub struct Item {
 }
 
 impl Item {
+    /// L'oggetto di scena `i` già proiettato in `p` (la mappa dall'alto lo mette lei).
+    pub fn prop(i: u32, p: Proj) -> Item {
+        Item { d: p.d, what: What::Prop(i, p) }
+    }
     /// Effetti da disegnare alla profondità `d`.
     pub fn fx(d: f64, p: Vec<Prim>) -> Item {
         Item { d, what: What::Fx(p) }

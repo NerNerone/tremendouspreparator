@@ -19,7 +19,7 @@ import { InviteSheet } from "invitesheet.slint";
 import { GroupDiagSheet } from "groupdiag.slint";
 import { PodiumView, DayToast } from "podium.slint";
 import { GrandPrix, Gp } from "gp.slint";
-import { HomePage, StudyPage, UnitPage, QuizPage, ResultsPage, CardsPage, DecksPage, QuizHubPage, SettingsPage, ReaderPage, FeedbackPage, GoalsPage, ToolPage, GroupPage, PixelFull, ContentsPage, PdfToolsPage, CreatorPage, SimLogPage, TuPage, BesideMaterial, FocusSheet } from "pages.slint";
+import { HomePage, StudyPage, UnitPage, QuizPage, ResultsPage, CardsPage, DecksPage, QuizHubPage, SettingsPage, ReaderPage, FeedbackPage, GoalsPage, ToolPage, GroupPage, ContentsPage, PdfToolsPage, CreatorPage, SimLogPage, TuPage, BesideMaterial, FocusSheet } from "pages.slint";
 
 export { AppState, M3, FocusPill, Motion, Gp }
 
@@ -41,7 +41,7 @@ export component AppWindow inherits Window {
         || (root.width >= 840px && (AppState.page == 9 || AppState.page == 12));
     // «Studia ora»: esteso in Oggi, solo simbolo nelle altre schede principali
     // durante lo studio di gruppo i comandi della sessione stanno in basso: niente pulsante
-    property <bool> show-fab: root.show-nav && AppState.page != 18 && AppState.page != 11 && AppState.page != 9 && AppState.page != 12 && AppState.car-sel == "" && !AppState.sheet-open && !AppState.inv-open && !AppState.profile-open && !AppState.focus-open;
+    property <bool> show-fab: root.show-nav && AppState.page != 18 && AppState.page != 11 && AppState.page != 9 && AppState.page != 12 && AppState.car-sel == "" && !AppState.sheet-open && !AppState.inv-open && !AppState.profile-open && !AppState.focus-open && !root.px-full-here;
     property <bool> show-bar: root.show-nav && AppState.paused-title != "";
     // cambiando scheda il foglio della plancia si chiude
     function close-dock() {
@@ -52,7 +52,7 @@ export component AppWindow inherits Window {
     }
     // concentrazione attiva (proposta B): una plancia sopra la barra, su tutte le schede; in
     // Squadra fa anche da comando della gara (al posto del pulsante in basso)
-    property <bool> show-dock: root.show-nav && AppState.focus-active && AppState.car-sel == "" && !AppState.profile-open && !AppState.focus-open;
+    property <bool> show-dock: root.show-nav && AppState.focus-active && AppState.car-sel == "" && !AppState.profile-open && !AppState.focus-open && !root.px-full-here;
     // spazio in fondo occupato da plancia e sessione in pausa (per le pagine con comandi in fondo)
     property <length> bottom-inset: (root.show-dock && !AppState.sheet-open ? 72px : 0px) + (root.show-bar ? 72px : 0px);
     // Traguardo, schermo largo (da 840 px): barra laterale al posto di quella in basso e, se
@@ -75,14 +75,17 @@ export component AppWindow inherits Window {
     property <length> div-x: AppState.side-right ? root.rail-w + root.main-w : root.rail-w + root.comp-w;
     // finestra larga (da 840 px): libri e strumenti possono aprirsi accanto a un quiz
     property <bool> wide-screen: root.width >= 840px;
-    // gara a tutto schermo: quando smette di vedersi (fuori pista, vista d'insieme, altra pagina)
-    // si chiude, così non si riapre da sola e Indietro non va a vuoto
-    property <bool> px-full-shown: AppState.px-full && AppState.px-on && !AppState.race-overview && (AppState.page == 13 || AppState.side-page == 13);
-    changed px-full-shown => {
-        if (!root.px-full-shown) {
+    // gara a tutta pagina nella Squadra: resta aperta passando a Oggi o Studia e tornando; si
+    // chiude quando si esce di pista (o si sceglie tutto il circuito), così non si riapre da sola
+    property <bool> px-full-race: AppState.px-on && !AppState.race-overview;
+    changed px-full-race => {
+        if (!root.px-full-race) {
             AppState.px-full = false;
         }
     }
+    // sopra la gara a tutta pagina niente pulsante d'azione né barra della concentrazione: i
+    // comandi sono nella barra della gara
+    property <bool> px-full-here: AppState.px-full && root.px-full-race && AppState.page == 13;
     changed wide-screen => {
         AppState.wide-window = root.wide-screen;
     }
@@ -843,15 +846,6 @@ export component AppWindow inherits Window {
         }
     }
 
-    // la gara a pixel a tutto schermo, sopra tutta l'app (si chiude con indietro)
-    if root.px-full-shown: PixelFull {
-        x: 0px;
-        y: 0px;
-        width: root.width;
-        height: root.height;
-        top-inset: root.safe-area-insets.top;
-        bottom-inset: root.safe-area-insets.bottom;
-    }
     // podio della squadra all'avvio: sopra le novità, sotto note legali e aggiornamento obbligatorio
     if Gp.visible && !AppState.legal-visible && !AppState.update-required: GrandPrix {
         x: 0px;

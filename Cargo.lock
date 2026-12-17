@@ -4579,6 +4579,7 @@ name = "prep-px"
 version = "0.2.1"
 dependencies = [
  "image",
+ "prep-core",
  "serde_json",
 ]
 
