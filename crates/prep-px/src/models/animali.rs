@@ -550,7 +550,8 @@ fn drago(C: u32, f: u32, _: u32) -> Vec<Prim> {
     ));
     let flap = 0.35 + sin(q * TAU * 1.5) * 0.55;
     for sg in [-1.0, 1.0] {
-        let sh0 = [4.0, wig(4.0) + 5.0 * sg, 15.5];
+        // le ali partono dietro la sella: davanti finivano tra le gambe del pilota
+        let sh0 = [-9.0, wig(-9.0) + 5.0 * sg, 15.5];
         let ca = cos(flap);
         let sa = sin(flap);
         let tip = add(sh0, [-5.0, 15.0 * ca * sg, 15.0 * sa + 1.6]);
@@ -593,7 +594,8 @@ fn tartaruga(C: u32, f: u32, _: u32) -> Vec<Prim> {
         let r = hypot(L[0], L[1]);
         ((abs(modp(a * 6.0 / PI, 2.0) - 1.0) < 0.12 && r > 5.0) || abs(r - 6.0) < 0.7).then_some(sh3(C, 0.7, 0.55, 0.4))
     }));
-    P.push(b([0.0, 0.0, 7.2], [15.0, 12.0, 1.3], p3(0xf0e2a8, 0xd8c27a, 0x9a8a4a)));
+    // il piastrone: ovale come il guscio (il rettangolo usciva dai fianchi)
+    P.push(e([0.0, 0.0, 7.2], [15.0, 12.0, 1.3], p3(0xf0e2a8, 0xd8c27a, 0x9a8a4a)));
     P.push(e([19.0, 0.0, 11.0], [5.0, 4.0, 3.6], SKG).g(2));
     P.push(e([22.0, -3.0, 12.5], [1.0, 0.6, 1.0], BK));
     P.push(
@@ -642,17 +644,20 @@ fn lumaca(C: u32, f: u32, _: u32) -> Vec<Prim> {
     const SLD: Pal = p3(0xe6dca8, 0xbfb47a, 0x7a7040);
     let SH = pal_k(C, 1.3, 0.55);
     let RID = sh3(C, 1.5, 1.2, 0.75);
-    for i in 0..9 {
-        let i_ = i as f64;
-        let x = -20.0 + i_ * 4.6;
-        let w = 6.2 - max(0.0, 2.0 - i_) * 1.1 - max(0.0, i_ - 6.0) * 0.6;
-        let z = 3.2 + 0.9 * max(0.0, sin(i_ * 0.9 + q * TAU * 2.0));
-        P.push(
-            e([x, 0.0, z], [3.6, w, 3.2], if i & 1 != 0 { SL } else { SLD })
-                .g(1)
-                .dec(|L, _| (L[2] > 1.6 && L[1] < -1.0 && L[1] > -3.0).then_some(p3(0xffffff, 0xf8f6e4, 0xd6cf96))),
-        );
-    }
+    // il piede: un corpo solo, liscio, che si assottiglia verso la coda; l'onda che lo fa
+    // avanzare è una fascia più chiara che scorre (prima erano nove palline in fila)
+    let onda = q;
+    P.push(
+        e([-2.0, 0.0, 3.4], [20.0, 6.0, 3.3], SL)
+            .g(1)
+            .cut(|L, _| L[0] < -8.0 && abs(L[1]) > 6.0 * (1.0 + (L[0] + 8.0) / 24.0))
+            .dec(move |L, _| {
+                if L[2] > 1.6 && L[1] < -1.0 && L[1] > -3.0 {
+                    return Some(p3(0xffffff, 0xf8f6e4, 0xd6cf96));
+                }
+                (modp(L[0] / 9.0 - onda * 2.0, 1.0) < 0.22).then_some(SLD)
+            }),
+    );
     let nod = sin(q * TAU) * 0.8;
     P.push(cap([15.0, 0.0, 4.5], [21.0, 0.0, 12.0 + nod], 3.8, SL).g(1));
     let Hc = [22.5, 0.0, 14.0 + nod];
@@ -700,7 +705,6 @@ fn lumaca(C: u32, f: u32, _: u32) -> Vec<Prim> {
 }
 
 fn papera(C: u32, f: u32, _: u32) -> Vec<Prim> {
-    let Cp = pal(C);
     let q = f as f64 / 8.0;
     let bob = sin(q * TAU) * 1.2;
     let rk = sin(q * TAU) * 0.08;
@@ -726,7 +730,6 @@ fn papera(C: u32, f: u32, _: u32) -> Vec<Prim> {
     P.push(e([15.5, -5.4, 26.0 + bob], [1.5, 0.8, 1.7], BK));
     P.push(e([16.0, -6.0, 26.8 + bob], [0.5, 0.3, 0.5], WHT));
     P.push(e([15.5, 5.4, 26.0 + bob], [1.5, 0.8, 1.7], BK));
-    P.push(e([11.0, 0.0, 30.6 + bob], [5.0, 5.0, 1.4], Cp));
     rider(
         &mut P,
         Rider {

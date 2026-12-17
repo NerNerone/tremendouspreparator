@@ -94,7 +94,7 @@ pub const NAMES: [&str; 31] = [
 pub fn cadence(id: &str) -> f64 {
     match id {
         "signorina" => 30.0,
-        "drago" => 26.0,
+        "drago" => 15.0,
         "mucca" => 22.0,
         "cavallo" | "unicorno" | "patrick" | "carletto" | "pinguino" => 16.0,
         "orsogufo" => 11.0,

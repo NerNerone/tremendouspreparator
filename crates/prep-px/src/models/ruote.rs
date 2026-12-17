@@ -38,7 +38,8 @@ fn mono(C: u32, f: u32, _: u32) -> Vec<Prim> {
         e([-13.0, 0.0, 9.5], [13.0, 4.6, 5.2], Cp).g(1),
         e([-6.0, 0.0, 13.4], [4.0, 2.6, 4.2], KB).g(2),
         helm([-0.5, 0.0, 12.6], WT, 3.6),
-        e([3.0, 0.0, 14.2], [5.6, 1.0, 0.9], KB).ax(rot_y(0.14)),
+        // il montante dell'halo, davanti al casco (prima lo trafiggeva)
+        cap([9.0, 0.0, 10.6], [4.6, 0.0, 15.4], 0.6, KB),
         b([-28.0, 0.0, 15.0], [3.2, 12.0, 1.0], Cp),
         b([-26.8, 0.0, 17.2], [1.6, 12.0, 0.7], KB),
         b([-27.0, 12.4, 12.5], [4.0, 0.5, 5.0], Cp),
@@ -80,7 +81,14 @@ fn kart(C: u32, f: u32, _: u32) -> Vec<Prim> {
             PrOpt { y: 11.5 * sg, top: Some(1.5), ..PO },
         ));
     }
-    P.push(pr(&[[-13.0, 3.0], [-4.0, 3.0], [-4.0, 11.0], [-10.0, 15.0], [-14.0, 14.0]], 5.5, KB, top(5.0)));
+    // sedile a guscio: seduta bassa sotto il bacino, schienale dietro (prima il pilota ci stava
+    // dentro)
+    P.push(pr(
+        &[[-15.0, 3.0], [-3.0, 3.0], [-3.0, 4.6], [-11.0, 4.6], [-12.5, 13.0], [-16.0, 12.5]],
+        5.5,
+        KB,
+        top(5.0),
+    ));
     P.push(b([-14.0, -7.6, 8.0 + v], [4.0, 3.5, 3.5], p3(0xd9dde3, 0x9aa1ad, 0x5a5f68)));
     P.push(cap([-16.0, -7.6, 10.0 + v], [-22.0, -9.0, 11.0 + v], 1.1, CH));
     P.push(cap([14.0, 0.0, 4.0], [7.0, 0.0, 12.0 + v], 0.7, KB));
@@ -577,7 +585,6 @@ fn bici(C: u32, f: u32, _: u32) -> Vec<Prim> {
             ..Default::default()
         },
     );
-    P.push(cap(add(hip, [-1.0, 0.0, 0.0]), add(hip, [1.0, 0.0, 4.0]), 3.3, KB).g(51));
     P
 }
 
@@ -834,8 +841,9 @@ fn sedia(C: u32, f: u32, _: u32) -> Vec<Prim> {
             lean: -0.05,
             c: C,
             hands: Some(sym([7.0, 2.6, 21.5])),
-            knees: Some(sym([6.0, 4.0, 19.0])),
-            feet: sym([8.0, 4.0, 9.0]),
+            // ginocchia oltre il bordo del sedile e piedi giù davanti: le gambe non lo bucano
+            knees: Some(sym([12.0, 4.0, 19.5])),
+            feet: sym([13.0, 4.0, 8.0]),
             ..Default::default()
         },
     );
@@ -867,7 +875,8 @@ fn vasca(C: u32, f: u32, _: u32) -> Vec<Prim> {
         e([0.0, 0.0, 16.0 + b_], [25.0, 12.0, 1.3], CPW)
             .cut(|L, _| (L[0] / 23.5).powi(2) + (L[1] / 10.6).powi(2) < 1.0),
     );
-    P.push(b([0.0, 0.0, 15.0 + b_], [22.5, 9.6, 0.4], p3(0xd8f4ff, 0x7fc8f0, 0x3a8cc0)));
+    // l'acqua: un ovale dentro il bordo (un rettangolo usciva dagli angoli)
+    P.push(e([0.0, 0.0, 15.0 + b_], [22.0, 10.2, 0.4], p3(0xd8f4ff, 0x7fc8f0, 0x3a8cc0)));
     for i in 0..6 {
         let a = i as f64 * 1.1 + f as f64 * 0.3;
         P.push(e([cos(a) * 14.0, sin(a) * 6.0, 15.6 + b_], [1.6, 1.6, 1.2], p3(0xffffff, 0xf4f8fc, 0xc8d6e6)));

@@ -83,7 +83,9 @@ pub(crate) fn al_volante(P: &mut Vec<Prim>, hip: V3, ruota: V3, pil: &Pilota) {
 pub(crate) fn interno(P: &mut Vec<Prim>, x0: f64, x1: f64, z: f64, hw: f64, hip: V3, muro: bool) {
     const INT: Pal = p3(0x5e5a54, 0x3c3832, 0x221f1b);
     P.push(b([(x0 + x1) / 2.0, 0.0, z], [(x1 - x0) / 2.0, hw, 0.4], INT));
-    P.push(b([x1 - 1.6, 0.0, z + 1.8], [1.6, hw, 1.6], INT));
+    // il cruscotto: basso, più stretto e un po' indietro, sotto il parabrezza (prima sporgeva
+    // dal vetro inclinato)
+    P.push(b([x1 - 3.2, 0.0, z + 1.2], [1.4, hw * 0.78, 1.0], INT));
     for y in [hip[1], -hip[1]] {
         P.push(cap(add([hip[0], y, hip[2]], [-2.6, 0.0, 0.5]), add([hip[0], y, hip[2]], [-3.6, 0.0, 9.0]), 2.0, INT));
     }
