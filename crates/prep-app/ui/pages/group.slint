@@ -980,7 +980,7 @@ component FullTool inherits Rectangle {
     }
 }
 
-// la gara a pixel a tutto schermo: la pista da bordo a bordo, i comandi che galleggiano sopra
+// la gara a pixel a tutto schermo (per ora senza ingresso: da rivedere): la pista da bordo a bordo, i comandi che galleggiano sopra
 // (indietro e titolo in alto, la barra a pillola) e in basso un foglio da tirare su con la
 // classifica (chiuso: il proprio tempo, il giro e le foto della squadra)
 export component PixelFull inherits Rectangle {
@@ -3344,7 +3344,7 @@ export component GroupPage inherits Page {
 
 
         // la gara a pixel (card A): la scena in cima alla card, col tabellone dentro (posizione,
-        // giro, moltiplicatore, LIVE, tutto schermo, Segui/Circuito), che sfuma a quadretti nel
+        // giro, moltiplicatore, LIVE, Segui/Circuito), che sfuma a quadretti nel
         // colore della card; sotto il piede col tempo, i punti, la barra del giro e il paddock
         if !AppState.grp-waiting && AppState.px-on: Rectangle {
             height: min(330px + cfoot.preferred-height, parent.height * 0.62);
@@ -3420,7 +3420,7 @@ export component GroupPage inherits Page {
                                 }
                             }
                         }
-                        // a destra: LIVE, tutto schermo, circuito (amministratore)
+                        // a destra: LIVE, circuito (amministratore)
                         HorizontalLayout {
                             x: parent.width - self.width - 10px;
                             y: 8px;
@@ -3472,24 +3472,6 @@ export component GroupPage inherits Page {
                                     clicked => {
                                         root.circuit-open = true;
                                         AppState.sheet-open = true;
-                                    }
-                                }
-                            }
-                            if !AppState.race-overview: Rectangle {
-                                width: 28px;
-                                border-radius: 14px;
-                                background: fsa2.pressed ? #000000 : #0a0e1cb3;
-                                Icon {
-                                    x: 7px;
-                                    y: 7px;
-                                    width: 14px;
-                                    height: 14px;
-                                    source: Icons.open-full;
-                                    tint: #ffffff;
-                                }
-                                fsa2 := TouchArea {
-                                    clicked => {
-                                        AppState.px-full = true;
                                     }
                                 }
                             }
@@ -3749,29 +3731,6 @@ export component GroupPage inherits Page {
                                 vwa := TouchArea {
                                     clicked => {
                                         AppState.race-view-toggle();
-                                    }
-                                }
-                            }
-                        }
-                        // la gara a pixel a tutto schermo
-                        if AppState.px-on && !AppState.race-overview: VerticalLayout {
-                            alignment: start;
-                            Rectangle {
-                                width: 34px;
-                                height: 34px;
-                                border-radius: 17px;
-                                background: fsa.pressed ? M3.surface-container-highest.darker(0.06) : M3.surface-container-highest;
-                                Icon {
-                                    x: 9px;
-                                    y: 9px;
-                                    width: 16px;
-                                    height: 16px;
-                                    source: Icons.open-full;
-                                    tint: M3.on-surface;
-                                }
-                                fsa := TouchArea {
-                                    clicked => {
-                                        AppState.px-full = true;
                                     }
                                 }
                             }

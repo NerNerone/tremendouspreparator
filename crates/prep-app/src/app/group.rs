@@ -917,12 +917,6 @@ impl Ctrl {
         match (self.study_state, state) {
             (State::Idle, State::Studying) => {
                 self.run.start(now);
-                // si scende in pista: la gara a pixel si allarga a tutta la pagina Squadra
-                let ui = self.ui();
-                let st = ui.global::<AppState>();
-                if st.get_px_on() {
-                    st.set_px_full(true);
-                }
             }
             (State::Pause, State::Studying) => {
                 let pit_start = now - pit_len.unwrap_or(0) as i64;
