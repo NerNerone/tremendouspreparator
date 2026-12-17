@@ -204,6 +204,43 @@ pub fn di_lato(id: &str, c: u32, n: usize, lato: usize) -> Vec<Vec<u32>> {
         .collect()
 }
 
+/// I fotogrammi quadrati di [`di_lato`] ritagliati attorno al mezzo (un solo riquadro per tutti),
+/// in proporzioni tra 1:2 e 2:1: la barra della notifica disegna il mezzo alto sempre uguale e
+/// taglia ciò che è più largo del doppio dell'altezza, quindi il vuoto sopra e sotto lo
+/// rimpicciolirebbe. Il mezzo resta appoggiato in basso e centrato. Dà larghezza, altezza e
+/// fotogrammi; tutto vuoto se lo sono i fotogrammi.
+pub fn ritaglia(frames: &[Vec<u32>], lato: usize) -> (usize, usize, Vec<Vec<u32>>) {
+    let (mut x0, mut x1, mut y0, mut y1) = (lato, 0, lato, 0);
+    for f in frames {
+        for (i, p) in f.iter().enumerate().take(lato * lato) {
+            if *p != 0 {
+                let (x, y) = (i % lato, i / lato);
+                (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
+            }
+        }
+    }
+    if x0 > x1 || y0 > y1 {
+        return (0, 0, vec![]);
+    }
+    let (w, h) = (x1 - x0 + 1, y1 - y0 + 1);
+    // lo spazio in più va ai lati (centrato) o sopra (il mezzo resta a terra)
+    let (ww, hh) = (w.max(h.div_ceil(2)), h.max(w.div_ceil(2)));
+    let (ox, oy) = ((ww - w) / 2, hh - h);
+    let out = frames
+        .iter()
+        .map(|f| {
+            let mut o = vec![0u32; ww * hh];
+            for y in 0..h {
+                for x in 0..w {
+                    o[(oy + y) * ww + ox + x] = f[(y0 + y) * lato + x0 + x];
+                }
+            }
+            o
+        })
+        .collect();
+    (ww, hh, out)
+}
+
 /// Il nome di una skin (quella di base se sconosciuta).
 pub fn name(id: &str) -> &'static str {
     SKINS.iter().position(|k| *k == id).map_or(NAMES[0], |i| NAMES[i])

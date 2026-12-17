@@ -3912,8 +3912,13 @@ impl Ctrl {
         let dir = self.store.base.join("notifica");
         let _ = std::fs::create_dir_all(&dir);
         let mut ok = true;
-        for (k, f) in prep_px::models::di_lato(&skin, c, NOTIFY_FRAMES, NOTIFY_SIDE).iter().enumerate() {
-            let png = png_argb(f, NOTIFY_SIDE);
+        // ritagliati attorno al mezzo: la barra lo disegna alto sempre uguale, quindi il vuoto
+        // sopra e sotto lo farebbe piccolo
+        let (w, h, fr) =
+            prep_px::models::ritaglia(&prep_px::models::di_lato(&skin, c, NOTIFY_FRAMES, NOTIFY_SIDE), NOTIFY_SIDE);
+        ok &= fr.len() == NOTIFY_FRAMES;
+        for (k, f) in fr.iter().enumerate() {
+            let png = png_argb(f, w, h);
             ok &= !png.is_empty()
                 && prep_core::store::write_atomic_private(&dir.join(format!("mezzo-{k}.png")), &png).is_ok();
         }
@@ -3926,13 +3931,13 @@ impl Ctrl {
     }
 }
 
-/// Immagine PNG da pixel ARGB (0 = trasparente), quadrata di lato `lato`; vuota se non riesce.
-fn png_argb(px: &[u32], lato: usize) -> Vec<u8> {
-    if px.len() != lato * lato {
+/// Immagine PNG da pixel ARGB (0 = trasparente), larga `w` e alta `h`; vuota se non riesce.
+fn png_argb(px: &[u32], w: usize, h: usize) -> Vec<u8> {
+    if w == 0 || px.len() != w * h {
         return vec![];
     }
     let raw: Vec<u8> = px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8, (p >> 24) as u8]).collect();
-    let Some(im) = image::RgbaImage::from_raw(lato as u32, lato as u32, raw) else { return vec![] };
+    let Some(im) = image::RgbaImage::from_raw(w as u32, h as u32, raw) else { return vec![] };
     let mut out = std::io::Cursor::new(Vec::new());
     if im.write_to(&mut out, image::ImageFormat::Png).is_err() {
         return vec![];
@@ -4065,10 +4070,11 @@ mod tests {
 
     #[test]
     fn mezzo_della_notifica_in_png() {
-        let f = &prep_px::models::di_lato("mono", 0x2b8fd6, 1, 96)[0];
-        let png = png_argb(f, 96);
+        let (w, h, fr) = prep_px::models::ritaglia(&prep_px::models::di_lato("mono", 0x2b8fd6, 1, 96), 96);
+        let f = &fr[0];
+        let png = png_argb(f, w, h);
         let im = image::load_from_memory(&png).unwrap().to_rgba8();
-        assert_eq!((im.width(), im.height()), (96, 96));
+        assert_eq!((im.width(), im.height()), (w as u32, h as u32));
         // trasparente dove non c'è il mezzo, pieno dove c'è, con lo stesso colore
         for (i, p) in im.pixels().enumerate() {
             assert_eq!(p[3] == 0, f[i] == 0, "{i}");
@@ -4076,7 +4082,7 @@ mod tests {
                 assert_eq!([p[0], p[1], p[2]], [(f[i] >> 16) as u8, (f[i] >> 8) as u8, f[i] as u8]);
             }
         }
-        assert!(png_argb(f, 95).is_empty());
+        assert!(png_argb(f, w + 1, h).is_empty());
     }
 
     #[test]

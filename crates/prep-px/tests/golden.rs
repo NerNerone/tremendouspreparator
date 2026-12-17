@@ -141,3 +141,34 @@ fn di_lato_per_la_notifica() {
     let piu_alta = (0..lato).min_by_key(|&x| alto(x)).unwrap();
     assert!(piu_alta < lato / 2, "alettone a {piu_alta}");
 }
+
+/// Ritagliato per la barra della notifica: proporzioni tra 1:2 e 2:1, mezzo che tocca i lati
+/// lunghi e il fondo, stessi pixel del fotogramma quadrato.
+#[test]
+fn ritaglio_per_la_notifica() {
+    let lato = 96;
+    for k in prep_px::models::SKINS {
+        let fr = prep_px::models::di_lato(k, 0x2b8fd6, 4, lato);
+        let (w, h, rit) = prep_px::models::ritaglia(&fr, lato);
+        assert!(w > 0 && h > 0 && w <= 2 * h && h <= 2 * w, "{k}: {w}x{h}");
+        assert_eq!(rit.len(), 4, "{k}");
+        let pieni = |f: &[u32]| f.iter().filter(|p| **p != 0).count();
+        for (a, b) in fr.iter().zip(&rit) {
+            assert_eq!(b.len(), w * h, "{k}");
+            assert_eq!(pieni(a), pieni(b), "{k}");
+        }
+        // il fondo è occupato da almeno un fotogramma, e così il lato più lungo
+        let riga = |y: usize| rit.iter().any(|f| (0..w).any(|x| f[y * w + x] != 0));
+        let col = |x: usize| rit.iter().any(|f| (0..h).any(|y| f[y * w + x] != 0));
+        assert!(riga(h - 1), "{k}: fondo vuoto");
+        if w >= h {
+            assert!(col(0) || col(w - 1), "{k}: lati vuoti");
+        } else {
+            assert!(riga(0), "{k}: cima vuota");
+        }
+        // più grande di prima: il mezzo occupa almeno metà dell'altezza
+        let alto = (0..h).filter(|&y| riga(y)).count();
+        assert!(alto * 2 >= h, "{k}: {alto}/{h}");
+    }
+    assert_eq!(prep_px::models::ritaglia(&[vec![0; 16]], 4).0, 0);
+}
