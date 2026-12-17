@@ -65,6 +65,24 @@ pub(super) fn sky_now() -> Sky {
     }
 }
 
+/// Sfuma a quadretti (Bayer 4×4) le ultime `rows` righe del quadro nel colore `c`: la riga più
+/// in basso è tutta del colore, quella più in alto quasi intatta.
+fn fade_bottom(px: &mut [u32], w: usize, h: usize, rows: usize, c: u32) {
+    const BAYER: [u8; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+    let rows = rows.min(h);
+    for j in 0..rows {
+        let y = h - rows + j;
+        let t = (j + 1) as f64 / rows as f64;
+        for x in 0..w {
+            if (BAYER[(y % 4) * 4 + x % 4] as f64 + 0.5) / 16.0 < t {
+                if let Some(p) = px.get_mut(y * w + x) {
+                    *p = c;
+                }
+            }
+        }
+    }
+}
+
 fn rgb_of(c: slint::Color) -> u32 {
     (c.red() as u32) << 16 | (c.green() as u32) << 8 | c.blue() as u32
 }
@@ -88,6 +106,21 @@ fn preview(id: &str, c: u32) -> Option<Image> {
 }
 
 impl Ctrl {
+    /// Miniatura del mezzo di un membro (classifica), nel suo colore; tenuta pronta.
+    pub(super) fn skin_thumb(&mut self, skin: &str, color: u32) -> Image {
+        let id = prep_px::draw::skin_id(skin).to_string();
+        let c = color & 0xff_ffff;
+        if let Some(i) = self.skin_thumbs.get(&(id.clone(), c)) {
+            return i.clone();
+        }
+        if self.skin_thumbs.len() >= 64 {
+            self.skin_thumbs.clear();
+        }
+        let img = preview(&id, c).unwrap_or_default();
+        self.skin_thumbs.insert((id, c), img.clone());
+        img
+    }
+
     /// Le skin da scegliere in Opzioni, nel colore della propria monoposto.
     pub(super) fn px_refresh_skins(&mut self) {
         let chosen = prep_px::draw::skin_id(&self.store.settings().car_skin);
@@ -111,6 +144,8 @@ impl Ctrl {
         let st = ui.global::<AppState>();
         st.set_car_skins(model(v));
         st.set_car_skin_name(ss(prep_px::models::name(chosen)));
+        let i = prep_px::models::SKINS.iter().position(|k| *k == chosen).unwrap_or(0);
+        st.set_car_skin_img(imgs.get(i).cloned().unwrap_or_default());
     }
 
     /// Sceglie la skin (va anche agli altri della squadra).
@@ -120,6 +155,9 @@ impl Ctrl {
         s.car_skin = if id == "mono" { String::new() } else { id.to_string() };
         let _ = self.store.save_settings(&s);
         self.px_refresh_skins();
+        if self.locker.is_some() {
+            self.locker_draw();
+        }
         self.group_send();
         self.refresh_group();
     }
@@ -262,6 +300,10 @@ impl Ctrl {
         let go = self.px_go.is_some_and(|g| g.elapsed() < Duration::from_secs(3));
         let req = std::mem::take(&mut self.px_intro_req);
         let cars_at = self.cars_at;
+        // card della gara: righe in fondo che sfumano a quadretti nel colore della card
+        let fade = st.get_px_fade().clamp(0, 32) as usize;
+        let fc = st.get_px_fade_color();
+        let fade_c = u32::from_le_bytes([fc.red(), fc.green(), fc.blue(), 255]);
         let Some(p) = self.px.as_mut() else { return };
         // misura: pixel interi dello schermo per ogni pixel del quadro (niente sfocature)
         let (pw, ph) = (lw * sf, lh * sf);
@@ -394,7 +436,8 @@ impl Ctrl {
         background(w, &mut p.frame.px, &cam, t);
         let mut items = vec![];
         prop_items(w, &cam, &mut items, t);
-        let mut ids: Vec<(String, String, u32, bool)> = vec![];
+        // chi è ogni mezzo disegnato (per i cartellini): id, nome, colore, sé, foto, iniziale
+        let mut ids: Vec<(String, String, u32, bool, Option<Image>, String)> = vec![];
         let mut fxc: Vec<fx::FxCar> = vec![];
         for i in 0..cars_m.row_count() {
             let Some(c) = cars_m.row_data(i) else { continue };
@@ -420,7 +463,14 @@ impl Ctrl {
             };
             if let Some(it) = skin_item(&cam, a.x, a.y, 0.0, a.h, o) {
                 items.push(it);
-                ids.push((id, c.label.to_string(), col, c.me));
+                ids.push((
+                    id,
+                    c.name.to_string(),
+                    col,
+                    c.me,
+                    c.has_photo.then(|| c.photo.clone()),
+                    c.initial.to_string(),
+                ));
                 let chute = c.chute && !c.parked;
                 fxc.push(fx::FxCar {
                     tag,
@@ -458,6 +508,7 @@ impl Ctrl {
             }
         }
         let drawn = if iu.is_some() { vec![] } else { drawn };
+        fade_bottom(&mut p.frame.px, aw, ah, fade, fade_c);
         // nel buffer i byte sono già r, g, b, a
         let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(aw as u32, ah as u32);
         for (d, s) in buf.make_mut_slice().iter_mut().zip(&p.frame.px) {
@@ -468,10 +519,13 @@ impl Ctrl {
         let tags: Vec<PxTagVM> = drawn
             .iter()
             .filter_map(|d| {
-                let (id, label, col, me) = ids.get((d.tag as usize).checked_sub(1)?)?;
+                let (id, label, col, me, photo, initial) = ids.get((d.tag as usize).checked_sub(1)?)?;
                 Some(PxTagVM {
                     id: ss(id),
                     label: ss(label),
+                    has_photo: photo.is_some(),
+                    photo: photo.clone().unwrap_or_default(),
+                    initial: ss(initial),
                     color: slint::Color::from_argb_encoded(0xff00_0000 | col),
                     me: *me,
                     x: d.x as f32 * kl,
@@ -524,5 +578,30 @@ impl Ctrl {
             self.px_timer.stop();
             self.px_timer.start(TimerMode::Repeated, Duration::from_millis(66), || with_ctrl(|c| c.px_tick()));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fade_bottom;
+
+    #[test]
+    fn sfuma_solo_in_fondo_e_chiude_col_colore() {
+        let (w, h) = (8, 10);
+        let mut px = vec![1u32; w * h];
+        fade_bottom(&mut px, w, h, 4, 7);
+        // sopra la fascia niente cambia
+        assert!(px[..(h - 4) * w].iter().all(|p| *p == 1));
+        // l'ultima riga è tutta del colore della card
+        assert!(px[(h - 1) * w..].iter().all(|p| *p == 7));
+        // più si scende più quadretti
+        let n = |y: usize| px[y * w..(y + 1) * w].iter().filter(|p| **p == 7).count();
+        assert!(n(h - 4) <= n(h - 3) && n(h - 3) <= n(h - 2) && n(h - 2) <= n(h - 1));
+        // nessuna fascia: niente cambia; fascia più alta del quadro: si ferma al quadro
+        let mut q = vec![1u32; w * h];
+        fade_bottom(&mut q, w, h, 0, 7);
+        assert!(q.iter().all(|p| *p == 1));
+        fade_bottom(&mut q, w, h, 99, 7);
+        assert!(q[(h - 1) * w..].iter().all(|p| *p == 7));
     }
 }

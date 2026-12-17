@@ -377,11 +377,15 @@ export struct SkinVM {
 // nome sopra una monoposto della vista a pixel (in pixel logici dal riquadro)
 export struct PxTagVM {
     id: string,
+    // nome breve (sotto la foto; per sé niente nome, solo la foto)
     label: string,
     color: color,
     me: bool,
     x: float,
     y: float,
+    photo: image,
+    has-photo: bool,
+    initial: string,
 }
 
 export struct CarVM {
@@ -429,10 +433,12 @@ export struct CarVM {
     // moltiplicatore dei punti (velocità) e intensità del ritmo (0..1)
     mult: float,
     level: float,
-    // iniziale del nome e foto profilo (cerchi del paddock)
+    // iniziale del nome e foto profilo (cerchi del paddock, cartellini della gara a pixel)
     initial: string,
     has-photo: bool,
     photo: image,
+    // nome breve (cartellini della gara a pixel)
+    name: string,
 }
 
 // un giorno del calendario del gruppo: numero del giorno, giorni fa (-1 = fuori dal periodo),
@@ -484,6 +490,8 @@ export struct HeatVM {
 
 export struct RankVM {
     pos: int,
+    // il suo mezzo, nel suo colore (classifica)
+    car: image,
     // id utente del membro
     id: string,
     name: string,
@@ -1020,6 +1028,12 @@ export global AppState {
     callback cal-pick(int);
     callback car-tap(string);
     in property <string> race-hud;
+    // card della gara (in scena): «P2 · GIRO 5», moltiplicatore («×4», vuoto fuori pista); nel
+    // piede: tempo di oggi e punti
+    in property <string> race-chip;
+    in property <string> race-mult;
+    in property <string> race-time;
+    in property <string> race-pts;
     // qualcuno sta studiando adesso (bollino LIVE sulla gara)
     in property <bool> race-live;
     // vista d'insieme del circuito (chi è in pausa o fermo) invece della telecamera ravvicinata
@@ -1035,6 +1049,9 @@ export global AppState {
     in property <image> px-frame;
     in property <float> px-k: 2;
     in property <[PxTagVM]> px-tags;
+    // righe in fondo al quadro che sfumano a quadretti in questo colore (card della gara)
+    in-out property <int> px-fade;
+    in-out property <color> px-fade-color;
     // il riquadro è sullo schermo: larghezza, altezza e piede che lo copre in basso (pixel logici)
     callback px-ping(float, float, float);
     // circuito dall'alto a pixel: RaceView dice l'altezza del circuito (px logici, vista
@@ -1244,6 +1261,11 @@ export global AppState {
     in property <[string]> profile-lines;
     in property <[HeatVM]> profile-heat;
     in property <bool> profile-racing;
+    // Squadra: scheda sotto la gara (0 Classifica, 1 Calendario, 2 Membri) e foglio
+    // «Gestione» aperto (⋮). Qui e non nella pagina: tornando da Studia la pagina si ricrea e
+    // la scheda resta quella di prima
+    in-out property <int> grp-tab: 0;
+    in-out property <bool> grp-manage: false;
     callback open-profile(string);
     callback show-in-circuit(string);
     callback group-kick(string);
@@ -1296,6 +1318,16 @@ export global AppState {
     in property <[SkinVM]> car-skins;
     in property <string> car-skin-name;
     callback car-skin(string);
+    // anteprima della skin scelta (card dell'armadietto nella scheda Tu)
+    in property <image> car-skin-img;
+    // armadietto: il proprio mezzo all'angolo scelto col dito, ms tra un passo e l'altro
+    in property <image> lk-img;
+    // cima del mezzo nel quadro (0 = in alto): la foto ci sta sopra
+    in property <float> lk-top: 0.3;
+    in property <int> lk-ms: 55;
+    callback lk-open();
+    callback lk-turn(float, float);
+    callback lk-tick();
     callback car-color(int);
     // colore del tema (Aspetto)
     in property <[SwatchVM]> theme-swatches;

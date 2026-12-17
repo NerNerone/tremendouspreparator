@@ -240,38 +240,13 @@ export component SettingsPage inherits Page {
                     ItemText {
                         text: AppState.car-skin-name;
                     }
-                    // tutte le skin in una griglia (niente file che scorrono di lato)
-                    skin-grid := Rectangle {
-                        property <int> cols: max(4, floor(self.width / 72px));
-                        property <length> cell: self.width / self.cols;
-                        height: ceil(AppState.car-skins.length / self.cols) * self.cell;
-                        for k[i] in AppState.car-skins: Rectangle {
-                            x: mod(i, skin-grid.cols) * skin-grid.cell;
-                            y: floor(i / skin-grid.cols) * skin-grid.cell;
-                            width: skin-grid.cell;
-                            height: skin-grid.cell;
-                            Rectangle {
-                                x: 3px;
-                                y: 3px;
-                                width: parent.width - 6px;
-                                height: parent.height - 6px;
-                                border-radius: 16px;
-                                background: k.sel ? M3.primary-container : (ska.pressed ? M3.surface-container-highest : M3.surface-container);
-                                border-width: k.sel ? 2px : 0px;
-                                border-color: M3.primary;
-                                Image {
-                                    width: min(parent.width - 8px, self.source.width * 1px);
-                                    height: min(parent.height - 8px, self.source.height * 1px);
-                                    source: k.img;
-                                    image-rendering: pixelated;
-                                    image-fit: contain;
-                                }
-                                ska := TouchArea {
-                                    clicked => {
-                                        AppState.car-skin(k.id);
-                                    }
-                                }
-                            }
+                    // le skin si scelgono nell'armadietto (scheda Tu), col mezzo da girare
+                    M3Button {
+                        text: "Apri l'armadietto";
+                        kind: 1;
+                        small: true;
+                        clicked => {
+                            AppState.lk-open();
                         }
                     }
                 }

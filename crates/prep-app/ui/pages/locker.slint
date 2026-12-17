@@ -1,0 +1,311 @@
+// Armadietto (scheda Tu): in alto il proprio mezzo, girabile col dito (di lato gira, in su e in
+// giù si inclina), con la propria foto sopra come in gara; sotto due schede: «Mezzo» con tutte
+// le skin e «Pilota» (in sviluppo: solo i posti per casco, tuta, guanti e accessorio).
+import { M3, Icons, Motion } from "../theme.slint";
+import { AppState } from "../state.slint";
+import { Page, Icon, Scroller, BigHeader } from "../components.slint";
+import { Avatar } from "group.slint";
+
+// un posto vuoto del pilota (in sviluppo)
+component Slot inherits Rectangle {
+    in property <string> label;
+    height: 64px;
+    border-radius: 16px;
+    border-width: 1.5px;
+    border-color: M3.outline-variant;
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        HorizontalLayout {
+            alignment: center;
+            Icon {
+                width: 18px;
+                height: 18px;
+                source: Icons.key;
+                tint: M3.on-surface-variant.with-alpha(0.6);
+            }
+        }
+        Text {
+            text: root.label;
+            font-size: 12px;
+            color: M3.on-surface-variant.with-alpha(0.8);
+            horizontal-alignment: center;
+        }
+    }
+}
+
+export component LockerPage inherits Page {
+    // 0 = mezzo, 1 = pilota
+    property <int> tab: 0;
+    // andatura in corso (pulsante sul palco); con le animazioni ridotte parte ferma
+    property <bool> playing: !Motion.reduce;
+    VerticalLayout {
+        BigHeader {
+            title: "Armadietto";
+            subtitle: "Il tuo mezzo e il tuo pilota";
+            back => {
+                AppState.back();
+            }
+        }
+        // il palco: il mezzo che corre sul posto, girabile col dito
+        stage := Rectangle {
+            height: min(300px, root.height * 0.38);
+            property <float> k: max(1, floor(min(self.width / max(1px, AppState.lk-img.width * 1px), (self.height - 56px) / max(1px, AppState.lk-img.height * 1px))));
+            Rectangle {
+                x: 16px;
+                width: parent.width - 32px;
+                border-radius: 28px;
+                clip: true;
+                background: @linear-gradient(180deg, M3.surface-container-high 0%, M3.surface-container 100%);
+                // pavimento a righe
+                Rectangle {
+                    y: parent.height - 36px;
+                    height: 36px;
+                    background: M3.surface-container-highest;
+                    for i in ceil(parent.width / 16px): Rectangle {
+                        x: i * 16px;
+                        width: 8px;
+                        background: M3.outline-variant.with-alpha(0.35);
+                    }
+                    Rectangle {
+                        y: 0px;
+                        height: 2px;
+                        background: M3.outline-variant;
+                    }
+                }
+                img := Image {
+                    width: AppState.lk-img.width * stage.k * 1px;
+                    height: AppState.lk-img.height * stage.k * 1px;
+                    x: (parent.width - self.width) / 2;
+                    y: parent.height - 18px - self.height * 0.78;
+                    source: AppState.lk-img;
+                    image-rendering: pixelated;
+                    image-fit: fill;
+                }
+                // la propria foto ferma sopra il mezzo, come in gara
+                Avatar {
+                    width: 30px;
+                    x: (parent.width - self.width) / 2;
+                    y: max(8px, img.y + img.height * AppState.lk-top - self.height - 4px);
+                    photo: AppState.my-photo;
+                    has-photo: AppState.my-has-photo;
+                    initial: AppState.my-initial;
+                }
+                Text {
+                    x: 14px;
+                    y: parent.height - 28px;
+                    text: "Trascina per girarlo";
+                    font-size: 11px;
+                    color: M3.on-surface-variant;
+                }
+                drag := TouchArea {
+                    property <length> lx;
+                    property <length> ly;
+                    pointer-event(e) => {
+                        if (e.kind == PointerEventKind.down) {
+                            self.lx = self.mouse-x;
+                            self.ly = self.mouse-y;
+                        }
+                    }
+                    moved => {
+                        AppState.lk-turn((self.mouse-x - self.lx) / 1px, (self.mouse-y - self.ly) / 1px);
+                        self.lx = self.mouse-x;
+                        self.ly = self.mouse-y;
+                    }
+                }
+            }
+            // riproduci / ferma l'animazione del mezzo
+            Rectangle {
+                x: parent.width - 16px - 12px - self.width;
+                y: 12px;
+                width: pl.preferred-width + 24px;
+                height: 40px;
+                border-radius: 20px;
+                background: pla.pressed ? M3.primary.darker(0.1) : M3.primary;
+                pl := HorizontalLayout {
+                    x: 10px;
+                    spacing: 6px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            width: 18px;
+                            height: 18px;
+                            source: root.playing ? Icons.pause : Icons.play;
+                            tint: M3.on-primary;
+                        }
+                    }
+                    Text {
+                        text: root.playing ? "Ferma" : "Riproduci";
+                        font-size: 13px;
+                        font-weight: 800;
+                        color: M3.on-primary;
+                        vertical-alignment: center;
+                    }
+                }
+                pla := TouchArea {
+                    clicked => {
+                        root.playing = !root.playing;
+                    }
+                }
+            }
+            // l'andatura (si gira col dito anche da fermo)
+            Timer {
+                interval: max(30ms, AppState.lk-ms * 1ms);
+                running: root.playing;
+                triggered => {
+                    AppState.lk-tick();
+                }
+            }
+        }
+        // nome del mezzo e scelta della scheda
+        HorizontalLayout {
+            padding-left: 22px;
+            padding-right: 18px;
+            padding-top: 10px;
+            spacing: 8px;
+            Text {
+                horizontal-stretch: 1;
+                text: root.tab == 0 ? AppState.car-skin-name : "Il tuo pilota";
+                font-size: 18px;
+                font-weight: 800;
+                color: M3.on-surface;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Rectangle {
+                width: ch.preferred-width + 20px;
+                height: 26px;
+                border-radius: 13px;
+                background: root.tab == 0 ? M3.secondary-container : M3.tertiary-container;
+                ch := Text {
+                    text: root.tab == 0 ? "In uso" : "In sviluppo";
+                    font-size: 12px;
+                    font-weight: 700;
+                    color: root.tab == 0 ? M3.on-secondary-container : M3.on-tertiary-container;
+                }
+            }
+        }
+        Rectangle {
+            height: 52px;
+            Rectangle {
+                x: 16px;
+                y: 8px;
+                width: parent.width - 32px;
+                height: 40px;
+                border-radius: 20px;
+                background: M3.surface-container-high;
+                HorizontalLayout {
+                    padding: 3px;
+                    for t[ti] in ["Mezzo", "Pilota"]: Rectangle {
+                        border-radius: 17px;
+                        background: root.tab == ti ? M3.primary : transparent;
+                        Text {
+                            text: t;
+                            font-size: 14px;
+                            font-weight: 700;
+                            color: root.tab == ti ? M3.on-primary : M3.on-surface-variant;
+                        }
+                        TouchArea {
+                            clicked => {
+                                root.tab = ti;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // mezzo: tutte le skin in una griglia, un tocco e si cambia (anche in gara)
+        if root.tab == 0: Scroller {
+            vertical-stretch: 1;
+            align: start;
+            pad: 16px;
+            pad-top: 4px;
+            gap: 0px;
+            skin-grid := Rectangle {
+                property <int> cols: max(4, floor(self.width / 80px));
+                property <length> cell: self.width / self.cols;
+                height: ceil(AppState.car-skins.length / self.cols) * (self.cell + 18px);
+                for k[i] in AppState.car-skins: Rectangle {
+                    x: mod(i, skin-grid.cols) * skin-grid.cell;
+                    y: floor(i / skin-grid.cols) * (skin-grid.cell + 18px);
+                    width: skin-grid.cell;
+                    height: skin-grid.cell + 18px;
+                    Rectangle {
+                        x: 3px;
+                        y: 3px;
+                        width: parent.width - 6px;
+                        height: parent.height - 6px;
+                        border-radius: 16px;
+                        background: k.sel ? M3.primary-container : (ska.pressed ? M3.surface-container-highest : M3.surface-container);
+                        border-width: k.sel ? 2px : 0px;
+                        border-color: M3.primary;
+                        Image {
+                            y: 4px;
+                            width: min(parent.width - 10px, self.source.width * 1px);
+                            height: min(parent.height - 30px, self.source.height * 1px);
+                            source: k.img;
+                            image-rendering: pixelated;
+                            image-fit: contain;
+                        }
+                        Text {
+                            x: 3px;
+                            y: parent.height - 22px;
+                            width: parent.width - 6px;
+                            height: 18px;
+                            text: k.name;
+                            font-size: 10px;
+                            color: k.sel ? M3.on-primary-container : M3.on-surface-variant;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        ska := TouchArea {
+                            clicked => {
+                                AppState.car-skin(k.id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // pilota: in sviluppo, i posti ci sono ma non si sceglie niente
+        if root.tab == 1: Scroller {
+            vertical-stretch: 1;
+            align: start;
+            pad: 18px;
+            pad-top: 4px;
+            gap: 10px;
+            Text {
+                text: "Presto potrai vestire il pilota";
+                font-size: 15px;
+                font-weight: 800;
+                color: M3.on-surface;
+                wrap: word-wrap;
+            }
+            Text {
+                text: "Casco, tuta, guanti e accessori arriveranno qui, con l'anteprima da girare col dito. Per ora il pilota corre con la tuta di base.";
+                font-size: 13px;
+                color: M3.on-surface-variant;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                Slot {
+                    label: "Casco";
+                }
+                Slot {
+                    label: "Tuta";
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                Slot {
+                    label: "Guanti";
+                }
+                Slot {
+                    label: "Accessorio";
+                }
+            }
+        }
+    }
+}

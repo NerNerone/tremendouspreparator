@@ -845,9 +845,16 @@ export component PixelRace inherits Rectangle {
     // a tutto schermo: niente etichetta «BETA» in alto (c'è la barra) e un tocco su un nome segue
     // quel mezzo invece di aprirne la scheda
     in property <bool> full: false;
+    // card della gara: le ultime righe del quadro sfumano a quadretti nel colore della card
+    in property <int> fade: 0;
+    in property <color> fade-color;
+    // dove sta la pillola «BETA · vista classica» (nella card: in basso, il tabellone è in alto)
+    in property <length> beta-y: 8px;
     clip: true;
     background: #2f7fd0;
     function ping() {
+        AppState.px-fade = root.fade;
+        AppState.px-fade-color = root.fade-color;
         AppState.px-ping(self.width / 1px, self.height / 1px, self.foot-h / 1px);
     }
     init => { root.ping(); }
@@ -871,7 +878,7 @@ export component PixelRace inherits Rectangle {
     // la vista è in prova: si torna sempre a quella di prima con un tocco
     if !AppState.px-beta-note && !root.full: Rectangle {
         x: 8px;
-        y: 8px;
+        y: root.beta-y;
         width: bl.preferred-width + 16px;
         height: 24px;
         border-radius: 12px;
@@ -890,20 +897,49 @@ export component PixelRace inherits Rectangle {
             }
         }
     }
+    // cartellini fermi sopra ogni mezzo: la foto profilo (o l'iniziale) nel colore del mezzo;
+    // per gli altri sotto la foto il nome in piccolo e una freccia che indica il mezzo
     for t in AppState.px-tags: Rectangle {
+        property <length> av: t.me ? 28px : 24px;
+        property <length> pill: t.me ? 0px : 16px;
         x: t.x * 1px - self.width / 2;
-        y: t.y * 1px - self.height - 3px;
-        width: tl.preferred-width + 12px;
-        height: 18px;
-        border-radius: 9px;
-        background: t.me ? M3.primary : #0a0e1ccc;
-        tl := Text {
-            text: t.label;
-            font-size: 11px;
-            font-weight: 800;
-            color: t.me ? M3.on-primary : #ffffff;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        y: t.y * 1px - self.height - 2px;
+        width: max(self.av, t.me ? 0px : tl.preferred-width + 10px);
+        height: t.me ? self.av : self.av + 2px + self.pill + 5px;
+        Avatar {
+            x: (parent.width - self.width) / 2;
+            y: 0px;
+            width: parent.av;
+            photo: t.photo;
+            has-photo: t.has-photo;
+            initial: t.initial;
+            ring: t.color;
+        }
+        Rectangle {
+            visible: !t.me;
+            x: (parent.width - self.width) / 2;
+            y: parent.av + 2px;
+            width: tl.preferred-width + 10px;
+            height: parent.pill;
+            border-radius: 8px;
+            background: #0a0e1cd9;
+            tl := Text {
+                text: t.label;
+                font-size: 11px;
+                font-weight: 800;
+                color: #ffffff;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Path {
+            visible: !t.me;
+            x: (parent.width - 10px) / 2;
+            y: parent.av + 2px + parent.pill;
+            width: 10px;
+            height: 5px;
+            commands: "M 0 0 L 10 0 L 5 5 Z";
+            fill: #0a0e1cd9;
         }
         TouchArea {
             clicked => {
@@ -2691,6 +2727,270 @@ component RoundIcon inherits Rectangle {
     }
 }
 
+// calendario della Squadra (scheda «Calendario»; senza gruppo a tutta pagina): il proprio, di un
+// altro membro o di tutto il gruppo, e la classifica del giorno toccato
+component CalBody inherits VerticalLayout {
+    in property <bool> has-group;
+    in property <bool> cal-group;
+    in property <bool> cal-member;
+    spacing: 12px;
+                    // calendario: il proprio, di un altro membro o di tutto il gruppo
+                    Card {
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 8px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                // di chi è il calendario: tu, uno degli altri membri o tutto il gruppo
+                                if has-group: Flickable {
+                                    height: 34px;
+                                    horizontal-stretch: 1;
+                                    interactive: true;
+                                    content-width: who.preferred-width;
+                                    content-height: 34px;
+                                    who := Segmented {
+                                        x: 0px;
+                                        y: 0px;
+                                        labels: AppState.cal-labels;
+                                        index: AppState.cal-index;
+                                        picked(i) => {
+                                            AppState.cal-pick(i);
+                                        }
+                                    }
+                                }
+                                if !has-group: Text {
+                                    text: "I tuoi giorni di studio";
+                                    font-size: Type.title;
+                                    font-weight: 700;
+                                    color: M3.on-surface;
+                                    vertical-alignment: center;
+                                }
+                                if !has-group: Rectangle {
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                            if has-group && cal-group: HorizontalLayout {
+                                alignment: end;
+                                Segmented {
+                                    labels: ["Settimana", "Mese"];
+                                    index: AppState.gcal-month ? 1 : 0;
+                                    picked(i) => {
+                                        AppState.gcal-mode(i == 1);
+                                    }
+                                }
+                            }
+                            // di un altro membro: le sue ultime 12 settimane, mese per mese
+                            if cal-member: VerticalLayout {
+                                spacing: 8px;
+                                if AppState.member-heat.length == 0: Text {
+                                    text: "Nessun dato di studio ricevuto finora da questo membro.";
+                                    font-size: Type.label;
+                                    color: M3.on-surface-variant;
+                                    wrap: word-wrap;
+                                }
+                                if AppState.member-heat.length > 0: Heatmap {
+                                    cells: AppState.member-heat;
+                                    title: AppState.member-heat-title;
+                                    can-prev: AppState.member-heat-prev;
+                                    can-next: AppState.member-heat-next;
+                                    shared: has-group;
+                                    sel-idx: AppState.gcal-sel;
+                                    sel-label: AppState.cal-day-label;
+                                    picked(i) => {
+                                        AppState.gcal-select(i);
+                                    }
+                                    shift(d) => {
+                                        AppState.heat-shift(1, d);
+                                    }
+                                }
+                            }
+                            // il proprio: mese per mese
+                            if !cal-group && !cal-member: VerticalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: AppState.my-heat-total;
+                                    font-size: Type.label;
+                                    color: M3.on-surface-variant;
+                                    wrap: word-wrap;
+                                }
+                                Heatmap {
+                                    cells: AppState.my-heat;
+                                    title: AppState.my-heat-title;
+                                    can-prev: AppState.my-heat-prev;
+                                    can-next: AppState.my-heat-next;
+                                    shared: has-group;
+                                    sel-idx: AppState.gcal-sel;
+                                    sel-label: AppState.cal-day-label;
+                                    picked(i) => {
+                                        AppState.gcal-select(i);
+                                    }
+                                    shift(d) => {
+                                        AppState.heat-shift(0, d);
+                                    }
+                                }
+                            }
+                            // del gruppo: settimana o mese, tocco su un giorno = chi ha studiato
+                            if has-group && cal-group: VerticalLayout {
+                                spacing: 8px;
+                                HorizontalLayout {
+                                    IconButton {
+                                        icon: Icons.chevron-left;
+                                        enabled: AppState.gcal-can-prev;
+                                        clicked => {
+                                            AppState.gcal-shift(-1);
+                                        }
+                                    }
+                                    Text {
+                                        text: AppState.gcal-title;
+                                        horizontal-stretch: 1;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                        font-weight: 700;
+                                        color: M3.on-surface;
+                                    }
+                                    IconButton {
+                                        icon: Icons.chevron;
+                                        enabled: AppState.gcal-can-next;
+                                        clicked => {
+                                            AppState.gcal-shift(1);
+                                        }
+                                    }
+                                }
+                                cal := Rectangle {
+                                    property <length> gap: 4px;
+                                    property <length> cw: (self.width - 6 * self.gap) / 7;
+                                    height: 18px + ceil(AppState.gcal-cells.length / 7) * (self.cw + self.gap);
+                                    for l[k] in ["L", "M", "M", "G", "V", "S", "D"]: Text {
+                                        x: k * (cal.cw + cal.gap);
+                                        y: 0;
+                                        width: cal.cw;
+                                        text: l;
+                                        font-size: 11px;
+                                        horizontal-alignment: center;
+                                        color: M3.on-surface-variant;
+                                    }
+                                    for c[k] in AppState.gcal-cells: Rectangle {
+                                        x: mod(k, 7) * (cal.cw + cal.gap);
+                                        y: 18px + floor(k / 7) * (cal.cw + cal.gap);
+                                        width: cal.cw;
+                                        height: AppState.gcal-month ? cal.cw : cal.cw;
+                                        border-radius: 8px;
+                                        background: c.level < 0 ? transparent : c.level == 0 ? M3.surface-container-highest : M3.primary.with-alpha(0.15 + 0.85 * c.level / 4);
+                                        border-width: c.sel ? 2px : c.today ? 1px : 0;
+                                        border-color: c.sel ? M3.on-surface : M3.primary;
+                                        Text {
+                                            text: c.day;
+                                            font-size: 12px;
+                                            font-weight: c.today ? 800 : 400;
+                                            color: c.level < 0 ? M3.outline-variant : c.level >= 3 ? M3.on-primary : M3.on-surface;
+                                        }
+                                        TouchArea {
+                                            enabled: c.idx >= 0;
+                                            clicked => {
+                                                AppState.gcal-select(c.idx);
+                                            }
+                                        }
+                                    }
+                                }
+                                if AppState.gcal-sel < 0: Text {
+                                    text: "Tocca un giorno: la classifica di quel giorno.";
+                                    font-size: Type.label;
+                                    color: M3.on-surface-variant;
+                                }
+                            }
+                        }
+                    }
+                    // classifica del giorno toccato (in qualunque vista)
+                    if has-group && AppState.day-rank-title != "": VerticalLayout {
+                        spacing: 3px;
+                        HorizontalLayout {
+                            padding-left: 4px;
+                            padding-bottom: 6px;
+                            spacing: 8px;
+                            Icon {
+                                source: Icons.flag;
+                                tint: M3.primary;
+                                width: 20px;
+                                height: 20px;
+                                y: (parent.height - self.height) / 2;
+                            }
+                            Text {
+                                text: AppState.day-rank-title;
+                                font-size: Type.body;
+                                font-weight: 700;
+                                color: M3.on-surface;
+                                horizontal-stretch: 1;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                            }
+                        }
+                        for r[ri] in AppState.day-rank: Rectangle {
+                            border-top-left-radius: ri == 0 ? 24px : 6px;
+                            border-top-right-radius: ri == 0 ? 24px : 6px;
+                            border-bottom-left-radius: ri == AppState.day-rank.length - 1 ? 24px : 6px;
+                            border-bottom-right-radius: ri == AppState.day-rank.length - 1 ? 24px : 6px;
+                            background: r.me ? M3.secondary-container : M3.surface-container;
+                            min-height: 60px;
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                padding-top: 8px;
+                                padding-bottom: 8px;
+                                spacing: 12px;
+                                Text {
+                                    text: r.pos;
+                                    font-weight: 900;
+                                    font-size: 18px;
+                                    color: r.pos == 1 ? #c79100 : r.pos == 2 ? #8d99a6 : r.pos == 3 ? #a86a3d : M3.on-surface-variant;
+                                    vertical-alignment: center;
+                                    min-width: 18px;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Avatar {
+                                        width: 36px;
+                                        photo: r.photo;
+                                        has-photo: r.has-photo;
+                                        initial: r.initial;
+                                        ring: r.color;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+                                    Text {
+                                        text: r.name;
+                                        font-size: 15px;
+                                        color: M3.on-surface;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: r.time + (r.status != "" ? " · " + r.status : "");
+                                        font-size: Type.label;
+                                        color: M3.on-surface-variant;
+                                        overflow: elide;
+                                    }
+                                }
+                                Text {
+                                    text: r.value;
+                                    font-size: 17px;
+                                    font-weight: 900;
+                                    color: M3.on-surface;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                    wrap: no-wrap;
+                                }
+                            }
+                        }
+                        if AppState.day-rank-note != "": Text {
+                            text: AppState.day-rank-note;
+                            font-size: Type.label;
+                            color: M3.on-surface-variant;
+                            wrap: word-wrap;
+                        }
+                    }
+}
+
 export component GroupPage inherits Page {
     property <bool> rename-open: false;
     property <bool> groups-open: false;
@@ -2718,12 +3018,12 @@ export component GroupPage inherits Page {
             padding-bottom: 4px;
             spacing: 12px;
             if AppState.group-has: Rectangle {
-                width: 60px;
-                height: 60px;
+                width: 46px;
+                height: 46px;
                 Rectangle {
-                    width: 56px;
-                    height: 56px;
-                    border-radius: 18px;
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 14px;
                     clip: true;
                     background: M3.primary-container;
                     if AppState.group-has-photo: Image {
@@ -2742,7 +3042,7 @@ export component GroupPage inherits Page {
                     }
                     if !AppState.group-has-photo && AppState.group-initial != "": Text {
                         text: AppState.group-initial;
-                        font-size: 24px;
+                        font-size: 18px;
                         font-weight: 900;
                         color: M3.on-primary-container;
                         horizontal-alignment: center;
@@ -2772,19 +3072,20 @@ export component GroupPage inherits Page {
                     Text {
                         text: AppState.group-has && AppState.group-name != "" ? AppState.group-name : "Squadra";
                         // con la matita accanto il nome si stringe: i pulsanti a destra restano sullo schermo
-                        font-size: root.width < 380px
-                            ? (self.text.character-count > 12 || root.title-tapped ? 18px : 22px)
-                            : (self.text.character-count > 18 || root.title-tapped ? 21px : 26px);
+                        font-size: 18px;
                         font-weight: 900;
                         color: M3.on-surface;
-                        wrap: word-wrap;
+                        wrap: no-wrap;
+                        overflow: elide;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                         // una parola lunga non allarga l'intestazione oltre lo schermo (va a capo dentro la parola)
                         min-width: 0px;
                         TouchArea {
                             clicked => {
-                                if (AppState.group-can-rename && has-group) {
+                                if (AppState.groups.length > 1) {
+                                    root.groups-open = !root.groups-open;
+                                } else if (AppState.group-can-rename && has-group) {
                                     root.title-tapped = !root.title-tapped;
                                 }
                             }
@@ -2818,50 +3119,40 @@ export component GroupPage inherits Page {
                         }
                     }
                 }
-                Text {
-                    text: !AppState.group-has ? "Studia insieme ad altri, ognuno dal suo dispositivo" : AppState.group-info;
-                    font-size: 12px;
-                    color: M3.on-surface-variant;
-                    // dentro un gruppo una riga sola (prima andava a capo e spingeva giù la gara)
-                    wrap: AppState.group-has ? no-wrap : word-wrap;
-                    overflow: elide;
-                }
-                if has-group && AppState.relay-sync-ago != "": Text {
-                    text: (AppState.relay-sync-ok ? "✓ " : "") + AppState.relay-sync-ago;
-                    font-size: 12px;
-                    color: AppState.relay-sync-ok ? (M3.dark ? #8FD5A4 : #1D6B3A) : M3.on-surface-variant;
-                    overflow: elide;
+                HorizontalLayout {
+                    spacing: 5px;
+                    if has-group: VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 7px;
+                            height: 7px;
+                            border-radius: 3.5px;
+                            background: AppState.relay-sync-ok ? (M3.dark ? #8FD5A4 : #1D6B3A) : M3.outline;
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: !AppState.group-has ? "Studia insieme ad altri, ognuno dal suo dispositivo"
+                            : AppState.group-info + (AppState.relay-sync-spin ? " · sincronizzo…" : AppState.relay-sync-ago != "" ? " · " + AppState.relay-sync-ago : "");
+                        font-size: 12px;
+                        color: M3.on-surface-variant;
+                        // dentro un gruppo una riga sola (prima andava a capo e spingeva giù la gara)
+                        wrap: AppState.group-has ? no-wrap : word-wrap;
+                        overflow: elide;
+                        // un tocco: si richiede tutto ai relay e ci si ripresenta a tutti
+                        TouchArea {
+                            clicked => {
+                                if (has-group && AppState.relay-sync-can) {
+                                    AppState.relay-sync();
+                                }
+                            }
+                        }
+                    }
                 }
             }
             // «Sincronizza ora»: si richiede tutto ai relay e ci si ripresenta a tutti (su uno
             // schermo stretto lascia il posto al nome mentre c'è la matita)
-            if has-group && AppState.relay-sync-can && !(root.title-tapped && root.width < 380px): VerticalLayout {
-                alignment: start;
-                Rectangle {
-                    width: 48px;
-                    height: 48px;
-                    Rectangle {
-                        width: 40px;
-                        height: 40px;
-                        border-radius: sta.pressed ? 12px : 20px;
-                        background: M3.secondary-container;
-                        animate border-radius { duration: 150ms; }
-                        Icon {
-                            width: 22px;
-                            height: 22px;
-                            source: Icons.sync;
-                            tint: M3.on-secondary-container;
-                            transform-rotation: AppState.relay-sync-spin ? (animation-tick() / 1.2s) * -360deg : 0deg;
-                        }
-                    }
-                    sta := TouchArea {
-                        clicked => {
-                            AppState.relay-sync();
-                        }
-                    }
-                }
-            }
-            VerticalLayout {
+            if !has-group: VerticalLayout {
                 alignment: start;
                 IconButton {
                     icon: Icons.calendar-month;
@@ -2871,13 +3162,37 @@ export component GroupPage inherits Page {
                     }
                 }
             }
+            // invita (＋) e gestione del gruppo (⋮, col bollino se qualcuno chiede di entrare)
             if has-group: VerticalLayout {
-                alignment: start;
+                alignment: center;
                 IconButton {
-                    icon: Icons.share;
+                    icon: Icons.add;
                     tint: M3.on-surface;
                     clicked => {
                         AppState.inv-open = true;
+                    }
+                }
+            }
+            if has-group: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 48px;
+                    height: 48px;
+                    IconButton {
+                        icon: Icons.more-vert;
+                        tint: M3.on-surface;
+                        clicked => {
+                            AppState.grp-manage = true;
+                            AppState.sheet-open = true;
+                        }
+                    }
+                    if AppState.group-admin && AppState.grp-requests.length > 0: Rectangle {
+                        x: 30px;
+                        y: 10px;
+                        width: 9px;
+                        height: 9px;
+                        border-radius: 4.5px;
+                        background: M3.error;
                     }
                 }
             }
@@ -3027,66 +3342,351 @@ export component GroupPage inherits Page {
             }
         }
 
-        // amministratore: richieste di entrare
-        if AppState.group-admin && AppState.grp-requests.length > 0: Rectangle {
-            height: 72px;
-            Rectangle {
+
+        // la gara a pixel (card A): la scena in cima alla card, col tabellone dentro (posizione,
+        // giro, moltiplicatore, LIVE, tutto schermo, Segui/Circuito), che sfuma a quadretti nel
+        // colore della card; sotto il piede col tempo, i punti, la barra del giro e il paddock
+        if !AppState.grp-waiting && AppState.px-on: Rectangle {
+            height: min(330px + cfoot.preferred-height, parent.height * 0.62);
+            card-a := Rectangle {
                 x: 8px;
                 width: parent.width - 16px;
-                height: 64px;
-                border-radius: 24px;
-                background: M3.primary-container;
-                HorizontalLayout {
-                    padding-left: 14px;
-                    padding-right: 10px;
-                    spacing: 12px;
-                    VerticalLayout {
-                        alignment: center;
-                        Rectangle {
-                            width: 36px;
-                            height: 36px;
-                            border-radius: 18px;
-                            background: M3.primary;
-                            Text {
-                                text: AppState.grp-requests[0].initial;
-                                color: M3.on-primary;
-                                font-weight: 800;
-                                font-size: 15px;
+                height: parent.height;
+                border-radius: 28px;
+                clip: true;
+                background: M3.surface-container;
+                VerticalLayout {
+                    scene := Rectangle {
+                        vertical-stretch: 1;
+                        if !AppState.race-overview && !AppState.px-full: PixelRace {
+                            width: parent.width;
+                            height: parent.height;
+                            foot-h: 0px;
+                            fade: 7;
+                            fade-color: M3.surface-container;
+                            beta-y: self.height - 24px - 16px;
+                        }
+                        if AppState.race-overview: RaceView {
+                            width: parent.width;
+                            height: parent.height;
+                            cars: AppState.cars;
+                            cam-f: AppState.cam-f;
+                            cam-side: AppState.cam-side;
+                            cam-stack: AppState.cam-stack;
+                            cam-run: AppState.cam-run;
+                            lap-v: AppState.lap-speed;
+                            cam-pit: AppState.study-state == 2;
+                            cam-v: AppState.cam-speed;
+                            overview: true;
+                            commands: AppState.track-cmd;
+                            aspect: AppState.track-aspect;
+                            scale: AppState.track-scale;
+                            pad-x: AppState.pad-x;
+                            pad-y: AppState.pad-y;
+                            pad-w: AppState.pad-w;
+                            hud: "";
+                            flash: AppState.lap-flash;
+                            foot-h: 0px;
+                        }
+                        // tabellone: posizione e giro, moltiplicatore
+                        HorizontalLayout {
+                            x: 10px;
+                            y: 10px;
+                            height: 24px;
+                            width: self.preferred-width;
+                            spacing: 6px;
+                            Rectangle {
+                                width: hc.preferred-width + 14px;
+                                border-radius: 6px;
+                                background: #0a0e1cd9;
+                                hc := Text {
+                                    text: AppState.race-chip;
+                                    font-size: 12px;
+                                    font-weight: 900;
+                                    color: #ffffff;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            if AppState.race-mult != "": Rectangle {
+                                width: hm.preferred-width + 14px;
+                                border-radius: 6px;
+                                background: M3.primary;
+                                hm := Text {
+                                    text: AppState.race-mult;
+                                    font-size: 12px;
+                                    font-weight: 900;
+                                    color: M3.on-primary;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                        // a destra: LIVE, tutto schermo, circuito (amministratore)
+                        HorizontalLayout {
+                            x: parent.width - self.width - 10px;
+                            y: 8px;
+                            height: 28px;
+                            width: self.preferred-width;
+                            spacing: 6px;
+                            if AppState.race-live: VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    height: 22px;
+                                    width: 54px;
+                                    border-radius: 11px;
+                                    background: M3.error;
+                                    HorizontalLayout {
+                                        spacing: 4px;
+                                        alignment: center;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                width: 6px;
+                                                height: 6px;
+                                                border-radius: 3px;
+                                                background: M3.on-error;
+                                            }
+                                        }
+                                        Text {
+                                            text: "LIVE";
+                                            font-size: 11px;
+                                            font-weight: 900;
+                                            color: M3.on-error;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+                            if has-group && AppState.group-admin: Rectangle {
+                                width: 28px;
+                                border-radius: 14px;
+                                background: cta2.pressed ? #000000 : #0a0e1cb3;
+                                Icon {
+                                    x: 6px;
+                                    y: 6px;
+                                    width: 16px;
+                                    height: 16px;
+                                    source: Icons.tune;
+                                    tint: #ffffff;
+                                }
+                                cta2 := TouchArea {
+                                    clicked => {
+                                        root.circuit-open = true;
+                                        AppState.sheet-open = true;
+                                    }
+                                }
+                            }
+                            if !AppState.race-overview: Rectangle {
+                                width: 28px;
+                                border-radius: 14px;
+                                background: fsa2.pressed ? #000000 : #0a0e1cb3;
+                                Icon {
+                                    x: 7px;
+                                    y: 7px;
+                                    width: 14px;
+                                    height: 14px;
+                                    source: Icons.open-full;
+                                    tint: #ffffff;
+                                }
+                                fsa2 := TouchArea {
+                                    clicked => {
+                                        AppState.px-full = true;
+                                    }
+                                }
+                            }
+                        }
+                        // Segui (da vicino) / Circuito (dall'alto), solo con qualcuno in pista
+                        if AppState.race-live: Rectangle {
+                            x: parent.width - self.width - 10px;
+                            y: parent.height - self.height - 16px;
+                            width: sg.preferred-width + 4px;
+                            height: 28px;
+                            border-radius: 14px;
+                            background: #0a0e1cd9;
+                            sg := HorizontalLayout {
+                                x: 2px;
+                                padding-top: 2px;
+                                padding-bottom: 2px;
+                                for v[vi] in ["Segui", "Circuito"]: Rectangle {
+                                    property <bool> on: (vi == 1) == AppState.race-overview;
+                                    width: vt.preferred-width + 18px;
+                                    border-radius: 12px;
+                                    background: self.on ? M3.primary : transparent;
+                                    vt := Text {
+                                        text: v;
+                                        font-size: 11px;
+                                        font-weight: 800;
+                                        color: parent.on ? M3.on-primary : #ffffffcc;
+                                        vertical-alignment: center;
+                                    }
+                                    TouchArea {
+                                        clicked => {
+                                            if (!parent.on) {
+                                                AppState.race-view-toggle();
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                    VerticalLayout {
-                        alignment: center;
-                        horizontal-stretch: 1;
-                        Text {
-                            text: AppState.grp-requests.length == 1 ? "1 richiesta di ingresso" : AppState.grp-requests.length + " richieste di ingresso";
-                            font-size: 15px;
-                            font-weight: 800;
-                            color: M3.on-primary-container;
+                    // piede: tempo grande, punti e chi ti precede, barra del giro a blocchi
+                    cfoot := VerticalLayout {
+                        vertical-stretch: 0;
+                        padding-left: 14px;
+                        padding-right: 12px;
+                        padding-top: 2px;
+                        padding-bottom: AppState.paddock-n > 0 ? 0px : 12px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            // pit stop: i 10′ delle gomme nuove
+                            if AppState.study-state == 2 && AppState.pit-left != "": Rectangle {
+                                width: 48px;
+                                height: 48px;
+                                RingProgress {
+                                    width: 48px;
+                                    height: 48px;
+                                    value: AppState.pit-frac;
+                                    thickness: 5px;
+                                    fill: M3.warn;
+                                    track: M3.warn.with-alpha(0.18);
+                                }
+                                Text {
+                                    text: AppState.pit-left;
+                                    font-size: self.text.character-count > 5 ? 9px : 12px;
+                                    font-weight: 900;
+                                    color: M3.on-surface;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 1px;
+                                Text {
+                                    text: AppState.study-state == 2 ? "Pit stop" : AppState.race-time;
+                                    font-size: 24px;
+                                    font-weight: 900;
+                                    color: AppState.study-state == 2 ? M3.warn : M3.on-surface;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: AppState.study-elsewhere ? "Sessione aperta su un altro tuo dispositivo"
+                                        : AppState.study-state == 2 ? (AppState.pit-left != "" && AppState.pit-frac > 0 ? "rientra entro " + AppState.pit-left + " per il ×1,2 · " : "") + AppState.race-pts
+                                        : AppState.study-state == 1 ? AppState.race-pts + (AppState.ahead-text != "" ? " · " + AppState.ahead-text : "")
+                                        : AppState.race-pts + " oggi · «Scendi in pista» col pulsante in basso";
+                                    font-size: 12px;
+                                    color: M3.on-surface-variant;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            // in pista senza concentrazione: si attiva da qui, senza fermarsi
+                            if !AppState.focus-active && AppState.focus-available && AppState.study-state == 1: VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: fcr2.preferred-width + 20px;
+                                    height: 32px;
+                                    border-radius: 16px;
+                                    background: fca2.pressed ? M3.secondary-container.darker(0.08) : M3.secondary-container;
+                                    fcr2 := HorizontalLayout {
+                                        x: 10px;
+                                        spacing: 4px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Icon {
+                                                width: 16px;
+                                                height: 16px;
+                                                source: Icons.focus;
+                                                tint: M3.on-secondary-container;
+                                            }
+                                        }
+                                        Text {
+                                            text: "Concentrazione";
+                                            font-size: 12px;
+                                            font-weight: 800;
+                                            color: M3.on-secondary-container;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    fca2 := TouchArea {
+                                        clicked => {
+                                            AppState.focus-setup(true);
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        Text {
-                            text: AppState.grp-requests[0].name + (AppState.grp-requests.length > 1 ? " e altri chiedono di entrare" : " chiede di entrare");
-                            font-size: 12.5px;
-                            color: M3.on-primary-container;
-                            overflow: elide;
+                        // barra del giro a blocchi (come i pixel della scena)
+                        if AppState.study-state != 2: HorizontalLayout {
+                            height: 8px;
+                            spacing: 2px;
+                            for i in 24: Rectangle {
+                                border-radius: 1px;
+                                background: i < AppState.study-lap * 24 ? M3.primary : M3.surface-container-highest;
+                            }
+                        }
+                        // il paddock: ultima riga del piede, sotto una linea sottile
+                        if AppState.paddock-n > 0: Rectangle {
+                            height: 1px;
+                            background: M3.outline-variant;
+                        }
+                        if AppState.paddock-n > 0: Paddock {
+                            cars: AppState.paddock-cars;
                         }
                     }
-                    VerticalLayout {
-                        alignment: center;
-                        M3Button {
-                            text: "Guarda";
-                            clicked => {
-                                root.req-open = true;
-                                AppState.sheet-open = true;
+                }
+                // avviso della vista in prova, una volta per dispositivo
+                if AppState.px-beta-note: Rectangle {
+                    x: 10px;
+                    y: 46px;
+                    width: parent.width - 20px;
+                    height: note2.preferred-height;
+                    border-radius: 22px;
+                    background: M3.surface;
+                    drop-shadow-blur: 12px;
+                    drop-shadow-color: #0004;
+                    note2 := VerticalLayout {
+                        padding: 14px;
+                        spacing: 8px;
+                        Text {
+                            text: "Nuova vista della gara · beta";
+                            font-size: 16px;
+                            font-weight: 800;
+                            color: M3.on-surface;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: "Quando sei in pista la gara si vede a pixel, col mezzo che scegli nell'armadietto (scheda Tu). È in prova: se è lenta o dà problemi sul tuo dispositivo, torna alla vista di prima quando vuoi.";
+                            font-size: 13px;
+                            color: M3.on-surface-variant;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: end;
+                            M3Button {
+                                text: "Torna alla vecchia";
+                                kind: 3;
+                                small: true;
+                                clicked => {
+                                    AppState.px-set(false);
+                                    AppState.px-beta-ok();
+                                }
+                            }
+                            M3Button {
+                                text: "Ho capito";
+                                kind: 0;
+                                small: true;
+                                clicked => {
+                                    AppState.px-beta-ok();
+                                }
                             }
                         }
                     }
                 }
             }
         }
-
         // la gara: riquadro grande con titolo, stato e il piede (tempo, pit stop, paddock)
-        if !AppState.grp-waiting: Rectangle {
+        if !AppState.grp-waiting && !AppState.px-on: Rectangle {
             height: min(400px + (AppState.paddock-n > 0 ? 44px : 0px), parent.height * 0.56);
             race-box := Rectangle {
                 x: 8px;
@@ -3445,22 +4045,58 @@ export component GroupPage inherits Page {
             }
         }
 
+        // schede: Classifica, Calendario, Membri
+        if has-group && !AppState.grp-waiting: HorizontalLayout {
+            height: 46px;
+            padding-left: 12px;
+            padding-right: 12px;
+            for t[ti] in ["Classifica", "Calendario", "Membri"]: Rectangle {
+                property <bool> on: AppState.grp-tab == ti;
+                tt := Text {
+                    text: t;
+                    font-size: 14px;
+                    font-weight: parent.on ? 800 : 600;
+                    color: parent.on ? M3.primary : M3.on-surface-variant;
+                }
+                Rectangle {
+                    visible: parent.on;
+                    x: (parent.width - self.width) / 2;
+                    y: parent.height - 3px;
+                    width: tt.preferred-width + 18px;
+                    height: 3px;
+                    border-radius: 1.5px;
+                    background: M3.primary;
+                }
+                TouchArea {
+                    clicked => {
+                        AppState.grp-tab = ti;
+                    }
+                }
+            }
+        }
+        if has-group && !AppState.grp-waiting: Rectangle {
+            height: 1px;
+            background: M3.outline-variant;
+        }
         Scroller {
             vertical-stretch: 1;
             align: start;
             pad: 16px;
-            pad-top: 4px;
+            pad-top: 10px;
             gap: 12px;
 
             // classifica: come si fanno i punti (pagina apposta) e «Avvisa tutti»
-            if has-group: HorizontalLayout {
-                spacing: 8px;
-                Text {
-                    text: "Classifica";
-                    font-size: 15px;
-                    font-weight: 800;
-                    color: M3.primary;
-                    vertical-alignment: center;
+            if has-group && AppState.grp-tab == 0: HorizontalLayout {
+                spacing: 6px;
+                for p[i] in ["Oggi", "Settimana", "Mese", "Totale"]: Chip {
+                    text: p;
+                    selected: AppState.group-period == i;
+                    clicked => {
+                        AppState.group-period = i;
+                        AppState.group-set-period(i);
+                    }
+                }
+                Rectangle {
                     horizontal-stretch: 1;
                 }
                 VerticalLayout {
@@ -3472,29 +4108,8 @@ export component GroupPage inherits Page {
                         }
                     }
                 }
-                VerticalLayout {
-                    alignment: center;
-                    RoundIcon {
-                        icon: Icons.bell;
-                        clicked => {
-                            AppState.group-ping("");
-                        }
-                    }
-                }
             }
-            if has-group: HorizontalLayout {
-                spacing: 8px;
-                alignment: start;
-                for p[i] in ["Oggi", "Settimana", "Mese", "Totale"]: Chip {
-                    text: p;
-                    selected: AppState.group-period == i;
-                    clicked => {
-                        AppState.group-period = i;
-                        AppState.group-set-period(i);
-                    }
-                }
-            }
-            if has-group: VerticalLayout {
+            if has-group && AppState.grp-tab == 0: VerticalLayout {
                 spacing: 3px;
                 for r[ri] in AppState.ranking: Rectangle {
                     border-top-left-radius: ri == 0 ? 24px : 6px;
@@ -3525,10 +4140,21 @@ export component GroupPage inherits Page {
                         VerticalLayout {
                             alignment: center;
                             Rectangle {
-                                width: 40px;
-                                height: 40px;
+                                width: 60px;
+                                height: 44px;
+                                Image {
+                                    x: 0px;
+                                    y: 2px;
+                                    width: 52px;
+                                    height: 36px;
+                                    source: r.car;
+                                    image-rendering: pixelated;
+                                    image-fit: contain;
+                                }
                                 Avatar {
-                                    width: 40px;
+                                    x: parent.width - self.width;
+                                    y: parent.height - self.height;
+                                    width: 24px;
                                     // cortocircuito (bandiera gialla): il cerchio sfarfalla
                                     opacity: r.zap ? zr.flick : 1;
                                     photo: r.photo;
@@ -3547,10 +4173,10 @@ export component GroupPage inherits Page {
                                 }
                                 zr := ZapRing {
                                     on: r.zap;
-                                    x: -10px;
-                                    y: -10px;
-                                    width: 60px;
-                                    height: 60px;
+                                    x: parent.width - 34px;
+                                    y: parent.height - 34px;
+                                    width: 44px;
+                                    height: 44px;
                                 }
                             }
                         }
@@ -3642,26 +4268,157 @@ export component GroupPage inherits Page {
                     }
                 }
             }
-
-
-
-
-            // crea o entra in un gruppo
-            Card {
-                VerticalLayout {
-                    padding: 16px;
-                    spacing: 8px;
-                    if has-group: HorizontalLayout {
-                        alignment: end;
-                        M3Button {
-                            text: "Esci da questo gruppo";
-                            kind: 3;
-                            small: true;
-                            clicked => {
-                                AppState.group-leave(AppState.group-id);
+            // scheda Calendario
+            if has-group && AppState.grp-tab == 1: CalBody {
+                has-group: has-group;
+                cal-group: cal-group;
+                cal-member: cal-member;
+            }
+            // scheda Membri: richieste (amministratore), tutti i membri, invito e armadietto
+            if has-group && AppState.grp-tab == 2 && AppState.group-admin && AppState.grp-requests.length > 0: Rectangle {
+                height: 72px;
+                Rectangle {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    height: 64px;
+                    border-radius: 24px;
+                    background: M3.primary-container;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 10px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 36px;
+                                height: 36px;
+                                border-radius: 18px;
+                                background: M3.primary;
+                                Text {
+                                    text: AppState.grp-requests[0].initial;
+                                    color: M3.on-primary;
+                                    font-weight: 800;
+                                    font-size: 15px;
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: AppState.grp-requests.length == 1 ? "1 richiesta di ingresso" : AppState.grp-requests.length + " richieste di ingresso";
+                                font-size: 15px;
+                                font-weight: 800;
+                                color: M3.on-primary-container;
+                            }
+                            Text {
+                                text: AppState.grp-requests[0].name + (AppState.grp-requests.length > 1 ? " e altri chiedono di entrare" : " chiede di entrare");
+                                font-size: 12.5px;
+                                color: M3.on-primary-container;
+                                overflow: elide;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            M3Button {
+                                text: "Guarda";
+                                clicked => {
+                                    root.req-open = true;
+                                    AppState.sheet-open = true;
+                                }
                             }
                         }
                     }
+                }
+            }
+            if has-group && AppState.grp-tab == 2: VerticalLayout {
+                spacing: 3px;
+                for r[ri] in AppState.ranking: Rectangle {
+                    border-top-left-radius: ri == 0 ? 24px : 6px;
+                    border-top-right-radius: ri == 0 ? 24px : 6px;
+                    border-bottom-left-radius: ri == AppState.ranking.length - 1 ? 24px : 6px;
+                    border-bottom-right-radius: ri == AppState.ranking.length - 1 ? 24px : 6px;
+                    background: mra.pressed ? M3.surface-container-high : M3.surface-container;
+                    height: 60px;
+                    mra := TouchArea {
+                        clicked => {
+                            AppState.open-profile(r.id);
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 12px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            Avatar {
+                                width: 38px;
+                                photo: r.photo;
+                                has-photo: r.has-photo;
+                                initial: r.initial;
+                                ring: r.color;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: r.name;
+                                font-size: 15px;
+                                color: M3.on-surface;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: (r.admin ? "amministratore · " : "") + r.status;
+                                font-size: Type.label;
+                                color: M3.on-surface-variant;
+                                overflow: elide;
+                            }
+                        }
+                        Image {
+                            width: 44px;
+                            source: r.car;
+                            image-rendering: pixelated;
+                            image-fit: contain;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                width: 20px;
+                                height: 20px;
+                                source: Icons.chevron;
+                                tint: M3.on-surface-variant;
+                            }
+                        }
+                    }
+                }
+            }
+            if has-group && AppState.grp-tab == 2: HorizontalLayout {
+                spacing: 8px;
+                M3Button {
+                    horizontal-stretch: 1;
+                    text: "Invita";
+                    kind: 0;
+                    has-icon: true;
+                    icon: Icons.add;
+                    clicked => {
+                        AppState.inv-open = true;
+                    }
+                }
+                M3Button {
+                    horizontal-stretch: 1;
+                    text: "Armadietto";
+                    kind: 1;
+                    clicked => {
+                        AppState.lk-open();
+                    }
+                }
+            }
+            // crea o entra in un gruppo (senza gruppo; col gruppo nella scheda Membri)
+            if !has-group || AppState.grp-tab == 2: Card {
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 8px;
                     Text {
                         text: AppState.group-has ? "Un altro gruppo" : "Crea un gruppo";
                         font-size: Type.title;
@@ -3877,261 +4634,11 @@ export component GroupPage inherits Page {
                 pad: 16px;
                 pad-top: 4px;
                 gap: 12px;
-                    // calendario: il proprio, di un altro membro o di tutto il gruppo
-                    Card {
-                        VerticalLayout {
-                            padding: 16px;
-                            spacing: 8px;
-                            HorizontalLayout {
-                                spacing: 8px;
-                                // di chi è il calendario: tu, uno degli altri membri o tutto il gruppo
-                                if has-group: Flickable {
-                                    height: 34px;
-                                    horizontal-stretch: 1;
-                                    interactive: true;
-                                    content-width: who.preferred-width;
-                                    content-height: 34px;
-                                    who := Segmented {
-                                        x: 0px;
-                                        y: 0px;
-                                        labels: AppState.cal-labels;
-                                        index: AppState.cal-index;
-                                        picked(i) => {
-                                            AppState.cal-pick(i);
-                                        }
-                                    }
-                                }
-                                if !has-group: Text {
-                                    text: "I tuoi giorni di studio";
-                                    font-size: Type.title;
-                                    font-weight: 700;
-                                    color: M3.on-surface;
-                                    vertical-alignment: center;
-                                }
-                                if !has-group: Rectangle {
-                                    horizontal-stretch: 1;
-                                }
-                            }
-                            if has-group && cal-group: HorizontalLayout {
-                                alignment: end;
-                                Segmented {
-                                    labels: ["Settimana", "Mese"];
-                                    index: AppState.gcal-month ? 1 : 0;
-                                    picked(i) => {
-                                        AppState.gcal-mode(i == 1);
-                                    }
-                                }
-                            }
-                            // di un altro membro: le sue ultime 12 settimane, mese per mese
-                            if cal-member: VerticalLayout {
-                                spacing: 8px;
-                                if AppState.member-heat.length == 0: Text {
-                                    text: "Nessun dato di studio ricevuto finora da questo membro.";
-                                    font-size: Type.label;
-                                    color: M3.on-surface-variant;
-                                    wrap: word-wrap;
-                                }
-                                if AppState.member-heat.length > 0: Heatmap {
-                                    cells: AppState.member-heat;
-                                    title: AppState.member-heat-title;
-                                    can-prev: AppState.member-heat-prev;
-                                    can-next: AppState.member-heat-next;
-                                    shared: has-group;
-                                    sel-idx: AppState.gcal-sel;
-                                    sel-label: AppState.cal-day-label;
-                                    picked(i) => {
-                                        AppState.gcal-select(i);
-                                    }
-                                    shift(d) => {
-                                        AppState.heat-shift(1, d);
-                                    }
-                                }
-                            }
-                            // il proprio: mese per mese
-                            if !cal-group && !cal-member: VerticalLayout {
-                                spacing: 8px;
-                                Text {
-                                    text: AppState.my-heat-total;
-                                    font-size: Type.label;
-                                    color: M3.on-surface-variant;
-                                    wrap: word-wrap;
-                                }
-                                Heatmap {
-                                    cells: AppState.my-heat;
-                                    title: AppState.my-heat-title;
-                                    can-prev: AppState.my-heat-prev;
-                                    can-next: AppState.my-heat-next;
-                                    shared: has-group;
-                                    sel-idx: AppState.gcal-sel;
-                                    sel-label: AppState.cal-day-label;
-                                    picked(i) => {
-                                        AppState.gcal-select(i);
-                                    }
-                                    shift(d) => {
-                                        AppState.heat-shift(0, d);
-                                    }
-                                }
-                            }
-                            // del gruppo: settimana o mese, tocco su un giorno = chi ha studiato
-                            if has-group && cal-group: VerticalLayout {
-                                spacing: 8px;
-                                HorizontalLayout {
-                                    IconButton {
-                                        icon: Icons.chevron-left;
-                                        enabled: AppState.gcal-can-prev;
-                                        clicked => {
-                                            AppState.gcal-shift(-1);
-                                        }
-                                    }
-                                    Text {
-                                        text: AppState.gcal-title;
-                                        horizontal-stretch: 1;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                        font-weight: 700;
-                                        color: M3.on-surface;
-                                    }
-                                    IconButton {
-                                        icon: Icons.chevron;
-                                        enabled: AppState.gcal-can-next;
-                                        clicked => {
-                                            AppState.gcal-shift(1);
-                                        }
-                                    }
-                                }
-                                cal := Rectangle {
-                                    property <length> gap: 4px;
-                                    property <length> cw: (self.width - 6 * self.gap) / 7;
-                                    height: 18px + ceil(AppState.gcal-cells.length / 7) * (self.cw + self.gap);
-                                    for l[k] in ["L", "M", "M", "G", "V", "S", "D"]: Text {
-                                        x: k * (cal.cw + cal.gap);
-                                        y: 0;
-                                        width: cal.cw;
-                                        text: l;
-                                        font-size: 11px;
-                                        horizontal-alignment: center;
-                                        color: M3.on-surface-variant;
-                                    }
-                                    for c[k] in AppState.gcal-cells: Rectangle {
-                                        x: mod(k, 7) * (cal.cw + cal.gap);
-                                        y: 18px + floor(k / 7) * (cal.cw + cal.gap);
-                                        width: cal.cw;
-                                        height: AppState.gcal-month ? cal.cw : cal.cw;
-                                        border-radius: 8px;
-                                        background: c.level < 0 ? transparent : c.level == 0 ? M3.surface-container-highest : M3.primary.with-alpha(0.15 + 0.85 * c.level / 4);
-                                        border-width: c.sel ? 2px : c.today ? 1px : 0;
-                                        border-color: c.sel ? M3.on-surface : M3.primary;
-                                        Text {
-                                            text: c.day;
-                                            font-size: 12px;
-                                            font-weight: c.today ? 800 : 400;
-                                            color: c.level < 0 ? M3.outline-variant : c.level >= 3 ? M3.on-primary : M3.on-surface;
-                                        }
-                                        TouchArea {
-                                            enabled: c.idx >= 0;
-                                            clicked => {
-                                                AppState.gcal-select(c.idx);
-                                            }
-                                        }
-                                    }
-                                }
-                                if AppState.gcal-sel < 0: Text {
-                                    text: "Tocca un giorno: la classifica di quel giorno.";
-                                    font-size: Type.label;
-                                    color: M3.on-surface-variant;
-                                }
-                            }
-                        }
-                    }
-                    // classifica del giorno toccato (in qualunque vista)
-                    if has-group && AppState.day-rank-title != "": VerticalLayout {
-                        spacing: 3px;
-                        HorizontalLayout {
-                            padding-left: 4px;
-                            padding-bottom: 6px;
-                            spacing: 8px;
-                            Icon {
-                                source: Icons.flag;
-                                tint: M3.primary;
-                                width: 20px;
-                                height: 20px;
-                                y: (parent.height - self.height) / 2;
-                            }
-                            Text {
-                                text: AppState.day-rank-title;
-                                font-size: Type.body;
-                                font-weight: 700;
-                                color: M3.on-surface;
-                                horizontal-stretch: 1;
-                                wrap: word-wrap;
-                                vertical-alignment: center;
-                            }
-                        }
-                        for r[ri] in AppState.day-rank: Rectangle {
-                            border-top-left-radius: ri == 0 ? 24px : 6px;
-                            border-top-right-radius: ri == 0 ? 24px : 6px;
-                            border-bottom-left-radius: ri == AppState.day-rank.length - 1 ? 24px : 6px;
-                            border-bottom-right-radius: ri == AppState.day-rank.length - 1 ? 24px : 6px;
-                            background: r.me ? M3.secondary-container : M3.surface-container;
-                            min-height: 60px;
-                            HorizontalLayout {
-                                padding-left: 16px;
-                                padding-right: 16px;
-                                padding-top: 8px;
-                                padding-bottom: 8px;
-                                spacing: 12px;
-                                Text {
-                                    text: r.pos;
-                                    font-weight: 900;
-                                    font-size: 18px;
-                                    color: r.pos == 1 ? #c79100 : r.pos == 2 ? #8d99a6 : r.pos == 3 ? #a86a3d : M3.on-surface-variant;
-                                    vertical-alignment: center;
-                                    min-width: 18px;
-                                }
-                                VerticalLayout {
-                                    alignment: center;
-                                    Avatar {
-                                        width: 36px;
-                                        photo: r.photo;
-                                        has-photo: r.has-photo;
-                                        initial: r.initial;
-                                        ring: r.color;
-                                    }
-                                }
-                                VerticalLayout {
-                                    alignment: center;
-                                    horizontal-stretch: 1;
-                                    Text {
-                                        text: r.name;
-                                        font-size: 15px;
-                                        color: M3.on-surface;
-                                        overflow: elide;
-                                    }
-                                    Text {
-                                        text: r.time + (r.status != "" ? " · " + r.status : "");
-                                        font-size: Type.label;
-                                        color: M3.on-surface-variant;
-                                        overflow: elide;
-                                    }
-                                }
-                                Text {
-                                    text: r.value;
-                                    font-size: 17px;
-                                    font-weight: 900;
-                                    color: M3.on-surface;
-                                    horizontal-alignment: right;
-                                    vertical-alignment: center;
-                                    wrap: no-wrap;
-                                }
-                            }
-                        }
-                        if AppState.day-rank-note != "": Text {
-                            text: AppState.day-rank-note;
-                            font-size: Type.label;
-                            color: M3.on-surface-variant;
-                            wrap: word-wrap;
-                        }
-                    }
+                CalBody {
+                    has-group: has-group;
+                    cal-group: cal-group;
+                    cal-member: cal-member;
+                }
             }
         }
     }
@@ -4438,6 +4945,15 @@ export component GroupPage inherits Page {
                         horizontal-stretch: 1;
                     }
                 }
+                if AppState.car-info-me: M3Button {
+                    compact: true;
+                    kind: 1;
+                    text: "Armadietto";
+                    clicked => {
+                        AppState.car-close();
+                        AppState.lk-open();
+                    }
+                }
                 if !AppState.car-info-me: HorizontalLayout {
                     spacing: 8px;
                     if AppState.car-info-racing: M3Button {
@@ -4481,6 +4997,130 @@ export component GroupPage inherits Page {
                 width: parent.width - 112px;
                 dismiss => {
                     AppState.car-close();
+                }
+            }
+        }
+    }
+
+    // gestione del gruppo (⋮): nome, foto, circuito, richieste, avvisi, uscita
+    if AppState.grp-manage: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        background: #00000040;
+        TouchArea {
+            clicked => {
+                AppState.grp-manage = false;
+                AppState.sheet-open = false;
+            }
+        }
+        Rectangle {
+            y: parent.height - self.height + sdm.offset;
+            height: msh.preferred-height;
+            border-top-left-radius: 28px;
+            border-top-right-radius: 28px;
+            background: M3.surface-container-low;
+            TouchArea { }
+            msh := VerticalLayout {
+                padding: 16px;
+                padding-top: 14px;
+                padding-bottom: 24px;
+                spacing: 2px;
+                HorizontalLayout {
+                    alignment: center;
+                    padding-bottom: 8px;
+                    Rectangle {
+                        width: 36px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: M3.outline-variant;
+                    }
+                }
+                Text {
+                    text: AppState.group-name;
+                    font-size: 20px;
+                    font-weight: 900;
+                    color: M3.on-surface;
+                    overflow: elide;
+                }
+                Text {
+                    text: AppState.group-info;
+                    font-size: 12px;
+                    color: M3.on-surface-variant;
+                    overflow: elide;
+                }
+                Rectangle {
+                    height: 8px;
+                }
+                for it in [
+                    { t: "Cambia nome", ic: Icons.edit, k: 0, on: AppState.group-can-rename },
+                    { t: "Cambia foto del gruppo", ic: Icons.upload, k: 1, on: AppState.group-admin },
+                    { t: "Circuito e ingresso", ic: Icons.tune, k: 2, on: AppState.group-admin },
+                    { t: AppState.grp-requests.length > 0 ? "Richieste (" + AppState.grp-requests.length + ")" : "Richieste", ic: Icons.groups, k: 3, on: AppState.group-admin },
+                    { t: "Avvisa tutti", ic: Icons.bell, k: 4, on: true },
+                    { t: "Come si fanno i punti", ic: Icons.info, k: 5, on: true },
+                    { t: "Esci dal gruppo", ic: Icons.close, k: 6, on: true },
+                ]: Rectangle {
+                    visible: it.on;
+                    height: it.on ? 52px : 0px;
+                    border-radius: 14px;
+                    background: mta.pressed ? M3.surface-container-high : transparent;
+                    mta := TouchArea {
+                        clicked => {
+                            AppState.grp-manage = false;
+                            if (it.k == 0) {
+                                AppState.sheet-open = false;
+                                root.title-tapped = false;
+                                root.rename-open = true;
+                            } else if (it.k == 1) {
+                                AppState.sheet-open = false;
+                                AppState.pick-photo("group");
+                            } else if (it.k == 2) {
+                                root.circuit-open = true;
+                            } else if (it.k == 3) {
+                                root.req-open = true;
+                            } else if (it.k == 4) {
+                                AppState.sheet-open = false;
+                                AppState.group-ping("");
+                            } else if (it.k == 5) {
+                                AppState.sheet-open = false;
+                                root.pit-open = true;
+                            } else {
+                                AppState.sheet-open = false;
+                                AppState.group-leave(AppState.group-id);
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 16px;
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                width: 22px;
+                                height: 22px;
+                                source: it.ic;
+                                tint: it.k == 6 ? M3.error : M3.on-surface-variant;
+                            }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            text: it.t;
+                            font-size: 15px;
+                            color: it.k == 6 ? M3.error : M3.on-surface;
+                        }
+                    }
+                }
+            }
+            sdm := SheetDrag {
+                x: 56px;
+                width: parent.width - 112px;
+                dismiss => {
+                    AppState.grp-manage = false;
+                    AppState.sheet-open = false;
                 }
             }
         }

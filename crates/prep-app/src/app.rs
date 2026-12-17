@@ -47,6 +47,7 @@ mod goals;
 mod gp;
 mod gpview;
 mod group;
+mod locker;
 mod mappa;
 mod modello;
 mod news;
@@ -120,6 +121,7 @@ const P_PDFTOOLS: i32 = 15;
 const P_CREATOR: i32 = 16;
 const P_SIMLOG: i32 = 17;
 const P_TU: i32 = 18;
+const P_LOCKER: i32 = 19;
 
 /// Pagina principale di ciascuna destinazione della barra (Traguardo: Oggi, Studia, Squadra, Tu).
 fn tab_page(tab: i32) -> i32 {
@@ -611,6 +613,12 @@ pub struct Ctrl {
     px_go: Option<Instant>,
     /// anteprime delle skin (colore con cui sono disegnate)
     skin_previews: Option<(u32, Vec<slint::Image>)>,
+    /// miniature dei mezzi dei membri (classifica), per skin e colore
+    skin_thumbs: std::collections::HashMap<(String, u32), slint::Image>,
+    /// armadietto aperto: il mezzo girabile e i suoi quadri già pronti
+    locker: Option<locker::Locker>,
+    /// pagina da cui si è aperto l'armadietto (Tu, Opzioni o Squadra)
+    locker_return: i32,
     /// modalità dimostrativa: vetrina degli effetti sulle monoposto
     fx_demo: bool,
     /// passo della vetrina degli effetti (il secondo accende record, paracadute e altro)
@@ -1338,6 +1346,12 @@ impl Ctrl {
             self.sim_w_close(false);
             return true;
         }
+        // il menu di gestione della Squadra (⋮) si chiude
+        if st.get_grp_manage() && st.get_page() == P_GROUP {
+            st.set_grp_manage(false);
+            st.set_sheet_open(false);
+            return true;
+        }
         // la gara a tutta pagina (solo se la si sta guardando): si torna alla pagina Squadra
         if st.get_px_full() && st.get_page() == P_GROUP {
             st.set_px_full(false);
@@ -1418,6 +1432,10 @@ impl Ctrl {
             }
             P_SIMLOG => {
                 self.set_page(self.tab_return());
+                true
+            }
+            P_LOCKER => {
+                self.locker_close();
                 true
             }
             P_PDFTOOLS => {
@@ -1767,6 +1785,9 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         px_intro_req: false,
         px_go: None,
         skin_previews: None,
+        skin_thumbs: std::collections::HashMap::new(),
+        locker: None,
+        locker_return: P_TU,
         fx_demo: false,
         fx_stage: 0,
         focus_query: String::new(),
@@ -2422,6 +2443,9 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_px_set(|on| with_ctrl(|c| c.px_set(on)));
     st.on_px_beta_ok(|| with_ctrl(|c| c.px_beta_ok()));
     st.on_car_skin(|id| with_ctrl(|c| c.set_car_skin(&id)));
+    st.on_lk_open(|| with_ctrl(|c| c.locker_open()));
+    st.on_lk_turn(|dx, dy| with_ctrl(|c| c.locker_turn(dx, dy)));
+    st.on_lk_tick(|| with_ctrl(|c| c.locker_tick()));
     st.on_theme_color(|v| with_ctrl(|c| c.set_theme_color(v as u32)));
     st.on_theme_set_mode(|v| with_ctrl(|c| c.set_theme_mode(v)));
     st.on_reduce_motion_set(|v| with_ctrl(|c| c.set_reduce_motion(v)));

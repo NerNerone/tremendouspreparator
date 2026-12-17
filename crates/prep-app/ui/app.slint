@@ -19,7 +19,7 @@ import { InviteSheet } from "invitesheet.slint";
 import { GroupDiagSheet } from "groupdiag.slint";
 import { PodiumView, DayToast } from "podium.slint";
 import { GrandPrix, Gp } from "gp.slint";
-import { HomePage, StudyPage, UnitPage, QuizPage, ResultsPage, CardsPage, DecksPage, QuizHubPage, SettingsPage, ReaderPage, FeedbackPage, GoalsPage, ToolPage, GroupPage, ContentsPage, PdfToolsPage, CreatorPage, SimLogPage, TuPage, BesideMaterial, FocusSheet } from "pages.slint";
+import { HomePage, StudyPage, UnitPage, QuizPage, ResultsPage, CardsPage, DecksPage, QuizHubPage, SettingsPage, ReaderPage, FeedbackPage, GoalsPage, ToolPage, GroupPage, ContentsPage, PdfToolsPage, CreatorPage, SimLogPage, TuPage, LockerPage, BesideMaterial, FocusSheet } from "pages.slint";
 
 export { AppState, M3, FocusPill, Motion, Gp }
 
@@ -37,11 +37,11 @@ export component AppWindow inherits Window {
     // schede con la barra; su schermo largo anche il lettore e gli strumenti, così dalla barra
     // laterale si apre un'altra scheda accanto. Il foglio della concentrazione sta sopra a tutto
     // (non nasconde più la barra: su schermo largo questo toglieva anche la seconda scheda)
-    property <bool> show-nav: AppState.page == 0 || AppState.page == 1 || AppState.page == 2 || AppState.page == 6 || AppState.page == 8 || AppState.page == 11 || AppState.page == 13 || AppState.page == 18
+    property <bool> show-nav: AppState.page == 0 || AppState.page == 1 || AppState.page == 2 || AppState.page == 6 || AppState.page == 8 || AppState.page == 11 || AppState.page == 13 || AppState.page == 18 || AppState.page == 19
         || (root.width >= 840px && (AppState.page == 9 || AppState.page == 12));
     // «Studia ora»: esteso in Oggi, solo simbolo nelle altre schede principali
     // durante lo studio di gruppo i comandi della sessione stanno in basso: niente pulsante
-    property <bool> show-fab: root.show-nav && AppState.page != 18 && AppState.page != 11 && AppState.page != 9 && AppState.page != 12 && AppState.car-sel == "" && !AppState.sheet-open && !AppState.inv-open && !AppState.profile-open && !AppState.focus-open && !root.px-full-here;
+    property <bool> show-fab: root.show-nav && AppState.page != 18 && AppState.page != 19 && AppState.page != 11 && AppState.page != 9 && AppState.page != 12 && AppState.car-sel == "" && !AppState.sheet-open && !AppState.inv-open && !AppState.profile-open && !AppState.focus-open && !root.px-full-here;
     property <bool> show-bar: root.show-nav && AppState.paused-title != "";
     // cambiando scheda il foglio della plancia si chiude
     function close-dock() {
@@ -298,6 +298,10 @@ export component AppWindow inherits Window {
                     z: AppState.leaving-page == 17 ? 1 : 0;
                 }
                 if AppState.page == 18: TuPage { }
+                if AppState.page == 19 || AppState.leaving-page == 19: LockerPage {
+                    exiting: AppState.leaving-page == 19;
+                    z: AppState.leaving-page == 19 ? 1 : 0;
+                }
                 if root.show-fab && AppState.fab-open: Rectangle {
                     background: #000000.with-alpha(0.32);
                     TouchArea {

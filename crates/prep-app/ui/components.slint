@@ -1447,7 +1447,7 @@ export component FabMenu inherits Rectangle {
                 }
                 property <bool> wide: root.extended && !AppState.fab-open;
                 height: AppState.fab-open ? 56px : 64px;
-                width: AppState.fab-open ? 56px : self.wide ? measure.preferred-width + 20px + 28px + 12px + 24px : 64px;
+                width: AppState.fab-open ? 56px : self.wide ? measure.preferred-width + 20px + (root.race ? 40px : 28px) + 12px + 24px : 64px;
                 border-radius: AppState.fab-open ? 28px : 20px;
                 // la scritta si scopre mentre il pulsante si allarga (prima usciva dai bordi)
                 clip: true;
@@ -1461,7 +1461,17 @@ export component FabMenu inherits Rectangle {
                 }
                 // chiuso nella Home: simbolo e scritta; aperto (o nelle altre schede): solo il
                 // simbolo, al centro esatto del cerchio
-                if !fab.wide: Icon {
+                // in Squadra il tuo mezzo, nel tuo colore, al posto del simbolo
+                if !fab.wide && root.race && !AppState.fab-open: Image {
+                    source: AppState.car-skin-img;
+                    image-rendering: pixelated;
+                    image-fit: contain;
+                    width: 44px;
+                    height: 30px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                }
+                if !fab.wide && !(root.race && !AppState.fab-open): Icon {
                     source: AppState.fab-open ? Icons.close : Icons.play-arrow;
                     tint: root.tonal && !AppState.fab-open ? M3.on-primary-container : M3.on-primary;
                     width: AppState.fab-open ? 24px : 28px;
@@ -1473,7 +1483,15 @@ export component FabMenu inherits Rectangle {
                     padding-left: 20px;
                     padding-right: 24px;
                     spacing: 12px;
-                    Icon {
+                    if root.race: Image {
+                        source: AppState.car-skin-img;
+                        image-rendering: pixelated;
+                        image-fit: contain;
+                        width: 40px;
+                        height: 28px;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    if !root.race: Icon {
                         source: root.tonal ? Icons.pause : Icons.play-arrow;
                         tint: root.tonal ? M3.on-primary-container : M3.on-primary;
                         width: 28px;

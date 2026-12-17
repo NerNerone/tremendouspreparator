@@ -2085,6 +2085,14 @@ impl Ctrl {
             format!("Oggi {} · {} punti", fmt_secs(t), fmt_pts(my_pts[0]))
         }));
         st.set_study_lap((my_pts[0] % LAP_PTS / LAP_PTS) as f32);
+        // card della gara: tempo grande, punti e moltiplicatore sul tabellone della scena
+        st.set_race_time(ss(fmt_secs(t)));
+        st.set_race_pts(ss(format!("{} punti", fmt_pts(my_pts[0]))));
+        st.set_race_mult(ss(if self.study_state == State::Studying && sc.mult >= 1.05 {
+            format!("×{}", fmt_mult(sc.mult)).replace(",0", "")
+        } else {
+            String::new()
+        }));
         if let Some(m) = sync_model(
             st.get_groups(),
             self.groups
@@ -2227,9 +2235,10 @@ impl Ctrl {
                     v * LAP_PTS
                 );
             }
-            // foto profilo per i cerchi del paddock (solo chi è fuori gara)
-            let photo = if parked && !s.photo.is_empty() { self.photo_image(&s.photo.clone()) } else { None };
+            // foto profilo: cerchi del paddock e cartellini della gara a pixel
+            let photo = if !s.photo.is_empty() { self.photo_image(&s.photo.clone()) } else { None };
             cars.push(CarVM {
+                name: ss(s.name.split_whitespace().next().unwrap_or_default()),
                 has_photo: photo.is_some(),
                 photo: photo.unwrap_or_default(),
                 initial: ss(s.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()),
@@ -2609,15 +2618,18 @@ impl Ctrl {
                 }));
             }
         }
+        let thumbs: Vec<slint::Image> = order.iter().map(|(_, s)| self.skin_thumb(&s.skin, s.color)).collect();
         let ranking: Vec<RankVM> = order
             .iter()
             .zip(photos)
+            .zip(thumbs)
             .enumerate()
-            .map(|(i, ((id, s), photo))| {
+            .map(|(i, (((id, s), photo), car))| {
                 let v = prep_core::group::points(s, &ck, p);
                 let secs = prep_core::group::value(s, &ck, p);
                 let on = all.iter().find(|(x, _, _, _)| x == id).is_some_and(|(_, _, o, _)| *o);
                 RankVM {
+                    car,
                     pos: i as i32 + 1,
                     id: ss(id),
                     has_photo: photo.is_some(),
@@ -2743,6 +2755,11 @@ impl Ctrl {
             State::Studying => format!("Giro {} · {}° su {} · {}", laps + 1, my_pos, all.len(), fmt_secs(t)),
         }));
         st.set_race_live(on_track > 0);
+        st.set_race_chip(ss(match self.study_state {
+            State::Idle => circuit.name.to_uppercase(),
+            State::Pause => format!("PIT · GIRO {}", laps + 1),
+            State::Studying => format!("P{} · GIRO {}", my_pos, laps + 1),
+        }));
         let others_online = all.iter().filter(|(i, _, on, _)| *on && *i != me_id).count();
         let link = self.group.as_ref().map(|p| p.open.iter().any(|o| *o)).unwrap_or(false);
         // breve: sta su una riga sotto il nome del gruppo
@@ -3302,6 +3319,7 @@ impl Ctrl {
                     let on: Vec<String> =
                         what.iter().take(2).map(|(k, v)| format!("{k} {}", fmt_tile(*v as u64))).collect();
                     RankVM {
+                        car: Default::default(),
                         pos: k as i32 + 1,
                         id: ss(*id),
                         name: ss(if me { format!("{} (tu)", s.name) } else { s.name.clone() }),
@@ -3408,6 +3426,12 @@ fn fx_showcase(cars: &mut Vec<CarVM>, stage: u8) {
         let mut c = base.clone();
         c.id = ss(format!("demo-{label}"));
         c.label = ss(label);
+        // nomi finti per i cartellini, senza foto (si vede l'iniziale)
+        let name = ["Bea", "Marta", "Iacopo", "Nicolò", "Ada", "Leo"][(label.as_bytes()[0] - b'A') as usize];
+        c.name = ss(name);
+        c.initial = ss(&name[..1]);
+        c.has_photo = false;
+        c.photo = Default::default();
         c.me = false;
         c.color = slint::Color::from_argb_encoded(color);
         c.f += df;
