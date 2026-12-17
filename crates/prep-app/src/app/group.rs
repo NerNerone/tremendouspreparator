@@ -2390,10 +2390,15 @@ impl Ctrl {
             .cam_follow
             .as_deref()
             .and_then(|fid| all.iter().find(|(id, _, _, _)| id.as_str() == fid))
-            .map(|(_, s, _, _)| (s.name.clone(), s.color))
+            .map(|(_, s, _, _)| (s.name.clone(), slint::Color::from_argb_encoded(s.color)))
+            .or_else(|| {
+                let fid = self.cam_follow.as_deref()?;
+                let c = cars.iter().find(|c| c.id.as_str() == fid)?;
+                Some((c.name.to_string(), c.color))
+            })
             .unwrap_or_default();
         st.set_cam_follow_name(ss(fname));
-        st.set_cam_follow_color(slint::Color::from_argb_encoded(fcolor));
+        st.set_cam_follow_color(fcolor);
         let fx_of = |id: &str| cars.iter().find(|c| c.id.as_str() == id).map(fx_text).unwrap_or_default();
         // scheda della macchina toccata
         match all.iter().find(|(id, _, _, _)| *id == self.car_sel) {

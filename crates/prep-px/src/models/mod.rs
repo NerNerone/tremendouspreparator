@@ -78,7 +78,7 @@ pub const NAMES: [&str; 31] = [
     "Cavallo",
     "Unicorno",
     "Patrick la lepre",
-    "Carletto",
+    "Stile Carletto",
     "La Signorina",
     "Drago",
     "Tartaruga",
@@ -286,8 +286,9 @@ pub(crate) fn wh(P: &mut Vec<Prim>, c: V3, R: f64, hw: f64, spin: f64, o: Wo) {
 }
 
 /// Casco con visiera e striscia bianca.
+/// È la testa del pilota (gruppo [`pilota::G_TESTA`]): la prima persona guarda da lì.
 pub(crate) fn helm(c: V3, C: Pal, r: f64) -> Prim {
-    e(c, [r, r * 0.92, r], C).dec(move |L, _| {
+    e(c, [r, r * 0.92, r], C).g(pilota::G_TESTA).dec(move |L, _| {
         if L[0] > r * 0.42 && L[2] > -r * 0.22 && L[2] < r * 0.36 {
             Some(VIS)
         } else {
@@ -318,7 +319,7 @@ pub(crate) fn rider(P: &mut Vec<Prim>, o: Rider) {
     let hip = o.hip;
     let sh = add(hip, [lean.sin() * 10.0, 0.0, lean.cos() * 10.0]);
     let suit = o.suit.unwrap_or(SU);
-    P.push(cap(hip, sh, 3.2, suit).g(50));
+    P.push(cap(hip, sh, 3.2, suit).g(pilota::G_BUSTO));
     P.push(helm(add(sh, [lean.sin() * 4.6 + 0.6, 0.0, lean.cos() * 4.6]), o.helm.unwrap_or_else(|| pal(o.c)), 3.6));
     if let Some(hands) = o.hands {
         for (i, hd) in hands.into_iter().enumerate() {

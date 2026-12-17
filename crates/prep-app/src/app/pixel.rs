@@ -49,6 +49,8 @@ pub(super) struct Px {
     intro: Option<Instant>,
     intro_end: Option<Instant>,
     was_racing: Option<bool>,
+    /// il proprio mezzo visto da dentro, già disegnato
+    cockpit: intro::Cockpit,
 }
 
 /// Il circuito del giorno diventa uno dei cinque ambienti.
@@ -81,6 +83,20 @@ fn fade_bottom(px: &mut [u32], w: usize, h: usize, rows: usize, c: u32) {
             }
         }
     }
+}
+
+/// La stessa sfumatura a quadretti di [`fade_bottom`] come striscia a parte (bianca dove copre,
+/// trasparente altrove), da colorare e mettere in fondo alla card sopra il circuito dall'alto.
+fn fade_strip() -> Image {
+    const W: usize = 1024;
+    const ROWS: usize = 7;
+    let mut px = vec![0u32; W * ROWS];
+    fade_bottom(&mut px, W, ROWS, ROWS, u32::MAX);
+    let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(W as u32, ROWS as u32);
+    for (d, s) in buf.make_mut_slice().iter_mut().zip(&px) {
+        *d = if *s == u32::MAX { Rgba8Pixel::new(255, 255, 255, 255) } else { Rgba8Pixel::new(0, 0, 0, 0) };
+    }
+    Image::from_rgba8(buf)
 }
 
 fn rgb_of(c: slint::Color) -> u32 {
@@ -182,6 +198,7 @@ impl Ctrl {
         let st = ui.global::<AppState>();
         st.set_px_on(on);
         st.set_px_beta_note(on && !s.px_beta_seen);
+        st.set_px_fade_strip(fade_strip());
     }
 
     /// Avviso della vista in prova letto: non si mostra più su questo dispositivo.
@@ -280,6 +297,7 @@ impl Ctrl {
                 intro: keep.as_ref().and_then(|p| p.intro),
                 intro_end: keep.as_ref().and_then(|p| p.intro_end),
                 was_racing: keep.as_ref().and_then(|p| p.was_racing),
+                cockpit: intro::Cockpit::default(),
             });
         }
         // segnale di ripiego: acceso finché i primi quadri non sono andati
@@ -388,6 +406,7 @@ impl Ctrl {
         // telecamera: la stessa posizione che segue la gara (la propria o quella scelta)
         let raw =
             p.cam.get_or_insert_with(|| Segui::new(cam_f, cam_v, dato, secs)).passo(cam_f, cam_v, dato, secs) * tr.l;
+        let segui_me = cam_id.is_none();
         let cs = cam_id
             .or(my_id)
             .and_then(|id| Some(pos.get(&id)? * tr.l + p.gap.get(&id).map_or(0.0, |g| g.g)))
@@ -424,11 +443,13 @@ impl Ctrl {
         }
         let fo = (aw as f64 * 0.95).min(ah as f64 * 1.5);
         let lift = foot * sf / k / 2.0;
+        let (my_skin, my_col) =
+            my.as_ref().map(|c| (prep_px::draw::skin_id(&c.skin), rgb_of(c.color))).unwrap_or(("mono", 0));
         let cam = match iu {
             Some(u) => {
                 let lane = my.as_ref().map(|c| c.lane as f64 * tr.hw * 0.55).unwrap_or(0.0);
                 let a = tr.pt(cs + intro::advance(u), lane);
-                intro::camera(a.x, a.y, a.h, aw, ah, lift * 2.0)
+                intro::camera(a.x, a.y, a.h, my_skin, aw, ah, lift * 2.0)
             }
             None => Camera::new(me.x, me.y, 14.0, ch, fo * 1.02, fo, aw, ah, AZ0, EL0, 34.0, Some((0.0, -lift))),
         };
@@ -456,7 +477,9 @@ impl Ctrl {
                 skin: prep_px::draw::skin_id(&c.skin),
                 c: col,
                 i: i as u32,
-                s: c.me.then_some(1.0),
+                // la propria a grandezza fissa solo quando la cinepresa segue lei: seguendo un
+                // altro va in prospettiva come tutti (prima restava enorme anche lontana)
+                s: (c.me && segui_me).then_some(1.0),
                 shade: if c.zap { fx::zap_shade(t, i as u32) } else { 0.0 },
                 tag,
                 ..Default::default()
@@ -492,8 +515,7 @@ impl Ctrl {
         let drawn = draw_all(&mut p.frame, w, &cam, &mut p.cache, &mut items, t);
         fx::overlays(&mut p.frame, &fxc, &drawn, t);
         if let Some(u) = iu {
-            let (skin, col) = my.as_ref().map(|c| (c.skin.to_string(), rgb_of(c.color))).unwrap_or_default();
-            intro::overlay(&mut p.frame, prep_px::draw::skin_id(&skin), col, u, (lift * 2.0).round() as i64);
+            intro::overlay(&mut p.frame, &mut p.cockpit, my_skin, my_col, u, t, &cam, w.sky);
             if u < intro::FADE {
                 intro::dither(&mut p.frame, 1.0 - u / intro::FADE);
             } else if u > intro::DUR - intro::FADE {
@@ -548,10 +570,13 @@ impl Ctrl {
         }
         // regolatore: se un quadro costa troppo, pixel più grossi; poi metà dei quadri
         let ms = t_start.elapsed().as_secs_f64() * 1000.0;
-        p.avg = if p.good < 3 { ms } else { p.avg * 0.9 + ms * 0.1 };
+        // (i quadri della prima persona non contano: la prima volta si disegna il mezzo da dentro)
+        if iu.is_none() {
+            p.avg = if p.good < 3 { ms } else { p.avg * 0.9 + ms * 0.1 };
+        }
         p.good += 1;
         let mut retime = false;
-        if p.good > 20 && p.avg > 24.0 {
+        if iu.is_none() && p.good > 20 && p.avg > 24.0 {
             if p.extra < 2 {
                 p.extra += 1;
             } else if !p.slow {

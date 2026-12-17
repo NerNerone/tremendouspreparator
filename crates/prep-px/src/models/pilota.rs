@@ -1,7 +1,7 @@
 //! Il pilota come modello a sé, uguale su tutti i mezzi: pelle, capelli, tuta, guanti e casco sono
-//! parametri, così l'armadietto potrà cambiarli senza toccare i veicoli. Tre pose: seduto al volante
-//! (dentro le auto, a viso scoperto dietro i vetri), in sella (`rider`) e in caduta libera (sotto
-//! l'UFO, nel raggio traente).
+//! parametri, così l'armadietto potrà cambiarli senza toccare i veicoli. Quattro pose: seduto al
+//! volante (dentro le auto, a viso scoperto dietro i vetri), in sella (`rider`), in caduta libera
+//! (sotto l'UFO, nel raggio traente) e di corsa a piedi («Stile Carletto»).
 
 use super::*;
 
@@ -30,8 +30,8 @@ impl Pilota {
 }
 
 /// Gruppi delle forme del pilota: la prima persona li riconosce e toglie testa e busto.
-pub(crate) const G_TESTA: i32 = 61;
-pub(crate) const G_BUSTO: i32 = 60;
+pub const G_TESTA: i32 = 61;
+pub const G_BUSTO: i32 = 60;
 
 /// La testa vista di fronte lungo +x: viso, occhi, capelli; o il casco con la visiera.
 pub(crate) fn testa(P: &mut Vec<Prim>, c: V3, r: f64, pil: &Pilota) {
@@ -118,5 +118,63 @@ pub(crate) fn in_caduta(P: &mut Vec<Prim>, c: V3, q: f64, pil: &Pilota) {
         P.push(cap(h0, gin, 1.4, TU));
         P.push(cap(gin, piede, 1.2, TU));
         P.push(e(add(piede, [-0.4, 0.0, 0.4]), [1.1, 0.9, 1.6], BK));
+    }
+}
+
+/// Di corsa a piedi, a scatto pieno con l'andatura di Carletto (busto in avanti, ginocchia alte,
+/// braccia che pompano): `q` 0..1 è il punto del passo, `c` il colore del mezzo, che fa da riga
+/// sulla tuta. Alla grandezza dei mezzi, non dei piloti seduti.
+pub(crate) fn di_corsa(P: &mut Vec<Prim>, q: f64, c: u32, pil: &Pilota) {
+    let TU = pal(pil.tuta);
+    let TS = p3(shade(TU.c[0], 0.9), TU.c[1], TU.c[2]);
+    let GU = pal(pil.guanti);
+    let SK = pal(pil.pelle);
+    let RG = pal(c);
+    let bob = abs(cos(q * TAU)) * 2.2;
+    let hip = [0.0, 0.0, 21.0 + bob];
+    let lean = 0.42;
+    let sh = add(hip, [sin(lean) * 15.0, 0.0, cos(lean) * 15.0]);
+    let gamba = |P: &mut Vec<Prim>, ph: f64, sg: f64, LP: Pal| {
+        let a = ph * TAU;
+        let th = 1.2 * sin(a);
+        let kb = 0.3 + 2.1 * max(0.0, sin(a - 1.25));
+        let hp = add(hip, [0.0, 2.8 * sg, 0.0]);
+        let k = add(hp, [sin(th) * 11.0, 0.0, -cos(th) * 11.0]);
+        let t2 = th - kb;
+        let an = add(k, [sin(t2) * 11.0, 0.0, -cos(t2) * 11.0]);
+        P.push(cap(hp, k, 2.6, LP));
+        P.push(cap(k, an, 2.1, LP));
+        // stivaletti da pilota, del colore dei guanti
+        P.push(e(add(an, [1.6, 0.0, -0.4]), [2.9, 1.7, 1.4], GU));
+    };
+    let braccio = |P: &mut Vec<Prim>, ph: f64, sg: f64, AP: Pal| {
+        let a = -1.3 * sin(ph * TAU);
+        let s0 = add(sh, [0.0, 4.2 * sg, -1.2]);
+        let el = add(s0, [sin(a) * 7.0, 0.0, -cos(a) * 7.0]);
+        let b_ = a + 1.7;
+        let hd = add(el, [sin(b_) * 6.0, 0.0, -cos(b_) * 6.0]);
+        P.push(cap(s0, el, 1.8, AP));
+        P.push(cap(el, hd, 1.5, AP));
+        P.push(e(hd, [1.6, 1.4, 1.6], GU));
+    };
+    gamba(P, q + 0.5, 1.0, TS);
+    braccio(P, q, 1.0, TS);
+    P.push(e(hip, [4.6, 4.4, 3.8], TU).g(G_BUSTO));
+    // busto con la riga del colore del mezzo sul petto e sulla schiena
+    P.push(cap(hip, sh, 4.3, TU).g(G_BUSTO).dec(move |L, _| (abs(L[1]) < 1.3).then_some(RG)));
+    // collo e testa a viso scoperto (il casco resta sul mezzo)
+    let Hd = add(sh, [3.4, 0.0, 5.4]);
+    P.push(cap(add(sh, [0.8, 0.0, 1.0]), add(Hd, [-0.8, 0.0, -2.4]), 1.6, SK).g(G_BUSTO));
+    testa(P, Hd, 3.5, &Pilota { casco: None, ..*pil });
+    gamba(P, q, -1.0, TU);
+    braccio(P, q + 0.5, -1.0, TU);
+    // la polvere sollevata dai piedi
+    for i in 0..3 {
+        let k_ = modp(q * 2.0 + i as f64 / 3.0, 1.0);
+        P.push(e(
+            [-6.0 - k_ * 14.0, -2.0 + i as f64 * 2.0, 1.0 + sin(k_ * PI) * 3.0],
+            [1.4 + k_ * 1.5, 1.4 + k_ * 1.5, 1.0 + k_],
+            p3(0xe8dcc8, 0xc9b79a, 0x8a7a60),
+        ));
     }
 }

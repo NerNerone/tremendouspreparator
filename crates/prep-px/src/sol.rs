@@ -635,3 +635,167 @@ pub fn render(prims: &[Prim], a: f64, el: f64, s: f64, sky: Sky) -> Sprite {
     let px = out.into_iter().map(|c| if c == NONE { 0 } else { tint(c, sky) | EM }).collect();
     Sprite { w, h, ox: ox as i32, oy: oy as i32, px, up }
 }
+
+/// Le forme viste in prospettiva da `eye`, guardando lungo `fwd` (orizzontale) con l'alto in +z:
+/// `f` pixel di focale, centro ottico (`cx`, `cy`), quadro `w`×`h`. Come [`render`] (stesse luci,
+/// vetri e contorni), ma da dentro: è la prima persona. Lo sprite copre tutto il quadro, con
+/// l'origine in alto a sinistra; si scartano i punti a meno di `near` dall'occhio.
+#[allow(clippy::too_many_arguments)]
+pub fn render_view(
+    prims: &[Prim],
+    eye: V3,
+    fwd: V3,
+    f: f64,
+    cx: f64,
+    cy: f64,
+    w: usize,
+    h: usize,
+    near: f64,
+    sky: Sky,
+) -> Sprite {
+    let fw = nrm(fwd);
+    let r = nrm(cross(fw, [0.0, 0.0, 1.0]));
+    let u = cross(r, fw);
+    // la stessa luce della vista dall'alto (da sinistra, in alto, verso chi guarda)
+    let lt = nrm(add(add(mul(r, -0.5), mul(u, 0.85)), mul(fw, -0.55)));
+    // riquadro sullo schermo di ogni forma (tutto il quadro se è intorno all'occhio o dietro)
+    let boxes: Vec<(f64, f64, f64, f64)> = prims
+        .iter()
+        .map(|p| {
+            let (c, rad) = p.bound();
+            let v = sub(c, eye);
+            let z = dot(v, fw);
+            if z - rad <= near.max(0.5) {
+                return (f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY);
+            }
+            let (sx, sy) = (cx + f * dot(v, r) / z, cy - f * dot(v, u) / z);
+            let rr = f * rad / (z - rad) + 1.0;
+            (sx - rr, sx + rr, sy - rr, sy + rr)
+        })
+        .collect();
+    let gi: Vec<i32> = prims.iter().enumerate().map(|(i, p)| p.g.map(|g| 1000 + g).unwrap_or(i as i32)).collect();
+    // le forme che racchiudono l'occhio (l'abitacolo): se ne vede la parete interna, in ombra
+    const LONTANO: f64 = 1000.0;
+    let esce = |p: &Prim, d: V3| -> Option<Hit> {
+        let mut h = hit(p, add(eye, mul(d, LONTANO)), mul(d, -1.0))?;
+        h.t = LONTANO - h.t - 0.05;
+        Some(h)
+    };
+    let su = [0.0, 0.0, 1.0];
+    let dentro: Vec<bool> = prims
+        .iter()
+        .map(|p| hit(p, eye, su).is_some_and(|h| h.t < 0.0) && esce(p, su).is_some_and(|h| h.t > 0.0))
+        .collect();
+    const NONE: u32 = u32::MAX;
+    let n = w * h;
+    let mut col = vec![NONE; n];
+    let mut dep = vec![0.0f32; n];
+    let mut gid = vec![-1i32; n];
+    let mut dk = vec![0u32; n];
+    for py in 0..h {
+        for px in 0..w {
+            let (fx, fy) = (px as f64 + 0.5, py as f64 + 0.5);
+            let d = nrm(add(add(fw, mul(r, (fx - cx) / f)), mul(u, (cy - fy) / f)));
+            let mut skip = [usize::MAX; 2];
+            let mut vetro: Option<u32> = None;
+            let mut found = None;
+            for pass in 0..3 {
+                let mut best: Option<(Hit, usize)> = None;
+                for (k, b) in boxes.iter().enumerate() {
+                    if fx < b.0 || fx > b.1 || fy < b.2 || fy > b.3 || skip.contains(&k) {
+                        continue;
+                    }
+                    let p = &prims[k];
+                    let Some(mut hh) = hit(p, eye, d) else { continue };
+                    if hh.t < near && dentro[k] {
+                        let Some(ex) = esce(p, d) else { continue };
+                        hh = ex;
+                    }
+                    if hh.t < near || best.as_ref().is_some_and(|(b, _)| hh.t >= b.t) {
+                        continue;
+                    }
+                    if let Some(cut) = &p.cut {
+                        if cut(hh.l, &hh) {
+                            continue;
+                        }
+                    }
+                    best = Some((hh, k));
+                }
+                let Some((hh, k)) = best else { break };
+                let p = &prims[k];
+                let mut pal_ = p.p;
+                if let Some(dec) = &p.dec {
+                    if let Some(rp) = dec(hh.l, &hh) {
+                        pal_ = rp;
+                    }
+                }
+                if pal_.c[0] & VT != 0 && pass < 2 {
+                    let kk = dot(hh.n, lt);
+                    vetro.get_or_insert(pal_.c[if kk > 0.5 { 0 } else { 1 }] & !VT);
+                    skip[pass] = k;
+                    continue;
+                }
+                found = Some((hh, k, pal_));
+                break;
+            }
+            let i = py * w + px;
+            let Some((hh, k, pal_)) = found else {
+                // dal vetro, senza niente dietro, si vede la pista: appena velata
+                continue;
+            };
+            let kk = dot(hh.n, lt);
+            let mut tone = if kk > 0.5 {
+                0
+            } else if kk > 0.02 {
+                1
+            } else {
+                2
+            };
+            if (kk - 0.5).abs() < 0.035 && ((px + py) & 1) == 1 {
+                tone = if tone == 0 { 1 } else { 0 };
+            }
+            if pal_.n == 1 {
+                tone = 0;
+            }
+            // dentro: il cielo dell'abitacolo chiaro, le pareti col colore del mezzo in ombra
+            let c = match dentro[k] {
+                true if hh.n[2] > 0.5 => [0x8c877e, 0x7a756c][(px + py) & 1 & (py / 2)],
+                true => shade(pal_.c[2] & !VT, 0.8),
+                false => pal_.c[tone],
+            };
+            col[i] = match vetro {
+                Some(v) => mix(c & !VT, v, 0.4),
+                None => c,
+            };
+            dep[i] = hh.t as f32;
+            gid[i] = gi[k];
+            dk[i] = pal_.last() & !VT;
+        }
+    }
+    // contorni: verso il vuoto e tra forme a profondità diverse (in proporzione: da vicino
+    // conta di più)
+    let mut out = col.clone();
+    const N4: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+    for y in 0..h as i32 {
+        for x in 0..w as i32 {
+            let i = (y as usize) * w + x as usize;
+            if col[i] == NONE || col[i] & EM != 0 {
+                continue;
+            }
+            for (dx, dy) in N4 {
+                let (xx, yy) = (x + dx, y + dy);
+                if xx < 0 || yy < 0 || xx >= w as i32 || yy >= h as i32 {
+                    continue;
+                }
+                let j = yy as usize * w + xx as usize;
+                let edge = col[j] == NONE || (gid[j] != gid[i] && dep[i] as f64 > dep[j] as f64 * 1.08 + 0.6);
+                if edge {
+                    out[i] = shade(dk[i], 0.5);
+                    break;
+                }
+            }
+        }
+    }
+    let px = out.into_iter().map(|c| if c == NONE { 0 } else { tint(c, sky) | EM }).collect();
+    Sprite { w, h, ox: 0, oy: 0, px, up: vec![0; n] }
+}

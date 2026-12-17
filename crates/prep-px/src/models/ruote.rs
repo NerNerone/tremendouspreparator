@@ -450,11 +450,20 @@ fn moto(C: u32, f: u32, _: u32) -> Vec<Prim> {
     let mut P = vec![];
     wh(&mut P, [-17.0, 0.0, 8.0], 8.0, 2.4, sp, Wo { n: 5.0, ..WN });
     wh(&mut P, [18.0, 0.0, 8.0], 8.0, 2.2, sp, Wo { n: 5.0, ..WN });
-    P.push(
-        pr(&[[8.0, 8.0], [22.0, 10.0], [25.0, 17.0], [15.0, 24.0], [4.0, 20.0]], 4.2, Cp, top(3.0))
-            .g(1)
-            .dec(|L, h| (h.n[0] > 0.5 && L[2] > 19.0).then_some(GL)),
-    );
+    P.push(pr(&[[8.0, 8.0], [22.0, 10.0], [25.0, 17.0], [15.0, 24.0], [4.0, 20.0]], 4.2, Cp, top(3.0)).g(1).dec(
+        |L, h| {
+            if h.n[0] > 0.5 && L[2] > 19.0 {
+                return Some(GL);
+            }
+            // il cruscotto dietro il cupolino, come lo vede chi guida: scuro, con due
+            // quadranti accesi
+            if h.n[0] < -0.2 && h.n[2] > 0.3 && L[2] > 20.0 {
+                let q = (L[0] - 10.0).powi(2) + (abs(L[1]) - 1.7).powi(2) < 0.8;
+                return Some(if q { p3(EM | 0xfff6a0, EM | 0xffd54a, EM | 0xc99a1a) } else { KB });
+            }
+            None
+        },
+    ));
     P.push(
         pr(&[[-15.0, 15.0], [4.0, 16.0], [6.0, 21.5], [-4.0, 22.5], [-15.0, 19.0]], 3.8, Cp, PO)
             .g(1)

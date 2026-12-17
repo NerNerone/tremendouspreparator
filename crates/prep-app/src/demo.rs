@@ -211,6 +211,13 @@ pub fn maybe_run(ui: &AppWindow) {
                 "gcircuit" => st.invoke_group_set_circuit(arg.parse().unwrap_or(-1)),
                 "fxdemo" => crate::app::demo_fx(arg.parse().unwrap_or(1)),
                 "pxintro" => crate::app::demo_px_intro(),
+                // segui un altro in pista (follow:demo-A) e vista Segui/Circuito (overview:0|1)
+                "follow" => st.invoke_car_follow(arg.into()),
+                "overview" => {
+                    if st.get_race_overview() != (arg != "0") {
+                        st.invoke_race_view_toggle();
+                    }
+                }
                 "pxfull" => st.set_px_full(arg != "0"),
                 "locker" => st.invoke_lk_open(),
                 // podio all'avvio con membri finti: podium:week, podium:month, podium:day, podium:alone

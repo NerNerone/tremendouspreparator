@@ -347,70 +347,12 @@ fn patrick(C: u32, f: u32, _: u32) -> Vec<Prim> {
     P
 }
 
-/// Carletto ex cadetto: scatto pieno.
+/// «Stile Carletto»: il proprio pilota sceso dal mezzo, con la tuta (e poi gli abiti
+/// dell'armadietto), che corre a scatto pieno come Carletto. Il colore del mezzo è la riga sulla
+/// tuta.
 fn carletto(C: u32, f: u32, _: u32) -> Vec<Prim> {
-    let Cp = pal(C);
-    let q = f as f64 / 8.0;
     let mut P = vec![];
-    const SK: Pal = p3(0xffe0c4, 0xf2c9a0, 0xb88a64);
-    const NV: Pal = p3(0x4a5a82, 0x24324a, 0x101828);
-    const SH: Pal = p3(0xf4f6f8, 0xd0d6de, 0x5a6070);
-    let bob = abs(cos(q * TAU)) * 2.2;
-    let hip = [0.0, 0.0, 21.0 + bob];
-    let lean = 0.42;
-    let sh = add(hip, [sin(lean) * 15.0, 0.0, cos(lean) * 15.0]);
-    let legP = |P: &mut Vec<Prim>, ph: f64, sg: f64, LP: Pal, SP: Pal| {
-        let a = ph * TAU;
-        let th = 1.2 * sin(a);
-        let kb = 0.3 + 2.1 * max(0.0, sin(a - 1.25));
-        let hp = add(hip, [0.0, 2.8 * sg, 0.0]);
-        let k = add(hp, [sin(th) * 11.0, 0.0, -cos(th) * 11.0]);
-        let t2 = th - kb;
-        let an = add(k, [sin(t2) * 11.0, 0.0, -cos(t2) * 11.0]);
-        P.push(cap(hp, k, 2.6, LP));
-        P.push(cap(k, an, 2.0, SK));
-        P.push(e(add(an, [1.6, 0.0, -0.4]), [2.8, 1.6, 1.3], SP));
-    };
-    let armP = |P: &mut Vec<Prim>, ph: f64, sg: f64, AP: Pal| {
-        let a = -1.3 * sin(ph * TAU);
-        let s0 = add(sh, [0.0, 4.2 * sg, -1.2]);
-        let el = add(s0, [sin(a) * 7.0, 0.0, -cos(a) * 7.0]);
-        let b_ = a + 1.7;
-        let hd = add(el, [sin(b_) * 6.0, 0.0, -cos(b_) * 6.0]);
-        P.push(cap(s0, el, 1.7, AP));
-        P.push(cap(el, hd, 1.4, SK));
-        P.push(e(hd, [1.5, 1.3, 1.5], SK));
-    };
-    legP(&mut P, q + 0.5, 1.0, p3(shade(NV.c[0], 0.9), NV.c[1], NV.c[2]), SH);
-    armP(&mut P, q, 1.0, Cp);
-    P.push(e(hip, [4.6, 4.4, 3.8], NV).g(1));
-    P.push(
-        cap(hip, sh, 4.3, Cp)
-            .g(1)
-            .dec(|L, _| (L[2] > 0.5 && abs(L[1]) < 2.4 && L[0] > -2.0 && L[0] < 3.0).then_some(WT)),
-    );
-    P.push(b(add(sh, [-5.6, 0.0, -5.0]), [2.0, 3.6, 4.4], p3(0x9aa1ad, 0x6d7584, 0x3a404b)).ax(rot_y(lean)));
-    let Hd = add(sh, [3.6, 0.0, 5.6]);
-    P.push(e(Hd, [3.8, 3.4, 4.2], SK).g(2));
-    P.push(e(add(Hd, [2.8, -2.4, 0.6]), [0.6, 0.4, 0.8], BK));
-    P.push(
-        e(add(Hd, [-0.6, 0.0, -0.2]), [3.0, 3.2, 3.2], p3(0x8a5a36, 0x6b4428, 0x3e2716))
-            .g(2)
-            .cut(|L, _| L[0] > 0.3 || L[2] < -0.4),
-    );
-    P.push(e(add(Hd, [-0.2, 0.0, 2.8]), [4.1, 3.8, 1.8], NV).g(3).dec(|L, _| (L[2] < -0.4).then_some(YL)));
-    P.push(e(add(Hd, [3.6, 0.0, 1.8]), [2.4, 3.2, 0.5], NV).g(3));
-    P.push(e(add(Hd, [0.4, 0.0, 4.4]), [1.0, 1.0, 0.8], YL));
-    legP(&mut P, q, -1.0, NV, SH);
-    armP(&mut P, q + 0.5, -1.0, Cp);
-    for i in 0..3 {
-        let k_ = modp(q * 2.0 + i as f64 / 3.0, 1.0);
-        P.push(e(
-            [-6.0 - k_ * 14.0, -2.0 + i as f64 * 2.0, 1.0 + sin(k_ * PI) * 3.0],
-            [1.4 + k_ * 1.5, 1.4 + k_ * 1.5, 1.0 + k_],
-            p3(0xe8dcc8, 0xc9b79a, 0x8a7a60),
-        ));
-    }
+    pilota::di_corsa(&mut P, f as f64 / 8.0, C, &pilota::Pilota::default());
     P
 }
 

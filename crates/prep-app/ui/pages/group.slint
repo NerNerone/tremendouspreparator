@@ -851,7 +851,9 @@ export component PixelRace inherits Rectangle {
     // dove sta la pillola «BETA · vista classica» (nella card: in basso, il tabellone è in alto)
     in property <length> beta-y: 8px;
     clip: true;
-    background: #2f7fd0;
+    // nella card, sotto il quadro (se arriva un attimo più corto dell'area) c'è il colore della
+    // card, non una riga blu
+    background: root.fade > 0 ? root.fade-color : #2f7fd0;
     function ping() {
         AppState.px-fade = root.fade;
         AppState.px-fade-color = root.fade-color;
@@ -3162,6 +3164,19 @@ export component GroupPage inherits Page {
                     }
                 }
             }
+            // «Sincronizza ora» (anche toccando la riga sotto il nome): si richiede tutto ai
+            // relay e ci si ripresenta a tutti; gira mentre sincronizza
+            if has-group: VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.sync;
+                    tint: AppState.relay-sync-spin ? M3.primary : M3.on-surface;
+                    enabled: AppState.relay-sync-can && !AppState.relay-sync-spin;
+                    clicked => {
+                        AppState.relay-sync();
+                    }
+                }
+            }
             // invita (＋) e gestione del gruppo (⋮, col bollino se qualcuno chiede di entrare)
             if has-group: VerticalLayout {
                 alignment: center;
@@ -3388,6 +3403,18 @@ export component GroupPage inherits Page {
                             flash: AppState.lap-flash;
                             foot-h: 0px;
                         }
+                        // anche dall'alto il circuito sfuma a quadretti nel colore della card
+                        if AppState.race-overview: Image {
+                            property <float> k: max(AppState.px-k, 1.5);
+                            x: 0px;
+                            y: parent.height - self.height;
+                            width: self.source.width * self.k * 1px;
+                            height: self.source.height * self.k * 1px;
+                            source: AppState.px-fade-strip;
+                            colorize: M3.surface-container;
+                            image-rendering: pixelated;
+                            image-fit: fill;
+                        }
                         // tabellone: posizione e giro, moltiplicatore
                         HorizontalLayout {
                             x: 10px;
@@ -3417,6 +3444,51 @@ export component GroupPage inherits Page {
                                     font-weight: 900;
                                     color: M3.on-primary;
                                     vertical-alignment: center;
+                                }
+                            }
+                        }
+                        // chi stai seguendo, se non sei tu: un tocco sulla ✕ torna a te
+                        if AppState.cam-follow-name != "" && !AppState.race-overview: Rectangle {
+                            x: 10px;
+                            y: 40px;
+                            width: min(fw.preferred-width + 18px, parent.width - 20px);
+                            height: 28px;
+                            border-radius: 14px;
+                            background: #0a0e1cd9;
+                            fw := HorizontalLayout {
+                                x: 9px;
+                                width: parent.width - 18px;
+                                spacing: 6px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 9px;
+                                        height: 9px;
+                                        border-radius: 4.5px;
+                                        background: AppState.cam-follow-color;
+                                    }
+                                }
+                                Text {
+                                    text: "Stai seguendo: " + AppState.cam-follow-name;
+                                    font-size: 11px;
+                                    font-weight: 800;
+                                    color: #ffffff;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Icon {
+                                        width: 16px;
+                                        height: 16px;
+                                        source: Icons.close;
+                                        tint: #ffffffcc;
+                                    }
+                                }
+                            }
+                            TouchArea {
+                                clicked => {
+                                    AppState.car-unfollow();
                                 }
                             }
                         }
@@ -3504,6 +3576,9 @@ export component GroupPage inherits Page {
                                         clicked => {
                                             if (!parent.on) {
                                                 AppState.race-view-toggle();
+                                            } else if (vi == 0 && AppState.cam-follow-name != "") {
+                                                // «Segui» già acceso su un altro: si torna a sé
+                                                AppState.car-unfollow();
                                             }
                                         }
                                     }

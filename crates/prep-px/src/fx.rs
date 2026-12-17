@@ -238,7 +238,10 @@ fn over(fr: &mut Frame, car: &FxCar, d: &Drawn, t: f64) {
         return;
     }
     let r = |v: f64| round(v) as i64;
-    if car.fx & YELLOW != 0 {
+    // da lontano (mezzo piccolo) niente scritte, bandiere e coriandoli a grandezza piena: si
+    // vedrebbero come se fosse vicino
+    let lontano = s < 0.4;
+    if car.fx & YELLOW != 0 && !lontano {
         // bandiera gialla sventolata sopra, a destra del muso
         let (fx_, fy) = ((x1 - 3).min(fr.w as i64 - 12), y0 - 1);
         fr.rect(fx_, fy - 10, 1, 12, rgb(0x2a2d33));
@@ -247,7 +250,7 @@ fn over(fr: &mut Frame, car: &FxCar, d: &Drawn, t: f64) {
             fr.rect(fx_ + 1 + j * 2, fy - 10 + wv, 2, 5, rgb(if j % 2 == 0 { 0xffd54a } else { 0xf2c230 }));
         }
     }
-    if car.fx & PLAN != 0 {
+    if car.fx & PLAN != 0 && !lontano {
         // piano fatto: coriandoli in proporzione
         let n = 6 + (car.plan.clamp(0.0, 1.0) * 22.0) as i64;
         const COL: [u32; 5] = [0xe53935, 0xffd54a, 0x2b8fd6, 0x1f9d55, 0xa36bff];
@@ -263,7 +266,7 @@ fn over(fr: &mut Frame, car: &FxCar, d: &Drawn, t: f64) {
             }
         }
     }
-    if car.fx & PB != 0 {
+    if car.fx & PB != 0 && !lontano {
         // record: raggiera e «PB» in un cartellino giallo
         let (cx, cy) = ((x0 + x1) / 2, y0 - 12);
         for k in 0..8 {
@@ -285,7 +288,7 @@ fn over(fr: &mut Frame, car: &FxCar, d: &Drawn, t: f64) {
         fr.text("PB", cx - tw / 2, cy - 2, rgb(0x0d0f14), 1);
     }
     for (bit, txt, col) in [(UP, "+1", 0x1f9d55), (DOWN, "-1", 0xe53935)] {
-        if car.fx & bit != 0 {
+        if car.fx & bit != 0 && !lontano {
             // sorpasso: la scritta sale e svanisce; resta dentro il quadro
             let ph = (t * 0.7) % 1.0;
             let sc = if s > 0.9 { 2 } else { 1 };
@@ -304,8 +307,9 @@ fn over(fr: &mut Frame, car: &FxCar, d: &Drawn, t: f64) {
             let (mut x, mut y) =
                 (x0 as f64 + u * (x1 - x0) as f64, y0 as f64 + h3(sd, k as f64, step + 9.0) * (y1 - y0) as f64);
             for j in 0..6 {
-                let nx = x + (h3(sd, (k * 7 + j) as f64, step) - 0.5) * 8.0;
-                let ny = y + (h3(sd, (k * 5 + j) as f64, step + 3.0) - 0.5) * 6.0;
+                // archi grandi quanto il mezzo (da lontano piccoli anche loro)
+                let nx = x + (h3(sd, (k * 7 + j) as f64, step) - 0.5) * 8.0 * s.min(1.0);
+                let ny = y + (h3(sd, (k * 5 + j) as f64, step + 3.0) - 0.5) * 6.0 * s.min(1.0);
                 fr.line(x, y, nx, ny, rgb(if j % 2 == 0 { 0x8fd8ff } else { 0xffffff }), 1.0, false);
                 x = nx;
                 y = ny;
