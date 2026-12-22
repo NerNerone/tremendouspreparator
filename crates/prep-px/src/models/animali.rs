@@ -932,9 +932,21 @@ fn orsogufo(C: u32, f: u32, _: u32) -> Vec<Prim> {
     const EYE: Pal = p3(0xffc23a, 0xf29a1e, 0x8a5010);
     const CLAW: Pal = p3(0xf4eee4, 0xccc4b4, 0x6e6658);
     let Cp = pal(C);
-    // falcate ampie e lente: il corpaccione sale e scende a ogni passo
+    // galoppo d'orso a falcate ampie: dietro sinistra, dietro destra, davanti destra, davanti
+    // sinistra, poi un tratto in volo. La schiena si raccoglie e si allunga (metà davanti e metà
+    // dietro beccheggiano in opposizione), il corpo sale in volo e affonda all'appoggio; la testa
+    // bassa ciondola in ritardo. Il corpo si disegna fermo e poi si muove (con piume e pilota);
+    // le zampe restano piantate a terra mentre ci passa sopra
     let q = f as f64 / 8.0;
-    let bob = -sin(q * TAU) * 1.8;
+    let a = q * TAU;
+    let bob = 0.0;
+    let body_t = [0.0, 0.0, 2.2 * (a - 0.15 * TAU).sin() - 0.4];
+    let pitch = 0.07 * (a + 0.2 * TAU).sin();
+    let flex = 0.09 * (a - 0.1 * TAU).cos();
+    let body_r = rot_ypr(0.03 * a.sin(), pitch, 0.04 * a.sin());
+    let rear_r = rot_ypr(0.03 * a.sin(), pitch + flex, 0.04 * a.sin());
+    let front_r = rot_ypr(0.03 * a.sin(), pitch - flex, 0.04 * a.sin());
+    let body_pv = [-2.0, 0.0, 20.0];
     let mut P = vec![];
     // piume a scaglie sfalsate, punta più scura in basso a ogni piuma
     fn scale(L: V3, a: Pal, b: Pal) -> Pal {
@@ -969,6 +981,7 @@ fn orsogufo(C: u32, f: u32, _: u32) -> Vec<Prim> {
     }
     // testa senza collo, grossa, raccordata al manto da un collare di piume
     let Hc = [15.0, 0.0, 31.0 + bob * 1.2];
+    let h0 = P.len();
     P.push(cap([7.0, 0.0, 25.0 + bob], add(Hc, [-3.0, 0.0, -1.0]), 8.6, FEA).g(1).dec(|L, _| Some(scale(L, FEA, FED))));
     P.push(e(Hc, [8.0, 9.0, 8.2], FEA).g(2).dec(|L, _| Some(scale(L, FEA, FED))));
     // disco facciale fatto di piume: raggi più scuri dal becco verso il bordo, il bordo che sfuma nel
@@ -1025,6 +1038,7 @@ fn orsogufo(C: u32, f: u32, _: u32) -> Vec<Prim> {
     }
     P.push(cap(add(Hc, [8.2, 0.0, 0.2]), add(Hc, [10.4, 0.0, -2.2]), 1.4, BEAK).g(6));
     P.push(cap(add(Hc, [10.4, 0.0, -2.2]), add(Hc, [10.0, 0.0, -3.8]), 0.8, BEAK).g(6));
+    let h1 = P.len();
     // penne appuntite: una base spessa e una punta sottile, chiara
     fn quill(P: &mut Vec<Prim>, a: V3, b: V3, r: f64, base: Pal, tip: Pal) {
         let m = add(a, mul(sub(b, a), 0.6));
@@ -1081,33 +1095,6 @@ fn orsogufo(C: u32, f: u32, _: u32) -> Vec<Prim> {
     }
     // coda corta
     P.push(e([-19.0, 0.0, 19.0 + bob], [3.0, 3.0, 2.4], FUR));
-    // zampe d'orso tozze, artigli lunghi
-    for (hip, ph, fore) in [
-        ([-10.0, 7.2, 13.0 + bob], q + 0.08, false),
-        ([9.0, 7.6, 13.0 + bob], q + 0.58, true),
-        ([-10.0, -7.2, 13.0 + bob], q, false),
-        ([9.0, -7.6, 13.0 + bob], q + 0.5, true),
-    ] {
-        let (th, kb) = gait(ph);
-        let (th, kb) = (th * 1.2, kb * 0.95);
-        let k = add(hip, [sin(th) * 6.6, 0.0, -cos(th) * 6.6]);
-        let t2 = th + if fore { -kb } else { kb };
-        let ft = add(k, [sin(t2) * 6.2, 0.0, -cos(t2) * 6.2]);
-        P.push(cap(hip, k, 4.8, FUR));
-        P.push(cap(k, ft, 3.8, FUR));
-        P.push(e(add(ft, [0.8, 0.0, 0.4]), [4.4, 4.0, 1.8], FUR));
-        // ciuffo di pelo lungo sopra la zampa
-        P.push(
-            e(add(ft, [0.0, 0.0, 2.8]), [4.6, 4.4, 2.0], FUR)
-                .dec(|L, _| (modp(L[1] * 1.3, 1.0) < 0.3).then_some(p3(0x6e5440, 0x4a3828, 0x241a12))),
-        );
-        for dy in [-2.4, -0.8, 0.8, 2.4] {
-            let a = add(ft, [3.6, dy, 1.0]);
-            let m = add(a, [3.2, dy * 0.12, 0.4]);
-            P.push(cap(a, m, 1.0, CLAW));
-            P.push(cap(m, add(m, [2.0, 0.0, -2.2]), 0.7, CLAW));
-        }
-    }
     P.push(b([-3.0, 0.0, 31.0 + bob], [5.0, 8.4, 0.9], Cp));
     P.push(b([-2.0, 0.0, 32.0 + bob], [4.0, 4.4, 1.0], KB));
     rider(
@@ -1122,8 +1109,56 @@ fn orsogufo(C: u32, f: u32, _: u32) -> Vec<Prim> {
             ..Default::default()
         },
     );
+    // la testa ciondola e annuisce dopo il corpo, poi tutto il corpo si muove
+    let head_r = rot_ypr(0.16 * (a - 0.9).sin(), 0.06 * (2.0 * a - 1.0).sin(), 0.05 * (a - 0.9).sin());
+    let head_pv = [8.0, 0.0, 26.0];
+    for p in &mut P[h0..h1] {
+        muovi(p, head_r, head_pv, [0.0; 3]);
+    }
+    // dietro i fianchi, davanti spalle e testa, in mezzo sella e pilota
+    let parte = |x: f64| {
+        if x < -6.0 {
+            rear_r
+        } else if x > 2.0 {
+            front_r
+        } else {
+            body_r
+        }
+    };
+    for p in &mut P {
+        let r = parte(p.c[0]);
+        muovi(p, r, body_pv, body_t);
+    }
+    let corpo = |x: V3| muovi_pt(x, parte(x[0]), body_pv, body_t);
     for sg in [-1.0, 1.0] {
-        P.push(cap([6.5, 3.2 * sg, 34.0 + bob], add(Hc, [8.6, 3.8 * sg, -1.6]), 0.35, LE));
+        let hd = corpo(muovi_pt(add(Hc, [8.6, 3.8 * sg, -1.6]), head_r, head_pv, [0.0; 3]));
+        P.push(cap(corpo([6.5, 3.2 * sg, 34.0]), hd, 0.35, LE));
+    }
+    // zampe d'orso tozze, artigli lunghi: piantate a terra mentre il corpo ci passa sopra,
+    // ginocchio e gomito che si piegano davvero (le ossa non si allungano)
+    for (hx, y, ph, fore) in
+        [(-10.0, 7.2, 0.0, false), (-10.0, -7.2, 0.9, false), (9.0, -7.6, 0.62, true), (9.0, 7.6, 0.52, true)]
+    {
+        let hip = corpo([hx, y, 13.0]);
+        let (fw, up) = passo(q + ph, 0.36, 20.0, 6.5);
+        let ft = [hx + if fore { 3.0 } else { -1.0 } + fw, y * 1.05, 1.6 + up];
+        let k = ik(hip, ft, 8.2, 7.8, if fore { [-1.0, 0.0, 0.0] } else { [1.0, 0.0, 0.0] });
+        P.push(cap(hip, k, 4.8, FUR));
+        P.push(cap(k, ft, 3.8, FUR));
+        P.push(e(add(ft, [0.8, 0.0, 0.4]), [4.4, 4.0, 1.8], FUR));
+        // ciuffo di pelo lungo sopra la zampa
+        P.push(
+            e(add(ft, [0.0, 0.0, 2.8]), [4.6, 4.4, 2.0], FUR)
+                .dec(|L, _| (modp(L[1] * 1.3, 1.0) < 0.3).then_some(p3(0x6e5440, 0x4a3828, 0x241a12))),
+        );
+        // in aria gli artigli puntano un po' giù
+        let dz = if up > 0.2 { -0.6 } else { 0.0 };
+        for dy in [-2.4, -0.8, 0.8, 2.4] {
+            let a = add(ft, [3.6, dy, 1.0]);
+            let m = add(a, [3.2, dy * 0.12, 0.4 + dz]);
+            P.push(cap(a, m, 1.0, CLAW));
+            P.push(cap(m, add(m, [2.0, 0.0, -2.2]), 0.7, CLAW));
+        }
     }
     P
 }
