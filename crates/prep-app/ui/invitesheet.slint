@@ -68,8 +68,8 @@ export component InviteSheet inherits Rectangle {
                     wrap: word-wrap;
                 }
                 Text {
-                    text: "Dai il codice a chi vuoi: lo scrive in Squadra › «Entra con un codice». Chi entra aspetta che "
-                        + (AppState.group-admin ? "tu lo accetti." : "l'amministratore lo accetti.");
+                    text: "Si scrive in Squadra › «Entra con un codice». Poi "
+                        + (AppState.group-admin ? "accetti tu." : "accetta l'amministratore.");
                     font-size: 14px;
                     color: M3.on-surface-variant;
                     wrap: word-wrap;
@@ -95,13 +95,6 @@ export component InviteSheet inherits Rectangle {
                             AppState.group-code-copied();
                         }
                     }
-                }
-                Text {
-                    text: "Niente lettere che si confondono (O e 0, I e 1): si può anche dettare";
-                    font-size: 12px;
-                    color: M3.on-surface-variant;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
                 }
                 HorizontalLayout {
                     spacing: 10px;
@@ -148,7 +141,7 @@ export component InviteSheet inherits Rectangle {
                         }
                         Text {
                             horizontal-stretch: 1;
-                            text: "Il link fa entrare con un tocco e porta la firma dell'amministratore: chi lo usa è sicuro di entrare nel gruppo giusto. Il codice da solo funziona uguale.";
+                            text: "Il link porta la firma dell'amministratore: si entra nel gruppo giusto.";
                             font-size: 13px;
                             color: M3.on-surface-variant;
                             wrap: word-wrap;

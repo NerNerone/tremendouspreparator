@@ -322,11 +322,9 @@ pub fn maybe_run(ui: &AppWindow) {
                 "member" => st.set_member_sel(arg.into()),
                 "gping" => st.invoke_group_ping(arg.into()),
                 "gkick" => st.invoke_group_kick(arg.into()),
-                // gleave: esce dal gruppo attivo (i due tocchi di conferma insieme)
+                // gleave: esce dal gruppo attivo (poi ok per confermare)
                 "gleave" => {
-                    let code = st.get_group_code();
-                    st.invoke_group_leave(code.clone());
-                    st.invoke_group_leave(code);
+                    st.invoke_group_leave(st.get_group_code());
                 }
                 "grename" => st.invoke_group_rename(arg.into()),
                 // gdiag: apre la diagnostica dei gruppi e ne stampa il testo (per le prove e2e)

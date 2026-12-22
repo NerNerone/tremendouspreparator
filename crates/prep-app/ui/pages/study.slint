@@ -43,11 +43,10 @@ component ToolTile inherits Rectangle {
 
 export component StudyPage inherits Page {
     // foglio «Strumenti» della materia
-    in-out property <bool> tools-open;
     // foglio: 400 ms entrando (decelerata), 200 ms uscendo (accelerata)
     property <float> sheet: 0;
     states [
-        sheet-open when root.tools-open: {
+        sheet-open when AppState.st-tools-open: {
             sheet: 1;
             in {
                 animate sheet {
@@ -207,7 +206,7 @@ export component StudyPage inherits Page {
                             background: sta.pressed ? M3.surface-container-high : M3.surface-container;
                             sta := TouchArea {
                                 clicked => {
-                                    root.tools-open = true;
+                                    AppState.st-tools-open = true;
                                     AppState.sheet-open = true;
                                 }
                             }
@@ -262,7 +261,7 @@ export component StudyPage inherits Page {
                                 color: M3.on-surface;
                             }
                             Text {
-                                text: "Qui compaiono materie, unità, libri e simulazioni dell'esame che installi. Importa un pacchetto o creane uno tuo con l'aiuto di un'AI.";
+                                text: "Importa un pacchetto o creane uno con l'AI.";
                                 wrap: word-wrap;
                                 color: M3.on-surface-variant;
                             }
@@ -425,7 +424,7 @@ export component StudyPage inherits Page {
         background: M3.scrim.with-alpha(0.5 * root.sheet);
         TouchArea {
             clicked => {
-                root.tools-open = false;
+                AppState.st-tools-open = false;
                 AppState.sheet-open = false;
             }
         }
@@ -471,10 +470,10 @@ export component StudyPage inherits Page {
                     last: i == AppState.study-extra.length - 1;
                     icon: t.kind == 4 ? (t.tk == 1 ? Icons.toc : t.tk == 2 ? Icons.calculate : Icons.apps) : t.kind == 5 ? Icons.book : Icons.smart-toy;
                     title: t.label;
-                    sub: t.kind == 4 ? (t.sub != "" ? t.sub : t.tk == 1 ? "Elenco da consultare" : t.tk == 2 ? "Calcolatore" : "Tabella interattiva") : t.kind == 5 ? "Testo del pacchetto" : "Nuove domande e flashcard con il prompt pronto";
+                    sub: t.kind == 4 ? (t.sub != "" ? t.sub : t.tk == 1 ? "Elenco" : t.tk == 2 ? "Calcolatore" : "Tabella") : "";
                     trail: 1;
                     clicked => {
-                        root.tools-open = false;
+                        AppState.st-tools-open = false;
                         AppState.sheet-open = false;
                         if (t.kind == 4) {
                             AppState.open-tool(t.id);
@@ -492,7 +491,7 @@ export component StudyPage inherits Page {
                 x: 56px;
                 width: parent.width - 112px;
                 dismiss => {
-                    root.tools-open = false;
+                    AppState.st-tools-open = false;
                     AppState.sheet-open = false;
                 }
             }

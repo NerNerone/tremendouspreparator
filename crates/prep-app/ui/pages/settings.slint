@@ -2,7 +2,7 @@
 // `AppState.settings-sec` resta il numero della voce aperta: le voci vicine stanno nella stessa pagina.
 import { M3, Icons, Type, Shape } from "../theme.slint";
 import { AppState } from "../state.slint";
-import { Page, Icon, VIcon, M3Button, Scroller, BigHeader, GroupLabel, GItem, GRow, M3Switch, CheckBox, SegButtons, OutlinedField } from "../components.slint";
+import { Page, Hint, Icon, VIcon, M3Button, Scroller, BigHeader, GroupLabel, GItem, GRow, M3Switch, CheckBox, SegButtons, OutlinedField } from "../components.slint";
 import { Avatar } from "group.slint";
 
 // testo in grassetto di un riquadro
@@ -96,8 +96,7 @@ export component SettingsPage inherits Page {
 
     VerticalLayout {
         BigHeader {
-            title: grp == 0 ? "Tu e l'aspetto" : grp == 2 ? "Dispositivi" : grp == 6 ? "Studio" : grp == 8 ? "Novità e note legali" : "App";
-            subtitle: grp == 0 ? "Come ti vedono gli altri e come appare l'app" : grp == 2 ? "I tuoi dispositivi e chi riceve i tuoi esami" : grp == 6 ? "L'esame, la barra e i promemoria" : grp == 8 ? "Cosa è cambiato e a chi spetta cosa" : "Contenuti, aggiornamenti e informazioni";
+            title: grp == 0 ? "Profilo e aspetto" : grp == 2 ? "Dispositivi" : grp == 6 ? "Esame e promemoria" : grp == 8 ? "Novità e note legali" : "Contenuti e backup";
             back => {
                 AppState.back();
             }
@@ -155,10 +154,6 @@ export component SettingsPage inherits Page {
                                     }
                                 }
                             }
-                            ItemText {
-                                text: "ritagliata e sincronizzata sui tuoi dispositivi";
-                                font-size: 12px;
-                            }
                         }
                     }
                 }
@@ -174,8 +169,8 @@ export component SettingsPage inherits Page {
                             AppState.save-username(t);
                         }
                     }
-                    ItemText {
-                        text: AppState.my-user-id != "" ? "id unico " + AppState.my-user-id + " · ti identifica nei gruppi" : "Compare sui tuoi dispositivi e nei gruppi di studio";
+                    if AppState.my-user-id != "": ItemText {
+                        text: "id " + AppState.my-user-id;
                         font-size: 12px;
                     }
                 }
@@ -271,10 +266,6 @@ export component SettingsPage inherits Page {
                             }
                         }
                     }
-                    ItemText {
-                        text: AppState.theme-swatches.length > 0 && AppState.theme-swatches[0].auto ? "Il primo («A») segue l'accento di sistema (Material You); il blu è il predefinito." : "Il blu è il predefinito.";
-                        font-size: 12px;
-                    }
                 }
                 GItem {
                     first: false;
@@ -284,10 +275,6 @@ export component SettingsPage inherits Page {
                         toggled(v) => {
                             AppState.reduce-motion-set(v);
                         }
-                    }
-                    ItemText {
-                        text: "Solo dissolvenze brevi; in gara le monoposto avanzano senza carrellate e gli effetti restano fermi. Di base segue «Rimuovi animazioni» di Android.";
-                        font-size: 12px;
                     }
                 }
             }
@@ -362,12 +349,12 @@ export component SettingsPage inherits Page {
                         password: true;
                     }
                     if !AppState.p2p-on: SwitchLine {
-                        text: "Collegati da solo all'avvio";
+                        text: "Collega all'avvio";
                         checked <=> AppState.p2p-auto;
                         toggled(on) => { AppState.p2p-auto-toggle(on); }
                     }
                     if !AppState.p2p-on: SwitchLine {
-                        text: "Solo collegamento diretto (i dati non passano dai relay)";
+                        text: "Solo diretto: dati mai dai relay";
                         checked <=> AppState.p2p-direct-only;
                     }
                     if !AppState.p2p-on: OutlinedField {
@@ -402,7 +389,7 @@ export component SettingsPage inherits Page {
                         }
                     }
                     if AppState.p2p-on: ItemText {
-                        text: "Sui relay, cifrato, per 48 ore: la scheda di ogni tuo dispositivo e, nei gruppi, quella che lascia l'ultimo membro rimasto collegato con le schede di tutti. Pacchetti e file non passano mai dai relay. Un relay che rifiuta o rallenta viene lasciato riposare e si usano gli altri.";
+                        text: "Sui relay restano le schede cifrate, per 48 ore. Pacchetti e file mai.";
                         font-size: 12px;
                     }
                     if !root.legacy-open: HorizontalLayout {
@@ -418,7 +405,7 @@ export component SettingsPage inherits Page {
                     }
                     // passaggio dalla versione privata/precedente: stesso membro nei gruppi
                     if root.legacy-open: ItemText {
-                        text: "Scrivi la password che usavi nella versione precedente (o nella privata): riprendi il tuo id nei gruppi, con punti e ruoli di amministratore.";
+                        text: "Con la password di prima riprendi id, punti e ruoli nei gruppi.";
                     }
                     if root.legacy-open: HorizontalLayout {
                         spacing: 8px;
@@ -475,9 +462,6 @@ export component SettingsPage inherits Page {
                                 color: M3.on-surface;
                                 wrap: word-wrap;
                             }
-                            ItemText {
-                                text: "Chi si sente, cosa arriva e cosa viene scartato. Senza chiavi né codici.";
-                            }
                         }
                         VerticalLayout {
                             alignment: center;
@@ -525,7 +509,7 @@ export component SettingsPage inherits Page {
                                 color: M3.on-surface;
                             }
                             ItemText {
-                                text: AppState.bt-status != "" ? AppState.bt-status : "Android con Android, senza internet";
+                                text: AppState.bt-status != "" ? AppState.bt-status : "Solo tra Android";
                             }
                         }
                         if !AppState.bt-connected: VerticalLayout {
@@ -576,7 +560,7 @@ export component SettingsPage inherits Page {
             }
             if grp == 2: GItem {
                 ItemText {
-                    text: "Passa un esame installato a un'altra persona con un codice usa e getta: viaggiano solo i contenuti, mai i tuoi progressi.";
+                    text: "Solo i contenuti, mai i tuoi progressi.";
                 }
                 if !AppState.share-on: HorizontalLayout {
                     spacing: 12px;
@@ -653,7 +637,7 @@ export component SettingsPage inherits Page {
                             horizontal-alignment: center;
                         }
                         Text {
-                            text: "Chi lo inserisce in «Hai ricevuto un codice?» può scaricare «" + AppState.share-exam + "».";
+                            text: "Chi ha il codice scarica «" + AppState.share-exam + "».";
                             font-size: 12px;
                             color: M3.on-primary-container;
                             horizontal-alignment: center;
@@ -743,11 +727,9 @@ export component SettingsPage inherits Page {
                 }
                 GItem {
                     first: AppState.exam-dates.length == 0 && AppState.exam-rules == "" && AppState.exam-sections.length == 0;
-                    ItemTitle {
-                        text: "Come si calcola la barra";
-                    }
-                    ItemText {
-                        text: "Per ogni argomento: accuratezza recente (ultime 3 risposte; un'insicura vale metà) × copertura (domande diverse viste, fino a 6). Unità = media degli argomenti, materia = media pesata per crediti. L'ultima revisione dell'AI, se c'è, fa da ancora.";
+                    Hint {
+                        short: "Come si calcola la barra";
+                        full: "Per ogni argomento: accuratezza recente (ultime 3 risposte; un'insicura vale metà) × copertura (domande diverse viste, fino a 6). Unità = media degli argomenti, materia = media pesata per crediti. L'ultima revisione dell'AI, se c'è, fa da ancora.";
                     }
                     if AppState.content-info != "": ItemText {
                         text: AppState.content-info;
@@ -768,9 +750,6 @@ export component SettingsPage inherits Page {
                         spacing: 2px;
                         ItemTitle {
                             text: "Pausa dopo un errore";
-                        }
-                        ItemText {
-                            text: "Dopo una risposta sbagliata «Avanti» si attiva dopo qualche secondo, il tempo di leggere la spiegazione. Mai nelle simulazioni.";
                         }
                     }
                     VerticalLayout {
@@ -826,7 +805,7 @@ export component SettingsPage inherits Page {
                 }
             }
             if grp == 6: ItemText {
-                text: "Tocca un orario per cambiarlo. Con gli obiettivi confermati, su Android resta anche una notifica fissa con l'avanzamento.";
+                text: "Tocca un orario per cambiarlo.";
                 font-size: 12px;
             }
 
@@ -851,7 +830,7 @@ export component SettingsPage inherits Page {
                     last: false;
                     icon: Icons.add;
                     title: AppState.pack-busy ? "Importazione…" : "Importa pacchetto";
-                    sub: AppState.pack-status != "" ? AppState.pack-status : AppState.on-android ? "Un file .json.gz ricevuto o scaricato (anche con «Apri con»). I progressi restano." : "Un file .json.gz ricevuto o scaricato. I progressi restano.";
+                    sub: AppState.pack-status != "" ? AppState.pack-status : "File .json.gz · i progressi restano";
                     trail: 1;
                     clicked => {
                         if !AppState.pack-busy && !AppState.syncing {
@@ -864,7 +843,7 @@ export component SettingsPage inherits Page {
                     last: false;
                     icon: Icons.upload;
                     title: "Esporta pacchetto";
-                    sub: "Solo i contenuti, senza progressi né dati personali";
+                    sub: "Solo contenuti, nessun dato personale";
                     trail: 1;
                     clicked => {
                         AppState.contents-export();
@@ -876,7 +855,6 @@ export component SettingsPage inherits Page {
                     last: false;
                     icon: Icons.sync;
                     title: "Da un ramo del repository";
-                    sub: "Sincronizza questo esame da un altro ramo, o scaricane uno nuovo";
                     trail: 1;
                     clicked => {
                         root.gh-open = true;
@@ -888,7 +866,6 @@ export component SettingsPage inherits Page {
                     last: false;
                     icon: Icons.playlist-remove;
                     title: "Gestisci contenuti";
-                    sub: "Fonti, libri, strumenti e file dell'esame";
                     trail: 1;
                     clicked => {
                         AppState.open-contents();
@@ -898,7 +875,6 @@ export component SettingsPage inherits Page {
                     first: false;
                     icon: Icons.smart-toy;
                     title: "Crea con l'AI";
-                    sub: "Prompt guidati per nuove domande, flashcard e strumenti";
                     trail: 1;
                     clicked => {
                         AppState.open-creator(true);
@@ -915,7 +891,6 @@ export component SettingsPage inherits Page {
                     last: false;
                     icon: Icons.share;
                     title: "Crea un backup";
-                    sub: AppState.on-android ? "Contenuti, progressi, preferenze, profilo: scegli tu cosa e dove salvarlo" : "Contenuti, progressi, preferenze, profilo: scegli tu cosa · va in Download";
                     trail: 1;
                     clicked => {
                         AppState.backup-create();
@@ -925,7 +900,7 @@ export component SettingsPage inherits Page {
                     first: false;
                     icon: Icons.history;
                     title: "Ripristina da un backup";
-                    sub: "Non cancella niente: i progressi si aggiungono a quelli presenti";
+                    sub: "I progressi si aggiungono, non si perdono";
                     trail: 1;
                     clicked => {
                         if !AppState.pack-busy && !AppState.syncing {
@@ -946,7 +921,7 @@ export component SettingsPage inherits Page {
                     tone: M3.success-container;
                     on-tone: M3.on-success-container;
                     title: "Repository dei progressi";
-                    sub: AppState.sync-configured ? AppState.s-owner + "/" + AppState.s-repo + " · " + AppState.sync-status : "Spento · progressi e gruppi solo tra i tuoi dispositivi";
+                    sub: AppState.sync-configured ? AppState.s-owner + "/" + AppState.s-repo + " · " + AppState.sync-status : "Spento";
                     trail: 2;
                     clicked => {
                         root.gh-open = !root.gh-open;
@@ -956,16 +931,14 @@ export component SettingsPage inherits Page {
                     first: false;
                     last: false;
                     SwitchLine {
-                        text: "Sincronizza con un repository GitHub";
+                        text: "Sincronizza con GitHub";
                         checked <=> AppState.s-github-on;
                         toggled(v) => {
                             AppState.gh-toggle(v);
                         }
                     }
-                    ItemText {
-                        text: AppState.s-github-on
-                            ? "Un repository PRIVATO (obbligatorio: contiene progressi e codici dei gruppi) con il pacchetto e i progressi: ogni quiz, simulazione, ripasso, obiettivo e l'elenco dei gruppi diventano file in progress/. Ogni esame usa un suo ramo. Serve un token «fine-grained» limitato a quel repository, con Contents: Read and write."
-                            : "Spento: progressi e gruppi viaggiano solo tra i tuoi dispositivi collegati, nessuna richiesta a GitHub.";
+                    if AppState.s-github-on: ItemText {
+                        text: "Repository PRIVATO: contiene progressi e codici dei gruppi. Token «fine-grained» solo per quel repository, con Contents: Read and write.";
                     }
                     if AppState.s-github-on: OutlinedField {
                         label: "Proprietario";
@@ -1006,7 +979,7 @@ export component SettingsPage inherits Page {
                         }
                     }
                     if AppState.s-github-on: ItemText {
-                        text: AppState.gh-exam-branch != "" ? "Questo esame si sincronizza dal ramo «" + AppState.gh-exam-branch + "». Tocca un ramo per cambiarlo, o «Nuovo esame» per scaricarne un altro." : "Scegli il ramo di questo esame, o scarica un esame nuovo da un ramo.";
+                        text: AppState.gh-exam-branch != "" ? "Ramo in uso: «" + AppState.gh-exam-branch + "». Toccane un altro per cambiarlo." : "Scegli il ramo di questo esame.";
                     }
                     if AppState.s-github-on && AppState.gh-branch-status != "": ItemText {
                         text: AppState.gh-branch-status;
@@ -1072,7 +1045,7 @@ export component SettingsPage inherits Page {
                     last: false;
                     icon: Icons.lightbulb;
                     title: "Feedback";
-                    sub: "Proposte e segnalazioni: Claude le legge e ti risponde qui · " + AppState.feedbacks.length + " inviati";
+                    sub: AppState.feedbacks.length + " inviati";
                     trail: 1;
                     clicked => {
                         AppState.open-feedback();
@@ -1105,7 +1078,7 @@ export component SettingsPage inherits Page {
                     last: false;
                     icon: Icons.new-releases;
                     title: "Novità";
-                    sub: AppState.news-list.length > 0 ? "Cosa è cambiato il " + AppState.news-list[0].date : "Cosa è cambiato nelle ultime versioni";
+                    sub: AppState.news-list.length > 0 ? AppState.news-list[0].date : "";
                     trail: 1;
                     clicked => {
                         AppState.settings-sec = 8;
@@ -1115,7 +1088,6 @@ export component SettingsPage inherits Page {
                     first: false;
                     icon: Icons.gavel;
                     title: "Note legali";
-                    sub: "Nessuna garanzia; contenuti importati a cura di chi li usa";
                     trail: 1;
                     clicked => {
                         AppState.settings-sec = 8;
@@ -1182,7 +1154,6 @@ export component SettingsPage inherits Page {
                     first: false;
                     icon: Icons.description;
                     title: "Licenze open source";
-                    sub: "Slint, Roboto, Material Symbols e altre";
                     trail: 1;
                     clicked => {
                         AppState.legal-visible = true;

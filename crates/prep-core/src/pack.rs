@@ -263,6 +263,7 @@ pub(crate) fn raw(label: &str, files: BTreeMap<String, String>) -> Vec<u8> {
     serde_json::to_vec(&pack).unwrap_or_default()
 }
 
+const ROVINATO: &str = "il file è rovinato o incompleto: scaricalo di nuovo";
 const MAX_PACK_JSON: usize = 128 << 20;
 pub const MAX_PACK_FILES: usize = 4_096;
 
@@ -272,7 +273,7 @@ fn parse(bytes: &[u8]) -> Result<Pack, String> {
         flate2::read::GzDecoder::new(bytes)
             .take((MAX_PACK_JSON + 1) as u64)
             .read_to_end(&mut json)
-            .map_err(|e| format!("file compresso non leggibile: {e}"))?;
+            .map_err(|_| ROVINATO.to_string())?;
         if json.len() > MAX_PACK_JSON {
             return Err("pacchetto troppo grande".into());
         }
@@ -282,8 +283,13 @@ fn parse(bytes: &[u8]) -> Result<Pack, String> {
         }
         json = bytes.to_vec();
     }
-    let pack: Pack = serde_json::from_slice(&json)
-        .map_err(|_| "non è un pacchetto contenuti di Tremendous Preparator".to_string())?;
+    let pack: Pack = serde_json::from_slice(&json).map_err(|e| {
+        if e.is_eof() {
+            ROVINATO.to_string()
+        } else {
+            "non è un pacchetto contenuti di Tremendous Preparator".to_string()
+        }
+    })?;
     if pack.format != FORMAT && pack.format != FORMAT_OLD {
         return Err("non è un pacchetto contenuti di Tremendous Preparator".into());
     }

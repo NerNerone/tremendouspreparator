@@ -43,7 +43,7 @@ impl Ctrl {
         let all: Vec<Mode> = subs.iter().map(|s| current(&set, s).mode).collect();
         if all.iter().all(|m| *m == all[0]) && !all.is_empty() {
             labels.push(ss(format!("Peso delle unità: {}", mode_word(all[0]))));
-            subs_txt.push(ss("in tutte le materie · si cambia per materia"));
+            subs_txt.push(ss("in tutte le materie"));
         } else {
             labels.push(ss("Peso delle unità: per materia"));
             subs_txt.push(ss(subs
@@ -57,9 +57,9 @@ impl Ctrl {
             let w = current(&set, s);
             labels.push(ss(format!("Peso delle unità: {}", mode_word(w.mode))));
             subs_txt.push(ss(match w.mode {
-                Mode::Pacchetto => format!("{} unità · più domande dove ci sono più CFU", s.units.len()),
+                Mode::Pacchetto => format!("{} unità · secondo i CFU", s.units.len()),
                 Mode::Caso => {
-                    format!("un peso da {} a {} per unità, nuovo a ogni prova", sw::RANDOM_MIN, sw::RANDOM_MAX)
+                    format!("da {} a {}, nuovo a ogni prova", sw::RANDOM_MIN, sw::RANDOM_MAX)
                 }
                 Mode::Mano if w.split() => format!(
                     "crocette {} · completamenti {}",
@@ -134,21 +134,21 @@ impl Ctrl {
         };
         let legend = if tabs { "" } else { " «≈ 7 + 4»: crocette + completamenti." };
         let hint = match w.mode {
-            Mode::Pacchetto => format!("Il pacchetto dà {pkg_txt}: più domande dove il peso è più alto.{legend}"),
+            Mode::Pacchetto => format!("Dal pacchetto: {pkg_txt}.{legend}"),
             Mode::Caso if pkg => format!(
-                "A ogni simulazione l'app estrae un peso da {} a {} per unità, a parte per crocette e completamenti, così ogni prova ha una forma diversa. I pesi usati restano nel registro.",
+                "Ogni prova ha pesi diversi, da {} a {} per unità. Restano nel registro.",
                 sw::RANDOM_MIN,
                 sw::RANDOM_MAX
             ),
             Mode::Caso => format!(
-                "Il pacchetto non indica quanto pesa ogni unità: a ogni simulazione l'app estrae un peso da {} a {} per unità, a parte per crocette e completamenti, così ogni prova ha una forma diversa. I pesi usati restano nel registro.",
+                "Il pacchetto non dà pesi: ogni prova ne ha di diversi, da {} a {} per unità. Restano nel registro.",
                 sw::RANDOM_MIN,
                 sw::RANDOM_MAX
             ),
             Mode::Mano if pkg => {
-                format!("Il pacchetto dà {pkg_txt}. Con − e + scegli tu; peso 0 esclude l'unità.{legend}")
+                format!("Dal pacchetto: {pkg_txt}. Peso 0 esclude l'unità.{legend}")
             }
-            Mode::Mano => format!("Si parte da 1 per tutte: con − e + scegli tu; peso 0 esclude l'unità.{legend}"),
+            Mode::Mano => format!("Si parte da 1. Peso 0 esclude l'unità.{legend}"),
         };
         let all_subs: Vec<SwSubVM> = subs
             .iter()

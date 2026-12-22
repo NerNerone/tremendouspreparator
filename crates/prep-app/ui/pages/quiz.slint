@@ -116,7 +116,8 @@ export component QuizPage inherits Page {
             }
             VerticalLayout {
                 alignment: center;
-                Rectangle {
+                // simulazione senza limite: niente tempo da mostrare
+                if !(AppState.quiz-mode == 1 || AppState.q-countdown) || AppState.time-left != "": Rectangle {
                     height: 36px;
                     width: tpill.preferred-width + 24px;
                     border-radius: 18px;
@@ -228,7 +229,7 @@ export component QuizPage inherits Page {
             }
         }
         Swap {
-            key: "" + AppState.q-index;
+            key: AppState.q-index;
             vertical-stretch: 1;
         qsv := FullScroll {
             vertical-scrollbar-policy: ScrollBarPolicy.always-off;
@@ -327,7 +328,7 @@ export component QuizPage inherits Page {
                         x: 18px;
                         width: parent.width - 36px;
                         height: parent.height - 6px;
-                        text: "Scrivi la risposta (parola o numero)";
+                        text: "Parola o numero";
                         font-size: 18px;
                         color: M3.on-surface-variant;
                         vertical-alignment: center;
@@ -375,11 +376,6 @@ export component QuizPage inherits Page {
                             }
                         }
                     }
-                }
-                if !AppState.q-is-mcq && !AppState.q-answered && !AppState.q-typo: Text {
-                    text: "Maiuscole e accenti non contano";
-                    font-size: 12px;
-                    color: M3.on-surface-variant;
                 }
 
                 if AppState.q-answered && AppState.quiz-mode != 1 && !AppState.q-is-mcq: Card {
@@ -462,7 +458,7 @@ export component QuizPage inherits Page {
                     spacing: 8px;
                     padding-top: 4px;
                     Text {
-                        text: "Perché hai sbagliato? (facoltativo)";
+                        text: "Perché hai sbagliato?";
                         font-size: 13px;
                         font-weight: 600;
                         color: M3.on-surface-variant;
@@ -867,7 +863,7 @@ export component ResultsPage inherits Page {
                 }
             }
             if AppState.r-is-exam: Text {
-                text: AppState.r-passed ? "Prova superata" : AppState.r-subjects.length > 1 ? "Sotto la soglia in almeno una materia" : "Sotto la soglia: riprova dopo un ripasso";
+                text: AppState.r-passed ? "Prova superata" : AppState.r-subjects.length > 1 ? "Sotto la soglia in almeno una materia" : "Sotto la soglia";
                 horizontal-alignment: center;
                 font-weight: 700;
                 color: AppState.r-passed ? M3.success : M3.error;
@@ -996,7 +992,7 @@ export component ResultsPage inherits Page {
                     padding: 16px;
                     spacing: 8px;
                     Text {
-                        text: AppState.r-feedback-sent ? "Grazie, feedback inviato!" : "Ti ha soddisfatto questo quiz?";
+                        text: AppState.r-feedback-sent ? "Grazie, feedback inviato!" : "Ti è piaciuto?";
                         font-size: Type.title;
                         font-weight: 700;
                         color: M3.on-surface;
@@ -1006,7 +1002,7 @@ export component ResultsPage inherits Page {
                     }
                     if !AppState.r-feedback-sent: TextEdit {
                         text <=> AppState.r-feedback;
-                        placeholder-text: "Proposte o modifiche (domande poco chiare, troppo facili/difficili, argomenti da aggiungere…)";
+                        placeholder-text: "Proposte o errori";
                         wrap: word-wrap;
                         min-height: 96px;
                     }

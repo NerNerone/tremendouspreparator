@@ -191,8 +191,7 @@ impl Ctrl {
                 with_ctrl(|c| match r {
                     Ok(()) => {
                         c.toast(format!(
-                            "Ramo «{name}» creato dal modello: dentro ci sono la guida e gli strumenti per \
-                             preparare il pacchetto con l'AI. Quando è pronto, scaricalo con «Da un ramo»."
+                            "Ramo «{name}» creato. Quando il pacchetto è pronto, scaricalo con «Da un ramo»."
                         ));
                         c.gh_load_branches();
                     }
@@ -267,7 +266,7 @@ impl Ctrl {
                         if let Ok(st) = Store::open_in(c.store.base.clone(), root.clone()) {
                             let _ = st.set_exam_branch(&name);
                         }
-                        c.toast(format!("Esame salvato nel ramo «{name}»: da ora si sincronizza da lì"));
+                        c.toast(format!("Salvato nel ramo «{name}»: ora si sincronizza da lì"));
                         c.refresh_exams();
                         c.gh_load_branches();
                         c.start_sync(true);

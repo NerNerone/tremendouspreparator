@@ -286,7 +286,7 @@ export component FocusDockSheet inherits Rectangle {
                             color: M3.on-surface;
                         }
                         Text {
-                            text: (root.rs == 1 ? "DRS aperto: in pista i punti corrono più in fretta.\n" : root.rs == 2 ? "Ai box: le app restano bloccate.\n" : "Al paddock: le app restano bloccate.\n") + AppState.focus-until-label;
+                            text: (root.rs == 1 ? "DRS aperto\n" : root.rs == 2 ? "Pit stop\n" : "Al paddock\n") + AppState.focus-until-label;
                             font-size: 13px;
                             color: M3.on-surface-variant;
                             wrap: word-wrap;

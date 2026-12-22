@@ -57,7 +57,7 @@ impl Ctrl {
         };
         st.set_r_feedback_sent(true);
         self.save_feedback(fb);
-        self.toast("Grazie! Feedback salvato e inviato al repository");
+        self.toast("Grazie! Feedback salvato");
     }
 
     pub(super) fn send_feedback(&mut self) {
@@ -88,7 +88,7 @@ impl Ctrl {
         st.set_fb_item(ss(""));
         st.set_fb_item_text(ss(""));
         self.save_feedback(fb);
-        self.toast("Feedback inviato: lo leggerà Claude alla prossima revisione");
+        self.toast("Feedback salvato");
     }
 
     pub(super) fn report_result(&mut self, k: usize) {

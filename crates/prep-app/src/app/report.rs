@@ -7,14 +7,15 @@ use super::*;
 use prep_core::github::{GitHub, RepoConfig};
 
 /// Spiegazione nel dialogo che propone la segnalazione.
-pub(super) const CRASH_TEXT: &str = "Puoi segnalarlo: diventa una issue nel tuo repository (versione dell'app, sistema e punto dell'errore, nessun dato di studio).";
+pub(super) const CRASH_TEXT: &str =
+    "Puoi segnalarlo nel tuo repository: versione dell'app, sistema e punto dell'errore, nessun dato di studio.";
 
 impl Ctrl {
     pub(super) fn crash_send(&mut self, report: String) {
         let s = self.store.settings();
         let (owner, repo, token) = (s.owner.trim().to_string(), s.repo.trim().to_string(), s.token.trim().to_string());
         if owner.is_empty() || repo.is_empty() {
-            self.toast("Imposta il repository GitHub nelle Opzioni per segnalare l'errore");
+            self.toast("Prima imposta GitHub in Tu › Contenuti e backup");
             return;
         }
         let clean = crate::crash::redact_paths(&report);

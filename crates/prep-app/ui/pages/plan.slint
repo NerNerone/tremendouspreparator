@@ -7,7 +7,7 @@ import { M3, Icons, Type, Motion } from "../theme.slint";
 import { AppState, PlChipVM, PlDayVM, PlCellVM, PlItemVM } from "../state.slint";
 import { Icon, IconButton, M3Button, M3Switch, SubjectIcon, SheetDrag } from "../components.slint";
 
-global PlColor {
+export global PlColor {
     // colore di una materia (indice in AppState.subjects); ripasso, simulazione, riposo a parte
     public pure function of(sn: int) -> color {
         if (sn == -1) {
@@ -251,13 +251,6 @@ export component PlWeek inherits VerticalLayout {
         first: i == 0;
         last: i == AppState.pl-days.length - 1;
     }
-    Text {
-        text: AppState.pl-prop ? "Applica la proposta per cambiare i singoli giorni." : "Tocca un giorno per spostare, togliere o aggiungere argomenti.";
-        font-size: 12px;
-        color: M3.on-surface-variant;
-        horizontal-alignment: center;
-        wrap: word-wrap;
-    }
 }
 
 export component PlMonth inherits VerticalLayout {
@@ -274,6 +267,7 @@ export component PlMonth inherits VerticalLayout {
         height: 18px + ceil(AppState.pl-cells.length / 7) * (self.ch + self.gap);
         for l[k] in ["L", "M", "M", "G", "V", "S", "D"]: Text {
             x: k * (cal.cw + cal.gap);
+            y: 0px;
             width: cal.cw;
             text: l;
             font-size: 11px;
@@ -330,12 +324,13 @@ export component PlMonth inherits VerticalLayout {
             }
         }
     }
-    // legenda
+    // legenda (con tante materie i nomi si accorciano invece di uscire dallo schermo)
     HorizontalLayout {
         spacing: 12px;
         alignment: center;
         for s[i] in AppState.subjects: HorizontalLayout {
             spacing: 4px;
+            max-width: max(40px, (root.width - 100px) / max(1, AppState.subjects.length) - 12px);
             Rectangle {
                 width: 10px;
                 height: 3px;
@@ -344,6 +339,7 @@ export component PlMonth inherits VerticalLayout {
             }
             Text {
                 text: s.short;
+                overflow: elide;
                 font-size: 11px;
                 color: M3.on-surface-variant;
             }
@@ -588,7 +584,7 @@ export component PlDaySheet inherits Rectangle {
                             tint: M3.on-surface-variant;
                         }
                         Text {
-                            text: "Ripasso: sbagliate, insicure e ripetizione distanziata";
+                            text: "Ripasso";
                             font-size: 13px;
                             color: M3.on-surface;
                             horizontal-stretch: 1;
@@ -605,7 +601,7 @@ export component PlDaySheet inherits Rectangle {
                     }
                 }
                 if AppState.pl-d-items.length == 0 && AppState.pl-d-review == 0: Text {
-                    text: "Niente in programma: giorno libero.";
+                    text: "Giorno libero";
                     color: M3.on-surface-variant;
                 }
                 HorizontalLayout {
@@ -629,12 +625,6 @@ export component PlDaySheet inherits Rectangle {
                             AppState.sheet-open = false;
                         }
                     }
-                }
-                Text {
-                    text: "⇄ sposta un argomento su un altro giorno; − lo toglie. Il tempo libero va agli argomenti dei giorni dopo.";
-                    font-size: 11.5px;
-                    color: M3.on-surface-variant;
-                    wrap: word-wrap;
                 }
             }
             }
@@ -713,7 +703,7 @@ export component PlTimeSheet inherits Rectangle {
                     color: M3.on-surface;
                 }
                 Text {
-                    text: "Proposto dalle ultime 4 settimane di studio. «auto» = quello che serve per arrivare in fondo prima dell'appello. Cambialo se la settimana è diversa.";
+                    text: "Dalle ultime 4 settimane. «auto» = quanto serve per finire prima dell'appello.";
                     font-size: 12.5px;
                     color: M3.on-surface-variant;
                     wrap: word-wrap;
@@ -778,15 +768,9 @@ export component PlTimeSheet inherits Rectangle {
                         horizontal-stretch: 1;
                         alignment: center;
                         Text {
-                            text: "Ripianifica da solo";
+                            text: "Recupera i giorni saltati";
                             font-size: 14px;
                             color: M3.on-surface;
-                        }
-                        Text {
-                            text: "se salti un giorno, il resto si distribuisce sui giorni dopo";
-                            font-size: 12px;
-                            color: M3.on-surface-variant;
-                            wrap: word-wrap;
                         }
                     }
                     VerticalLayout {
@@ -809,12 +793,6 @@ export component PlTimeSheet inherits Rectangle {
                             text: "Giorni di simulazione prima dell'appello";
                             font-size: 14px;
                             color: M3.on-surface;
-                            wrap: word-wrap;
-                        }
-                        Text {
-                            text: "una prova completa al giorno, poi ripasso degli errori";
-                            font-size: 12px;
-                            color: M3.on-surface-variant;
                             wrap: word-wrap;
                         }
                     }

@@ -69,7 +69,7 @@ impl Ctrl {
     fn start_terms(&mut self, short: bool) {
         let ids: Vec<String> = self.terms_deck().into_iter().map(|t| t.id).collect();
         if ids.is_empty() {
-            self.toast("Nessun termine da fissare: niente errori nei completamenti degli ultimi 7 giorni");
+            self.toast("Nessun termine da fissare");
             return;
         }
         self.cards = Some(CardRun {
@@ -102,9 +102,9 @@ impl Ctrl {
         let known = t.map_or(0, |t| t.known);
         let need = prep_core::terms::KNOWN_TO_LEAVE;
         st.set_c_help(ss(if known + 1 >= need {
-            format!("uscirà dal mazzo al prossimo «Lo so» ({known} di {need})")
+            format!("ancora un «Lo so» ({known} di {need})")
         } else {
-            format!("servono {need} «Lo so» per toglierla dal mazzo")
+            format!("{need} «Lo so» per toglierla")
         }));
         st.set_c_front(tx(&q.text));
         st.set_c_back(tx(q.answers.first().map(String::as_str).unwrap_or("")));
@@ -136,7 +136,7 @@ impl Ctrl {
             let good = r.items.iter().filter(|i| i.grade.unwrap_or(0) >= 2).count();
             let left = self.terms_deck().len();
             st.set_c_summary(ss(format!(
-                "Ripassati {} termini\n{} saputi · {} ancora da fissare\nRisultati salvati e inviati al repository.",
+                "Ripassati {} termini\n{} saputi · {} ancora da fissare",
                 r.items.len(),
                 good,
                 left
@@ -146,12 +146,7 @@ impl Ctrl {
         if done {
             let unsure = r.items.iter().filter(|i| i.unsure).count();
             let good = r.items.iter().filter(|i| i.grade.unwrap_or(0) >= 2).count();
-            st.set_c_summary(ss(format!(
-                "Ripassate {} carte\n{} sapute · {} insicure\nRisultati salvati e inviati al repository.",
-                r.items.len(),
-                good,
-                unsure
-            )));
+            st.set_c_summary(ss(format!("Ripassate {} carte\n{} sapute · {} insicure", r.items.len(), good, unsure)));
             return;
         }
         if r.terms {

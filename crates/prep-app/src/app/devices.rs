@@ -187,7 +187,7 @@ impl Ctrl {
         }
         let seed = if !password.is_empty() {
             if password.chars().count() < 8 {
-                self.toast("Serve una password di almeno 8 caratteri (meglio una frase lunga)");
+                self.toast("Password di almeno 8 caratteri");
                 return;
             }
             p2p::Room::derive_seed(&s.username, &password)
@@ -195,12 +195,12 @@ impl Ctrl {
             seed
         } else if !s.p2p_password.is_empty() {
             if s.p2p_password.chars().count() < 8 {
-                self.toast("Serve una password di almeno 8 caratteri (meglio una frase lunga)");
+                self.toast("Password di almeno 8 caratteri");
                 return;
             }
             p2p::Room::derive_seed(&s.username, &s.p2p_password)
         } else {
-            self.toast("Serve una password di almeno 8 caratteri (meglio una frase lunga)");
+            self.toast("Password di almeno 8 caratteri");
             return;
         };
         s.p2p_auto = st.get_p2p_auto();
@@ -264,7 +264,7 @@ impl Ctrl {
     pub(super) fn share_start(&mut self) {
         let ui = self.ui();
         if !ui.global::<AppState>().get_share_ok() {
-            self.toast("Conferma prima di avere il diritto di condividere questo materiale");
+            self.toast("Prima conferma di avere il diritto di condividerlo");
             return;
         }
         let id = self.exams.active.clone();
@@ -754,9 +754,9 @@ impl Ctrl {
         };
         if let Some(eng) = p.engine.as_ref() {
             status.push_str(&match (eng.peers.len(), k) {
-                (0, Sess::Sync) if open > 0 => " · in attesa degli altri dispositivi (apri l'app anche lì)".to_string(),
+                (0, Sess::Sync) if open > 0 => " · apri l'app anche sugli altri".to_string(),
                 (0, Sess::Share) if open > 0 && !p.sending.is_empty() => {
-                    " · in attesa di chi deve ricevere (tieni aperta questa schermata)".to_string()
+                    " · in attesa: tieni aperta questa schermata".to_string()
                 }
                 (0, Sess::Share) if open > 0 => " · in attesa di chi condivide".to_string(),
                 (0, _) => String::new(),
@@ -791,14 +791,14 @@ impl Ctrl {
                     Sess::Group => String::new(),
                     Sess::Sync => match peer.exams.iter().filter(|e| self.exams.get(&e.id).is_some()).count() {
                         0 => "nessun esame in comune".to_string(),
-                        1 => "1 esame in comune: progressi sincronizzati".to_string(),
-                        n => format!("{n} esami in comune: progressi sincronizzati"),
+                        1 => "1 esame sincronizzato".to_string(),
+                        n => format!("{n} esami sincronizzati"),
                     },
                     Sess::Share if !p.sending.is_empty() => format!("collegata: può scaricare «{}»", p.sending),
                     Sess::Share => match peer.exams.first() {
-                        Some(e) if offers.is_empty() => format!("condivide «{}»: hai già gli stessi contenuti", e.name),
+                        Some(e) if offers.is_empty() => format!("condivide «{}»: ce l'hai già", e.name),
                         Some(e) => format!("condivide «{}» con te", e.name),
-                        None => "non sta condividendo nessun esame".to_string(),
+                        None => "nessun esame condiviso".to_string(),
                     },
                 };
                 let link = match p.direct.get(id) {
@@ -828,7 +828,7 @@ impl Ctrl {
                 peers.push(PeerVM {
                     id: ss(id),
                     name: ss(label),
-                    info: ss(format!("non collegato · allineato {} dalla sua scheda sui relay", ago(now - at))),
+                    info: ss(format!("non collegato · allineato {}", ago(now - at))),
                     offers: model(Vec::<OfferVM>::new()),
                 });
             }

@@ -187,11 +187,6 @@ impl Ctrl {
             } else {
                 items.iter().filter(|g| g.done >= g.target).count() as f64 / items.len() as f64
             };
-            st.set_goals_status(ss(if left == 0 {
-                "Obiettivi di oggi completati. Ottimo lavoro!".to_string()
-            } else {
-                format!("Ti mancano {left} domande per chiudere la giornata.")
-            }));
             st.set_goals_left(items.iter().filter(|g| g.done < g.target).count() as i32);
             st.set_goals_done_n(items.iter().filter(|g| g.done >= g.target).count() as i32);
             let n = items.len();
@@ -226,7 +221,7 @@ impl Ctrl {
                 None => {
                     st.set_goals_next(ss(""));
                     st.set_goals_dock_title(ss("Piano completato"));
-                    st.set_goals_dock_sub(ss("Ripasso e flashcard qui sotto, se ti va"));
+                    st.set_goals_dock_sub(ss(""));
                 }
             }
             st.set_goals_confirmed(true);
@@ -287,7 +282,7 @@ impl Ctrl {
             })
             .collect();
         st.set_goals_note(ss(format!(
-            "{} Oggi: ~{} domande + {} flashcard (circa {} h {:02} min). Scegli gli argomenti e conferma.",
+            "{} Oggi: ~{} domande + {} flashcard (circa {} h {:02} min).",
             p.note,
             p.questions,
             p.cards_due,
@@ -370,7 +365,7 @@ impl Ctrl {
     pub(super) fn goals_add(&mut self, topic: String) {
         if let Some(mut g) = self.today_goals() {
             if g.topics.contains(&topic) {
-                self.toast("È già tra gli obiettivi di oggi");
+                self.toast("È già tra gli obiettivi");
                 return;
             }
             let target = (g.targets.iter().sum::<u32>() / g.targets.len().max(1) as u32).max(10);
@@ -380,7 +375,7 @@ impl Ctrl {
                 self.toast(format!("Errore: {e}"));
                 return;
             }
-            self.toast("Aggiunto agli obiettivi di oggi");
+            self.toast("Aggiunto agli obiettivi");
             self.write_reminder();
         } else {
             match self.plan.as_ref().and_then(|p| p.suggestions.iter().position(|x| x.topic == topic)) {
@@ -391,7 +386,7 @@ impl Ctrl {
                 }
                 None => self.plan_extra.push(topic),
             }
-            self.toast("Aggiunto alla proposta: conferma per renderlo un obiettivo");
+            self.toast("Aggiunto alla proposta");
         }
         self.refresh_goals();
     }
@@ -408,8 +403,8 @@ impl Ctrl {
         g.topics.remove(i);
         g.targets.remove(i);
         match g.record(&self.store) {
-            Ok(()) if g.topics.is_empty() => self.toast("Tolti tutti gli obiettivi: ecco una nuova proposta"),
-            Ok(()) => self.toast(format!("«{name}» tolto dagli obiettivi di oggi")),
+            Ok(()) if g.topics.is_empty() => self.toast("Obiettivi tolti: nuova proposta"),
+            Ok(()) => self.toast(format!("«{name}» tolto")),
             Err(e) => self.toast(format!("Errore: {e}")),
         }
         self.refresh_goals();
@@ -440,16 +435,12 @@ impl Ctrl {
             .and_then(|g| g.topics.iter().position(|t| *t == topic).map(|i| g.targets[i]))
             .unwrap_or(0);
         let (sub, quiz_sub) = if review {
-            (format!("{subject} · da ripassare"), "Domande scelte con la ripetizione distanziata".to_string())
+            (format!("{subject} · da ripassare"), "".to_string())
         } else if target > 0 {
             let left = target.saturating_sub(done);
             (
                 format!("{subject} · {} di {target} domande fatte oggi", done.min(target)),
-                if left > 0 {
-                    format!("{left} domande che mancano all'obiettivo")
-                } else {
-                    "Obiettivo già raggiunto: altre domande per allenarti".to_string()
-                },
+                if left > 0 { format!("{left} all'obiettivo") } else { "Obiettivo raggiunto".to_string() },
             )
         } else {
             (subject, "Domande sull'argomento".to_string())
@@ -531,7 +522,7 @@ impl Ctrl {
         };
         match g.record(&self.store) {
             Ok(()) => {
-                self.toast("Obiettivi confermati: li trovi in Home e nella notifica");
+                self.toast("Obiettivi confermati");
                 self.refresh_goals();
                 self.write_reminder();
             }
@@ -658,7 +649,7 @@ impl Ctrl {
             match prep_core::reminder::parse_time(part) {
                 Some(t) => times.push(t),
                 None => {
-                    self.toast(format!("Orario non valido: \"{}\". Usa HH:MM separati da virgola, per esempio 08:30, 13:45, 17:30, 21:00", part.trim()));
+                    self.toast(format!("Orario non valido: \"{}\". Scrivi 08:30, 13:45", part.trim()));
                     return;
                 }
             }
@@ -703,13 +694,13 @@ impl Ctrl {
             .enumerate()
             .map(|(k, t)| {
                 let label = if k == 0 && n > 1 {
-                    "Mattina · obiettivi del giorno e flashcard"
+                    "Mattina"
                 } else if k + 1 == n {
-                    "Sera · cosa manca prima di chiudere"
+                    "Sera"
                 } else if k == 1 {
-                    "Dopo pranzo · riprendi la sessione"
+                    "Dopo pranzo"
                 } else {
-                    "Pomeriggio · a che punto sei"
+                    "Pomeriggio"
                 };
                 RemVM { time: ss(t), label: ss(label), on: s.reminder_enabled && !s.reminder_off.contains(t) }
             })
@@ -832,11 +823,8 @@ impl Ctrl {
         let st = ui.global::<AppState>();
         st.set_overall(self.progress.overall as f32);
         st.set_overall_label(ss(match self.progress.anchored_at {
-            Some(t) => format!(
-                "Rivista da AI il {}, poi aggiornata con le nuove risposte",
-                t.with_timezone(&Local).format("%d/%m %H:%M")
-            ),
-            None => "Stima automatica da quiz e flashcard".into(),
+            Some(t) => format!("Rivista dall'AI il {}", t.with_timezone(&Local).format("%d/%m %H:%M")),
+            None => "Stima automatica".into(),
         }));
         let today = Local::now().date_naive();
         let dates: Vec<ExamDateVM> = self
@@ -1046,7 +1034,6 @@ impl Ctrl {
         st.set_flagged_count(qflag as i32);
         st.set_wrong_count(wrong_only as i32);
         let (due, new) = select::count_due(&self.content, &self.history, &Scope::All, Utc::now());
-        st.set_due_count((due + new.min(CARDS_NEW)) as i32);
         let terms = self.terms_deck();
         st.set_terms_n(terms.len() as i32);
         st.set_terms_yesterday(prep_core::terms::any_from_yesterday(&terms, Utc::now()));
@@ -1057,9 +1044,18 @@ impl Ctrl {
         };
         let cards_today =
             self.history.cards.values().flatten().filter(|a| a.at.with_timezone(&Local).date_naive() == today).count();
+        // le nuove di oggi: quelle già viste per la prima volta oggi contano nel massimo del giorno
+        let new_today = self
+            .history
+            .cards
+            .values()
+            .filter(|v| v.iter().map(|a| a.at).min().is_some_and(|t| t.with_timezone(&Local).date_naive() == today))
+            .count();
+        let left = due + new.min(CARDS_NEW.saturating_sub(new_today));
+        st.set_due_count(left as i32);
         st.set_review_flag_done(qflag + wrong_only == 0 && on_today(SessionKind::Review));
         st.set_cards_today(cards_today as i32);
-        st.set_cards_done(due == 0 && cards_today > 0);
+        st.set_cards_done(left == 0 && cards_today > 0);
         match &self.assessment {
             Some(a) => {
                 st.set_ai_summary(ss(&a.summary));

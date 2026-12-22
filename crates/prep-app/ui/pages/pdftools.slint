@@ -44,21 +44,21 @@ export component PdfToolsPage inherits Page {
             }
 
             if root.tab == 0: Text {
-                text: "Salva il testo in Markdown con i segnaposto di pagina (nelle presentazioni una sezione per slide). Da Word, PowerPoint ed EPUB titoli, elenchi e tabelle escono già in Markdown; dal PDF è testo grezzo. Poi fallo revisionare da un'AI con il prompt 8.5 della guida: costa meno e sbaglia meno del PDF.";
+                text: "Dal PDF esce testo grezzo: fallo rivedere a un'AI. Word, PowerPoint ed EPUB escono già in ordine.";
                 font-size: 13px;
                 color: M3.on-surface-variant;
                 wrap: word-wrap;
             }
             if root.tab == 1: Text {
                 text: AppState.ocr-available
-                    ? "Per scansioni e foto: riconosce il testo sul dispositivo (anche su due colonne); le pagine che hanno già testo lo usano così com'è. La prima volta scarica i modelli (12 MB). Le foto vengono meglio dritte, ben illuminate e a tutta pagina."
-                    : "Nel browser l'OCR non c'è: usalo dall'app per Android o per computer, oppure passa il PDF diviso direttamente all'AI.";
+                    ? "Per scansioni e foto. La prima volta scarica 12 MB."
+                    : "Nel browser l'OCR non c'è: usa l'app per Android o computer.";
                 font-size: 13px;
                 color: M3.on-surface-variant;
                 wrap: word-wrap;
             }
             if root.tab == 2: Text {
-                text: "Quando serve dare il PDF all'AI (scansioni illeggibili, formule e figure): lo divide in parti sotto il limite di MB della tua AI, a pagine intere e in ordine.";
+                text: "Divide il PDF in parti sotto il limite della tua AI.";
                 font-size: 13px;
                 color: M3.on-surface-variant;
                 wrap: word-wrap;
@@ -251,7 +251,7 @@ export component PdfToolsPage inherits Page {
 
             Hint {
                 short: "Tutto resta sul tuo dispositivo.";
-                full: "Il lavoro si fa tutto sul dispositivo: niente viene mandato da nessuna parte (l'OCR scarica solo i suoi modelli, la prima volta: modelli del progetto ocrs di Robert Knight, licenza CC BY-SA 4.0). Su Android scegli la cartella dove salvare i file; sul computer finiscono in Download; nel browser vengono scaricati. Un PDF protetto da password va prima sbloccato.";
+                full: "Niente viene inviato. La prima volta l'OCR scarica i suoi modelli (progetto ocrs di Robert Knight, licenza CC BY-SA 4.0). I file: su Android nella cartella che scegli, sul computer in Download, nel browser tra gli scaricati. Un PDF con password va prima sbloccato.";
             }
         }
     }

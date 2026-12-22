@@ -1639,7 +1639,7 @@ export component FocusSheet inherits Rectangle {
                             color: M3.on-primary-container;
                         }
                         Text {
-                            text: AppState.focus-join-label + ": unisciti con la stessa fine";
+                            text: AppState.focus-join-label;
                             font-size: Type.label;
                             color: M3.on-primary-container;
                             wrap: word-wrap;
@@ -1657,8 +1657,8 @@ export component FocusSheet inherits Rectangle {
             }
             if !root.app-search: Text {
                 text: AppState.on-android
-                    ? "Per il tempo scelto il telefono resta su Tremendous e sulle app spuntate qui sotto; dopo, finché non termini la sessione (anche al pit stop). Se apri altro, torni qui con un avviso. Chiamate, numeri d'emergenza e sveglia restano sempre possibili. Il blocco non si annulla prima della scadenza."
-                    : "Per il tempo scelto sul computer restano aperte Tremendous e le app spuntate qui sotto (file, impostazioni e terminale sempre). Se apri un'altra app ti avviso e dopo 10 secondi la chiudo. Il tempo e le app permesse restano in una pillola in basso a destra dello schermo. Il blocco non si annulla prima della scadenza, nemmeno chiudendo l'app (si riapre da sola) o riavviando il computer (riparte all'accesso).";
+                    ? "Restano aperte Tremendous e le app scelte, più chiamate, emergenze e sveglia. Non si annulla prima della scadenza; dopo, dura finché non termini la sessione, anche al pit stop."
+                    : "Restano aperte Tremendous, le app scelte, file, impostazioni e terminale. Le altre si chiudono 10 secondi dopo l'avviso. Non si annulla prima della scadenza, nemmeno chiudendo l'app o riavviando.";
                 font-size: Type.label;
                 color: M3.on-surface-variant;
                 wrap: word-wrap;
@@ -1674,7 +1674,7 @@ export component FocusSheet inherits Rectangle {
             if !root.app-search && (AppState.on-android): PermRow {
                 ok: AppState.focus-overlay-ok;
                 title: "Mostra sopra altre app";
-                detail: "Per l'avviso «Rimani nell'app!» e per riportarti qui";
+                detail: "Per avvisarti e riportarti qui";
                 grant => {
                     AppState.focus-perm("overlay");
                 }
@@ -1693,7 +1693,7 @@ export component FocusSheet inherits Rectangle {
                         wrap: word-wrap;
                     }
                     Text {
-                        text: "Android blocca l'accesso all'utilizzo per le app installate da un file APK invece che da uno store. Si sblocca una volta sola, in quest'ordine:\n1. Tocca «Prova l'interruttore» e prova ad attivare quello grigio: esce «All'app è stato negato l'accesso», tocca Chiudi. Serve: solo dopo questo tentativo Android mostra l'opzione per sbloccare.\n2. Tocca «Info app»: in alto a destra ⋮ › «Consenti impostazioni con limitazioni» (su alcuni telefoni «impostazioni limitate») e conferma.\n3. Torna qui e tocca «Concedi» su Accesso all'utilizzo: ora l'interruttore si attiva.";
+                        text: "Android lo blocca alle app installate da un file APK. Si sblocca una volta sola, in quest'ordine:\n1. «Prova l'interruttore»: tocca quello grigio, esce «accesso negato», poi Chiudi. Senza questo tentativo il passo 2 non compare.\n2. «Info app»: in alto a destra ⋮ › «Consenti impostazioni con limitazioni» (o «impostazioni limitate»).\n3. Torna qui e tocca «Concedi».";
                         font-size: Type.label;
                         color: M3.on-secondary-container;
                         wrap: word-wrap;
@@ -1819,7 +1819,7 @@ export component FocusSheet inherits Rectangle {
                 wrap: word-wrap;
             }
             if !root.app-search && !root.joining: Text {
-                text: AppState.focus-until-label + " · poi continui senza blocco finché non termini";
+                text: AppState.focus-until-label;
                 font-size: 12px;
                 color: M3.on-surface-variant;
                 horizontal-alignment: center;
@@ -1886,15 +1886,9 @@ export component FocusSheet inherits Rectangle {
                     alignment: center;
                     horizontal-stretch: 1;
                     Text {
-                        text: "Al pit stop le altre app sono libere";
+                        text: "App libere al pit stop";
                         font-weight: 700;
                         color: M3.on-surface;
-                        wrap: word-wrap;
-                    }
-                    Text {
-                        text: AppState.focus-pit-free ? "Durante la pausa puoi usare tutto; in pista torna il blocco" : "Anche ai box restano solo le app scelte";
-                        font-size: Type.label;
-                        color: M3.on-surface-variant;
                         wrap: word-wrap;
                     }
                 }
@@ -1913,17 +1907,15 @@ export component FocusSheet inherits Rectangle {
                     alignment: center;
                     horizontal-stretch: 1;
                     Text {
-                        text: "Attiva «Non disturbare»";
+                        text: "«Non disturbare»";
                         font-weight: 700;
                         color: M3.on-surface;
                         wrap: word-wrap;
                     }
-                    Text {
-                        text: !AppState.focus-dnd
-                            ? (AppState.on-android ? "Notifiche e suoni restano come sono" : "Le notifiche restano come sono")
-                            : AppState.on-android
-                            ? "Notifiche e suoni in silenzio durante il blocco, con le eccezioni del tuo «Non disturbare» (chiamate, sveglie). Poi torna com'era"
-                            : "Niente notifiche a comparsa durante il blocco (GNOME e KDE). Poi torna com'era";
+                    if AppState.focus-dnd: Text {
+                        text: AppState.on-android
+                            ? "Passano solo le eccezioni del tuo «Non disturbare»"
+                            : "Solo GNOME e KDE";
                         font-size: Type.label;
                         color: M3.on-surface-variant;
                         wrap: word-wrap;
@@ -1940,14 +1932,14 @@ export component FocusSheet inherits Rectangle {
             if !root.app-search && AppState.on-android && AppState.focus-dnd && !AppState.focus-dnd-ok: PermRow {
                 ok: false;
                 title: "Accesso a «Non disturbare»";
-                detail: "Senza, il blocco parte lo stesso ma le notifiche restano";
+                detail: "Senza, le notifiche restano";
                 grant => {
                     AppState.focus-perm("dnd");
                 }
             }
             HorizontalLayout {
                 Text {
-                    text: "App permesse durante lo studio";
+                    text: "App permesse";
                     font-weight: 700;
                     color: M3.on-surface;
                     vertical-alignment: center;
@@ -1957,6 +1949,7 @@ export component FocusSheet inherits Rectangle {
                     icon: root.app-search ? Icons.close : Icons.search;
                     clicked => {
                         root.app-search = !root.app-search;
+                        AppState.refocus += root.app-search ? 0 : 1;
                         if !root.app-search {
                             AppState.focus-search("");
                         }
@@ -2059,7 +2052,7 @@ export component FocusSheet inherits Rectangle {
                         }
                     }
                     if AppState.focus-apps-hidden > 0: Text {
-                        text: "Altre " + AppState.focus-apps-hidden + " app: cercale per nome qui sopra";
+                        text: "Altre " + AppState.focus-apps-hidden + " app: cercale per nome";
                         font-size: 13px;
                         color: M3.on-surface-variant;
                         horizontal-alignment: center;
@@ -2072,7 +2065,7 @@ export component FocusSheet inherits Rectangle {
             // sessione aperta su un altro proprio dispositivo: qui non si scende in pista; ci si
             // può solo unire alla sua concentrazione (banner in cima), se è attiva
             if AppState.study-elsewhere && AppState.focus-join-label == "": Text {
-                text: "Sei già in pista con un altro tuo dispositivo: qui ti puoi solo unire alla sua concentrazione, quando è attiva.";
+                text: "Sei in pista su un altro dispositivo: qui puoi solo unirti alla sua concentrazione.";
                 font-size: Type.label;
                 color: M3.on-surface-variant;
                 wrap: word-wrap;
@@ -2081,7 +2074,7 @@ export component FocusSheet inherits Rectangle {
             M3Button {
                 vertical-stretch: 0;
                 max-height: 56px;
-                text: AppState.focus-confirm ? AppState.focus-confirm-text : AppState.study-elsewhere || root.joining ? "Unisciti alla concentrazione" : "Scendi in pista con la concentrazione";
+                text: AppState.focus-confirm ? AppState.focus-confirm-text : AppState.study-elsewhere || root.joining ? "Unisciti" : "Avvia";
                 enabled: AppState.focus-usage-ok && AppState.focus-overlay-ok && (!AppState.study-elsewhere || AppState.focus-join-label != "");
                 clicked => {
                     // accodandosi: stessa fine dell'altro dispositivo, con app e pit stop scelti qui
@@ -2186,7 +2179,7 @@ component Heatmap inherits VerticalLayout {
     HorizontalLayout {
         spacing: 4px;
         Text {
-            text: root.shared ? (root.sel-idx >= 0 && root.sel-label != "" ? root.sel-label : "Tocca un giorno: la classifica di quel giorno") : root.sel != "" ? root.sel : "Tocca un giorno per i dettagli";
+            text: root.shared ? (root.sel-idx >= 0 && root.sel-label != "" ? root.sel-label : "") : root.sel != "" ? root.sel : "Tocca un giorno";
             font-size: Type.label;
             color: M3.on-surface-variant;
             horizontal-stretch: 1;
@@ -2436,13 +2429,6 @@ component CalBody inherits VerticalLayout {
                                         }
                                     }
                                 }
-                                if !has-group: Text {
-                                    text: "I tuoi giorni di studio";
-                                    font-size: Type.title;
-                                    font-weight: 700;
-                                    color: M3.on-surface;
-                                    vertical-alignment: center;
-                                }
                                 if !has-group: Rectangle {
                                     horizontal-stretch: 1;
                                 }
@@ -2461,7 +2447,7 @@ component CalBody inherits VerticalLayout {
                             if cal-member: VerticalLayout {
                                 spacing: 8px;
                                 if AppState.member-heat.length == 0: Text {
-                                    text: "Nessun dato di studio ricevuto finora da questo membro.";
+                                    text: "Nessun dato da questo membro.";
                                     font-size: Type.label;
                                     color: M3.on-surface-variant;
                                     wrap: word-wrap;
@@ -2570,11 +2556,6 @@ component CalBody inherits VerticalLayout {
                                         }
                                     }
                                 }
-                                if AppState.gcal-sel < 0: Text {
-                                    text: "Tocca un giorno: la classifica di quel giorno.";
-                                    font-size: Type.label;
-                                    color: M3.on-surface-variant;
-                                }
                             }
                         }
                     }
@@ -2675,13 +2656,9 @@ export component GroupPage inherits Page {
     // nome del gruppo toccato: compare la matita; il nome nuovo
     property <bool> title-tapped: false;
     property <string> new-name: AppState.group-name;
-    property <bool> cal-open: false;
     // scelta del circuito (amministratore)
-    property <bool> circuit-open: false;
     // amministratore: foglio delle richieste di entrare
-    property <bool> req-open: false;
     // pagina che spiega pit stop ed effetti in pista (dalla legenda)
-    property <bool> pit-open: false;
     property <bool> has-group: AppState.group-has && AppState.group-code != "";
     // calendario mostrato: quello del gruppo, di un altro membro, o il proprio
     property <bool> cal-group: has-group && AppState.cal-ids[AppState.cal-index] == "*";
@@ -2810,11 +2787,11 @@ export component GroupPage inherits Page {
                     }
                     Text {
                         horizontal-stretch: 1;
-                        text: !AppState.group-has ? "Studia insieme ad altri, ognuno dal suo dispositivo" : AppState.group-info;
+                        text: !has-group ? "Studia insieme ad altri" : AppState.group-info;
                         font-size: 12px;
                         color: M3.on-surface-variant;
                         // dentro un gruppo una riga sola (prima andava a capo e spingeva giù la gara)
-                        wrap: AppState.group-has ? no-wrap : word-wrap;
+                        wrap: has-group ? no-wrap : word-wrap;
                         overflow: elide;
                     }
                     // «⟳ 2 min fa»: quando è arrivato l'ultimo aggiornamento, e un tocco sincronizza
@@ -2865,9 +2842,9 @@ export component GroupPage inherits Page {
                 alignment: start;
                 IconButton {
                     icon: Icons.calendar-month;
-                    tint: root.cal-open ? M3.primary : M3.on-surface;
+                    tint: AppState.grp-cal-open ? M3.primary : M3.on-surface;
                     clicked => {
-                        root.cal-open = !root.cal-open;
+                        AppState.grp-cal-open = !AppState.grp-cal-open;
                     }
                 }
             }
@@ -2921,6 +2898,7 @@ export component GroupPage inherits Page {
                 accepted(t) => {
                     AppState.group-rename(t);
                     root.rename-open = false;
+                    AppState.refocus += 1;
                 }
             }
             VerticalLayout {
@@ -2929,6 +2907,7 @@ export component GroupPage inherits Page {
                     icon: Icons.close;
                     clicked => {
                         root.rename-open = false;
+                    AppState.refocus += 1;
                     }
                 }
             }
@@ -3003,7 +2982,7 @@ export component GroupPage inherits Page {
                         horizontal-alignment: center;
                     }
                     Text {
-                        text: "L'amministratore di «" + AppState.group-name + "» deve accettarti: appena lo fa ti avvisiamo e compari in classifica. Nel frattempo nessuno vede il tuo stato e tu non vedi la gara; il tempo di studio conta lo stesso.";
+                        text: "«" + AppState.group-name + "» deve accettarti: ti avvisiamo. Intanto nessuno vede il tuo stato; il tempo di studio conta.";
                         font-size: 14px;
                         color: M3.on-surface-variant;
                         wrap: word-wrap;
@@ -3224,7 +3203,7 @@ export component GroupPage inherits Page {
                                 }
                                 cta2 := TouchArea {
                                     clicked => {
-                                        root.circuit-open = true;
+                                        AppState.grp-circuit-open = true;
                                         AppState.sheet-open = true;
                                     }
                                 }
@@ -3313,7 +3292,7 @@ export component GroupPage inherits Page {
                                     text: AppState.study-elsewhere ? "Sessione aperta su un altro tuo dispositivo"
                                         : AppState.study-state == 2 ? (AppState.pit-left != "" && AppState.pit-frac > 0 ? "rientra entro " + AppState.pit-left + " per il ×1,2 · " : "") + AppState.race-pts
                                         : AppState.study-state == 1 ? AppState.race-pts + (AppState.ahead-text != "" ? " · " + AppState.ahead-text : "")
-                                        : AppState.race-pts + " oggi · «Scendi in pista» col pulsante in basso";
+                                        : AppState.race-pts + " oggi";
                                     font-size: 12px;
                                     color: M3.on-surface-variant;
                                     wrap: word-wrap;
@@ -3435,7 +3414,7 @@ export component GroupPage inherits Page {
                     RoundIcon {
                         icon: Icons.info;
                         clicked => {
-                            root.pit-open = true;
+                            AppState.grp-pit-open = true;
                         }
                     }
                 }
@@ -3643,7 +3622,7 @@ export component GroupPage inherits Page {
                                 color: M3.on-primary-container;
                             }
                             Text {
-                                text: AppState.grp-requests[0].name + (AppState.grp-requests.length > 1 ? " e altri chiedono di entrare" : " chiede di entrare");
+                                text: AppState.grp-requests[0].name + (AppState.grp-requests.length > 1 ? " e altri" : "");
                                 font-size: 12.5px;
                                 color: M3.on-primary-container;
                                 overflow: elide;
@@ -3654,7 +3633,7 @@ export component GroupPage inherits Page {
                             M3Button {
                                 text: "Guarda";
                                 clicked => {
-                                    root.req-open = true;
+                                    AppState.grp-req-open = true;
                                     AppState.sheet-open = true;
                                 }
                             }
@@ -3751,7 +3730,7 @@ export component GroupPage inherits Page {
                     padding: 16px;
                     spacing: 8px;
                     Text {
-                        text: AppState.group-has ? "Un altro gruppo" : "Crea un gruppo";
+                        text: has-group ? "Un altro gruppo" : "Crea un gruppo";
                         font-size: Type.title;
                         font-weight: 700;
                         color: M3.on-surface;
@@ -3761,7 +3740,7 @@ export component GroupPage inherits Page {
                         new-name := LineEdit {
                             horizontal-stretch: 1;
                             text <=> AppState.group-new-name;
-                            placeholder-text: "Nome del gruppo (es. Anatomia 2026)";
+                            placeholder-text: "Nome, es. Anatomia 2026";
                         }
                         M3Button {
                             text: "Crea";
@@ -3782,7 +3761,7 @@ export component GroupPage inherits Page {
                         join := LineEdit {
                             horizontal-stretch: 1;
                             text <=> AppState.group-join-text;
-                            placeholder-text: "Codice del gruppo (es. K7QM-4TZP-9WXR-2HDA)";
+                            placeholder-text: "Es. K7QM-4TZP-9WXR-2HDA";
                             accepted => {
                                 AppState.group-join(self.text);
                             }
@@ -3944,7 +3923,7 @@ export component GroupPage inherits Page {
     }
 
     // Traguardo: «Calendario» a tutta pagina, dall'icona in alto
-    if root.cal-open: Rectangle {
+    if AppState.grp-cal-open: Rectangle {
         x: 0px;
         y: 0px;
         width: root.width;
@@ -3954,9 +3933,8 @@ export component GroupPage inherits Page {
         VerticalLayout {
             BigHeader {
                 title: "Calendario";
-                subtitle: has-group ? "Tu, i membri e il gruppo in un'unica vista" : "I tuoi giorni di studio";
                 back => {
-                    root.cal-open = false;
+                    AppState.grp-cal-open = false;
                 }
             }
             Scroller {
@@ -3975,7 +3953,7 @@ export component GroupPage inherits Page {
     }
 
     // Traguardo: «Pit stop», come funzionano soste ed effetti in pista
-    if root.pit-open: Rectangle {
+    if AppState.grp-pit-open: Rectangle {
         x: 0px;
         y: 0px;
         width: root.width;
@@ -3985,9 +3963,8 @@ export component GroupPage inherits Page {
         VerticalLayout {
             BigHeader {
                 title: "Come si fanno i punti";
-                subtitle: "Moltiplicatore, effetti in pista e pit stop";
                 back => {
-                    root.pit-open = false;
+                    AppState.grp-pit-open = false;
                 }
             }
             Scroller {
@@ -4011,7 +3988,7 @@ export component GroupPage inherits Page {
                             wrap: word-wrap;
                         }
                         Text {
-                            text: "Il moltiplicatore (al massimo ×5) è anche la velocità della monoposto: un giro vale 60 punti. Oltre 10 ore al giorno resta ×1. Tocca una monoposto o un membro per i dettagli.";
+                            text: "Il moltiplicatore, al massimo ×5, è anche la velocità: un giro vale 60 punti. Oltre 10 ore al giorno resta ×1.";
                             font-size: 13px;
                             color: M3.on-primary-container;
                             wrap: word-wrap;
@@ -4022,9 +3999,9 @@ export component GroupPage inherits Page {
                     text: "Pit stop: uscita, sosta e rientro";
                 }
                 for st[i] in [
-                    { t: "Esce dalla pista", d: "Dopo almeno 25 minuti di studio, la pausa breve porta la monoposto nella piazzola: rallenta e si ferma accanto al rettilineo, fuori dall'asfalto." },
-                    { t: "Sosta, fino a 10′", d: "I meccanici cambiano le gomme. Resti in gara: la piazzola sta sul circuito, non nel paddock." },
-                    { t: "Rientra con le gomme soft", d: "Riparte con le ruote rosse: ×1,2 per 25 minuti." },
+                    { t: "Esce dalla pista", d: "Pausa breve dopo almeno 25 minuti di studio." },
+                    { t: "Sosta, fino a 10′", d: "I meccanici cambiano le gomme. Resti in gara." },
+                    { t: "Rientra con le gomme soft", d: "×1,2 per 25 minuti." },
                 ]: Rectangle {
                     border-radius: 24px;
                     background: i == 2 ? M3.success-container : M3.surface-container;
@@ -4067,7 +4044,7 @@ export component GroupPage inherits Page {
                     }
                 }
                 Text {
-                    text: "Pausa tra 10 e 30 minuti: il ritmo si dimezza. Oltre 30 minuti o «Termina»: la monoposto va nel paddock e riparte da ×1.";
+                    text: "Pausa da 10 a 30 minuti: ritmo dimezzato. Oltre 30 minuti o «Termina»: si torna al paddock e si riparte da ×1.";
                     font-size: 13px;
                     color: M3.on-surface-variant;
                     wrap: word-wrap;
@@ -4078,16 +4055,16 @@ export component GroupPage inherits Page {
                 VerticalLayout {
                     spacing: 3px;
                     for e[i] in [
-                        { c: #FF8A1F, t: "Fiamme · ritmo", d: "+0,25 ogni 25 minuti di studio senza pause lunghe, fino a ×3: una fiamma in più a ogni livello." },
-                        { c: #4F8DF5, t: "DRS e nastri blu · concentrazione", d: "Blocco delle altre app attivo: +1,0 al ritmo (subito ×2); +0,1 per ogni altro tuo dispositivo in concentrazione." },
-                        { c: #E8322B, t: "Gomme con la fascia rossa · gomme soft ×1,2", d: "Pit stop entro 10 minuti dopo almeno 25 di studio: per 25 minuti, con le strisce di gomma dietro." },
-                        { c: #9FE6FF, t: "Raffiche · scia dei compagni", d: "+0,1 per ogni compagno in pista, fino a ×1,4: il loro vento si infrange sull'alettone." },
-                        { c: #2FD27A, t: "Coriandoli · piano del giorno", d: "Fino a +0,5 al ritmo in proporzione agli obiettivi di oggi fatti (tutti: +0,5), con più coriandoli man mano." },
-                        { c: #F5C542, t: "Alettoni d'oro · primo in classifica", d: "Chi è in testa oggi. Solo da vedere: il punteggio non cambia." },
-                        { c: #9FE6FF, t: "Cortocircuito · bandiera gialla", d: "«Termina» con il blocco della concentrazione ancora attivo: bonus sospeso fino alla fine del blocco (si vede anche nel paddock e in classifica). Se non rientri in pista, il bonus dei punti del blocco vale solo per la parte fatta." },
-                        { c: #E53935, t: "Paracadute · concentrazione rotta ×0,5", d: "Blocco interrotto a forza (app chiusa a forza, permessi tolti, dati cancellati, disinstallata): ×0,5 al posto di tutto per 30 minuti e i punti del blocco valgono fino alla metà." },
-                        { c: #A3A8B1, t: "Fumo dallo scarico · bloccaggio ×0,8", d: "Più di 2 pause in 30 minuti, per 15 minuti: la macchina trema." },
-                        { c: #A259FF, t: "Onda viola e «PB» · record", d: "Hai superato il tuo miglior giorno. Poi la bandierina a ogni giro e «+1»/«−1» a ogni sorpasso." },
+                        { c: #FF8A1F, t: "Fiamme · ritmo", d: "+0,25 ogni 25 minuti senza pause lunghe, fino a ×3." },
+                        { c: #4F8DF5, t: "DRS e nastri blu · concentrazione", d: "Altre app bloccate: +1,0. +0,1 per ogni altro tuo dispositivo in concentrazione." },
+                        { c: #E8322B, t: "Gomme con la fascia rossa · gomme soft ×1,2", d: "Pit stop entro 10 minuti, dopo almeno 25 di studio: dura 25 minuti." },
+                        { c: #9FE6FF, t: "Raffiche · scia dei compagni", d: "+0,1 per ogni compagno in pista, fino a ×1,4." },
+                        { c: #2FD27A, t: "Coriandoli · piano del giorno", d: "Fino a +0,5, in proporzione agli obiettivi di oggi fatti." },
+                        { c: #F5C542, t: "Alettoni d'oro · primo in classifica", d: "Solo da vedere: il punteggio non cambia." },
+                        { c: #9FE6FF, t: "Cortocircuito · bandiera gialla", d: "«Termina» con il blocco ancora attivo: bonus sospeso fino alla sua fine. Se non rientri in pista, vale solo per la parte fatta." },
+                        { c: #E53935, t: "Paracadute · concentrazione rotta ×0,5", d: "Blocco interrotto a forza: ×0,5 al posto di tutto per 30 minuti; i punti del blocco valgono fino alla metà." },
+                        { c: #A3A8B1, t: "Fumo dallo scarico · bloccaggio ×0,8", d: "Più di 2 pause in 30 minuti: dura 15 minuti." },
+                        { c: #A259FF, t: "Onda viola e «PB» · record", d: "Hai superato il tuo miglior giorno." },
                     ]: Rectangle {
                         border-top-left-radius: i == 0 ? 24px : 6px;
                         border-top-right-radius: i == 0 ? 24px : 6px;
@@ -4408,15 +4385,15 @@ export component GroupPage inherits Page {
                                 AppState.sheet-open = false;
                                 AppState.pick-photo("group");
                             } else if (it.k == 2) {
-                                root.circuit-open = true;
+                                AppState.grp-circuit-open = true;
                             } else if (it.k == 3) {
-                                root.req-open = true;
+                                AppState.grp-req-open = true;
                             } else if (it.k == 4) {
                                 AppState.sheet-open = false;
                                 AppState.group-ping("");
                             } else if (it.k == 5) {
                                 AppState.sheet-open = false;
-                                root.pit-open = true;
+                                AppState.grp-pit-open = true;
                             } else {
                                 AppState.sheet-open = false;
                                 AppState.group-leave(AppState.group-id);
@@ -4458,7 +4435,7 @@ export component GroupPage inherits Page {
     }
 
     // scelta del circuito (amministratore): uno diverso ogni giorno o sempre lo stesso
-    if root.circuit-open: Rectangle {
+    if AppState.grp-circuit-open: Rectangle {
         x: 0px;
         y: 0px;
         width: root.width;
@@ -4466,7 +4443,7 @@ export component GroupPage inherits Page {
         background: #00000040;
         TouchArea {
             clicked => {
-                root.circuit-open = false;
+                AppState.grp-circuit-open = false;
                 AppState.sheet-open = false;
             }
         }
@@ -4498,7 +4475,7 @@ export component GroupPage inherits Page {
                     color: M3.on-surface;
                 }
                 Text {
-                    text: "Lo decidi tu per tutti; più membri, pista più grande";
+                    text: "Vale per tutto il gruppo";
                     font-size: 13px;
                     color: M3.on-surface-variant;
                     height: self.preferred-height + 10px;
@@ -4544,7 +4521,7 @@ export component GroupPage inherits Page {
                             TouchArea {
                                 clicked => {
                                     AppState.group-set-circuit(v);
-                                    root.circuit-open = false;
+                                    AppState.grp-circuit-open = false;
                                     AppState.sheet-open = false;
                                 }
                             }
@@ -4580,8 +4557,8 @@ export component GroupPage inherits Page {
                             }
                             Text {
                                 text: AppState.grp-closed
-                                    ? "Attiva: chi ha il codice chiede di entrare e decidi tu. Chi togli non legge più niente."
-                                    : "Ora chiunque abbia il codice entra subito. Attivandola i membri con l'app aggiornata restano dentro; gli altri dovranno chiedere.";
+                                    ? "Chi ha il codice chiede, tu decidi. Chi togli non legge più niente."
+                                    : "Ora chi ha il codice entra subito. Attivandola, chi non ha l'app aggiornata dovrà chiedere.";
                                 font-size: 12.5px;
                                 color: M3.on-surface-variant;
                                 wrap: word-wrap;
@@ -4593,7 +4570,7 @@ export component GroupPage inherits Page {
                                 text: "Attiva";
                                 clicked => {
                                     AppState.group-close();
-                                    root.circuit-open = false;
+                                    AppState.grp-circuit-open = false;
                                     AppState.sheet-open = false;
                                 }
                             }
@@ -4616,7 +4593,7 @@ export component GroupPage inherits Page {
                 x: 56px;
                 width: parent.width - 112px;
                 dismiss => {
-                    root.circuit-open = false;
+                    AppState.grp-circuit-open = false;
                     AppState.sheet-open = false;
                 }
             }
@@ -4624,7 +4601,7 @@ export component GroupPage inherits Page {
     }
 
     // amministratore: richieste di entrare (Rifiuta / Accetta)
-    if root.req-open: Rectangle {
+    if AppState.grp-req-open: Rectangle {
         x: 0px;
         y: 0px;
         width: root.width;
@@ -4632,7 +4609,7 @@ export component GroupPage inherits Page {
         background: #00000040;
         TouchArea {
             clicked => {
-                root.req-open = false;
+                AppState.grp-req-open = false;
                 AppState.sheet-open = false;
             }
         }
@@ -4664,7 +4641,7 @@ export component GroupPage inherits Page {
                     color: M3.on-surface;
                 }
                 Text {
-                    text: "Hanno il codice del gruppo. Entrano solo se li accetti; chi rifiuti non riceve avvisi.";
+                    text: "Entrano solo se li accetti; chi rifiuti non riceve avvisi.";
                     font-size: 13px;
                     color: M3.on-surface-variant;
                     wrap: word-wrap;
@@ -4743,7 +4720,7 @@ export component GroupPage inherits Page {
                 x: 56px;
                 width: parent.width - 112px;
                 dismiss => {
-                    root.req-open = false;
+                    AppState.grp-req-open = false;
                     AppState.sheet-open = false;
                 }
             }

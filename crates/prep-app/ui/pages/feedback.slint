@@ -48,7 +48,6 @@ export component FeedbackPage inherits Page {
     VerticalLayout {
         BigHeader {
             title: "Feedback";
-            subtitle: "Claude li legge, li integra e ti risponde qui";
             back => {
                 AppState.back();
             }
@@ -61,7 +60,7 @@ export component FeedbackPage inherits Page {
             pad-top: 4px;
             gap: 10px;
             if AppState.feedbacks.length == 0: Text {
-                text: "Scrivi qui sotto una proposta o un errore trovato: finisce nel repository GitHub, Claude lo legge alla prossima revisione e la risposta compare in questa pagina.";
+                text: "Finisce nel repository GitHub: Claude legge e risponde qui.";
                 font-size: 14px;
                 color: M3.on-surface-variant;
                 wrap: word-wrap;
@@ -137,7 +136,7 @@ export component FeedbackPage inherits Page {
                         }
                     }
                     Text {
-                        text: f.pending ? "in coda · parte alla prossima sincronizzazione" : f.status + " · in attesa di risposta";
+                        text: f.pending ? "in coda" : f.status + " · in attesa di risposta";
                         font-size: 12px;
                         color: M3.on-surface-variant;
                         horizontal-stretch: 1;

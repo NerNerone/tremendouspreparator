@@ -467,7 +467,8 @@ export component RingProgress inherits Rectangle {
         easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
     }
     property <float> r: 50 - root.thickness / root.width * 100 / 2;
-    property <angle> a: 360deg * root.v;
+    // mai il giro intero: a 360° l'arco finisce dove comincia e non si disegna
+    property <angle> a: 360deg * root.shown;
     Path {
         width: 100%;
         height: 100%;
@@ -1168,8 +1169,8 @@ export component Scroller inherits FullScroll {
 // riquadro «guida per un'AI»: copia o condivide un testo lungo senza mostrarlo
 export component LlmCopy inherits Rectangle {
     in property <string> text;
-    in property <string> title: "Tutta la guida per un'AI";
-    in property <string> body: "Un solo testo con regole severe, formati e prompt: incollalo in una chat con un'AI, scrivi il compito e allega il tuo materiale.";
+    in property <string> title: "Guida per l'AI";
+    in property <string> body: "Incollala in una chat con l'AI e allega il materiale.";
     callback copied;
     callback share;
     background: M3.tertiary-container;
@@ -1257,11 +1258,10 @@ component FabMenuItem inherits Rectangle {
                 font-weight: 700;
                 color: M3.on-primary-container;
             }
-            Text {
+            if root.sub != "": Text {
                 text: root.sub;
                 font-size: Type.label;
                 color: M3.on-primary-container;
-                visible: root.sub != "";
             }
         }
     }
@@ -1292,7 +1292,6 @@ export component FabMenu inherits Rectangle {
             FabMenuItem {
                 icon: Icons.play;
                 title: "Scendi in pista";
-                sub: "senza concentrazione, finché premi Termina";
                 clicked => {
                     AppState.fab-open = false;
                     AppState.study-start();
@@ -1305,7 +1304,7 @@ export component FabMenu inherits Rectangle {
             FabMenuItem {
                 icon: Icons.stop;
                 title: "Termina la sessione";
-                sub: "aperta sull'altro tuo dispositivo: si chiude anche là";
+                sub: "anche sull'altro dispositivo";
                 clicked => {
                     AppState.fab-open = false;
                     AppState.study-stop();
@@ -1318,7 +1317,7 @@ export component FabMenu inherits Rectangle {
             FabMenuItem {
                 icon: Icons.focus;
                 title: "Unisciti alla concentrazione";
-                sub: AppState.focus-join-label + " · come sull'altro tuo dispositivo";
+                sub: AppState.focus-join-label;
                 clicked => {
                     AppState.fab-open = false;
                     AppState.focus-join();
@@ -1331,7 +1330,6 @@ export component FabMenu inherits Rectangle {
             FabMenuItem {
                 icon: Icons.tune;
                 title: "Unisciti scegliendo le app…";
-                sub: "app permesse e pit stop qui";
                 clicked => {
                     AppState.fab-open = false;
                     AppState.focus-setup(true);
@@ -1343,7 +1341,6 @@ export component FabMenu inherits Rectangle {
             FabMenuItem {
                 icon: Icons.focus;
                 title: "Concentrazione " + (AppState.focus-minutes >= 60 && Math.mod(AppState.focus-minutes, 60) == 0 ? (AppState.focus-minutes / 60) + " h" : AppState.focus-minutes + " min");
-                sub: "come l'ultima volta · le altre app bloccate";
                 clicked => {
                     AppState.fab-open = false;
                     AppState.focus-start();
@@ -1355,7 +1352,6 @@ export component FabMenu inherits Rectangle {
             FabMenuItem {
                 icon: Icons.tune;
                 title: "Scegli durata e app…";
-                sub: "concentrazione su misura";
                 clicked => {
                     AppState.fab-open = false;
                     AppState.focus-setup(true);
@@ -1367,7 +1363,6 @@ export component FabMenu inherits Rectangle {
             FabMenuItem {
                 icon: Icons.quiz;
                 title: "Quiz";
-                sub: "scegli argomenti e quante domande";
                 clicked => {
                     AppState.fab-open = false;
                     AppState.open-sub(6);
@@ -1379,7 +1374,7 @@ export component FabMenu inherits Rectangle {
             FabMenuItem {
                 icon: Icons.cards;
                 title: "Ripasso flashcard";
-                sub: AppState.due-count > 0 ? AppState.due-count + " da ripassare oggi" : "le carte da ripassare";
+                sub: AppState.due-count > 0 ? AppState.due-count + " oggi" : "";
                 clicked => {
                     AppState.fab-open = false;
                     AppState.start-cards("all", "");
@@ -1391,7 +1386,6 @@ export component FabMenu inherits Rectangle {
             FabMenuItem {
                 icon: Icons.timer;
                 title: "Simulazione d'esame";
-                sub: "come il giorno della prova";
                 clicked => {
                     AppState.fab-open = false;
                     AppState.start-exam(AppState.current-subject);
@@ -1404,7 +1398,6 @@ export component FabMenu inherits Rectangle {
             FabMenuItem {
                 icon: Icons.focus;
                 title: "Concentrazione";
-                sub: "blocca le distrazioni";
                 clicked => {
                     AppState.fab-open = false;
                     AppState.go-tab(2);
@@ -1473,7 +1466,7 @@ export component FabMenu inherits Rectangle {
                 }
                 if !fab.wide && !(root.race && !AppState.fab-open): Icon {
                     source: AppState.fab-open ? Icons.close : Icons.play-arrow;
-                    tint: root.tonal && !AppState.fab-open ? M3.on-primary-container : M3.on-primary;
+                    tint: root.tonal ? M3.on-primary-container : M3.on-primary;
                     width: AppState.fab-open ? 24px : 28px;
                     height: self.width;
                     x: (parent.width - self.width) / 2;
@@ -1943,6 +1936,10 @@ export component OutlinedField inherits Rectangle {
     in property <string> action;
     callback accepted(string);
     callback edited(string);
+    // apre la tastiera sul campo
+    public function write() {
+        fi.focus();
+    }
     height: 52px;
     border-radius: 12px;
     border-width: fi.has-focus ? 2px : 1px;
@@ -1954,7 +1951,7 @@ export component OutlinedField inherits Rectangle {
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
-            Text {
+            if root.label != "": Text {
                 text: root.label;
                 font-size: 12px;
                 color: M3.primary;

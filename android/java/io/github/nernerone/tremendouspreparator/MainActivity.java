@@ -115,7 +115,8 @@ public class MainActivity extends NativeActivity {
             try {
                 startActivityForResult(i, PICK_PACK);
             } catch (Exception e) {
-                // nessun selettore disponibile: resta il metodo «Apri con»
+                // resta il metodo «Apri con»
+                android.widget.Toast.makeText(this, "Nessuna app per scegliere i file", android.widget.Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -129,7 +130,7 @@ public class MainActivity extends NativeActivity {
             try {
                 startActivityForResult(i, PICK_FILE);
             } catch (Exception e) {
-                // nessun selettore disponibile
+                android.widget.Toast.makeText(this, "Nessuna app per scegliere i file", android.widget.Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -222,7 +223,7 @@ public class MainActivity extends NativeActivity {
             try {
                 startActivityForResult(i, "group".equals(kind) ? PICK_PHOTO_GROUP : PICK_PHOTO_USER);
             } catch (Exception e) {
-                // nessun selettore disponibile
+                android.widget.Toast.makeText(this, "Nessuna app per scegliere i file", android.widget.Toast.LENGTH_SHORT).show();
             }
         });
     }

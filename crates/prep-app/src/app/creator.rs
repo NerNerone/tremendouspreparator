@@ -100,7 +100,7 @@ impl Ctrl {
         let ui = self.ui();
         let st = ui.global::<AppState>();
         if kind != 0 && self.content.syllabus().subjects.is_empty() {
-            self.toast("Prima la definizione dell'esame: dà gli argomenti a tutti gli altri file");
+            self.toast("Prima la definizione dell'esame");
             return;
         }
         let existing = if path.is_empty() {
@@ -257,7 +257,7 @@ impl Ctrl {
         let name = st.get_cr_name().trim().to_string();
         let text = st.get_cr_text().to_string();
         if kind != 0 && path.is_empty() && name.is_empty() {
-            st.set_cr_status(ss("Dai un nome al file (per esempio il titolo del capitolo o dell'argomento)."));
+            st.set_cr_status(ss("Dai un nome al file."));
             return;
         }
         if kind == K_FIGURE {
@@ -269,9 +269,7 @@ impl Ctrl {
                     let ui = self.ui();
                     let st = ui.global::<AppState>();
                     st.set_cr_text(ss(&svg));
-                    st.set_cr_status(ss(
-                        "Figura salvata: la vedi nel capitolo, al suo posto. Indietro per le altre figure.",
-                    ));
+                    st.set_cr_status(ss("Figura salvata nel capitolo."));
                     self.refresh_creator();
                 }
                 Err(e) => self.ui().global::<AppState>().set_cr_status(ss(format!("Non salvata: {e}"))),

@@ -120,7 +120,7 @@ export component GroupDiagSheet inherits Rectangle {
                                 color: M3.on-primary-container;
                             }
                             Text {
-                                text: "Riporta tutti su una chiave sola e fa rientrare chi risulta tolto";
+                                text: "Chiave nuova per tutti; rientra chi risulta tolto";
                                 font-size: 12px;
                                 color: M3.on-primary-container;
                                 wrap: word-wrap;
@@ -194,7 +194,7 @@ export component GroupDiagSheet inherits Rectangle {
                     }
                     Text {
                         horizontal-stretch: 1;
-                        text: "Solo nomi, sigle corte e conteggi: delle chiavi solo un'impronta di 4 cifre da cui non si risale alla chiave; niente codici o password.";
+                        text: "Solo nomi, sigle, conteggi e un'impronta della chiave: niente chiavi, codici o password.";
                         font-size: 12px;
                         color: M3.on-surface-variant;
                         wrap: word-wrap;
@@ -239,14 +239,14 @@ export component GroupDiagSheet inherits Rectangle {
                     color: M3.on-surface;
                 }
                 Text {
-                    text: "Nessuno viene tolto. Dopo la riparazione:";
+                    text: "Dopo la riparazione:";
                     font-size: 14px;
                     color: M3.on-surface-variant;
                     wrap: word-wrap;
                 }
                 Text {
                     text: "• " + AppState.gd-rp-back + "\n\n• " + AppState.gd-rp-keys
-                        + "\n\n• Chi è entrato da un altro tuo dispositivo e qui non è conosciuto chiede la chiave da solo: compare tra le richieste e lo accetti con un tocco.\n\n• Chi nella sua app è già uscito dal gruppo rientra con il link d'invito.";
+                        + "\n\n• Chi manca chiede la chiave da solo: lo accetti tra le richieste.\n\n• Chi è già uscito rientra con il link d'invito.";
                     font-size: 14px;
                     color: M3.on-surface;
                     wrap: word-wrap;

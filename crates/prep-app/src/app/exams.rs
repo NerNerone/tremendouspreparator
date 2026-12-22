@@ -10,13 +10,13 @@ impl Ctrl {
         let c = self.content.cards.len();
         match prep_core::pack::last_import(&self.store) {
             Some(i) => format!(
-                "In uso: {n} domande, {c} flashcard. Ultimo pacchetto importato: {} del {} (importato il {}).",
+                "{n} domande, {c} flashcard · {} del {}, importato il {}",
                 if i.label.is_empty() { "senza nome".to_string() } else { i.label.clone() },
                 short_date(&i.created),
                 short_date(&i.imported)
             ),
-            None if self.from_repo => format!("In uso: {n} domande, {c} flashcard, sincronizzate dal repository."),
-            None => format!("In uso: {n} domande, {c} flashcard, incluse nell'app."),
+            None if self.from_repo => format!("{n} domande, {c} flashcard · dal repository"),
+            None => format!("{n} domande, {c} flashcard · incluse nell'app"),
         }
     }
 
@@ -162,16 +162,18 @@ impl Ctrl {
         self.go_tab(0);
     }
 
-    /// Elimina un esame (contenuti e progressi): serve un secondo tocco entro 5 secondi.
+    /// Elimina un esame (contenuti e progressi): prima si conferma.
     pub(super) fn remove_exam(&mut self, id: &str) {
-        let armed = matches!(&self.remove_armed, Some((x, t)) if x == id && t.elapsed() < Duration::from_secs(5));
-        if !armed {
-            self.remove_armed = Some((id.to_string(), Instant::now()));
-            let name = self.exams.get(id).map(|e| e.name.clone()).unwrap_or_default();
-            self.toast(format!("Tocca di nuovo per eliminare «{name}» con i suoi progressi"));
-            return;
-        }
-        self.remove_armed = None;
+        let name = self.exams.get(id).map(|e| e.name.clone()).unwrap_or_default();
+        self.open_dialog(
+            Dialog::RemoveExam(id.to_string()),
+            &format!("Eliminare «{name}»?"),
+            "Contenuti e progressi vengono eliminati da questo dispositivo. Non si torna indietro.",
+            "Elimina",
+        );
+    }
+
+    pub(super) fn remove_exam_now(&mut self, id: &str) {
         let base = self.store.base.clone();
         let was_active = self.exams.active == id;
         self.exams.remove(id);

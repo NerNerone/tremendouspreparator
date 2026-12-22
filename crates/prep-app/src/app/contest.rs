@@ -34,11 +34,7 @@ impl Ctrl {
 
     fn contest_ask(&mut self, id: String, given: String, answer: String, session: Option<String>) {
         let text = format!(
-            "«{given}» al posto di «{answer}».\n\n\
-             • Conta giusta qui e nelle sessioni già salvate\n\
-             • Accettata d'ora in poi, su tutti i tuoi dispositivi\n\
-             • Segnalata per aggiungerla al pacchetto\n\n\
-             Se alla revisione viene respinta, torna sbagliata."
+            "«{given}» al posto di «{answer}».\n\nConta giusta nelle sessioni già salvate e d'ora in poi, su tutti i tuoi dispositivi; viene segnalata per il pacchetto.\n\nSe alla revisione viene respinta, torna sbagliata."
         );
         self.open_dialog(Dialog::Contest { id, given, session }, "La tua risposta era giusta?", &text, "Contesta");
     }

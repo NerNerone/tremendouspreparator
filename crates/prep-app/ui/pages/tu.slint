@@ -80,7 +80,7 @@ component OptTile inherits Rectangle {
             color: M3.on-surface;
             wrap: word-wrap;
         }
-        Text {
+        if root.sub != "": Text {
             text: root.sub;
             font-size: 12px;
             color: M3.on-surface-variant;
@@ -123,7 +123,7 @@ export component TuPage inherits Page {
                     overflow: elide;
                 }
                 Text {
-                    text: (AppState.my-user-id != "" ? "id " + AppState.my-user-id : "Profilo, statistiche e opzioni")
+                    text: (AppState.my-user-id != "" ? "id " + AppState.my-user-id : "")
                         + (AppState.p2p-peers.length > 0 ? " · " + (AppState.p2p-peers.length + 1) + " dispositivi collegati" : "");
                     font-size: 13px;
                     color: M3.on-surface-variant;
@@ -235,7 +235,7 @@ export component TuPage inherits Page {
                 last: false;
                 icon: Icons.history;
                 title: "Registro simulazioni";
-                sub: AppState.sim-count > 0 ? AppState.sim-count + " fatte · media " + AppState.sim-avg : "Nessuna ancora · la prima vale più di 10 quiz";
+                sub: AppState.sim-count > 0 ? AppState.sim-count + " fatte · media " + AppState.sim-avg : "Nessuna ancora";
                 trail: 1;
                 clicked => {
                     AppState.open-simlog();
@@ -263,8 +263,7 @@ export component TuPage inherits Page {
                 min-h: root.tile-h;
                 icon: Icons.palette;
                 width: (parent.width - 8px) / 2;
-                title: "Tu e l'aspetto";
-                sub: "Profilo, tema, colore";
+                title: "Profilo e aspetto";
                 bg: M3.primary-container;
                 box: M3.primary;
                 on-box: M3.on-primary;
@@ -277,7 +276,7 @@ export component TuPage inherits Page {
                 icon: Icons.devices;
                 width: (parent.width - 8px) / 2;
                 title: "Dispositivi";
-                sub: "Sincronizza, condividi pacchetti";
+                sub: AppState.p2p-on ? "Acceso" : "Spento";
                 bg: M3.tertiary-container;
                 box: M3.on-tertiary-container;
                 on-box: M3.tertiary-container;
@@ -292,8 +291,7 @@ export component TuPage inherits Page {
                 min-h: root.tile-h;
                 icon: Icons.school;
                 width: (parent.width - 8px) / 2;
-                title: "Studio";
-                sub: "Esame e barra, promemoria";
+                title: "Esame e promemoria";
                 bg: M3.success-container;
                 box: M3.success;
                 on-box: M3.success-container;
@@ -305,8 +303,8 @@ export component TuPage inherits Page {
                 min-h: root.tile-h;
                 icon: Icons.update;
                 width: (parent.width - 8px) / 2;
-                title: "App";
-                sub: "Contenuti, aggiornamenti, novità, note legali";
+                title: "Contenuti e backup";
+                sub: AppState.update-version != "" ? "Nuova versione " + AppState.update-version : "";
                 bg: M3.surface-container-high;
                 box: M3.on-surface-variant;
                 on-box: M3.surface-container-high;

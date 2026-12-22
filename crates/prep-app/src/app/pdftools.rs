@@ -138,7 +138,7 @@ impl Ctrl {
         };
         if over > 0 {
             msg.push_str(&format!(
-                " Attenzione: {over} parti superano comunque il limite perché contengono una sola pagina molto pesante."
+                " Attenzione: {over} parti superano il limite: hanno una sola pagina molto pesante."
             ));
         }
         Ok(msg)
@@ -153,21 +153,19 @@ impl Ctrl {
         let (md, empty) = prep_core::pdf::to_markdown(bytes, &sel, 0)?;
         let total = sel.len() as u32;
         if empty.len() as u32 == total {
-            return Err(
-                "nessuna pagina ha testo: è una scansione. Usa «Testo con l'OCR» o, se l'OCR non può farcela, passa il PDF diviso direttamente all'AI.".into(),
-            );
+            return Err("nessuna pagina ha testo: è una scansione. Usa «Foto», o dai il PDF diviso all'AI.".into());
         }
         let stem = name.trim_end_matches(".pdf").trim_end_matches(".PDF");
         self.show_md(&format!("{stem}.md"), &md);
         let where_ = self.save_outputs(&[(format!("{stem}.md"), md.into_bytes())], "text/markdown")?;
         let mut msg = format!(
-            "Testo grezzo di {} pagine su {total} estratto in «{stem}.md»{where_} Prima di usarlo fallo revisionare da un'AI con il prompt 8.5 della guida.",
+            "Testo di {} pagine su {total} in «{stem}.md»{where_} Fallo rivedere a un'AI prima di usarlo.",
             total - empty.len() as u32
         );
         if !empty.is_empty() {
             let list: Vec<String> = empty.iter().take(12).map(|p| p.to_string()).collect();
             msg.push_str(&format!(
-                " {} pagine sono scansioni senza testo (p. {}{}): per quelle usa «Testo con l'OCR».",
+                " {} pagine senza testo (p. {}{}): usa «Foto».",
                 empty.len(),
                 list.join(", "),
                 if empty.len() > 12 { "…" } else { "" }
@@ -266,7 +264,7 @@ impl Ctrl {
                         c.show_md(&format!("{stem}.md"), &md);
                         let where_ = c.save_outputs(&[(format!("{stem}.md"), md.into_bytes())], "text/markdown")?;
                         Ok(format!(
-                            "{msg}. Testo in «{stem}.md»{where_} L'OCR sbaglia lettere accentate, formule e simboli: prima di usarlo fallo revisionare da un'AI con il prompt 8.5 della guida."
+                            "{msg}. Testo in «{stem}.md»{where_} Fallo rivedere a un'AI: l'OCR sbaglia accenti, formule e simboli."
                         ))
                     });
                     let ui = c.ui();
@@ -305,7 +303,7 @@ impl Ctrl {
             _ => String::new(),
         };
         Ok(format!(
-            "Testo di «{name}» ({}{}) in «{stem}.md»{where_} Titoli, elenchi e tabelle sono già in Markdown; le figure no. Prima di usarlo fallo rivedere da un'AI con il prompt 8.5 della guida.",
+            "Testo di «{name}» ({}{}) in «{stem}.md»{where_} Senza figure. Fallo rivedere a un'AI prima di usarlo.",
             d.kind,
             if what.is_empty() { String::new() } else { format!(", {what}") }
         ))

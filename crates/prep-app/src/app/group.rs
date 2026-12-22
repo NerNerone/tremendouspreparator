@@ -725,10 +725,7 @@ impl Ctrl {
         }
         if secs > 0 {
             let _ = self.study_log.save(&self.store.base);
-            self.toast(format!(
-                "Hai studiato su due tuoi dispositivi nello stesso momento: {} in comune contati una volta sola",
-                prep_core::group::fmt_secs(secs)
-            ));
+            self.toast(format!("Due dispositivi insieme: {} contati una volta sola", prep_core::group::fmt_secs(secs)));
             // agli altri subito i numeri giusti
             self.group_send();
             self.refresh_group();
@@ -769,7 +766,7 @@ impl Ctrl {
             let me = self.user_id();
             self.car_track.remove(&me);
             self.study_set(State::Idle);
-            self.toast("La sessione è già aperta su un altro tuo dispositivo: ti accodi a quella (il tempo in comune conta una volta)");
+            self.toast("Sessione già aperta su un altro dispositivo: ti accodi");
             // con la concentrazione attiva là: subito il foglio per unirsi (stessa fine, app e
             // pit stop scelti qui)
             if !self.focus_on && self.twin_focus_until(now).is_some() {
@@ -840,14 +837,16 @@ impl Ctrl {
     }
 
     pub(super) fn group_leave(&mut self, code: &str) {
-        let armed =
-            matches!(&self.group_leave_armed, Some((c, t)) if c == code && t.elapsed() < Duration::from_secs(5));
-        if !armed {
-            self.group_leave_armed = Some((code.to_string(), Instant::now()));
-            self.toast("Tocca di nuovo per uscire dal gruppo");
-            return;
-        }
-        self.group_leave_armed = None;
+        let name = self.groups.groups.iter().find(|g| g.code == code).map(|g| g.name.clone()).unwrap_or_default();
+        self.open_dialog(
+            Dialog::LeaveGroup(code.to_string()),
+            &format!("Uscire da «{name}»?"),
+            "Per rientrare servirà di nuovo l'invito.",
+            "Esci",
+        );
+    }
+
+    pub(super) fn group_leave_now(&mut self, code: &str) {
         self.groups.leave(code);
         let _ = self.groups.save(&self.store.base);
         self.group_connect();
@@ -865,7 +864,7 @@ impl Ctrl {
         if crate::share_text(&text) {
             self.ui().global::<AppState>().set_inv_open(false);
         } else {
-            self.toast("Condivisione non disponibile qui: copia il codice e mandalo a chi vuoi invitare");
+            self.toast("Condivisione non disponibile: usa «Copia codice»");
         }
     }
 
@@ -875,7 +874,7 @@ impl Ctrl {
         // una sola sessione per account: se è aperta su un altro proprio dispositivo, si
         // continua lì
         if self.study_state == State::Idle && state != State::Idle && self.twin_active(now) {
-            self.toast("Hai già una sessione di studio aperta su un altro tuo dispositivo: continua lì o terminala");
+            self.toast("Sessione già aperta su un altro dispositivo: continua lì o terminala");
             return;
         }
         // «Termina» qui, accodati alla sessione dell'altro proprio dispositivo: si chiude là (come
@@ -1744,7 +1743,7 @@ impl Ctrl {
                 .map(|m| format!("a {}", m.status.name))
                 .unwrap_or_else(|| "al membro".to_string())
         };
-        self.toast(format!("Avviso mandato {who}: arriva subito a chi è collegato, agli altri quando aprono l'app"));
+        self.toast(format!("Avviso mandato {who}"));
     }
 
     /// Smette di seguire un altro: si torna alla propria macchina o, se non si è in pista, al
@@ -1829,19 +1828,23 @@ impl Ctrl {
         self.refresh_group();
     }
 
-    /// L'amministratore toglie un membro dal gruppo (tocco di conferma).
+    /// L'amministratore toglie un membro dal gruppo (prima si conferma).
     pub(super) fn group_kick(&mut self, uid: &str) {
         if !self.is_group_admin() {
             self.toast("Solo l'amministratore del gruppo può rimuovere i membri");
             return;
         }
-        let armed = matches!(&self.kick_armed, Some((u, t)) if u == uid && t.elapsed() < Duration::from_secs(5));
-        if !armed {
-            self.kick_armed = Some((uid.to_string(), Instant::now()));
-            self.toast("Tocca di nuovo «Rimuovi» per confermare");
-            return;
-        }
-        self.kick_armed = None;
+        let name =
+            self.groups.active().and_then(|g| g.members.get(uid)).map(|m| m.status.name.clone()).unwrap_or_default();
+        self.open_dialog(
+            Dialog::Kick(uid.to_string()),
+            &format!("Rimuovere {name} dal gruppo?"),
+            "Potrà solo chiedere di rientrare.",
+            "Rimuovi",
+        );
+    }
+
+    pub(super) fn group_kick_now(&mut self, uid: &str) {
         let now = Self::now_secs();
         let me = self.user_id();
         let was_open = !self.group_closed();
@@ -1855,11 +1858,7 @@ impl Ctrl {
             self.with_engine(Sess::Group, move |e, _| vec![e.group_msg(k, true)]);
         }
         self.ui().global::<AppState>().set_member_sel(ss(""));
-        self.toast(if was_open {
-            "Membro rimosso: ora si entra su approvazione, potrà solo chiedere di rientrare"
-        } else {
-            "Membro rimosso dal gruppo: lo sapranno tutti, anche chi ora è offline"
-        });
+        self.toast(if was_open { "Membro rimosso: ora si entra su approvazione" } else { "Membro rimosso" });
         self.refresh_group();
     }
 
@@ -2436,7 +2435,7 @@ impl Ctrl {
                         format!("Pit stop da {}", short((now - s.pit_since).max(0) as u64))
                     }
                     (true, State::Pause) => "Pit stop".to_string(),
-                    (true, State::Idle) => "Sessione terminata: al paddock fino alla prossima".to_string(),
+                    (true, State::Idle) => "Sessione terminata".to_string(),
                 });
                 lines.push(format!(
                     "Studio: oggi {} · settimana {} · mese {}",
@@ -2996,7 +2995,7 @@ impl Ctrl {
                 .map(|(id, name)| {
                     if self.exams.get(&id).is_some() {
                         format!(
-                            "Pacchetto per l'esame già installato «{name}» ({id}). L'importazione sostituirà i contenuti e i libri di questo esame (i progressi restano)."
+                            "«{name}» ({id}) è già installato: contenuti e libri verranno sostituiti, i progressi restano."
                         )
                     } else {
                         format!("Nuovo pacchetto esame «{name}» ({id}). Vuoi importarlo?")

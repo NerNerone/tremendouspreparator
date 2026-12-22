@@ -90,7 +90,7 @@ component GpOption inherits Rectangle {
                     horizontal-stretch: 1;
                 }
             }
-            Text {
+            if root.sub != "": Text {
                 text: root.sub;
                 font-size: 12.5px;
                 color: M3.on-surface-variant;
@@ -244,7 +244,6 @@ export component StudyChoiceSheet inherits Rectangle {
                     strong: AppState.gp-form-weak;
                     title: AppState.gp-form == 1 ? "Formulario dell'unità" : "Formulario dalle flashcard";
                     tag: AppState.gp-form-weak ? "consigliato" : "";
-                    sub: AppState.gp-form == 1 ? "Formule e termini, aperto su questo argomento" : "Le flashcard dell'argomento in una pagina";
                     clicked => {
                         AppState.sheet-open = false;
                         AppState.gp-formulario();
@@ -310,7 +309,6 @@ export component StudyChoiceSheet inherits Rectangle {
                     last: (AppState.gp-cards == 0 || AppState.gp-first == 2) && AppState.gp-tools == 0;
                     icon: Icons.book;
                     title: "Quiz con il libro accanto";
-                    sub: "Il quiz qui e la sezione del libro nel riquadro a destra";
                     clicked => {
                         AppState.gp-open = false;
                         AppState.sheet-open = false;
@@ -328,7 +326,6 @@ export component StudyChoiceSheet inherits Rectangle {
                     last: AppState.gp-cards == 0 || AppState.gp-first == 2;
                     icon: Icons.build;
                     title: "Quiz con gli strumenti accanto";
-                    sub: AppState.gp-tools == 1 ? "Il quiz qui e lo strumento della materia nel riquadro a destra" : "Il quiz qui e gli strumenti della materia nel riquadro a destra";
                     clicked => {
                         AppState.gp-open = false;
                         AppState.sheet-open = false;
@@ -354,13 +351,6 @@ export component StudyChoiceSheet inherits Rectangle {
                         AppState.sheet-open = false;
                         AppState.start-cards("topic", AppState.gp-topic);
                     }
-                }
-                if AppState.gp-books.length > 0 || AppState.gp-first == 1: Text {
-                    text: "In fondo alla sezione del libro c'è «Quiz sull'argomento» per passare subito ai quiz.";
-                    font-size: 12px;
-                    color: M3.on-surface-variant;
-                    wrap: word-wrap;
-                    vertical-stretch: 0;
                 }
             }
             // trascinato giù dall'alto si chiude
@@ -416,7 +406,7 @@ export component StudyChoiceSheet inherits Rectangle {
                         color: M3.on-surface;
                     }
                     Text {
-                        text: "Valgono per i quiz del piano, delle unità e degli argomenti e per il quiz personalizzato. Le simulazioni hanno le loro.";
+                        text: "Non valgono per le simulazioni.";
                         font-size: 13px;
                         color: M3.on-surface-variant;
                         wrap: word-wrap;

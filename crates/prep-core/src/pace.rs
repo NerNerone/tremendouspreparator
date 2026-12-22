@@ -94,6 +94,10 @@ pub fn summary(answers: &[(f64, bool, f64)]) -> Option<String> {
     }
     let x = rushed.iter().map(|a| a.2).fold(0.0, f64::max).ceil() as u32;
     let wrong = rushed.iter().filter(|a| !a.1).count();
+    // tutte giuste: veloce ma bene, niente da segnalare
+    if wrong == 0 {
+        return None;
+    }
     let n = rushed.len();
     Some(format!(
         "{n} {} in meno di {x} s, di cui {wrong} {}",
@@ -184,6 +188,7 @@ mod tests {
         assert_eq!(wait_after_wrong(150), 4.0);
         assert_eq!(wait_after_wrong(2000), 5.0);
         assert_eq!(summary(&[(30.0, false, 12.0)]), None);
+        assert_eq!(summary(&[(5.0, true, 12.0)]), None);
         assert_eq!(
             summary(&[(5.0, false, 12.0), (8.0, true, 14.2), (40.0, false, 12.0)]).as_deref(),
             Some("2 risposte date in meno di 15 s, di cui 1 sbagliata")

@@ -192,16 +192,16 @@ impl ReminderState {
         if let Some(p) = &self.paused {
             return Some((
                 "Hai una sessione in pausa".into(),
-                format!("{}: {}/{} risposte date. Riprendi da dove eri rimasto.{tail}", p.title, p.done, p.total),
+                format!("{}: {}/{} risposte.{tail}", p.title, p.done, p.total),
             ));
         }
         if self.last_study == day {
-            return (due > 0).then(|| ("Ripasso".into(), format!("Ti restano {due} flashcard da ripassare oggi.")));
+            return (due > 0).then(|| ("Ripasso".into(), format!("{due} flashcard da ripassare.")));
         }
         let what = if due > 0 {
-            format!("{due} flashcard da ripassare e un quiz di allenamento ti aspettano.")
+            format!("{due} flashcard e un quiz ti aspettano.")
         } else {
-            "Un quiz di allenamento o una simulazione ti aspettano.".into()
+            "Un quiz o una simulazione ti aspettano.".into()
         };
         Some(("È ora di studiare".into(), format!("{what}{tail}")))
     }
@@ -257,10 +257,7 @@ impl ReminderState {
             }
         };
         let paused = self.paused.as_ref().map(|p| {
-            (
-                "Hai una sessione in pausa".to_string(),
-                format!("{}: {}/{} risposte date. Riprendi da dove eri rimasto.{tail}", p.title, p.done, p.total),
-            )
+            ("Hai una sessione in pausa".to_string(), format!("{}: {}/{} risposte.{tail}", p.title, p.done, p.total))
         });
         let last = k + 1 >= n;
         // ore di oggi non raggiunte (se oggi hai già iniziato: altrimenti vale «non hai ancora studiato»)
@@ -274,10 +271,7 @@ impl ReminderState {
                 Some(g) => {
                     ("Buongiorno! Obiettivi di oggi".into(), format!("{}.{}{tail}", g.summary(), cards(" Poi ")))
                 }
-                None => (
-                    "Buongiorno!".into(),
-                    format!("Scegli gli obiettivi di oggi nell'app.{}{tail}", cards(" Ci sono ")),
-                ),
+                None => ("Buongiorno!".into(), format!("Scegli gli obiettivi di oggi.{}{tail}", cards(" Ci sono "))),
             });
         }
         if last {
@@ -291,21 +285,18 @@ impl ReminderState {
             if studied == 0 && minutes == 0 {
                 return Some((
                     "Oggi non hai ancora studiato".into(),
-                    format!("Bastano 10 minuti: un quiz breve o le flashcard.{}{tail}", cards(" Hai ")),
+                    format!("Bastano 10 minuti.{}{tail}", cards(" Hai ")),
                 ));
             }
             if goals.is_some() {
                 let more = short.as_ref().map(|s| format!(" {s}.")).unwrap_or_default();
                 return Some((
                     "Obiettivi di oggi completati".into(),
-                    format!("Ottimo lavoro: {studied} domande oggi.{more}{}", cards(" Prima di dormire: ")),
+                    format!("{studied} domande oggi.{more}{}", cards(" Prima di dormire: ")),
                 ));
             }
             if let Some(s) = short {
-                return Some((
-                    s,
-                    format!("Un altro blocco da 10 domande o un capitolo del libro?{}", cards(" Hai anche ")),
-                ));
+                return Some((s, format!("Altre 10 domande o un capitolo?{}", cards(" Hai anche "))));
             }
             return (due > 0)
                 .then(|| ("Prima di chiudere la giornata".into(), format!("{due} flashcard da ripassare.")));
@@ -321,15 +312,9 @@ impl ReminderState {
             return Some(("A che punto sei?".into(), format!("{}.", g.summary())));
         }
         Some(if studied == 0 {
-            (
-                "Pausa studio?".into(),
-                format!(
-                    "Ancora nessuna domanda oggi: un blocco da 10 domande richiede circa 15 minuti.{}{tail}",
-                    cards(" Hai anche ")
-                ),
-            )
+            ("Pausa studio?".into(), format!("10 domande, circa 15 minuti.{}{tail}", cards(" Hai anche ")))
         } else {
-            ("Continua così".into(), format!("{studied} domande oggi: un altro blocco da 10?{}", cards(" Hai anche ")))
+            ("Continua così".into(), format!("{studied} domande oggi: altre 10?{}", cards(" Hai anche ")))
         })
     }
 
@@ -424,7 +409,7 @@ mod tests {
         // oltre l'elenco vale l'ultimo valore
         assert!(s.message(d("2026-11-20")).unwrap().1.starts_with("7 flashcard"));
         s.last_study = "2026-11-10".into();
-        assert_eq!(s.message(d("2026-11-10")).unwrap().1, "Ti restano 3 flashcard da ripassare oggi.");
+        assert_eq!(s.message(d("2026-11-10")).unwrap().1, "3 flashcard da ripassare.");
         s.due.clear();
         assert!(s.message(d("2026-11-10")).is_none());
         s.paused = Some(Paused { title: "Simulazione Fisica".into(), done: 12, total: 31 });
@@ -470,7 +455,7 @@ mod tests {
         let mut s = st();
         let day = d("2026-11-10");
         assert_eq!(s.slot_message(day, 0, 4, 0, 0).unwrap().0, "Buongiorno!");
-        assert!(s.slot_message(day, 1, 4, 0, 0).unwrap().1.starts_with("Ancora nessuna domanda"));
+        assert!(s.slot_message(day, 1, 4, 0, 0).unwrap().1.starts_with("10 domande"));
         assert_eq!(s.slot_message(day, 3, 4, 0, 0).unwrap().0, "Oggi non hai ancora studiato");
         assert_eq!(s.slot_message(day, 3, 4, 12, 0).unwrap().1, "3 flashcard da ripassare.");
         // ore di oggi: 2 h 40′ fatte su 4 h

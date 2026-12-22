@@ -391,7 +391,7 @@ export component ContentsPage inherits Page {
                     text: AppState.contents-status;
                     wrap: word-wrap;
                     font-size: 13px;
-                    color: M3.primary;
+                    color: AppState.contents-bad ? M3.error : M3.primary;
                 }
 
                 // strumenti del pacchetto: sezione a sé (in «Tutti» e in «Strumenti»)
@@ -400,12 +400,6 @@ export component ContentsPage inherits Page {
                     padding-bottom: 10px;
                     GroupLabel {
                         text: "Strumenti del pacchetto";
-                    }
-                    Text {
-                        text: "Pagine da consultare mentre studi (tabelle, elenchi, calcolatori). Prendine uno da un altro pacchetto o condividilo da solo.";
-                        font-size: 13px;
-                        color: M3.on-surface-variant;
-                        wrap: word-wrap;
                     }
                     Rectangle {
                         height: 6px;
@@ -453,7 +447,7 @@ export component ContentsPage inherits Page {
                     }
                 }
                 if AppState.content-files.length == 0 && AppState.contents-filter-n != 5: Text {
-                    text: AppState.contents-filter-n == 0 ? "Nessun contenuto: importa un pacchetto o aggiungi i file uno alla volta con «+»." : "Nessun file di questo tipo.";
+                    text: AppState.contents-filter-n == 0 ? "Nessun contenuto: aggiungilo con «+»." : "Nessun file di questo tipo.";
                     wrap: word-wrap;
                     color: M3.on-surface-variant;
                 }
@@ -476,7 +470,7 @@ export component ContentsPage inherits Page {
                         }
                         Text {
                             horizontal-stretch: 1;
-                            text: "I tuoi progressi non cambiano: togli o sostituisci un file e le domande già fatte restano nel registro. Con «+» aggiungi quiz, flashcard, capitoli .md, figure .svg o un pacchetto dello stesso esame.";
+                            text: "Togliere o sostituire un file non tocca i progressi.";
                             font-size: 13px;
                             color: M3.on-surface-variant;
                             wrap: word-wrap;
@@ -493,7 +487,7 @@ export component ContentsPage inherits Page {
                         last: false;
                         icon: Icons.target;
                         title: "Controllo dei contenuti";
-                        sub: AppState.qa-summary != "" ? AppState.qa-summary : "Errori nei file, domande da sistemare, figure mancanti, argomenti con poche domande";
+                        sub: AppState.qa-summary;
                         trail: 3;
                         action: AppState.qa-summary == "" ? "Controlla" : "Ancora";
                         act => {
@@ -522,7 +516,6 @@ export component ContentsPage inherits Page {
                         last: false;
                         icon: Icons.smart-toy;
                         title: "Crea con l'AI";
-                        sub: "Il creatore guidato: un file alla volta, con il prompt pronto";
                         trail: 1;
                         clicked => {
                             AppState.open-creator(false);
@@ -533,7 +526,6 @@ export component ContentsPage inherits Page {
                         last: false;
                         icon: Icons.description;
                         title: "Strumenti PDF";
-                        sub: "Estrai il testo, OCR, dividi i PDF";
                         trail: 1;
                         clicked => {
                             AppState.open-pdf-tools();
@@ -543,7 +535,6 @@ export component ContentsPage inherits Page {
                         first: false;
                         icon: Icons.inventory-2;
                         title: "Esporta il pacchetto";
-                        sub: "Tutti i contenuti in un file .json.gz da condividere";
                         trail: 1;
                         clicked => {
                             AppState.contents-export();
@@ -681,7 +672,7 @@ export component ContentsPage inherits Page {
                     wrap: word-wrap;
                 }
                 Text {
-                    text: AppState.ct-sheet == 1 ? "Si copia in «" + AppState.exam-name + "»: da lì segue il pacchetto (esportazione, sincronizzazione)." : AppState.ct-sheet == 3 ? "«" + AppState.ct-tool.title + "» (" + AppState.ct-tool.info + "). In quale pacchetto lo metti?" : AppState.ct-tool.info;
+                    text: AppState.ct-sheet == 1 ? "Si copia in «" + AppState.exam-name + "»." : AppState.ct-sheet == 3 ? "«" + AppState.ct-tool.title + "» (" + AppState.ct-tool.info + "). In quale pacchetto lo metti?" : AppState.ct-tool.info;
                     font-size: 13px;
                     color: M3.on-surface-variant;
                     wrap: word-wrap;
@@ -710,7 +701,7 @@ export component ContentsPage inherits Page {
                         }
                     }
                     if AppState.ct-tool-src.length == 0: Text {
-                        text: "Nessuno strumento da aggiungere: gli altri pacchetti non ne hanno e quelli inclusi nell'app sono già qui.";
+                        text: "Nessuno strumento da aggiungere.";
                         font-size: 14px;
                         color: M3.on-surface-variant;
                         wrap: word-wrap;
@@ -728,7 +719,7 @@ export component ContentsPage inherits Page {
                     }
                     SheetAction {
                         icon: Icons.share;
-                        text: "Salva come file da condividere";
+                        text: "Salva come file";
                         clicked => {
                             AppState.ct-tool-share();
                         }

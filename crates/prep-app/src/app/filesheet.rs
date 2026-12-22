@@ -323,7 +323,7 @@ impl Ctrl {
                     rows.push(row("tools", "ANCHE", "Strumenti", sub, "", f.tools));
                 }
                 title = "Esporta il pacchetto".to_string();
-                sub = format!("{exam} in un file da dare a chi studia lo stesso esame.");
+                sub = format!("{exam} in un file.");
                 chip = if f.off_sources.is_empty() && f.cards && f.books == f.tools {
                     if f.books {
                         0
@@ -334,7 +334,7 @@ impl Ctrl {
                     -1
                 };
                 note_title = "I tuoi dati restano qui";
-                note = "Progressi e sessioni, obiettivi e piano, revisione AI, feedback e contestazioni non entrano mai nel file: chi lo importa parte da zero.";
+                note = "Progressi, obiettivi e piano, revisione AI, feedback e contestazioni non entrano mai nel file.";
                 warn = if n_q == 0 { "Accendi almeno una fonte di domande.".to_string() } else { String::new() };
                 consent = "Ho il diritto di condividere questo materiale con chi lo riceve";
                 consent_on = *c;
@@ -400,12 +400,12 @@ impl Ctrl {
                     parts.identity,
                 ));
                 title = "Crea un backup".to_string();
-                sub = "Un file con quello che scegli, per ripartire dopo una disinstallazione o su un altro dispositivo, anche senza sincronizzazione.".to_string();
+                sub = "Per ripartire dopo una disinstallazione o su un altro dispositivo.".to_string();
                 chip = -1;
                 note_title = "Mai nel file";
-                note = "Il token di GitHub e l'identità di questo dispositivo non entrano mai nel backup.";
+                note = "Il token di GitHub e l'identità di questo dispositivo.";
                 warn = if parts.identity {
-                    "Con «Profilo, gruppi e storico» il file contiene le chiavi dei tuoi gruppi e dei tuoi dispositivi: chi lo ha può presentarsi come te. Tienilo per te.".to_string()
+                    "«Profilo, gruppi e storico» contiene le chiavi dei tuoi gruppi e dispositivi: chi ha il file può presentarsi come te. Tienilo per te.".to_string()
                 } else {
                     String::new()
                 };
@@ -486,7 +486,7 @@ impl Ctrl {
                 sub = format!("Backup del {}.", short_date(&sum.created));
                 chip = -1;
                 note_title = "Niente va perso";
-                note = "I progressi già presenti non vengono mai sovrascritti. Il token di GitHub e l'identità di questo dispositivo restano quelli di qui.";
+                note = "I progressi presenti restano. Restano di questo dispositivo anche il token di GitHub e l'identità.";
                 warn = if parts.contents && sum.exams.iter().any(|e| e.2 > 0 && self.exams.get(&e.0).is_some()) {
                     "I contenuti degli esami già installati vengono sostituiti da quelli del backup (i progressi restano).".to_string()
                 } else {

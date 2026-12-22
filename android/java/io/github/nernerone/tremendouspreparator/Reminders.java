@@ -113,9 +113,9 @@ final class Reminders {
             return title.isEmpty() ? null : new String[] {title, s.optString("text")};
         }
         // l'app non è stata aperta di recente: testo generico per la fascia
-        if (k == 0) return new String[] {"Buongiorno!", "Apri l'app e scegli gli obiettivi di oggi."};
-        if (k == ts.length - 1) return new String[] {"Prima di chiudere la giornata", "Un quiz breve o le flashcard: bastano 10 minuti."};
-        return new String[] {"Pausa studio?", "Un blocco da 10 domande richiede circa 15 minuti."};
+        if (k == 0) return new String[] {"Buongiorno!", "Scegli gli obiettivi di oggi."};
+        if (k == ts.length - 1) return new String[] {"Prima di chiudere la giornata", "Bastano 10 minuti."};
+        return new String[] {"Pausa studio?", "10 domande, circa 15 minuti."};
     }
 
     /** Obiettivi di oggi ancora aperti, oppure null. */
@@ -291,7 +291,7 @@ final class Reminders {
         String lines = goalsLines(g);
         String title = complete ? "Piano di oggi completato · " + n + " di " + n : "Piano di oggi · " + ok + " di " + n;
         String text = complete
-            ? "Tutti gli obiettivi di oggi fatti"
+            ? ""
             : (missing == 1 ? "Manca 1 domanda" : "Mancano " + missing + " domande") + " · ora: " + nextName;
         Notification.Builder b = new Notification.Builder(c, CHANNEL_GOALS)
             .setSmallIcon(smallIcon(c))

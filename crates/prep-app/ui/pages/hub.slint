@@ -158,7 +158,7 @@ export component DecksPage inherits Page {
                 color: M3.on-surface;
             }
             if AppState.terms-n == 0: Text {
-                text: "Nessun termine da fissare. Qui arrivano i completamenti a parole che sbagli, salti o non sai, e quelli che aggiungi con «Aggiungi ai termini».";
+                text: "Nessun termine da fissare. Qui arrivano i completamenti sbagliati.";
                 font-size: Type.label;
                 color: M3.on-surface-variant;
                 wrap: word-wrap;
@@ -183,7 +183,7 @@ export component DecksPage inherits Page {
                                 wrap: word-wrap;
                             }
                             Text {
-                                text: "completamenti sbagliati negli ultimi 7 giorni";
+                                text: "ultimi 7 giorni";
                                 font-size: Type.label;
                                 color: M3.on-tertiary-container;
                                 wrap: word-wrap;
@@ -285,10 +285,6 @@ export component DecksPage inherits Page {
                 font-weight: 700;
                 color: M3.on-surface;
             }
-            Hint {
-                short: "Le carte già studiate restano qui fino alla prossima scadenza.";
-                full: "Le carte che hai già studiato (risposte con \"Bene\" o \"Facile\") restano qui fino alla prossima scadenza: puoi ripassarle quando vuoi.";
-            }
             for s[i] in AppState.subjects: HorizontalLayout {
                 spacing: 12px;
                 Rectangle {
@@ -337,7 +333,7 @@ export component DecksPage inherits Page {
                 }
             }
             if AppState.card-flags.length == 0: Text {
-                text: "Nessuna flashcard segnata insicura.";
+                text: "Nessuna carta insicura.";
                 font-size: Type.label;
                 color: M3.on-surface-variant;
                 wrap: word-wrap;
@@ -345,8 +341,8 @@ export component DecksPage inherits Page {
             for f in AppState.card-flags: FlagRow { f: f; }
 
             Hint {
-                short: "Come funziona il ripasso distanziato";
-                full: "Ripetizione dilazionata: \"Ancora\" la ripropone tra 10 minuti, \"Bene\"/\"Facile\" allungano l'intervallo (max 21 giorni). Le carte segnate insicure contano come \"Difficile\".";
+                short: "Come funziona il ripasso";
+                full: "«Sbagliata» torna dopo 10 minuti, «Insicura» presto, «Giusta» sempre più tardi (al massimo 21 giorni).";
             }
         }
     }
@@ -356,7 +352,7 @@ export component QuizHubPage inherits Page {
     VerticalLayout {
         TopBar {
             title: "Quiz";
-            subtitle: AppState.qz-available + " domande con questi filtri";
+            subtitle: AppState.qz-available + " domande";
         }
 
         Scroller {
@@ -373,7 +369,7 @@ export component QuizHubPage inherits Page {
 
             SectionTitle { text: "Unità"; }
             Text {
-                text: AppState.qz-units.length == 0 ? "Scegli almeno una materia." : "Apri una materia per scegliere le unità; senza unità spuntate vale tutta la materia.";
+                text: AppState.qz-units.length == 0 ? "Scegli almeno una materia." : "Nessuna spunta = tutta la materia.";
                 font-size: Type.label;
                 color: M3.on-surface-variant;
                 wrap: word-wrap;
@@ -507,12 +503,6 @@ export component QuizHubPage inherits Page {
                 }
             }
 
-            Text {
-                text: "Circa 7 su 10 mai viste e 3 su 10 sbagliate o insicure; le già fatte giuste solo quando le altre finiscono. L'ordine è casuale.";
-                font-size: Type.label;
-                color: M3.on-surface-variant;
-                wrap: word-wrap;
-            }
 
             Rectangle { height: 8px; }
             if AppState.exam-rules != "" || AppState.sim-count > 0: SectionTitle { text: "Simulazioni"; }
@@ -553,7 +543,7 @@ export component QuizHubPage inherits Page {
 
             if AppState.flags.length == 0: Hint {
                 short: "Niente da ripassare.";
-                full: "Niente da ripassare. Durante i quiz usa \"Insicura\" sulle domande in cui hai tirato a indovinare: finiranno qui.";
+                full: "Nei quiz segna «Insicura» quando tiri a indovinare: finiscono qui.";
             }
 
             for f in AppState.flags: FlagRow { f: f; }

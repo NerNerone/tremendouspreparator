@@ -779,6 +779,7 @@ export global AppState {
     in property <string> pack-status;
     in property <[ContentFileVM]> content-files;
     in property <string> contents-status;
+    in property <bool> contents-bad;
     in property <bool> pack-busy;
     in property <bool> on-android;
     in property <bool> syncing;
@@ -818,6 +819,8 @@ export global AppState {
     in property <image> q-figure;
     in property <string> q-figure-alt;
     in property <string> q-topic;
+    // materia della domanda (indice in `subjects`, −1 = nessuna)
+    in property <int> q-subject: -1;
     in property <bool> q-is-mcq;
     in property <[OptionVM]> q-options;
     in-out property <string> q-fill;
@@ -1057,7 +1060,6 @@ export global AppState {
     // sessione di studio aperta su un altro proprio dispositivo (qui non se ne apre un'altra)
     in property <bool> study-elsewhere;
     in property <bool> focus-active;
-    in property <string> focus-status;
     in property <int> focus-minutes: 50;
     in property <bool> focus-confirm;
     in property <string> focus-confirm-text;
@@ -1256,6 +1258,17 @@ export global AppState {
     in property <string> pit-left;
     // un foglio dal basso aperto sopra la pagina: il pulsante «Studia ora» si nasconde
     in-out property <bool> sheet-open;
+    // fogli e pagine sovrapposte di Obiettivi e Squadra (qui perché Indietro li chiuda)
+    in-out property <bool> gl-add-open;
+    in-out property <bool> st-tools-open;
+    in-out property <bool> grp-cal-open;
+    in-out property <bool> grp-circuit-open;
+    in-out property <bool> grp-req-open;
+    in-out property <bool> grp-pit-open;
+    // il campo in cui si scriveva non c'è più: la pagina riprende la tastiera (aumentandolo)
+    in-out property <int> refocus;
+    // avviso con un solo pulsante (niente «Annulla»)
+    in-out property <bool> dialog-single;
     // la pagina è stata fatta scorrere in giù: il pulsante «Studia ora» resta solo simbolo
     in-out property <bool> fab-mini;
     callback group-ping(string);

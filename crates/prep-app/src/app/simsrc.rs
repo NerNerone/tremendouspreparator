@@ -189,9 +189,9 @@ impl Ctrl {
                 let tot = (m + f).max(1);
                 let parts = format!("{} a risposta multipla · {} completamenti", it_num(m), it_num(f));
                 let sub = if *official {
-                    format!("{parts} · usale intere nelle «Prove ufficiali»")
+                    format!("{parts} · prova d'esame")
                 } else if *ai {
-                    format!("{parts} · scritte dall'AI sui libri")
+                    format!("{parts} · scritte dall'AI")
                 } else if seen > 0 {
                     format!("{parts} · {}% già viste", (seen * 100).div_ceil(tot))
                 } else {
@@ -239,12 +239,12 @@ impl Ctrl {
         }
         let scope = if subjects.len() == 1 {
             format!(
-                "Solo {}. Le {} domande escono solo dalle fonti accese.",
+                "{} · {} domande",
                 self.content.subject(&subjects[0]).map(|s| s.name.clone()).unwrap_or_default(),
                 rules.questions
             )
         } else {
-            format!("Le {} domande a materia escono solo dalle fonti accese.", rules.questions)
+            format!("{} domande a materia", rules.questions)
         };
         let (ok, warn, ra, rb) = if !short.is_empty() {
             (

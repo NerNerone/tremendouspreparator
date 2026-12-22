@@ -133,7 +133,7 @@ impl Ctrl {
                 self.plan_sim = None;
                 self.plan_auto = None;
                 self.plan_sync_today_force();
-                self.toast("Piano applicato: oggi diventa il tuo piano di oggi");
+                self.toast("Piano applicato");
             }
             Err(e) => {
                 self.sched_prop = Some(p);
@@ -194,10 +194,7 @@ impl Ctrl {
             self.open_dialog(
                 Dialog::Restart,
                 &format!("Sei stato fermo {n} giorni"),
-                "Ricalibro il piano fino all'appello? Rifaccio i giorni da oggi con i tuoi minuti, \
-                 lasciando i giorni di simulazione e di riposo; se il tempo non basta tolgo prima gli \
-                 argomenti che pesano meno e quelli già sopra il 70%. Oppure sposto le domande saltate \
-                 sui prossimi giorni, dove c'è posto.",
+                "Ricalibra: rifaccio il piano da oggi all'appello; se il tempo non basta tolgo prima gli argomenti che pesano meno e quelli sopra il 70%.\n\nSposta e basta: le domande saltate vanno sui prossimi giorni, dove c'è posto.",
                 "Ricalibra",
             );
             self.ui().global::<AppState>().set_dialog_alt(ss("Sposta e basta"));
@@ -243,7 +240,7 @@ impl Ctrl {
         self.toast(if recalibrate {
             format!("Piano ricalibrato: {} domande da oggi, {cut}", rep.moved)
         } else {
-            format!("Domande saltate: {} spostate, {cut} (non c'era posto)", rep.moved)
+            format!("Domande saltate: {} spostate, {cut}", rep.moved)
         });
         self.refresh_goals();
         if self.ui().global::<AppState>().get_goals_view() > 0 {
@@ -255,7 +252,7 @@ impl Ctrl {
     pub(super) fn goals_realign(&mut self) {
         self.plan_sync_today_force();
         self.refresh_goals();
-        self.toast("Obiettivi di oggi riallineati al piano");
+        self.toast("Obiettivi riallineati");
     }
 
     /// Dopo una sincronizzazione può essere arrivato un piano nuovo: si rilegge (salvo modifiche
@@ -304,7 +301,7 @@ impl Ctrl {
         let Some(d) = parse(key) else { return };
         // la proposta non si modifica: prima si applica
         if self.sched_prop.is_some() {
-            self.toast("Prima applica la proposta, poi puoi cambiare i singoli giorni");
+            self.toast("Prima applica la proposta");
             return;
         }
         if self.sched.is_none() {
@@ -486,7 +483,8 @@ impl Ctrl {
                 st.set_pl_prop(true);
                 st.set_pl_prop_kicker(ss(match next {
                     Some((l, d)) => {
-                        format!("PROPOSTA PER I {} GIORNI AL {}", (*d - today).num_days(), l.to_uppercase())
+                        let n = (*d - today).num_days();
+                        format!("PROPOSTA · {} TRA {n} {}", l.to_uppercase(), if n == 1 { "GIORNO" } else { "GIORNI" })
                     }
                     None => "PROPOSTA PER LE PROSSIME 4 SETTIMANE".to_string(),
                 }));

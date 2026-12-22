@@ -187,7 +187,10 @@ component GridView inherits VerticalLayout {
     }
     Flickable {
         vertical-stretch: root.compact ? 0 : 1;
-        height: root.compact ? root.table-h : self.preferred-height;
+        // a caselle normali prende lo spazio libero e scorre (con un'altezza fissa valeva zero e la
+        // griglia non si vedeva)
+        min-height: root.compact ? root.table-h : 0px;
+        max-height: root.compact ? root.table-h : 100000px;
         interactive: !root.compact;
         content-width: max(self.width, root.table-w);
         content-height: max(self.height, root.table-h);
@@ -243,12 +246,6 @@ component GridView inherits VerticalLayout {
         }
     }
     if root.compact && AppState.tl-cats.length > 0: GridLegend { }
-    if root.compact: Text {
-        text: "Tocca un elemento per la scheda, il quiz e il libro.";
-        font-size: 12px;
-        color: M3.on-surface-variant;
-        horizontal-alignment: center;
-    }
     if root.compact: Rectangle {
         vertical-stretch: 1;
     }
@@ -394,7 +391,7 @@ component CalcView inherits Scroller {
         }
     }
     Text {
-        text: "Puoi scrivere anche un calcolo, per esempio 2*3,5 o 6,02e23.";
+        text: "Anche calcoli: 2*3,5 o 6,02e23";
         font-size: 12px;
         color: M3.on-surface-variant;
         wrap: word-wrap;
@@ -432,7 +429,7 @@ export component ToolPage inherits Page {
             BigHeader {
                 horizontal-stretch: 1;
                 title: AppState.tl-title;
-                subtitle: AppState.tl-subtitle != "" ? AppState.tl-subtitle : AppState.tl-kind == 0 ? "Tocca una casella per i dettagli" : "";
+                subtitle: AppState.tl-subtitle != "" ? AppState.tl-subtitle : AppState.tl-kind == 0 ? "Tocca una casella" : "";
                 back => {
                     if (root.beside && AppState.tl-sel != -1) {
                         AppState.tl-sel = -1;

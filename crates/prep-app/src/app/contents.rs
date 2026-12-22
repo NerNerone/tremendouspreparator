@@ -154,6 +154,7 @@ impl Ctrl {
         self.refresh_all();
         self.refresh_settings_info();
         self.refresh_contents();
+        self.ui().global::<AppState>().set_contents_bad(false);
         self.ui().global::<AppState>().set_contents_status(ss(&status));
         self.p2p_announce();
     }
@@ -179,13 +180,17 @@ impl Ctrl {
             match prep_core::pack::exam_of(&bytes) {
                 Ok((id, _)) if id == self.exams.active => match prep_core::pack::import_merge(&self.store, &bytes) {
                     Ok(info) => self.contents_changed(format!(
-                        "Pacchetto unito: {} domande e {} flashcard nel pacchetto, i file che non conteneva sono rimasti.",
+                        "Pacchetto unito: {} domande e {} flashcard. Gli altri file restano.",
                         info.questions, info.flashcards
                     )),
                     Err(e) => self.toast(format!("Pacchetto non importato: {e}")),
                 },
                 Ok(_) => {
-                    let p = self.store.base.join("import").join(format!("pack-{}.json.gz", chrono::Utc::now().timestamp_millis()));
+                    let p = self
+                        .store
+                        .base
+                        .join("import")
+                        .join(format!("pack-{}.json.gz", chrono::Utc::now().timestamp_millis()));
                     if vfs::write(&p, &bytes).is_ok() {
                         self.import_pack_file(p, true);
                     }
@@ -209,6 +214,7 @@ impl Ctrl {
                 self.contents_changed(format!("Aggiunto «{name}» ({}, {}).{warn}", a.kind.label(), a.summary));
             }
             Err(e) => {
+                self.ui().global::<AppState>().set_contents_bad(true);
                 self.ui().global::<AppState>().set_contents_status(ss(format!("«{name}» non aggiunto: {e}")));
                 self.toast(format!("File non aggiunto: {e}"));
             }

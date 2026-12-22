@@ -175,12 +175,11 @@ export component GoalsPage inherits Page {
     // modifica del piano confermato: le righe si tolgono invece di aprirsi
     property <bool> removing: false;
     // foglio «Aggiungi un argomento» e spiegazione del piano (dal pulsante ⓘ)
-    property <bool> add-open;
     property <bool> info-open;
     // foglio: 400 ms entrando (decelerata), 200 ms uscendo (accelerata)
     property <float> sheet: 0;
     states [
-        sheet-open when root.add-open: {
+        sheet-open when AppState.gl-add-open: {
             sheet: 1;
             in {
                 animate sheet {
@@ -363,7 +362,7 @@ export component GoalsPage inherits Page {
                             }
                             Text {
                                 horizontal-stretch: 1;
-                                text: "Gli obiettivi di oggi sono diversi dal piano";
+                                text: "Obiettivi diversi dal piano";
                                 font-size: 14px;
                                 font-weight: 600;
                                 color: M3.on-surface;
@@ -576,7 +575,7 @@ export component GoalsPage inherits Page {
                     }
                     addta := TouchArea {
                         clicked => {
-                            root.add-open = true;
+                            AppState.gl-add-open = true;
                             AppState.sheet-open = true;
                         }
                     }
@@ -642,7 +641,7 @@ export component GoalsPage inherits Page {
     // piano: foglio del giorno e «Il tuo tempo»
     PlDaySheet {
         add => {
-            root.add-open = true;
+            AppState.gl-add-open = true;
         }
     }
     PlTimeSheet { }
@@ -652,7 +651,7 @@ export component GoalsPage inherits Page {
         background: M3.scrim.with-alpha(0.5 * root.sheet);
         TouchArea {
             clicked => {
-                root.add-open = false;
+                AppState.gl-add-open = false;
                 AppState.sheet-open = AppState.pl-day-open;
             }
         }
@@ -730,7 +729,7 @@ export component GoalsPage inherits Page {
                         act => {
                             if (AppState.pl-day-open) {
                                 AppState.pl-add(t.topic);
-                                root.add-open = false;
+                                AppState.gl-add-open = false;
                             } else {
                                 AppState.goals-add(t.topic);
                             }
@@ -748,7 +747,7 @@ export component GoalsPage inherits Page {
                 x: 56px;
                 width: parent.width - 112px;
                 dismiss => {
-                    root.add-open = false;
+                    AppState.gl-add-open = false;
                     AppState.sheet-open = AppState.pl-day-open;
                 }
             }

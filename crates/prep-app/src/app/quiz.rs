@@ -2,6 +2,38 @@
 
 use super::*;
 
+/// Quiz da iniziare, in attesa di sapere che fare di quello in pausa.
+#[derive(Clone)]
+pub(super) struct NextQuiz {
+    kind: SessionKind,
+    ids: Vec<String>,
+    title: String,
+    subject: Option<String>,
+    unit: Option<String>,
+    weights: BTreeMap<String, prep_core::simweights::Weights>,
+    minutes: Option<u64>,
+}
+
+impl SavedQuiz {
+    /// Risposte in ballo chiudendolo: quelle confermate, in una simulazione quelle date.
+    fn to_lose(&self) -> usize {
+        if self.kind == SessionKind::Exam {
+            self.given.iter().filter(|g| g.is_some()).count()
+        } else {
+            self.checked.iter().filter(|c| **c).count()
+        }
+    }
+}
+
+/// «1 risposta confermata», «3 risposte confermate».
+fn risposte(n: usize, una: &str, tante: &str) -> String {
+    if n == 1 {
+        format!("1 risposta {una}")
+    } else {
+        format!("{n} risposte {tante}")
+    }
+}
+
 impl Ctrl {
     // ---------- pausa / ripresa ----------
 
@@ -42,7 +74,9 @@ impl Ctrl {
             instant: q.instant,
         };
         if let Ok(j) = serde_json::to_string(&saved) {
-            let _ = vfs::write(&self.saved_quiz_path(), j.as_bytes());
+            if vfs::write(&self.saved_quiz_path(), j.as_bytes()).is_err() {
+                self.toast("Quiz non salvato: controlla lo spazio libero");
+            }
         }
         self.write_reminder();
     }
@@ -180,10 +214,53 @@ impl Ctrl {
         self.set_page(P_QUIZ);
     }
 
+    /// ✕ sul quiz in pausa: se ci sono risposte prima si conferma.
     pub(super) fn discard_paused(&mut self) {
+        let Some(sq) = self.load_saved_quiz() else {
+            self.refresh_home();
+            return;
+        };
+        let n = sq.to_lose();
+        if n == 0 {
+            self.clear_saved_quiz();
+            self.refresh_home();
+        } else if sq.kind == SessionKind::Exam {
+            self.open_dialog(
+                Dialog::DropPaused,
+                "Eliminare la simulazione in pausa?",
+                if n == 1 { "La risposta data non viene salvata." } else { "Le risposte date non vengono salvate." },
+                "Elimina la prova",
+            );
+        } else {
+            self.open_dialog(
+                Dialog::DropPaused,
+                "Chiudere il quiz in pausa?",
+                &format!("Resta nei risultati: {}.", risposte(n, "confermata", "confermate")),
+                "Termina e salva",
+            );
+        }
+    }
+
+    /// Chiude il quiz in pausa: le risposte confermate restano, una simulazione si elimina.
+    pub(super) fn close_paused(&mut self) {
+        if self.load_saved_quiz().is_some_and(|q| q.kind != SessionKind::Exam) {
+            self.resume_quiz();
+            if self.quiz.is_some() {
+                self.finish_quiz();
+                return;
+            }
+        }
         self.clear_saved_quiz();
         self.refresh_home();
-        self.toast("Quiz in pausa scartato");
+    }
+
+    /// Un quiz nuovo al posto di quello in pausa.
+    pub(super) fn replace_paused(&mut self, n: NextQuiz) {
+        self.close_paused();
+        self.clear_saved_quiz();
+        self.next_weights = n.weights;
+        self.exam_minutes = n.minutes;
+        self.start_quiz(n.kind, n.ids, n.title, n.subject, n.unit);
     }
 
     pub(super) fn refresh_paused(&mut self) {
@@ -193,10 +270,10 @@ impl Ctrl {
             (true, Some(sq)) => {
                 let answered = sq.given.iter().filter(|g| g.is_some()).count();
                 let mut info = format!(
-                    "Domanda {} di {} · {} risposte · in pausa dal {}",
+                    "Domanda {} di {} · {} · in pausa dal {}",
                     sq.idx + 1,
                     sq.ids.len(),
-                    answered,
+                    risposte(answered, "data", "date"),
                     sq.saved_at.with_timezone(&Local).format("%d/%m %H:%M")
                 );
                 if let Some(r) = sq.remaining_secs {
@@ -206,7 +283,7 @@ impl Ctrl {
                 st.set_paused_info(ss(info));
                 st.set_paused_n((sq.idx + 1) as i32);
                 st.set_paused_frac(answered as f32 / sq.ids.len().max(1) as f32);
-                let mut short = format!("{} di {} · {} risposte", sq.idx + 1, sq.ids.len(), answered);
+                let mut short = format!("{} di {} · {}", sq.idx + 1, sq.ids.len(), risposte(answered, "data", "date"));
                 if let Some(r) = sq.remaining_secs {
                     short.push_str(&format!(" · {}:{:02}", r / 60, r % 60));
                 }
@@ -254,7 +331,7 @@ impl Ctrl {
         }
         if short {
             self.toast(format!(
-                "Con le fonti scelte la prova è più corta: {} domande invece di {}",
+                "Prova più corta: {} domande invece di {}",
                 ids.len(),
                 rules.questions * subjects.len()
             ));
@@ -281,12 +358,45 @@ impl Ctrl {
         unit: Option<String>,
     ) {
         if ids.is_empty() {
-            self.toast("Nessuna domanda disponibile qui (contenuti in arrivo)");
+            self.toast("Nessuna domanda qui");
             return;
         }
-        if self.load_saved_quiz().is_some() {
+        if let Some(sq) = self.load_saved_quiz() {
+            let n = sq.to_lose();
+            if n > 0 {
+                let exam = sq.kind == SessionKind::Exam;
+                let text = if exam {
+                    format!(
+                        "«{}»: iniziando questo la simulazione si elimina ({}).",
+                        sq.title,
+                        risposte(n, "data", "date")
+                    )
+                } else {
+                    format!(
+                        "«{}»: iniziando questo si chiude e si salva ({}).",
+                        sq.title,
+                        risposte(n, "confermata", "confermate")
+                    )
+                };
+                let next = NextQuiz {
+                    kind,
+                    ids,
+                    title,
+                    subject,
+                    unit,
+                    weights: std::mem::take(&mut self.next_weights),
+                    minutes: self.exam_minutes.take(),
+                };
+                self.open_dialog(
+                    Dialog::ReplacePaused(Box::new(next)),
+                    if exam { "Hai una simulazione in pausa" } else { "Hai un quiz in pausa" },
+                    &text,
+                    "Inizia questo",
+                );
+                self.ui().global::<AppState>().set_dialog_alt(ss("Riprendi quello in pausa"));
+                return;
+            }
             self.clear_saved_quiz();
-            self.toast("Il quiz che avevi in pausa è stato sostituito da questo");
         }
         let questions: Vec<Question> = ids.iter().filter_map(|id| self.content.question(id).cloned()).collect();
         let n = questions.len();
@@ -408,6 +518,13 @@ impl Ctrl {
         st.set_q_form(form);
         st.set_q_form_weak(form && self.topic_mastery(&question.topic) < prep_core::select::FIRST_PASS_BELOW);
         st.set_q_topic(ss(self.where_of(&question.topic)));
+        let subject = self
+            .content
+            .syllabus()
+            .subjects
+            .iter()
+            .position(|s| s.units.iter().any(|u| u.topics.iter().any(|t| t.id == question.topic)));
+        st.set_q_subject(subject.map_or(-1, |i| i as i32));
         st.set_q_is_mcq(question.kind == QKind::Mcq);
         let correct = is_correct(question, &q.given[i]);
         let perm = &q.perm[i];

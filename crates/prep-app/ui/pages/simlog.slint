@@ -168,7 +168,6 @@ export component SimLogPage inherits Page {
     VerticalLayout {
         BigHeader {
             title: "Simulazioni";
-            subtitle: "Registro e nuova prova";
             back => {
                 AppState.back();
             }
@@ -385,7 +384,7 @@ export component SimLogPage inherits Page {
                     HorizontalLayout {
                         spacing: 12px;
                         Text {
-                            text: AppState.sim-instant ? "Correzione a ogni domanda, come nei quiz" : "Correzione alla consegna, come all'esame";
+                            text: AppState.sim-instant ? "Correggi a ogni domanda" : "Correggi a ogni domanda";
                             font-size: 14px;
                             color: M3.on-primary-container;
                             wrap: word-wrap;
@@ -456,7 +455,7 @@ export component SimLogPage inherits Page {
                     }
                     Text {
                         horizontal-stretch: 1;
-                        text: "Qui compariranno media, migliore e andamento. Una simulazione pesa più di dieci quiz nella stima della preparazione.";
+                        text: "Ancora nessuna simulazione.";
                         font-size: 13px;
                         color: M3.on-surface-variant;
                         wrap: word-wrap;
@@ -768,7 +767,7 @@ export component SimLogPage inherits Page {
                         }
                     }
                     Text {
-                        text: "Vale solo per le simulazioni: piano di studio e obiettivi restano sui CFU del pacchetto.";
+                        text: "Vale solo per le simulazioni.";
                         font-size: 12px;
                         color: M3.on-surface-variant;
                         wrap: word-wrap;

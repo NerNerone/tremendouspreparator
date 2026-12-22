@@ -124,7 +124,7 @@ export component CardsPage inherits Page {
             property <bool> show-back: self.flip > 0.5;
 
             Swap {
-                key: "" + AppState.c-index;
+                key: AppState.c-index;
                 vertical-stretch: 1;
                 // mazzo: una carta sotto, appena più stretta
                 Rectangle {
@@ -237,7 +237,7 @@ export component CardsPage inherits Page {
                                     if note-in.text == "": Text {
                                         y: 0;
                                         width: parent.width;
-                                        text: AppState.sync-configured ? "Facoltativo: resta nel tuo storico e l'AI la rilegge alla revisione." : "Facoltativo: resta nel tuo storico.";
+                                        text: AppState.sync-configured ? "Facoltativo · la rilegge l'AI" : "Facoltativo";
                                         font-size: 15px;
                                         color: M3.on-surface-variant;
                                         wrap: word-wrap;
@@ -263,11 +263,6 @@ export component CardsPage inherits Page {
                                     font-size: 14px;
                                     color: M3.on-surface;
                                     wrap: word-wrap;
-                                }
-                                if AppState.sync-configured: Text {
-                                    text: "La rilegge l'AI alla prossima revisione dei progressi";
-                                    font-size: 11px;
-                                    color: M3.on-surface-variant;
                                 }
                             }
                         }

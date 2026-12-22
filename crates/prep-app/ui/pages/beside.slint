@@ -84,7 +84,7 @@ export component BesideMaterial inherits Page {
                     last: i == AppState.side-tools.length - 1;
                     icon: t.tk == 1 ? Icons.toc : t.tk == 2 ? Icons.calculate : Icons.apps;
                     title: t.label;
-                    sub: t.sub != "" ? t.sub : t.tk == 1 ? "Elenco da consultare" : t.tk == 2 ? "Calcolatore" : "Tabella interattiva";
+                    sub: t.sub != "" ? t.sub : t.tk == 1 ? "Elenco" : t.tk == 2 ? "Calcolatore" : "Tabella";
                     trail: 1;
                     clicked => {
                         AppState.open-tool(t.id);
@@ -92,7 +92,7 @@ export component BesideMaterial inherits Page {
                 }
 
                 if AppState.side-books.length == 0 && AppState.side-tools.length == 0: Text {
-                    text: "Il pacchetto non ha libri né strumenti per questa materia.";
+                    text: "Nessun libro né strumento per questa materia.";
                     font-size: 14px;
                     color: M3.on-surface-variant;
                     wrap: word-wrap;

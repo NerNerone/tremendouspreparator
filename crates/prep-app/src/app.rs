@@ -370,6 +370,13 @@ struct Reader {
 enum Dialog {
     QuitQuiz,
     SubmitExam,
+    /// ✕ sul quiz in pausa
+    DropPaused,
+    /// un altro quiz con uno già in pausa: quello nuovo (ok) o riprendere (alt)
+    ReplacePaused(Box<quiz::NextQuiz>),
+    RemoveExam(String),
+    LeaveGroup(String),
+    Kick(String),
     /// rapporto di un errore della sessione precedente, da segnalare
     Crash,
     /// togliere un file dai contenuti dell'esame
@@ -464,7 +471,6 @@ pub struct Ctrl {
     /// esami installati e quello attivo
     exams: prep_core::exams::Registry,
     /// esame da eliminare in attesa del secondo tocco di conferma
-    remove_armed: Option<(String, Instant)>,
     /// sincronizzazione tra i propri dispositivi in corso
     p2p: Option<P2p>,
     /// condivisione di un esame con un'altra persona in corso
@@ -537,7 +543,6 @@ pub struct Ctrl {
     /// avvisi mandati da poco (destinatario → istante)
     ping_sent: BTreeMap<String, i64>,
     /// rimozione di un membro in attesa di conferma
-    kick_armed: Option<(String, Instant)>,
     /// ultimo invio delle impostazioni del gruppo (amministratore)
     info_sent: i64,
     /// ultima richiesta di entrare (o della chiave) mandata al gruppo attivo
@@ -725,7 +730,6 @@ pub struct Ctrl {
     update_sums_url: String,
     update_manifest_url: String,
     update_manifest_sig_url: String,
-    group_leave_armed: Option<(String, Instant)>,
     /// giri completati finora oggi (per festeggiare il giro nuovo)
     my_laps: u64,
     /// collegamento Bluetooth con un telefono vicino (Android)
@@ -1026,10 +1030,7 @@ pub(crate) fn demo_restart_ask() {
         c.open_dialog(
             Dialog::Restart,
             "Sei stato fermo 2 giorni",
-            "Ricalibro il piano fino all'appello? Rifaccio i giorni da oggi con i tuoi minuti, \
-             lasciando i giorni di simulazione e di riposo; se il tempo non basta tolgo prima gli \
-             argomenti che pesano meno e quelli già sopra il 70%. Oppure sposto le domande saltate \
-             sui prossimi giorni, dove c'è posto.",
+            "Ricalibra: rifaccio il piano da oggi all'appello; se il tempo non basta tolgo prima gli argomenti che pesano meno e quelli sopra il 70%.\n\nSposta e basta: le domande saltate vanno sui prossimi giorni, dove c'è posto.",
             "Ricalibra",
         );
         c.ui().global::<AppState>().set_dialog_alt(ss("Sposta e basta"));
@@ -1375,6 +1376,17 @@ impl Ctrl {
             self.crop_cancel();
             return true;
         }
+        // aggiornamento obbligatorio, note legali e premiazioni: non si saltano
+        if (st.get_update_required() && !st.get_update_version().is_empty())
+            || st.get_legal_visible()
+            || st.get_pod_visible()
+            || ui.global::<crate::Festa>().get_gp_visible()
+        {
+            return false;
+        }
+        if self.back_sheets() {
+            return true;
+        }
         if st.get_rd_math_open() {
             st.set_rd_math_open(false);
             return true;
@@ -1409,16 +1421,21 @@ impl Ctrl {
         }
         match st.get_page() {
             P_QUIZ => {
-                self.open_dialog(
-                    Dialog::QuitQuiz,
-                    "Uscire dal quiz?",
-                    if self.quiz.as_ref().is_some_and(|q| q.is_exam()) {
-                        "Pausa: la simulazione si ferma (anche il timer) e la riprendi dalla Home.\nTermina: la simulazione viene annullata e non salvata."
-                    } else {
-                        "Pausa: riprendi più tardi dalla Home da dove eri arrivato.\nTermina: le risposte già confermate vengono salvate e committate."
-                    },
-                    "Termina",
-                );
+                if self.quiz.as_ref().is_some_and(|q| q.is_exam()) {
+                    self.open_dialog(
+                        Dialog::QuitQuiz,
+                        "Uscire dalla simulazione?",
+                        "In pausa si ferma anche il timer, e la riprendi da qui. Eliminandola le risposte non vengono salvate.",
+                        "Elimina la prova",
+                    );
+                } else {
+                    self.open_dialog(
+                        Dialog::QuitQuiz,
+                        "Uscire dal quiz?",
+                        "In pausa lo riprendi da dove eri arrivato. Terminandolo restano le risposte già confermate.",
+                        "Termina e salva",
+                    );
+                }
                 self.ui().global::<AppState>().set_dialog_alt(ss("Pausa"));
                 true
             }
@@ -1518,10 +1535,80 @@ impl Ctrl {
         }
     }
 
-    fn open_dialog(&mut self, d: Dialog, title: &str, text: &str, ok: &str) {
-        self.dialog = Some(d);
+    /// Indietro con un foglio, una scheda o un menu aperti: si chiude quello più in alto e la
+    /// pagina sotto resta dov'è. Falso se non c'è niente da chiudere.
+    fn back_sheets(&mut self) -> bool {
         let ui = self.ui();
         let st = ui.global::<AppState>();
+        let page = st.get_page();
+        if st.get_news_visible() {
+            st.set_news_visible(false);
+        } else if st.get_offer_branch() {
+            st.set_offer_branch(false);
+        } else if st.get_gd_rp_open() {
+            st.set_gd_rp_open(false);
+        } else if st.get_gd_open() {
+            st.set_gd_open(false);
+        } else if st.get_inv_open() {
+            st.set_inv_open(false);
+        } else if st.get_vf_open() {
+            self.via_file_action(0);
+        } else if st.get_fs_open() {
+            self.fs_close(false);
+        } else if st.get_side_menu() >= 0 {
+            st.set_side_menu(-1);
+        } else if st.get_fab_open() {
+            st.set_fab_open(false);
+        } else if st.get_gp_open() {
+            st.set_gp_open(false);
+            st.set_sheet_open(page == P_GOALS && st.get_pl_day_open());
+        } else if st.get_focus_dock_open() {
+            st.set_focus_dock_open(false);
+            st.set_sheet_open(false);
+        } else if page == P_HOME && st.get_ai_open() {
+            st.set_ai_open(false);
+            st.set_sheet_open(false);
+        } else if page == P_HOME && st.get_exam_menu() {
+            st.set_exam_menu(false);
+        } else if page == P_GOALS && st.get_gl_add_open() {
+            st.set_gl_add_open(false);
+            st.set_sheet_open(st.get_pl_day_open());
+        } else if page == P_GOALS && st.get_pl_time_open() {
+            st.set_pl_time_open(false);
+            st.set_sheet_open(false);
+        } else if page == P_GOALS && st.get_pl_day_open() {
+            self.plan_close_day();
+            st.set_sheet_open(false);
+        } else if page == P_STUDY && st.get_st_tools_open() {
+            st.set_st_tools_open(false);
+            st.set_sheet_open(false);
+        } else if page == P_GROUP && st.get_grp_circuit_open() {
+            st.set_grp_circuit_open(false);
+            st.set_sheet_open(false);
+        } else if page == P_GROUP && st.get_grp_req_open() {
+            st.set_grp_req_open(false);
+            st.set_sheet_open(false);
+        } else if page == P_GROUP && st.get_grp_pit_open() {
+            st.set_grp_pit_open(false);
+        } else if page == P_GROUP && st.get_profile_open() {
+            self.profile_sel = None;
+            self.refresh_group();
+        } else if page == P_GROUP && !st.get_car_sel().is_empty() {
+            self.car_sel.clear();
+            self.refresh_group();
+        } else if page == P_GROUP && st.get_grp_cal_open() {
+            st.set_grp_cal_open(false);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    fn open_dialog(&mut self, d: Dialog, title: &str, text: &str, ok: &str) {
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_dialog_single(matches!(d, Dialog::Notice));
+        self.dialog = Some(d);
         st.set_dialog_title(ss(title));
         st.set_dialog_text(ss(text));
         st.set_dialog_confirm(ss(ok));
@@ -1553,6 +1640,11 @@ impl Ctrl {
                 }
             }
             Some(Dialog::SubmitExam) => self.finish_quiz(),
+            Some(Dialog::DropPaused) => self.close_paused(),
+            Some(Dialog::ReplacePaused(next)) => self.replace_paused(*next),
+            Some(Dialog::RemoveExam(id)) => self.remove_exam_now(&id),
+            Some(Dialog::LeaveGroup(code)) => self.group_leave_now(&code),
+            Some(Dialog::Kick(uid)) => self.group_kick_now(&uid),
             Some(Dialog::Crash) => self.crash_report(),
             Some(Dialog::Restart) => self.plan_restart(true),
             Some(Dialog::RemoveContent(p)) => self.contents_remove(&p),
@@ -1577,6 +1669,7 @@ impl Ctrl {
         self.ui().global::<AppState>().set_dialog_visible(false);
         match d {
             Some(Dialog::QuitQuiz) => self.pause_quiz(),
+            Some(Dialog::ReplacePaused(_)) => self.resume_quiz(),
             Some(Dialog::Crash) => crate::crash::clear(&self.store.base),
             Some(Dialog::Restart) => self.plan_restart(false),
             Some(Dialog::ImportIntent(p)) => {
@@ -1748,7 +1841,6 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         flag_timer: Timer::default(),
         qz,
         exams,
-        remove_armed: None,
         p2p: None,
         share: None,
         group: None,
@@ -1787,7 +1879,6 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         photo_asked: BTreeMap::new(),
         photo_sent: BTreeMap::new(),
         ping_sent: BTreeMap::new(),
-        kick_armed: None,
         info_sent: 0,
         join_req_sent: 0,
         uid_cache: None,
@@ -1890,7 +1981,6 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         update_sums_url: String::new(),
         update_manifest_url: String::new(),
         update_manifest_sig_url: String::new(),
-        group_leave_armed: None,
         my_laps: 0,
         bt: BtState::default(),
         accent: None,
@@ -2057,11 +2147,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
             let ids = select::exam(&c.content, &sid, &rules);
             let name = c.content.subject(&sid).map(|s| s.name.clone()).unwrap_or_default();
             if ids.len() < rules.questions {
-                c.toast(format!(
-                    "Banca domande ancora piccola: simulazione con {} quesiti invece di {}",
-                    ids.len(),
-                    rules.questions
-                ));
+                c.toast(format!("Poche domande: simulazione da {} invece di {}", ids.len(), rules.questions));
             }
             c.start_quiz(SessionKind::Exam, ids, name, Some(sid.to_string()), None);
         })
@@ -2464,7 +2550,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         })
     });
     st.set_guide_llm(ss(books::guide_for_llm()));
-    st.on_rd_copied(|| with_ctrl(|c| c.toast("Copiato: incollalo dove ti serve")));
+    st.on_rd_copied(|| with_ctrl(|c| c.toast("Copiato")));
     st.on_rd_share(|t| {
         with_ctrl(|c| {
             if !crate::share_text(&t) {
@@ -2541,7 +2627,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_group_select(|code| with_ctrl(|c| c.group_select(&code)));
     st.on_group_leave(|code| with_ctrl(|c| c.group_leave(&code)));
     st.on_group_invite(|| with_ctrl(|c| c.group_invite()));
-    st.on_group_code_copied(|| with_ctrl(|c| c.toast("Codice copiato: incollalo a chi vuoi invitare")));
+    st.on_group_code_copied(|| with_ctrl(|c| c.toast("Codice copiato")));
     st.on_pick_photo(|k| with_ctrl(|c| c.pick_photo(&k)));
     st.on_remove_photo(|k| with_ctrl(|c| c.remove_photo(&k)));
     st.on_group_kick(|u| with_ctrl(|c| c.group_kick(&u)));
@@ -2599,7 +2685,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_group_diag_close(|| with_ctrl(|c| c.ui().global::<AppState>().set_gd_open(false)));
     st.on_group_repair_ask(|| with_ctrl(|c| c.group_repair_ask()));
     st.on_group_repair(|go| with_ctrl(|c| c.group_repair(go)));
-    st.on_group_diag_copied(|| with_ctrl(|c| c.toast("Diagnostica copiata: incollala in chat")));
+    st.on_group_diag_copied(|| with_ctrl(|c| c.toast("Diagnostica copiata")));
     st.on_p2p_auto_toggle(|on| with_ctrl(|c| c.p2p_auto_toggle(on)));
     st.on_p2p_download(|peer, exam| with_ctrl(|c| c.p2p_download(Sess::Sync, &peer, &exam)));
     st.on_share_start(|| with_ctrl(|c| c.share_start()));

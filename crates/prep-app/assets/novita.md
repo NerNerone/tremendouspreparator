@@ -13,6 +13,12 @@ l'aggiornamento che lo porta.
 - Squadra, premiazioni a pixel: l'avviso di chi ha vinto ieri, il podio della settimana e la gara del mese sono ridisegnati nello stile della gara, con il mezzo e gli abiti che ognuno ha nell'armadietto. Ieri: il vincitore arriva e salta giù dal mezzo. Settimana: i piloti salgono sul podio dal 3° al 1°, sotto c'è la classifica con la tua posizione. Mese: la gara dal semaforo al foto finish, poi il vincitore e la classifica.
 - Squadra, pit stop: quando vai ai box la gara resta sul tuo mezzo, fermo a lato della pista, invece di passare al circuito dall'alto.
 - Android, notifiche con il tuo mezzo: nella sessione di studio, nella concentrazione e nel «Piano di oggi» il mezzo corre sulla barra mentre studi, anche con l'app in sottofondo, e sta fermo durante il pit stop. È quello dell'armadietto, con gli abiti che hai scelto.
+- Indietro chiude prima quello che sta sopra: un foglio, un menu, una scheda o un calendario aperti si chiudono e la pagina resta dov'era. E dopo aver scritto in un campo il tasto Indietro di Android non chiude più l'app.
+- Quiz in pausa: la ✕ e l'avvio di un altro quiz prima chiedono. Puoi riprendere quello in pausa, oppure chiuderlo: le risposte già confermate restano salvate (una simulazione invece si elimina).
+- Eliminare un esame, uscire da un gruppo e togliere un membro si confermano in una finestra, non più con un secondo tocco.
+- Strumenti a caselle (codice genetico, vitamine e simili): le caselle si vedono di nuovo.
+- Meno testo in tutta l'app: via le spiegazioni che ripetevano il titolo, e frasi più corte in pulsanti, avvisi, Opzioni e notifiche. In «Tu» le sezioni si chiamano «Profilo e aspetto», «Dispositivi», «Esame e promemoria», «Contenuti e backup».
+- Correzioni: l'anello pieno non sparisce più quando arriva al 100%; il calendario del mese ha i giorni della settimana al loro posto; le flashcard nuove già viste oggi non tornano nel conto di oggi; «risposte in fretta» compare solo se qualcuna era sbagliata; un pacchetto rovinato lo dice in italiano; se un quiz non si riesce a salvare c'è un avviso.
 - Linux: il Flatpak c'è anche per i computer ARM a 64 bit, `TremendousPreparator-aarch64.flatpak` nelle release. Si aggiorna dall'app come quello x86_64.
 
 ## 15 dicembre 2026

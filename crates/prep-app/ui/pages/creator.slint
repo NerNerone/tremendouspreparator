@@ -62,7 +62,7 @@ component CrGroup inherits Card {
             font-weight: 700;
             color: M3.on-surface;
         }
-        Text {
+        if root.help != "": Text {
             text: root.help;
             wrap: word-wrap;
             font-size: Type.label;
@@ -164,7 +164,7 @@ export component CreatorPage inherits Page {
     VerticalLayout {
         BigHeader {
             title: "Crea con l'AI";
-            subtitle: AppState.cr-has-exam && !AppState.cr-new ? AppState.cr-exam : "Un pacchetto di quiz e flashcard dai tuoi materiali";
+            subtitle: AppState.cr-has-exam && !AppState.cr-new ? AppState.cr-exam : "";
             back => {
                 AppState.back();
             }
@@ -191,7 +191,7 @@ export component CreatorPage inherits Page {
                 CrStep {
                     n: 1;
                     title: "Scegli il materiale";
-                    sub: "Appunti, PDF, slide, foto: il testo si estrae sul telefono (anche con l'OCR).";
+                    sub: "Appunti, PDF, slide o foto.";
                     icon: Icons.description;
                     state: 2;
                     HorizontalLayout {
@@ -209,7 +209,7 @@ export component CreatorPage inherits Page {
                 CrStep {
                     n: 2;
                     title: "Copia il prompt";
-                    sub: "Già pronto, con i formati di quiz e flashcard e gli argomenti del tuo esame: dallo all'AI (ChatGPT, Claude, Gemini…) con il materiale.";
+                    sub: "Dallo all'AI con il materiale.";
                     icon: Icons.smart-toy;
                     state: 1;
                     HorizontalLayout {
@@ -227,7 +227,7 @@ export component CreatorPage inherits Page {
                 CrStep {
                     n: 3;
                     title: "Incolla la risposta";
-                    sub: "Copia TUTTA la risposta dell'AI e incollala: l'app controlla il file, lo salva al posto giusto e ti dice cosa correggere.";
+                    sub: "Tutta, così com'è: l'app la controlla.";
                     line: false;
                 }
             }
@@ -262,7 +262,7 @@ export component CreatorPage inherits Page {
                     }
                     Text {
                         horizontal-stretch: 1;
-                        text: "Il nuovo pacchetto parte vuoto e non tocca gli esami che hai già. Poi aggiungi un file alla volta: esame, capitoli, quiz, flashcard.";
+                        text: "Gli esami che hai già non cambiano.";
                         font-size: 13px;
                         color: M3.on-surface-variant;
                         wrap: word-wrap;
@@ -273,34 +273,33 @@ export component CreatorPage inherits Page {
             if AppState.cr-has-exam && !AppState.cr-new: CrGroup {
                 kind: 0;
                 title: "1 · L'esame";
-                help: "Materie, unità e argomenti (dal programma ufficiale), e se vuoi le regole della prova: senza regole l'app non propone simulazioni. Serve prima di tutto il resto.";
+                help: "Dal programma ufficiale. Senza regole della prova, niente simulazioni.";
                 add: AppState.cr-has-syllabus ? "" : "Prepara la definizione dell'esame";
             }
             if AppState.cr-has-exam && !AppState.cr-new: CrGroup {
                 kind: 1;
                 title: "2 · Capitoli da leggere (facoltativi)";
-                help: "Il testo di libri, dispense o slide, corretto dall'AI e letto nell'app. Prima estrai il testo con Strumenti PDF.";
+                help: "Prima estrai il testo con Strumenti PDF.";
                 add: "Aggiungi capitolo";
                 enabled: AppState.cr-has-syllabus;
             }
             if AppState.cr-has-exam && !AppState.cr-new: CrGroup {
                 kind: 2;
                 title: "3 · Quiz";
-                help: "Domande dal tuo materiale, sugli argomenti dell'esame. Un file per capitolo o argomento; poi fallo verificare da un'altra AI (riapri il file).";
+                help: "Un file per capitolo; poi fallo verificare da un'altra AI.";
                 add: "Aggiungi quiz";
                 enabled: AppState.cr-has-syllabus;
             }
             if AppState.cr-has-exam && !AppState.cr-new: CrGroup {
                 kind: 3;
                 title: "4 · Flashcard";
-                help: "Definizioni, formule e cose da ricordare, dal tuo materiale.";
                 add: "Aggiungi flashcard";
                 enabled: AppState.cr-has-syllabus;
             }
             if AppState.cr-has-exam && !AppState.cr-new: CrGroup {
                 kind: 5;
                 title: "5 · Strumenti (facoltativi)";
-                help: "Tabelle interattive, elenchi da cercare e calcolatori da consultare mentre studi. Scrivi cosa ti serve (es. «calcolatore delle diluizioni»): il prompt ha regole severe sul formato.";
+                help: "Tabelle, elenchi, calcolatori.";
                 add: "Aggiungi strumento";
                 enabled: AppState.cr-has-syllabus;
             }
@@ -389,7 +388,7 @@ export component CreatorPage inherits Page {
                 if root.setup: CrStep {
                     n: 1;
                     title: "Imposta il file";
-                    sub: AppState.cr-kind == 1 ? "Il nome del capitolo, come nel libro" : AppState.cr-kind == 5 ? "Tabella, elenco o calcolatore: descrivilo in poche parole" : "Nome, quante e su quali argomenti";
+                    sub: AppState.cr-kind == 1 ? "Come nel libro" : AppState.cr-kind == 5 ? "Descrivilo in poche parole" : "";
                     icon: Icons.tune;
                     state: root.named ? 2 : 1;
                     VerticalLayout {
@@ -423,8 +422,8 @@ export component CreatorPage inherits Page {
                                         color: M3.on-surface;
                                         wrap: word-wrap;
                                     }
-                                    Text {
-                                        text: AppState.cr-kind == 2 ? "2 a scelta multipla ogni completamento" : "una informazione per carta";
+                                    if AppState.cr-kind == 2: Text {
+                                        text: "2 a scelta multipla ogni completamento";
                                         font-size: 13px;
                                         color: M3.on-surface-variant;
                                         wrap: word-wrap;
@@ -484,7 +483,6 @@ export component CreatorPage inherits Page {
                             first: false;
                             icon: Icons.lightbulb;
                             title: "Nota su ogni risposta sbagliata";
-                            sub: "L'AI spiega perché ogni opzione errata lo è";
                             trail: 4;
                             checked <=> AppState.cr-notes;
                             toggled => {
@@ -503,7 +501,7 @@ export component CreatorPage inherits Page {
                         text: "Figure del capitolo";
                     }
                     Text {
-                        text: "Ognuna ha già il suo posto nel testo. Toccala per farla ridisegnare dall'AI (allega la foto della figura), oppure aggiungi da Contenuti un .svg con lo stesso nome.";
+                        text: "Toccala per farla ridisegnare dall'AI, o aggiungi in Contenuti un .svg con lo stesso nome.";
                         wrap: word-wrap;
                         font-size: 13px;
                         color: M3.on-surface-variant;
@@ -531,14 +529,14 @@ export component CreatorPage inherits Page {
                     n: root.base + 1;
                     title: AppState.cr-kind == 2 && AppState.cr-path != "" ? "Copia il prompt di verifica" : AppState.cr-kind == 4 ? "Copia il prompt della figura" : "Copia il prompt per l'AI";
                     sub: AppState.cr-kind == 2 && AppState.cr-path != ""
-                        ? "Dallo a un'altra AI (o a una chat nuova): controlla chiavi, calcoli e italiano."
+                        ? "Dallo a un'altra AI, o a una chat nuova."
                         : AppState.cr-kind == 4
-                            ? "Incollalo in una chat con un'AI e allega la foto o il ritaglio della figura."
+                            ? "Allega la foto della figura."
                         : AppState.cr-kind == 5
-                            ? "Incollalo in una chat con un'AI; se servono dati precisi, allega la tabella o il capitolo da cui prenderli."
+                            ? "Se servono dati precisi, allega la tabella o il capitolo."
                         : AppState.cr-kind == 0
-                            ? "Incollalo in una chat con un'AI e allega il programma ufficiale dell'esame."
-                            : "Incollalo in una chat con un'AI e allega il materiale: meglio il testo estratto con Strumenti PDF.";
+                            ? "Allega il programma ufficiale dell'esame."
+                            : "Allega il materiale, meglio se già estratto con Strumenti PDF.";
                     icon: Icons.ai;
                     state: !root.named ? 0 : AppState.cr-text != "" ? 2 : 1;
                     HorizontalLayout {
@@ -574,7 +572,7 @@ export component CreatorPage inherits Page {
                 CrStep {
                     n: root.base + 2;
                     title: "Incolla la risposta e salva";
-                    sub: "Tutta, così com'è: l'app prende il file dai blocchi di codice e legge i dubbi dell'AI.";
+                    sub: "Tutta, così com'è.";
                     icon: Icons.check;
                     state: AppState.cr-text != "" ? 1 : 0;
                     line: false;

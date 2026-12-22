@@ -79,11 +79,11 @@ impl Ctrl {
         }
         let (open, total) = self.relay_counts();
         let msg = if open == 0 {
-            "Nessun relay raggiungibile ora: riprovo da solo appena torna la rete".to_string()
+            "Nessun relay raggiungibile: riprovo da solo".to_string()
         } else if in_group {
-            format!("Sincronizzazione in corso… {open}/{total} relay · stato chiesto a {members} membri · schede di 48 ore rilette")
+            format!("Sincronizzazione… {open}/{total} relay · {members} membri")
         } else {
-            format!("Sincronizzazione in corso… {open}/{total} relay · schede di 48 ore rilette")
+            format!("Sincronizzazione… {open}/{total} relay")
         };
         self.toast(msg);
         self.refresh_sync_ui();
@@ -130,10 +130,8 @@ impl Ctrl {
         if self.exams.active != exam {
             self.open_exam(exam);
         }
-        self.export_ask = format!(
-            "«{who}» chiede questo pacchetto, ma il collegamento diretto non si apre. Esportalo e mandaglielo come \
-             preferisci: dall'altra parte basta aprire il file."
-        );
+        self.export_ask =
+            format!("«{who}» chiede questo pacchetto e il collegamento diretto non si apre: esportalo e mandaglielo.");
         self.export_sheet_open();
         if self.fsheet.is_none() {
             self.export_ask.clear();
@@ -157,14 +155,9 @@ impl Ctrl {
         let who = peer
             .map(|p| if k == Sess::Sync { cap_label(&p.platform) } else { p.name.clone() })
             .unwrap_or_else(|| "l'altro dispositivo".into());
-        st.set_vf_body(ss(format!(
-            "«{name}» passa solo col collegamento diretto, che con «{who}» non si apre su questa rete. Niente pezzi \
-             sui relay: lì si è aperta l'esportazione."
-        )));
-        st.set_vf_step1(ss(format!(
-            "Su «{who}» tocca «Esporta e condividi» e manda il file qui: cavo, Telegram, e-mail, cartella condivisa."
-        )));
-        st.set_vf_note(ss(format!("«{who}» deve avere l'app aperta perché l'esportazione compaia")));
+        st.set_vf_body(ss(format!("«{name}» passa solo col collegamento diretto, che qui con «{who}» non si apre.")));
+        st.set_vf_step1(ss(format!("Su «{who}» tocca «Esporta e condividi» e manda il file qui, come vuoi.")));
+        st.set_vf_note(ss(format!("Su «{who}» l'app deve essere aperta.")));
         st.set_vf_open(true);
     }
 
@@ -282,7 +275,7 @@ impl Ctrl {
             k => format!("Rientrano {k} persone tolte: {} escono dall'elenco dei rimossi.", names.join(", ")),
         };
         let keys_txt = format!(
-            "{n} {} la chiave nuova: quelli che questo dispositivo conosce tornano a vedersi subito.",
+            "{n} {} subito la chiave nuova.",
             if n == 1 { "dispositivo riceve" } else { "dispositivi ricevono" }
         );
         let ui = self.ui();
@@ -311,7 +304,7 @@ impl Ctrl {
         if let Some(k) = keys {
             self.with_engine(Sess::Group, move |e, _| vec![e.group_msg(k, true)]);
         }
-        self.toast("Gruppo riparato: chi non ha ancora la chiave la chiede e lo trovi tra le richieste");
+        self.toast("Gruppo riparato: chi manca comparirà tra le richieste");
         self.refresh_group();
         self.group_diag_open();
     }

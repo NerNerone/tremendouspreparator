@@ -194,7 +194,7 @@ const RULES: &str = "REGOLE OBBLIGATORIE (valgono più di qualunque altra indica
 5. Lingua: italiano corretto, terminologia della materia, simboli e unità corretti (m/s², 10⁻³, °C).";
 
 /// Come si muove la barra di preparazione (anche per chi crea i contenuti).
-pub const BAR: &str = "Per ogni argomento la preparazione è l'accuratezza recente (ultime 3 risposte; una risposta insicura vale metà) moltiplicata per la copertura (domande diverse viste, fino a 6). Un'unità è la media dei suoi argomenti, una materia la media delle unità pesata per i crediti (CFU). Per questo ogni argomento dovrebbe avere almeno 6 domande diverse: con meno la barra non può arrivare in fondo.";
+pub const BAR: &str = "Servono almeno 6 domande diverse per argomento: con meno la barra non arriva in fondo.";
 
 /// Prompt per la definizione dell'esame (content/syllabus.json).
 pub fn prompt_syllabus(exam_id: &str, exam_name: &str) -> String {

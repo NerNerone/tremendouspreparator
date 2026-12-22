@@ -41,7 +41,7 @@ component NextRow inherits Rectangle {
                 color: M3.on-surface;
                 overflow: elide;
             }
-            Text {
+            if root.sub != "": Text {
                 text: root.sub;
                 font-size: Type.label;
                 color: M3.on-surface-variant;
@@ -115,7 +115,7 @@ component ReviewRow inherits Rectangle {
                     horizontal-stretch: 1;
                 }
             }
-            Text {
+            if root.sub != "": Text {
                 text: root.sub;
                 font-size: Type.label;
                 color: M3.on-surface-variant;
@@ -175,7 +175,7 @@ component MiniStat inherits Rectangle {
             color: M3.on-surface;
             wrap: word-wrap;
         }
-        Text {
+        if root.sub != "": Text {
             text: root.sub;
             font-size: Type.label;
             color: M3.on-surface-variant;
@@ -270,7 +270,7 @@ component AddTile inherits Rectangle {
                 color: M3.on-surface;
                 wrap: word-wrap;
             }
-            Text {
+            if root.sub != "": Text {
                 text: root.sub;
                 font-size: 12px;
                 color: M3.on-surface-variant;
@@ -486,7 +486,7 @@ export component HomePage inherits Page {
                         color: M3.on-primary-container;
                     }
                     Text {
-                        text: "Per iniziare installa un pacchetto di contenuti (quiz, flashcard e libri di un esame): da un file, da un altro tuo dispositivo o da un amico che lo condivide.";
+                        text: "Installa un pacchetto di contenuti per iniziare.";
                         color: M3.on-primary-container;
                         wrap: word-wrap;
                     }
@@ -494,13 +494,13 @@ export component HomePage inherits Page {
                         spacing: 8px;
                         alignment: start;
                         M3Button {
-                            text: "Importa pacchetto";
+                            text: "Da file";
                             clicked => {
                                 AppState.import-pack();
                             }
                         }
                         M3Button {
-                            text: "Ricevi";
+                            text: "Con un codice";
                             kind: 2;
                             clicked => {
                                 AppState.settings-sec = 3;
@@ -509,7 +509,7 @@ export component HomePage inherits Page {
                         }
                     }
                     M3Button {
-                        text: "Crea un pacchetto con l'AI";
+                        text: "Crea con l'AI";
                         kind: 2;
                         clicked => {
                             AppState.open-creator(true);
@@ -543,7 +543,7 @@ export component HomePage inherits Page {
                                 color: M3.on-surface;
                             }
                             Text {
-                                text: AppState.goals-confirmed ? AppState.goals-status : AppState.goals.length > 0 ? "Una proposta è pronta: sceglila o cambiala" : "Scegli cosa fare oggi";
+                                text: AppState.goals-confirmed ? AppState.goals-status : AppState.goals.length > 0 ? "Proposta pronta" : "Ancora da scegliere";
                                 font-size: Type.label;
                                 color: M3.on-surface-variant;
                                 wrap: word-wrap;
@@ -635,7 +635,7 @@ export component HomePage inherits Page {
                             color: M3.primary;
                         }
                         Text {
-                            text: root.review-done + " di " + root.review-n + " · non conta nel piano";
+                            text: root.review-done + " di " + root.review-n;
                             font-size: Type.label;
                             color: M3.on-surface-variant;
                         }
@@ -668,8 +668,8 @@ export component HomePage inherits Page {
                     // termini da fissare: dai completamenti sbagliati di recente, quando sono abbastanza
                     if AppState.terms-n >= 5: ReviewRow {
                         icon: Icons.bolt;
-                        title: AppState.terms-yesterday ? "5 min sui termini sbagliati ieri" : "5 min sui termini da fissare";
-                        sub: AppState.terms-n + " termini dai tuoi errori";
+                        title: AppState.terms-yesterday ? "Termini sbagliati ieri" : "Termini da fissare";
+                        sub: AppState.terms-n + " termini · 5 min";
                         clicked => {
                             AppState.start-cards("terms-short", "");
                         }
@@ -677,7 +677,7 @@ export component HomePage inherits Page {
                     ReviewRow {
                         icon: Icons.cards;
                         title: "Flashcard di oggi";
-                        sub: AppState.cards-done ? AppState.cards-today + " carte · fatte" : AppState.due-count > 0 ? AppState.due-count + " carte da ripassare" : "nessuna in scadenza: allenati sulle nuove";
+                        sub: AppState.cards-done ? AppState.cards-today + (AppState.cards-today == 1 ? " carta · fatta" : " carte · fatte") : AppState.due-count > 0 ? AppState.due-count + " carte da ripassare" : "nessuna in scadenza";
                         done: AppState.cards-done;
                         clicked => {
                             AppState.start-cards("all", "");
@@ -809,8 +809,8 @@ export component HomePage inherits Page {
                             font-weight: 800;
                             color: M3.on-surface;
                         }
-                        Text {
-                            text: AppState.goals-left > 0 ? "Oggi mancano " + AppState.goals-left + " obiettivi al piano" : "Studia un po' ogni giorno per allungarla";
+                        if AppState.goals-left > 0: Text {
+                            text: AppState.goals-left == 1 ? "Manca 1 obiettivo" : "Mancano " + AppState.goals-left + " obiettivi";
                             font-size: Type.label;
                             color: M3.on-surface-variant;
                             wrap: word-wrap;
@@ -826,7 +826,7 @@ export component HomePage inherits Page {
                     horizontal-stretch: 1;
                     icon: Icons.groups;
                     title: AppState.home-race-title != "" ? AppState.home-race-title : "Squadra";
-                    sub: AppState.home-race-title != "" ? AppState.home-race-sub : "studia in gara con altri";
+                    sub: AppState.home-race-title != "" ? AppState.home-race-sub : "";
                     clicked => {
                         AppState.go-tab(2);
                     }
@@ -835,7 +835,7 @@ export component HomePage inherits Page {
                     horizontal-stretch: 1;
                     icon: Icons.timer;
                     title: AppState.sim-count == 1 ? "1 simulazione" : AppState.sim-count + " simulazioni";
-                    sub: AppState.sim-count > 0 ? "media " + AppState.sim-avg : "fanne una prima dell'appello";
+                    sub: AppState.sim-count > 0 ? "media " + AppState.sim-avg : "";
                     clicked => {
                         AppState.open-simlog();
                     }
@@ -1106,7 +1106,7 @@ export component HomePage inherits Page {
                 padding-bottom: 14px;
                 spacing: 3px;
                 Text {
-                    text: "I tuoi esami · i progressi restano separati";
+                    text: "I tuoi esami";
                     font-size: 13px;
                     font-weight: 600;
                     color: M3.on-surface-variant;
@@ -1249,8 +1249,7 @@ export component HomePage inherits Page {
                     spacing: 8px;
                     AddTile {
                         icon: Icons.add;
-                        title: AppState.pack-busy ? "Importazione…" : "Importa";
-                        sub: "un file di pacchetto";
+                        title: AppState.pack-busy ? "Importazione…" : "Da file";
                         clicked => {
                             AppState.exam-menu = false;
                             AppState.import-pack();
@@ -1258,8 +1257,7 @@ export component HomePage inherits Page {
                     }
                     AddTile {
                         icon: Icons.share;
-                        title: "Ricevi";
-                        sub: "con un codice";
+                        title: "Con un codice";
                         clicked => {
                             AppState.exam-menu = false;
                             AppState.open-setting(3);
@@ -1272,7 +1270,6 @@ export component HomePage inherits Page {
                     AddTile {
                         icon: Icons.smart-toy;
                         title: "Crea con l'AI";
-                        sub: "da libri e appunti";
                         clicked => {
                             AppState.exam-menu = false;
                             AppState.open-creator(true);
@@ -1282,7 +1279,6 @@ export component HomePage inherits Page {
                     if AppState.sync-configured: AddTile {
                         icon: Icons.sync;
                         title: "Da un ramo";
-                        sub: "del tuo repository";
                         clicked => {
                             AppState.exam-menu = false;
                             AppState.open-setting(7);
@@ -1315,7 +1311,7 @@ export component HomePage inherits Page {
                             }
                             Text {
                                 horizontal-stretch: 1;
-                                text: "Nuovo ramo per un altro esame";
+                                text: "Nuovo ramo";
                                 font-size: 14px;
                                 color: M3.on-surface;
                                 vertical-alignment: center;
@@ -1381,8 +1377,8 @@ export component HomePage inherits Page {
                     }
                     Text {
                         text: root.branch-mode == 1
-                            ? "Parte dal ramo «modello-dati»: guida, schema, strumenti per estrarre il testo e l'OCR e le direttive per preparare il pacchetto con l'AI."
-                            : "Contenuti, libri e progressi di questo esame vanno in un ramo nuovo (basato sul modello); da lì in poi l'esame si sincronizza con quel ramo.";
+                            ? "Parte dal ramo «modello-dati»."
+                            : "Contenuti e progressi vanno in questo ramo: poi l'esame si sincronizza da lì.";
                         font-size: 12px;
                         color: M3.on-surface-variant;
                         wrap: word-wrap;

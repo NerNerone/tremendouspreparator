@@ -96,6 +96,14 @@ export component AppWindow inherits Window {
     }
 
 
+    // quando il campo in cui si scriveva sparisce (pagina, domanda o foglio che cambia) la tastiera
+    // torna alla pagina: senza, il tasto Indietro non arrivava più all'app e Android la chiudeva
+    property <string> focus-key: AppState.page + "/" + AppState.settings-sec + "/" + AppState.refocus + "/" + AppState.groups.length
+        + "/" + (AppState.q-is-mcq ? 1 : 0) + "/" + (AppState.p2p-on ? 1 : 0) + "/" + (AppState.s-github-on ? 1 : 0)
+        + "/" + (AppState.sheet-open || AppState.exam-menu || AppState.focus-open || AppState.inv-open || AppState.offer-branch || AppState.cr-open ? 1 : 0);
+    changed focus-key => {
+        fs.focus();
+    }
     fs := FocusScope {
         // l'app passa in secondo piano (la finestra perde il fuoco): un quiz in corso va in pausa
         focus-lost(reason) => {
@@ -743,7 +751,7 @@ export component AppWindow inherits Window {
                     wrap: word-wrap;
                 }
                 Text {
-                    text: "Il pacchetto è installato su questo dispositivo. Mettilo in un ramo del tuo repository: i progressi si sincronizzano e l'AI può rivederli.";
+                    text: "Nel tuo repository i progressi si sincronizzano e l'AI può rivederli.";
                     color: M3.on-surface-variant;
                     wrap: word-wrap;
                 }
@@ -916,7 +924,7 @@ export component AppWindow inherits Window {
                 wrap: word-wrap;
             }
             Text {
-                text: "Per continuare serve aggiornare: così tutti nel gruppo hanno le stesse regole e le novità arrivano subito. Il quiz in corso resta in pausa e i progressi non si toccano.";
+                text: "Serve per continuare. Il quiz in corso resta in pausa, i progressi non si toccano.";
                 font-size: 15px;
                 color: M3.on-primary-container;
                 wrap: word-wrap;
@@ -1017,7 +1025,7 @@ export component AppWindow inherits Window {
                 if AppState.dialog-alt == "": HorizontalLayout {
                     alignment: end;
                     spacing: 8px;
-                    M3Button {
+                    if !AppState.dialog-single: M3Button {
                         kind: 3;
                         text: "Annulla";
                         clicked => {

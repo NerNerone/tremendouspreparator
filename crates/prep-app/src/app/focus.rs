@@ -163,17 +163,6 @@ impl Ctrl {
                 .map(|d| d.with_timezone(&Local).format("%H:%M").to_string())
                 .unwrap_or_default()
         };
-        let status = if !active {
-            String::new()
-        } else if until > now_ms {
-            format!(
-                "Concentrazione attiva fino alle {} (ancora {} min), poi finché non termini la sessione",
-                hm(until),
-                (until - now_ms) / 60_000 + 1
-            )
-        } else {
-            "Concentrazione attiva finché non termini la sessione (anche al pit stop)".to_string()
-        };
         let vm = |p: &String, l: &String, i: &Option<slint::Image>, on: bool| FocusAppVM {
             pkg: ss(p),
             label: ss(l),
@@ -223,7 +212,6 @@ impl Ctrl {
         let warn = self.focus_watch(active, until, now_ms);
         st.set_focus_break_warn(ss(warn));
         self.focus_on = active;
-        st.set_focus_status(ss(status));
         // conto alla rovescia del blocco a tempo
         let left = if active && until > now_ms { (until - now_ms + 999) / 1000 } else { 0 };
         st.set_focus_left(ss(if left == 0 {
@@ -523,7 +511,7 @@ impl Ctrl {
         if mine > 0 && u > mine + 30 && u - now <= Self::FOCUS_MAX_MIN as i64 * 60 {
             let allowed = self.store.settings().focus_allowed;
             crate::focus::start(&self.focus_json(u * 1000, &allowed));
-            self.toast("Concentrazione allungata come sull'altro tuo dispositivo");
+            self.toast("Concentrazione allungata");
             self.refresh_focus();
         }
     }
@@ -550,7 +538,7 @@ impl Ctrl {
             self.focus_orphan_since = 0;
             self.focus_twin_session = 0;
             crate::focus::session(0);
-            self.toast("Concentrazione finita: la sessione a cui eri accodato è chiusa");
+            self.toast("Concentrazione finita");
             self.refresh_focus();
         }
     }
@@ -579,7 +567,7 @@ impl Ctrl {
             self.open_dialog(
                 Dialog::Notice,
                 "Concentrazione interrotta",
-                "È stata interrotta a forza sull'altro tuo dispositivo: qui le app tornano libere.\n\nIl malus conta una volta sola: punti già tolti là e ×0,5 per 30 minuti su tutti i tuoi dispositivi.",
+                "Interrotta sull'altro tuo dispositivo: qui le app tornano libere.\n\nIl malus conta una volta sola: punti già tolti là e ×0,5 per 30 minuti su tutti i tuoi dispositivi.",
                 "Ho capito",
             );
             return String::new();
@@ -618,7 +606,7 @@ impl Ctrl {
             self.open_dialog(
                 Dialog::Notice,
                 "Concentrazione chiusa",
-                "Dopo l'aggiornamento dell'app il blocco non è ripartito: è chiuso senza malus. Puoi avviarne un altro dalla plancia.",
+                "Dopo l'aggiornamento il blocco non è ripartito: chiuso senza malus.",
                 "Ho capito",
             );
             return String::new();
@@ -631,7 +619,7 @@ impl Ctrl {
             self.study_log.focus_stamp(APP_VERSION);
             let _ = self.study_log.save(&self.store.base);
             self.focus_resumed = Some(now);
-            self.toast("Concentrazione ripresa dopo l'aggiornamento dell'app");
+            self.toast("Concentrazione ripresa");
             return String::new();
         } else if let Some(b) = self.study_log.focus.clone() {
             if now < b.until - 30 {
@@ -644,7 +632,7 @@ impl Ctrl {
                     Dialog::Notice,
                     "Concentrazione interrotta",
                     &format!(
-                        "Il blocco è stato interrotto prima della fine.\n\nPunti di oggi: da {} a {} (−{}).\nPer 30 minuti il moltiplicatore è ×0,5.",
+                        "Interrotta prima della fine.\n\nPunti di oggi: da {} a {} (−{}).\n×0,5 per 30 minuti.",
                         super::group::fmt_pts(before),
                         super::group::fmt_pts((before - lost).max(0.0)),
                         super::group::fmt_pts(lost)
@@ -665,7 +653,7 @@ impl Ctrl {
                 let (today, total) = self.focus_points(now);
                 let lost = prep_core::group::break_penalty(&b, now, total).min(today.max(0.0));
                 format!(
-                    "Se la interrompi a forza adesso: oggi da {} a {} punti e ×0,5 per 30 minuti.",
+                    "Se la interrompi adesso: oggi da {} a {} punti e ×0,5 per 30 minuti.",
                     super::group::fmt_pts(today),
                     super::group::fmt_pts((today - lost).max(0.0))
                 )
@@ -686,7 +674,7 @@ impl Ctrl {
                 Dialog::Notice,
                 "Bandiera gialla",
                 &format!(
-                    "Avevi terminato la sessione con il blocco ancora attivo e non sei rientrato in pista: il bonus della concentrazione vale solo per la parte di blocco fatta.\n\nPunti di oggi: da {} a {} (−{}).",
+                    "Hai premuto «Termina» con il blocco attivo e non sei rientrato in pista: il bonus vale solo per la parte fatta.\n\nPunti di oggi: da {} a {} (−{}).",
                     super::group::fmt_pts(before),
                     super::group::fmt_pts((before - lost).max(0.0)),
                     super::group::fmt_pts(lost)
@@ -699,7 +687,7 @@ impl Ctrl {
             self.open_dialog(
                 Dialog::TwinStop,
                 "Concentrazione finita",
-                "La sessione di studio è ancora aperta sull'altro tuo dispositivo: là le app restano bloccate finché non la termini.\n\nLa termino adesso, anche là?",
+                "La sessione è ancora aperta sull'altro tuo dispositivo e là le app restano bloccate.\n\nLa termino anche là?",
                 "Termina",
             );
         }
@@ -724,7 +712,7 @@ impl Ctrl {
                 (Some(_), _) => {}
                 (None, Some(u)) => self.focus_join_until = Some(u * 1000),
                 (None, None) => {
-                    self.toast("Sei già in pista con un altro tuo dispositivo: qui ti puoi solo unire alla sua concentrazione, quando è attiva");
+                    self.toast("Sei in pista su un altro dispositivo: qui puoi solo unirti alla sua concentrazione");
                     return;
                 }
             }
@@ -751,28 +739,28 @@ impl Ctrl {
         let phone = cfg!(target_os = "android") || !crate::focus::desktop();
         let apps = if names.is_empty() { "nessuna oltre a questa".to_string() } else { names.join(", ") };
         let text = format!(
-            "Durata: {minutes} minuti, fino alle {end}.\n\nApp permesse: {apps}{}.\n\nAi box (pit stop): {}.\n\nFuori pista (al paddock, o dopo «Termina» prima della scadenza): il blocco resta fino alle {end}. Dopo la scadenza, con la sessione aperta, resta finché non premi «Termina».{}{}",
+            "{minutes} minuti, fino alle {end}.\n\nApp permesse: {apps}{}.\n\nAl pit stop: {}.\n\nIl blocco vale anche fuori pista e, dopo le {end}, finché non premi «Termina».{}{}",
             if phone { " (più telefono e sveglia)" } else { " (più file, impostazioni e terminale)" },
             if set.focus_pit_free {
                 if phone {
-                    "le altre app sono libere, tranne Impostazioni e installer; in pista torna il blocco"
+                    "app libere, tranne Impostazioni e installer"
                 } else {
-                    "le altre app sono libere; in pista torna il blocco"
+                    "app libere"
                 }
             } else {
-                "le app restano bloccate come in pista"
+                "app bloccate"
             },
             if !set.focus_dnd {
                 ""
             } else if set.focus_pit_free {
-                "\n\n«Non disturbare»: acceso durante il blocco, tranne ai box; alla fine torna com'era."
+                "\n\n«Non disturbare»: acceso, tranne al pit stop."
             } else {
-                "\n\n«Non disturbare»: acceso per tutto il blocco; alla fine torna com'era."
+                "\n\n«Non disturbare»: acceso."
             },
             if phone {
                 ""
             } else {
-                "\n\nLe app non permesse vengono chiuse dopo un avviso di 10 secondi: salva prima il lavoro aperto."
+                "\n\nLe altre app si chiudono 10 secondi dopo l'avviso: salva prima il lavoro."
             }
         );
         self.open_dialog(Dialog::FocusStart, "Sei sicuro?", &text, "Continua");
@@ -789,7 +777,7 @@ impl Ctrl {
             Dialog::FocusStart2,
             "SEI SICURO?",
             &format!(
-                "Dura fino alle {end}.\n\nSe la interrompi prima (con «Interrompi» nella plancia, chiudendo l'app a forza, togliendo i permessi, cancellando i dati o disinstallandola):\n• per 30 minuti il moltiplicatore scende a ×0,5, al posto di tutti gli altri;\n• i punti fatti durante il blocco valgono fino alla metà: rotta subito perdi metà di quei punti, quasi alla fine quasi niente.\n\nNella plancia della concentrazione vedi in ogni momento quanti punti perderesti."
+                "Dura fino alle {end}.\n\nSe la interrompi prima, in qualsiasi modo:\n• ×0,5 per 30 minuti, al posto di tutti gli altri moltiplicatori;\n• perdi fino a metà dei punti fatti nel blocco: meno, più sei vicino alla fine."
             ),
             "Blocca e studia",
         );
@@ -808,7 +796,7 @@ impl Ctrl {
         // concentrazione condivisa con un altro proprio dispositivo: finisce anche là
         let shared = self.twin_focus_until(now).is_some() || self.twin_active(now);
         let both = if shared {
-            "\n\nÈ la stessa concentrazione dell'altro tuo dispositivo: si interrompe anche lì, e il malus conta una volta sola."
+            "\n\nSi interrompe anche sull'altro tuo dispositivo; il malus conta una volta sola."
         } else {
             ""
         };
@@ -816,7 +804,7 @@ impl Ctrl {
             Dialog::FocusBreak,
             "Interrompere la concentrazione?",
             &format!(
-                "Mancano {left} minuti alla fine del blocco.\n\nSe la interrompi adesso:\n• punti di oggi da {} a {} (−{});\n• per 30 minuti il moltiplicatore scende a ×0,5, al posto di tutti gli altri;\n• in gara apri il paracadute.\n\nLe app tornano libere subito.{both}",
+                "Mancano {left} minuti.\n\nSe la interrompi adesso:\n• punti di oggi da {} a {} (−{});\n• ×0,5 per 30 minuti, al posto di tutti gli altri moltiplicatori.\n\nLe app tornano libere subito.{both}",
                 super::group::fmt_pts(today),
                 super::group::fmt_pts((today - lost).max(0.0)),
                 super::group::fmt_pts(lost)
@@ -869,14 +857,12 @@ impl Ctrl {
         if self.twin_active(Self::now_secs()) && self.study_state == prep_core::group::State::Idle {
             self.focus_on = true;
             self.group_send();
-            self.toast(format!(
-                "Concentrazione avviata per {minutes} minuti: il moltiplicatore vale per la sessione aperta sull'altro tuo dispositivo"
-            ));
+            self.toast(format!("Concentrazione avviata: {minutes} minuti"));
             self.refresh_focus();
             return;
         }
         self.study_set(prep_core::group::State::Studying);
-        self.toast(format!("Concentrazione avviata per {minutes} minuti: buono studio!"));
+        self.toast(format!("Concentrazione avviata: {minutes} minuti"));
         self.refresh_focus();
     }
 }
