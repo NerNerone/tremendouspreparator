@@ -150,6 +150,42 @@ pub fn axis(v: V3, upv: Option<V3>) -> M3 {
     [x, y, z]
 }
 
+/// Rotazione da imbardata (attorno a z), beccheggio (attorno a y, positivo = muso giù) e rollio
+/// (attorno a x), come matrice che si applica ai vettori con [`ruota`].
+pub fn rot_ypr(yaw: f64, pitch: f64, roll: f64) -> M3 {
+    let (sy, cy) = yaw.sin_cos();
+    let (sp, cp) = pitch.sin_cos();
+    let (sr, cr) = roll.sin_cos();
+    [
+        [cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+        [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+        [-sp, cp * sr, cp * cr],
+    ]
+}
+/// Vettore girato da una matrice di [`rot_ypr`].
+pub fn ruota(r: M3, v: V3) -> V3 {
+    [dot(r[0], v), dot(r[1], v), dot(r[2], v)]
+}
+/// Muove una forma già fatta come un corpo rigido: la gira di `r` attorno a `pv`, poi la sposta
+/// di `t`. Serve a far rollare, beccheggiare e torcere un corpo intero (non solo le zampe).
+pub fn muovi(p: &mut Prim, r: M3, pv: V3, t: V3) {
+    let to = add(pv, t);
+    p.c = add(to, ruota(r, sub(p.c, pv)));
+    if let Shape::H { planes, .. } = &mut p.shape {
+        for (n, d) in planes.iter_mut() {
+            let n2 = ruota(r, *n);
+            *d = *d - dot(*n, pv) + dot(n2, to);
+            *n = n2;
+        }
+    } else {
+        p.ax = p.ax.map(|e| ruota(r, e));
+    }
+}
+/// Punto del corpo mosso come in [`muovi`].
+pub fn muovi_pt(x: V3, r: M3, pv: V3, t: V3) -> V3 {
+    add(add(pv, t), ruota(r, sub(x, pv)))
+}
+
 /// Dove un raggio tocca una forma: distanza, normale (nel mondo) e punto (locale; nel mondo per i prismi).
 #[derive(Clone, Copy, Debug)]
 pub struct Hit {

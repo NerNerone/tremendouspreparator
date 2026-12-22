@@ -378,6 +378,33 @@ pub(crate) fn rider(P: &mut Vec<Prim>, o: Rider) {
     }
 }
 
+/// Ginocchio (o gomito) di un arto a due ossa lunghe `l1` e `l2` che va da `b` a `e`, piegato
+/// verso `pole`: le ossa non si allungano mai, se il piede è troppo lontano l'arto si stende.
+pub(crate) fn ik(b: V3, e: V3, l1: f64, l2: f64, pole: V3) -> V3 {
+    let v = sub(e, b);
+    let d = len(v).clamp(0.01, l1 + l2 - 0.01);
+    let dir = mul(v, 1.0 / len(v).max(0.01));
+    let a = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d);
+    let h = (l1 * l1 - a * a).max(0.0).sqrt();
+    let p = sub(pole, mul(dir, dot(pole, dir)));
+    let pl = len(p);
+    let p = if pl > 1e-6 { mul(p, 1.0 / pl) } else { [0.0, 0.0, 1.0] };
+    add(add(b, mul(dir, a)), mul(p, h))
+}
+
+/// Passo di un piede (fase 0..1): appoggiato e trascinato indietro per `st` del giro, poi alzato
+/// ad arco e riportato avanti. Ritorna (avanti, su).
+pub(crate) fn passo(ph: f64, st: f64, lungo: f64, alto: f64) -> (f64, f64) {
+    let p = modp(ph, 1.0);
+    if p < st {
+        (lungo * (0.5 - p / st), 0.0)
+    } else {
+        let t = (p - st) / (1.0 - st);
+        let s = t * t * (3.0 - 2.0 * t);
+        (lungo * (s - 0.5), alto * (PI * t).sin())
+    }
+}
+
 /// Colore → tre toni scuriti (es. le linee sul fianco).
 pub(crate) fn sh3(C: u32, a: f64, b: f64, c: f64) -> Pal {
     p3(shade(C, a), shade(C, b), shade(C, c))

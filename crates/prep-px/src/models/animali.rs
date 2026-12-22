@@ -254,21 +254,31 @@ fn gz(L: V3) -> Option<Pal> {
 }
 
 fn patrick(C: u32, f: u32, _: u32) -> Vec<Prim> {
+    // salto della lepre: le zampe dietro spingono, il corpo si allunga e vola, atterrano prima le
+    // zampe davanti (una dopo l'altra), poi la schiena si arcua e le zampe dietro passano avanti
+    // alle davanti per il salto dopo. La testa resta quasi ferma, le orecchie seguono in ritardo
     let Cp = pal(C);
     let q = f as f64 / 8.0;
-    let ext = cos(q * TAU);
-    let u = (1.0 - ext) / 2.0;
+    let a = q * TAU;
     let mut P = vec![];
-    let lift = 4.2 + max(0.0, ext) * 4.5;
-    let hx = -6.0 - ext * 2.6 + u * 3.0;
-    let cx = 6.0 + ext * 1.6;
-    let pitch = -ext * 0.12 + u * 0.22;
+    // 1 = tutto allungato (in volo), 0 = raccolto con la schiena ad arco
+    let ex = 0.5 + 0.5 * (a - 0.3 * TAU).cos();
+    let fly = max(0.0, (a - 0.08 * TAU).sin());
+    let zc = 16.0 + 4.5 * fly;
+    let pitch = 0.16 * (a - 0.05 * TAU).cos();
+    let d = 12.0 + 5.0 * ex;
+    let (sp, cp) = pitch.sin_cos();
+    let pv = [-1.0 - d / 2.0 * cp, 0.0, zc - d / 2.0 * sp];
+    let ch = [-1.0 + d / 2.0 * cp, 0.0, zc + d / 2.0 * sp];
+    let mid = add(mul(add(pv, ch), 0.5), [0.0, 0.0, 1.0 + 3.0 * (1.0 - ex)]);
+    let ang = |p0: V3, p1: V3| -(p1[2] - p0[2]).atan2(p1[0] - p0[0]);
     let belly = |L: V3, _: &Hit| if L[2] < -3.0 { Some(CR) } else { gz(L) };
-    P.push(e([hx, 0.0, 13.0 + lift], [9.4, 6.0, 8.0], FU).g(1).dec(belly).ax(rot_y(pitch)));
-    P.push(e([cx, 0.0, 14.5 + lift], [8.4, 5.0, 6.2], FU).g(1).dec(belly).ax(rot_y(pitch - 0.1)));
-    P.push(e([(hx + cx) / 2.0, 0.0, 14.0 + lift], [8.0, 5.4, 6.8], FU).g(1).dec(belly));
-    let Hc = [cx + 9.8, 0.0, 21.5 + lift - u * 1.5];
-    // testa allungata, muso chiaro, naso bruno, occhio grande ambrato di lato
+    P.push(e(pv, [9.0, 6.0, 7.8], FU).g(1).dec(belly).ax(rot_y(ang(pv, mid))));
+    P.push(e(mid, [7.6, 5.4, 6.8], FU).g(1).dec(belly).ax(rot_y(0.5 * (ang(pv, mid) + ang(mid, ch)))));
+    P.push(e(ch, [7.8, 5.0, 6.2], FU).g(1).dec(belly).ax(rot_y(ang(mid, ch))));
+    // testa: segue il petto ma assorbe metà del su e giù
+    let Hc = [ch[0] + 9.0, 0.0, 0.5 * (ch[2] + 6.5) + 0.5 * 22.5];
+    P.push(cap(add(ch, [3.0, 0.0, 2.0]), add(Hc, [-3.0, 0.0, -1.0]), 3.6, FU).g(2).dec(|L, _| gz(L)));
     P.push(e(Hc, [7.2, 4.5, 5.0], FU).g(2).dec(|L, _| if L[2] < -2.4 && L[0] > -1.0 { Some(CR) } else { gz(L) }));
     P.push(e(add(Hc, [5.6, 0.0, -1.7]), [3.4, 2.9, 2.6], LT).g(2).dec(|L, _| (L[2] < -1.0).then_some(CR)));
     P.push(e(add(Hc, [8.7, 0.0, -0.9]), [0.9, 1.2, 0.8], p3(0x8a6458, 0x6a4a40, 0x3a2820)));
@@ -276,9 +286,10 @@ fn patrick(C: u32, f: u32, _: u32) -> Vec<Prim> {
         P.push(e(add(Hc, [2.0, 3.7 * sg, 1.5]), [2.3, 0.9, 2.1], p3(0xf0b84a, 0xc88a24, 0x6a4010)));
         P.push(e(add(Hc, [2.4, 4.35 * sg, 1.5]), [1.0, 0.4, 1.3], BK));
         P.push(e(add(Hc, [2.8, 4.5 * sg, 2.3]), [0.35, 0.25, 0.35], WHT));
-        let sw = sin(q * TAU + if sg > 0.0 { 0.5 } else { 0.0 }) * 1.4;
+        // orecchie: all'indietro in volo, su all'atterraggio; quella lontana un po' dopo
+        let ea = 0.22 + 0.2 * (a - 1.3 - if sg > 0.0 { 0.4 } else { 0.0 }).sin();
         let e0 = add(Hc, [-2.4, 2.0 * sg, 3.6]);
-        let e1 = add(Hc, [-5.5 - ext * 1.6, 6.6 * sg + sw * 0.4 * sg, 27.0 + sw]);
+        let e1 = add(e0, [-21.0 * ea.sin(), 4.6 * sg, 21.0 * ea.cos()]);
         let le = len(sub(e1, e0));
         P.push(cap_rz(e0, e1, 1.0, 3.0, FU).dec(move |L, _| {
             if L[0] > le / 2.0 - 4.2 {
@@ -290,57 +301,68 @@ fn patrick(C: u32, f: u32, _: u32) -> Vec<Prim> {
             }
         }));
     }
-    // coda: nera sopra, bianca sotto
+    // coda a batuffolo: nera sopra, bianca sotto, sobbalza
     P.push(
-        e([hx - 9.2, 0.0, 16.5 + lift], [2.6, 2.6, 2.6], p3(0xffffff, 0xf0f0f0, 0xc0c0c0))
+        e(add(pv, [-8.6, 0.0, 3.4 + 1.2 * (a - 2.0).sin()]), [2.6, 2.6, 2.6], p3(0xffffff, 0xf0f0f0, 0xc0c0c0))
             .dec(|L, _| (L[2] > 0.6).then_some(p3(0x3a3430, 0x26221e, 0x121010))),
     );
-    // zampe dietro: lunghe, con il piede lungo che spinge; zampe davanti: sottili, si allungano in avanti
-    let thH = -1.35 + 2.3 * u;
-    let kbH = 0.35 + 1.5 * u;
-    let thF = 1.15 - 2.05 * u;
-    let kbF = 0.25 + 0.8 * sin(u * PI);
-    let hindL = |P: &mut Vec<Prim>, y: f64, LP: Pal| {
-        let hip = [hx - 2.0, y, 11.0 + lift];
-        let k = add(hip, [sin(thH) * 8.4, 0.0, -cos(thH) * 8.4]);
-        let t2 = thH - kbH;
-        let an = add(k, [sin(t2) * 8.4, 0.0, -cos(t2) * 8.4]);
-        let ta = t2 + 1.35 - u * 0.6;
-        let toe = add(an, [sin(ta) * 8.6, 0.0, -cos(ta) * 8.6]);
-        P.push(cap(hip, k, 2.8, LP).dec(|L, _| gz(L)));
-        P.push(cap(k, an, 1.4, LP));
-        P.push(cap_rz(an, toe, 1.15, 0.9, LP).dec(|L, _| (L[2] < -0.3).then_some(LT)));
-    };
-    let foreL = |P: &mut Vec<Prim>, y: f64, LP: Pal| {
-        let sh = [cx + 4.0, y, 10.0 + lift];
-        let k = add(sh, [sin(thF) * 7.8, 0.0, -cos(thF) * 7.8]);
-        let t2 = thF - kbF;
-        let pw = add(k, [sin(t2) * 7.8, 0.0, -cos(t2) * 7.8]);
-        P.push(cap(sh, k, 1.3, LP));
-        P.push(cap(k, pw, 1.0, LP));
-        P.push(e(add(pw, [0.8, 0.0, 0.0]), [1.6, 1.2, 0.9], LT));
+    // dove sta un piede: appoggiato da `q0` per `sd` del giro (trascinato indietro dal suolo che
+    // scorre), poi in aria ad arco fino al prossimo appoggio. Ritorna (punta, quanto ha spinto 0..1, in aria)
+    let v = 26.0;
+    // `tardi`: in aria il piede resta indietro (dietro, allungate in volo) o va subito avanti
+    // (davanti, che cercano terra)
+    let piede = |q0: f64, sd: f64, xl: f64, h: f64, tardi: bool| -> (V3, f64, bool) {
+        let dq = modp(q - q0, 1.0);
+        if dq < sd {
+            ([xl - v * dq, 0.0, 0.0], dq / sd, false)
+        } else {
+            let t = (dq - sd) / (1.0 - sd);
+            let lv = xl - v * sd;
+            let u = if tardi { ((t - 0.4) / 0.6).clamp(0.0, 1.0) } else { (t / 0.7).clamp(0.0, 1.0) };
+            let s = u * u * (3.0 - 2.0 * u);
+            let back = if tardi { 4.0 * (PI * (t / 0.5).min(1.0)).sin() } else { 0.0 };
+            ([lv + (xl - lv) * s - back, 0.0, h * (PI * t).sin()], 1.0, true)
+        }
     };
     let FD = p3(shade(FU.c[0], 0.9), shade(FU.c[1], 0.84), FU.c[2]);
-    hindL(&mut P, 4.2, FD);
-    foreL(&mut P, 2.8, FD);
-    hindL(&mut P, -4.2, FU);
-    foreL(&mut P, -2.8, FU);
+    for (sg, LP, dl) in [(1.0, FD, 0.0), (-1.0, FU, 0.05)] {
+        // dietro: anca → ginocchio avanti → garretto → piede lungo che si stacca dal tallone
+        let hip = add(pv, [-1.5, 4.2 * sg, -2.5]);
+        let (t0, pr_, air) = piede(0.8 + dl, 0.3, -5.0, 5.0, true);
+        let toe = [t0[0] + 3.0, 4.6 * sg, t0[2] + 0.6];
+        let fa = if air { 0.7 } else { 0.2 + 0.9 * pr_ };
+        let ank = add(toe, [-8.2 * fa.cos(), 0.0, 8.2 * fa.sin()]);
+        let kn = ik(hip, ank, 8.6, 8.8, [1.0, 0.0, 0.2]);
+        P.push(cap(hip, kn, 2.8, LP).dec(|L, _| gz(L)));
+        P.push(cap(kn, ank, 1.4, LP));
+        P.push(cap_rz(ank, toe, 1.15, 0.9, LP).dec(|L, _| (L[2] < -0.3).then_some(LT)));
+        // davanti: spalla → gomito indietro → zampina; atterrano una dopo l'altra
+        let sh = add(ch, [3.0, 2.8 * sg, -3.0]);
+        let (pw, _, _) = piede(0.45 + dl * 1.4, 0.24, 14.0, 4.0, false);
+        let pw = [pw[0], 3.0 * sg, pw[2] + 0.9];
+        let el = ik(sh, pw, 7.8, 8.0, [-1.0, 0.0, 0.1]);
+        P.push(cap(sh, el, 1.3, LP));
+        P.push(cap(el, pw, 1.0, LP));
+        P.push(e(add(pw, [0.8, 0.0, 0.0]), [1.6, 1.2, 0.9], LT));
+    }
+    // fazzoletto al collo che sventola
     P.push(e(add(Hc, [-4.8, 0.0, -3.2]), [2.2, 5.0, 4.4], Cp).g(3));
-    P.push(cap_rz(add(Hc, [-5.0, -3.4, -3.2]), add(Hc, [-13.0, -6.0, -1.0 + ext * 2.0]), 1.3, 0.5, Cp));
-    // sella e pilota: Patrick si cavalca
-    let mx = (hx + cx) / 2.0 - 1.0;
-    let zt = 21.2 + lift;
-    P.push(e([mx, 0.0, zt], [6.4, 6.8, 1.8], Cp).g(4));
-    P.push(e([mx - 5.6, 0.0, zt + 1.6], [1.4, 5.2, 2.2], Cp).g(4));
+    let fl = (a - 1.0).sin();
+    P.push(cap_rz(add(Hc, [-5.0, -3.4, -3.2]), add(Hc, [-13.0, -6.0, -1.0 + fl * 2.0]), 1.3, 0.5, Cp));
+    // sella e pilota: il pilota assorbe il salto con le ginocchia (si alza sulle staffe in volo)
+    let zt = mid[2] + 6.6;
+    P.push(e([mid[0], 0.0, zt], [6.4, 6.8, 1.8], Cp).g(4).ax(rot_y(0.5 * (ang(pv, mid) + ang(mid, ch)))));
+    P.push(e([mid[0] - 5.6, 0.0, zt + 1.6], [1.4, 5.2, 2.2], Cp).g(4));
+    let rz = zt + 2.6 + 1.2 * fly;
     rider(
         &mut P,
         Rider {
-            hip: [mx - 1.0, 0.0, zt + 2.6],
-            lean: 0.55,
+            hip: [mid[0] - 1.0, 0.0, rz],
+            lean: 0.55 + 0.12 * (1.0 - ex),
             c: PIL,
-            hands: Some(sym([cx + 5.5, 3.0, zt + 4.5])),
-            knees: Some(sym([mx + 4.0, 8.2, zt - 1.6])),
-            feet: sym([mx + 2.0, 8.6, zt - 7.5]),
+            hands: Some(sym([ch[0] + 6.5, 3.0, Hc[2] - 3.0])),
+            knees: Some(sym([mid[0] + 4.0, 8.2, rz - 4.0])),
+            feet: sym([mid[0] + 2.0, 8.6, zt - 7.5]),
             ..Default::default()
         },
     );
@@ -358,107 +380,130 @@ fn carletto(C: u32, f: u32, _: u32) -> Vec<Prim> {
 
 /// La Signorina: cammina a ponte, a quattro zampe, come nei film horror.
 fn signorina(C: u32, f: u32, _: u32) -> Vec<Prim> {
+    // cammina a ponte, pancia in su, come un ragno: va avanti a coppie in diagonale (mano destra
+    // con piede sinistro), il corpo sale e scende a ogni appoggio, rolla verso le zampe a terra e
+    // torce spalle contro fianchi; testa, capelli e gonna seguono in ritardo
     let Cp = pal(C);
-    let q = f as f64 / 8.0;
+    let a = f as f64 / 8.0 * TAU;
     let mut P = vec![];
     const SK: Pal = p3(0xf6f2ee, 0xd6cfca, 0x8c827c);
     const HR: Pal = p3(0x3a3a44, 0x16161c, 0x060608);
     const SKR: Pal = p3(0x4a5a7a, 0x26324a, 0x121a28);
+    const PLI: Pal = p3(0x26324a, 0x121a28, 0x080c14);
+    const ORL: Pal = p3(0x6a7a9a, 0x3a4866, 0x1a2234);
     const SO: Pal = p3(0xffffff, 0xe6e8ee, 0x9aa0aa);
-    let tw = [0.0, 0.9, -0.6, 0.3, 0.0, -1.0, 0.7, 0.0][f as usize & 7];
-    let z0 = 17.0 + (f & 1) as f64 * 0.8;
-    let hip = [-7.0, 0.0, z0 + 1.0];
-    let sh = [7.0, 0.0, z0];
-    // busto a pancia in su: camicetta bianca, colletto alla marinara del colore C, gonna lunga a pieghe
-    P.push(cap(hip, sh, 4.2, WT).g(1));
-    P.push(e([7.0, 0.0, z0 + 2.8], [3.4, 6.4, 1.6], Cp).g(3).dec(|L, _| (abs(abs(L[1]) - 5.0) < 0.55).then_some(WT)));
-    P.push(e([10.0, 0.0, z0 + 3.4], [1.4, 2.0, 1.0], p3(0xff8a80, 0xe53935, 0x902020)));
+    let z0 = 17.0;
+    let bob = -0.7 * (2.0 * a).cos();
+    let rl = 0.08 * a.sin();
+    let tw = 0.14 * a.sin();
+    // dal corpo fermo al corpo che si muove (torsione lungo x, rollio, su e giù)
+    let tf = move |p: V3| -> V3 {
+        let (x, y, z) = (p[0], p[1], p[2] - z0);
+        let (sy, cy_) = (tw * x / 7.0).sin_cos();
+        let (x1, y1) = (x * cy_ - y * sy, x * sy + y * cy_);
+        let (sr, cr) = rl.sin_cos();
+        [x1, y1 * cr - z * sr, z0 + bob + y1 * sr + z * cr]
+    };
+    let hip = tf([-7.0, 0.0, z0 + 1.0]);
+    let waist = tf([-2.0, 0.0, z0 + 0.6]);
+    let sh = tf([7.0, 0.0, z0]);
+    // gonna tutt'uno coi fianchi: il bacino è vestito di gonna e da lì la stoffa ricade a terra
+    // aprendosi a campana; l'orlo dondola in ritardo sul passo
+    P.push(cap(hip, waist, 4.5, SKR).g(2).dec(|L, _| (modp(atan2(L[1], L[0]) * 14.0 / TAU, 1.0) < 0.3).then_some(PLI)));
+    P.push(cap(waist, sh, 4.2, WT).g(1));
+    let sw = 0.9 * (a - 1.2).sin();
+    let top = add(hip, [0.6, 0.0, -0.4]);
+    let skirt = [[-7.2 + sw, -8.6], [7.0 + sw, -8.6], [4.2, 0.0], [-4.2, 0.0]];
+    for r in [0.0, PI / 4.0] {
+        // nei prismi la decorazione riceve il punto nel mondo: pieghe e orlo misurati dalla vita
+        P.push(pr(&skirt, 7.2, SKR, PrOpt { top: Some(4.2), ax: Some(rot_z(r)), pc: top, ..PO }).g(2).dec(
+            move |L, _| {
+                if L[2] < top[2] - 7.0 {
+                    Some(ORL)
+                } else {
+                    (modp(atan2(L[1] - top[1], L[0] - top[0]) * 14.0 / TAU, 1.0) < 0.3).then_some(PLI)
+                }
+            },
+        ));
+    }
+    // colletto alla marinara e fiocco
     P.push(
-        e([-8.0, 0.0, z0 - 1.0], [5.4, 6.6, 6.4], SKR)
-            .g(2)
-            .dec(|L, _| (modp(atan2(L[1], L[0]) * 3.2, 1.0) < 0.22).then_some(p3(0x26324a, 0x121a28, 0x080c14))),
+        e(tf([7.0, 0.0, z0 + 2.8]), [3.4, 6.4, 1.6], Cp).g(3).dec(|L, _| (abs(abs(L[1]) - 5.0) < 0.55).then_some(WT)),
     );
-    // testa capovolta che penzola in avanti, capelli neri lunghi fino a terra, un solo occhio sbarrato
-    let Hc = [13.5, tw, z0 - 5.0];
-    P.push(cap([10.0, 0.0, z0 - 1.0], Hc, 1.7, SK));
+    P.push(e(tf([10.0, 0.0, z0 + 3.4]), [1.4, 2.0, 1.0], p3(0xff8a80, 0xe53935, 0x902020)));
+    // testa capovolta che penzola: dondola di lato e annuisce dopo il corpo
+    let lag = a - 0.9;
+    let Hc = add(tf([13.5, 0.0, z0 - 5.0]), [0.0, 1.3 * lag.sin(), 0.5 * (2.0 * lag).cos()]);
+    P.push(cap(tf([10.0, 0.0, z0 - 1.0]), Hc, 1.7, SK));
     P.push(e(Hc, [3.8, 3.5, 4.2], SK).g(4));
     P.push(e(add(Hc, [3.0, -1.9, -1.0]), [0.7, 0.9, 1.1], WHT));
     P.push(e(add(Hc, [3.6, -1.9, -1.0]), [0.35, 0.5, 0.55], Pal::one(EM | 0x0a0a0a)));
     for i in 0..10 {
-        let y = -4.2 + i as f64 * 0.9;
-        let sw = sin(q * TAU * 2.0 + i as f64 * 1.7) * 0.9;
         if i == 3 || i == 4 {
             continue;
         }
+        let y = -4.2 + i as f64 * 0.9;
+        let hs = (a - 1.6 + i as f64 * 0.3).sin() * 1.4;
         P.push(
-            cap(add(Hc, [-0.6, y * 0.8, 2.0]), [15.0 + sw + (i % 3) as f64 * 0.8, y * 1.05 + tw, 0.8], 0.85, HR).g(5),
+            cap(
+                add(Hc, [-0.6, y * 0.8, 2.0]),
+                [Hc[0] + 1.5 + hs + (i % 3) as f64 * 0.8, y * 1.05 + Hc[1] * 0.6, 0.8],
+                0.85,
+                HR,
+            )
+            .g(5),
         );
     }
-    // braccia e gambe ad arco come zampe di ragno: gomiti e ginocchia alti e larghi, movimento a scatti
-    let limb = |P: &mut Vec<Prim>, base: V3, ph: f64, mid: V3, end: V3, R: f64, LP: Pal, SP: Pal, isLeg: bool| {
-        let a = modp(ph, 1.0) * TAU;
-        // passettini rapidi: piede poco avanti e poco alto
-        let up = max(0.0, sin(a)) * 2.2;
-        let fw = cos(a) * 1.8;
-        let e_ = add(end, [fw, 0.0, up]);
-        let m = add(mid, [fw * 0.4, 0.0, up * 0.5]);
-        let lo = add(m, mul(sub(e_, m), 0.45));
-        P.push(cap(base, m, R, LP));
-        P.push(cap(m, lo, R * 0.85, LP));
-        P.push(cap(lo, e_, R * 0.85, if isLeg { SO } else { LP }));
-        P.push(e(
-            add(e_, [if isLeg { 1.2 } else { 0.6 }, 0.0, 0.1]),
-            if isLeg { [2.3, 1.5, 1.1] } else { [1.4, 1.4, 0.8] },
-            SP,
-        ));
-    };
+    // arti a due ossa che non si allungano: gomiti e ginocchia alti e in fuori, mani e piedi
+    // fermi a terra mentre il corpo passa sopra
     for sg in [1.0, -1.0] {
-        let ph = if sg > 0.0 { q } else { q + 0.5 };
-        limb(
-            &mut P,
-            add(sh, [0.0, 4.4 * sg, -1.0]),
-            ph,
-            [11.0, 12.5 * sg, z0 + 8.0],
-            [16.0, 13.0 * sg, 0.9],
-            1.4,
-            SK,
-            SK,
-            false,
-        );
-        limb(
-            &mut P,
-            add(hip, [0.0, 4.0 * sg, -1.0]),
-            ph + 0.5,
-            [-11.0, 12.0 * sg, z0 + 10.0],
-            [-9.0, 12.0 * sg, 0.9],
-            1.9,
-            SK,
-            BK,
-            true,
-        );
+        let ph = if sg > 0.0 { 0.0 } else { 0.5 };
+        // braccio
+        let (fw, up) = passo(a / TAU + ph, 0.6, 5.0, 3.0);
+        let s0 = tf([7.0, 4.4 * sg, z0 - 1.0]);
+        let hd = [16.0 + fw, 13.0 * sg, 0.9 + up];
+        let el = ik(s0, hd, 13.0, 24.0, [0.2, 0.4 * sg, 1.0]);
+        P.push(cap(s0, el, 1.4, SK));
+        P.push(cap(el, hd, 1.2, SK));
+        P.push(e(add(hd, [0.6, 0.0, 0.1]), [1.4, 1.4, 0.8], SK));
+        // gamba (in diagonale col braccio dell'altro lato)
+        let (fw, up) = passo(a / TAU + ph + 0.5, 0.6, 5.0, 3.0);
+        let h0 = add(hip, rot3(tf, [0.0, 4.0 * sg, -1.0]));
+        let ft = [-10.0 + fw, 12.5 * sg, 0.9 + up];
+        let kn = ik(h0, ft, 13.5, 25.0, [-0.2, 0.4 * sg, 1.0]);
+        let lo = add(kn, mul(sub(ft, kn), 0.45));
+        P.push(cap(h0, kn, 1.9, SK));
+        P.push(cap(kn, lo, 1.6, SK));
+        P.push(cap(lo, ft, 1.6, SO));
+        P.push(e(add(ft, [1.2, 0.0, 0.1]), [2.3, 1.5, 1.1], BK));
     }
     // sella con maniglia: ci si monta come su un cavallo
     const SA: Pal = p3(0xa06a40, 0x7a4a2a, 0x3e2414);
-    P.push(b([-1.5, 0.0, z0 + 5.6], [5.0, 5.6, 1.0], SA));
-    P.push(cap([3.0, 0.0, z0 + 6.0], [4.0, 0.0, z0 + 9.4], 0.8, SA));
-    P.push(e([4.2, 0.0, z0 + 9.8], [1.3, 1.3, 1.0], SA));
+    P.push(b(tf([-1.5, 0.0, z0 + 5.6]), [5.0, 5.6, 1.0], SA));
+    P.push(cap(tf([3.0, 0.0, z0 + 6.0]), tf([4.0, 0.0, z0 + 9.4]), 0.8, SA));
+    P.push(e(tf([4.2, 0.0, z0 + 9.8]), [1.3, 1.3, 1.0], SA));
     for sg in [-1.0, 1.0] {
-        P.push(cap([-1.5, 5.4 * sg, z0 + 5.4], [-1.0, 6.4 * sg, z0 - 1.5], 0.35, KB));
-        P.push(b([-1.0, 6.6 * sg, z0 - 2.2], [1.4, 0.4, 0.9], CH));
+        P.push(cap(tf([-1.5, 5.4 * sg, z0 + 5.4]), tf([-1.0, 6.4 * sg, z0 - 1.5]), 0.35, KB));
+        P.push(b(tf([-1.0, 6.6 * sg, z0 - 2.2]), [1.4, 0.4, 0.9], CH));
     }
     rider(
         &mut P,
         Rider {
-            hip: [-2.0, 0.0, z0 + 8.0],
+            hip: tf([-2.0, 0.0, z0 + 8.0]),
             lean: 0.4,
             c: PIL,
-            hands: Some(sym([4.2, 1.6, z0 + 10.0])),
-            knees: Some(sym([3.0, 7.6, z0 + 4.8])),
-            feet: sym([-0.5, 7.4, z0 - 1.6]),
+            hands: Some([tf([4.2, -1.6, z0 + 10.0]), tf([4.2, 1.6, z0 + 10.0])]),
+            knees: Some([tf([3.0, -7.6, z0 + 4.8]), tf([3.0, 7.6, z0 + 4.8])]),
+            feet: [tf([-0.5, -7.4, z0 - 1.6]), tf([-0.5, 7.4, z0 - 1.6])],
             ..Default::default()
         },
     );
     P
+}
+
+/// Spostamento `d` dato nel corpo fermo, girato come il corpo che si muove (`tf` senza traslazione).
+fn rot3(tf: impl Fn(V3) -> V3, d: V3) -> V3 {
+    sub(tf(add([0.0, 0.0, 17.0], d)), tf([0.0, 0.0, 17.0]))
 }
 
 /// Drago-lucertola: corpo basso e lungo che serpeggia, zampe divaricate a passo incrociato, muso
