@@ -3133,6 +3133,16 @@ pub struct StudySeg {
 
 /// Sessioni finite che si ricordano (per confrontarle con quelle degli altri propri dispositivi).
 pub const SESS_KEEP_SECS: i64 = 48 * 3600;
+
+/// Chi segue la telecamera della gara tra chi è in pista (`(id, sono io)`): chi si è scelto a mano;
+/// se no la propria macchina; se non si è in pista uno a caso (`seed`), lo stesso (`last`) finché
+/// resta in pista. `None` se in pista non c'è nessuno.
+pub fn camera_car(chosen: Option<&str>, last: Option<&str>, racing: &[(&str, bool)], seed: u64) -> Option<String> {
+    let on = |id: Option<&str>| racing.iter().find(|(r, _)| Some(*r) == id);
+    let any = || racing.get(seed.checked_rem(racing.len() as u64)? as usize);
+    let pick = on(chosen).or_else(|| racing.iter().find(|(_, me)| *me)).or_else(|| on(last)).or_else(any);
+    pick.map(|(id, _)| id.to_string())
+}
 const SESS_KEEP_MAX: usize = 40;
 
 fn is_zero_f64(v: &f64) -> bool {
@@ -4887,6 +4897,29 @@ mod tests {
     }
 
     const ONE: crate::score::Score = crate::score::Score::ONE;
+
+    #[test]
+    fn camera_follows_me_or_someone_at_random() {
+        let others = [("a", false), ("b", false), ("c", false)];
+        let with_me = [("a", false), ("b", false), ("io", true)];
+        let cam = |c: Option<&str>, l: Option<&str>, r: &[(&str, bool)], s: u64| camera_car(c, l, r, s);
+        // in pista: sempre la propria, chiunque si guardasse prima
+        for seed in 0..9 {
+            assert_eq!(cam(None, Some("a"), &with_me, seed).as_deref(), Some("io"));
+        }
+        // scelto a mano dalla sua scheda: lui, finché è in pista
+        assert_eq!(cam(Some("b"), None, &with_me, 0).as_deref(), Some("b"));
+        assert_eq!(cam(Some("z"), None, &with_me, 0).as_deref(), Some("io"));
+        // non in pista: uno a caso (tutti possibili), poi sempre lo stesso finché corre
+        let seen: BTreeSet<_> = (0..9).filter_map(|s| cam(None, None, &others, s)).collect();
+        assert_eq!(seen.len(), 3);
+        for seed in 0..9 {
+            assert_eq!(cam(None, Some("c"), &others, seed).as_deref(), Some("c"));
+        }
+        assert!(cam(None, Some("z"), &others, 1).is_some());
+        // nessuno in pista
+        assert_eq!(cam(Some("a"), Some("b"), &[], 5), None);
+    }
 
     #[test]
     fn card_priority_for_the_same_device() {

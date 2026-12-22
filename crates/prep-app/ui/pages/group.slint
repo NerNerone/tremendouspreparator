@@ -878,7 +878,7 @@ export component PixelRace inherits Rectangle {
                 if (!root.full) {
                     AppState.car-tap(t.id);
                 } else if (t.me) {
-                    AppState.car-unfollow();
+                    AppState.car-follow("");
                 } else {
                     AppState.show-in-circuit(t.id);
                 }
@@ -1005,7 +1005,7 @@ export component PixelFull inherits Rectangle {
                 icon: Icons.focus;
                 on: AppState.cam-follow-name == "";
                 clicked => {
-                    AppState.car-unfollow();
+                    AppState.car-follow("");
                 }
             }
             FullTool {
@@ -1149,7 +1149,7 @@ export component PixelFull inherits Rectangle {
                     TouchArea {
                         clicked => {
                             if (r.me) {
-                                AppState.car-unfollow();
+                                AppState.car-follow("");
                             } else if (r.racing) {
                                 AppState.show-in-circuit(r.id);
                             }
@@ -1230,7 +1230,7 @@ export component PixelFull inherits Rectangle {
                         TouchArea {
                             clicked => {
                                 if (r.me) {
-                                    AppState.car-unfollow();
+                                    AppState.car-follow("");
                                     root.open = false;
                                 } else if (r.racing) {
                                     AppState.show-in-circuit(r.id);
@@ -3129,6 +3129,7 @@ export component GroupPage inherits Page {
                             }
                         }
                         // chi stai seguendo, se non sei tu: un tocco sulla ✕ torna a te
+                        // (o al circuito, se non sei in pista)
                         if AppState.cam-follow-name != "" && !AppState.race-overview: Rectangle {
                             x: 10px;
                             y: 40px;
@@ -3258,8 +3259,9 @@ export component GroupPage inherits Page {
                                             if (!parent.on) {
                                                 AppState.race-view-toggle();
                                             } else if (vi == 0 && AppState.cam-follow-name != "") {
-                                                // «Segui» già acceso su un altro: si torna a sé
-                                                AppState.car-unfollow();
+                                                // «Segui» già acceso su un altro: si torna a sé (o, se
+                                                // non si è in pista, un altro a caso)
+                                                AppState.car-follow("");
                                             }
                                         }
                                     }

@@ -630,6 +630,12 @@ pub struct Ctrl {
     focus_query: String,
     /// telecamera della gara su un altro membro («Mostra nel circuito»)
     cam_follow: Option<String>,
+    // un altro inquadrato adesso, scelto a mano o a caso (`None`: la propria macchina)
+    cam_other: Option<String>,
+    // la propria macchina era in pista all'ultimo aggiornamento
+    cam_me_on: bool,
+    // la gara da vicino si era chiusa male: si parte dal circuito finché non si tocca «Segui»
+    px_fallback: bool,
     /// profilo aperto (id utente)
     profile_sel: Option<String>,
     /// strumento PDF in attesa del file scelto
@@ -1819,6 +1825,9 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         fx_stage: 0,
         focus_query: String::new(),
         cam_follow: None,
+        cam_other: None,
+        cam_me_on: false,
+        px_fallback: false,
         profile_sel: None,
         pdf_pick: None,
         pdf_return: P_HOME,
@@ -2392,22 +2401,20 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     // pista, o fino a «Tutto il circuito» o alla ✕ dell'etichetta)
     st.on_car_follow(|id| {
         with_ctrl(|c| {
-            if c.cam_follow.as_deref() == Some(id.as_str()) {
-                c.cam_follow = None;
-            } else {
-                c.cam_follow = Some(id.to_string());
-                c.car_sel.clear();
-                c.race_view = None;
+            if !id.is_empty() && c.cam_other.as_deref() == Some(id.as_str()) {
+                c.cam_unfollow();
+                return;
             }
+            // vuoto: la propria, o un altro a caso se non si è in pista
+            c.cam_follow = (!id.is_empty()).then(|| id.to_string());
+            c.cam_other = None;
+            c.px_fallback = false;
+            c.car_sel.clear();
+            c.race_view = None;
             c.refresh_group();
         })
     });
-    st.on_car_unfollow(|| {
-        with_ctrl(|c| {
-            c.cam_follow = None;
-            c.refresh_group();
-        })
-    });
+    st.on_car_unfollow(|| with_ctrl(|c| c.cam_unfollow()));
     st.on_cal_pick(|i| {
         with_ctrl(|c| {
             let ids = c.ui().global::<AppState>().get_cal_ids();

@@ -193,7 +193,7 @@ impl Ctrl {
         if s.px_guard {
             s.px_guard = false;
             let _ = self.store.save_settings(&s);
-            self.race_view = Some((prep_core::group::State::Studying, true));
+            self.px_fallback = true;
         }
         self.ui().global::<AppState>().set_px_fade_strip(fade_strip());
     }
@@ -301,6 +301,7 @@ impl Ctrl {
         let go = self.px_go.is_some_and(|g| g.elapsed() < Duration::from_secs(3));
         let req = std::mem::take(&mut self.px_intro_req);
         let cars_at = self.cars_at;
+        let cam_other = self.cam_other.clone();
         // card della gara: righe in fondo che sfumano a quadretti nel colore della card
         let fade = st.get_px_fade().clamp(0, 32) as usize;
         let fc = st.get_px_fade_color();
@@ -337,7 +338,7 @@ impl Ctrl {
         // arretra ognuna rispetto a chi ha davanti; l'arretramento cambia piano, senza salti
         let mut pos: HashMap<String, f64> = HashMap::new();
         let mut on: Vec<(String, prep_px::griglia::Auto)> = vec![];
-        // la telecamera segue la macchina disegnata (quella scelta, il primo o la propria), non la
+        // la telecamera segue la macchina disegnata (quella scelta, una a caso o la propria), non la
         // posizione grezza: così la macchina resta ferma sullo schermo anche quando la sua
         // posizione si sta riallineando (ingresso nella vista, paracadute, aggiornamenti in ritardo)
         let mut cam_id: Option<String> = None;
@@ -350,8 +351,8 @@ impl Ctrl {
             let id = c.id.to_string();
             let slot = p.cars.entry(id.clone()).or_insert_with(|| Segui::new(c.f as f64, c.v as f64, dato, secs));
             let f = slot.passo(c.f as f64, c.v as f64, dato, secs);
-            if c.f == cam_f as f32 && !c.me {
-                cam_id.get_or_insert(id.clone());
+            if cam_other.as_deref() == Some(id.as_str()) {
+                cam_id = Some(id.clone());
             }
             if c.me {
                 my_id = Some(id.clone());

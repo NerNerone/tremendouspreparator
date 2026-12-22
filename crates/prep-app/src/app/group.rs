@@ -1743,10 +1743,17 @@ impl Ctrl {
         self.toast(format!("Avviso mandato {who}: arriva subito a chi è collegato, agli altri quando aprono l'app"));
     }
 
-    /// Rinomina il gruppo attivo: stesso codice, stessi membri e dati; il nuovo nome arriva a
-    /// tutti con le impostazioni dell'amministratore. Nei gruppi senza amministratore noto
-    /// (creati con versioni precedenti) chi rinomina per primo lo diventa.
-    /// L'amministratore fissa il circuito (`-1` = uno diverso ogni giorno).
+    /// Smette di seguire un altro: si torna alla propria macchina o, se non si è in pista, al
+    /// circuito dall'alto.
+    pub(super) fn cam_unfollow(&mut self) {
+        self.cam_follow = None;
+        self.cam_other = None;
+        if !self.cam_me_on {
+            self.race_view = Some((self.study_state, true));
+        }
+        self.refresh_group();
+    }
+
     /// «Segui» / «Tutto il circuito»: la vista scelta a mano vale finché non cambia lo stato
     pub(super) fn race_view_toggle(&mut self) {
         let now = self.ui().global::<AppState>().get_race_overview();
@@ -1758,9 +1765,16 @@ impl Ctrl {
             return;
         }
         self.race_view = Some((self.study_state, !now));
+        if now {
+            // «Segui»: la propria macchina, o un altro a caso se non si è in pista
+            self.cam_other = None;
+            self.px_fallback = false;
+        }
         self.ui().global::<AppState>().set_race_overview(!now);
+        self.refresh_group();
     }
 
+    /// L'amministratore fissa il circuito (`-1` = uno diverso ogni giorno).
     pub(super) fn group_set_circuit(&mut self, c: i32) {
         if !self.can_admin_group() {
             self.toast("Solo l'amministratore sceglie il circuito");
@@ -1783,6 +1797,9 @@ impl Ctrl {
         self.refresh_group();
     }
 
+    /// Rinomina il gruppo attivo: stesso codice, stessi membri e dati; il nuovo nome arriva a
+    /// tutti con le impostazioni dell'amministratore. Nei gruppi senza amministratore noto
+    /// (creati con versioni precedenti) chi rinomina per primo lo diventa.
     pub(super) fn group_rename(&mut self, name: &str) {
         let name: String = name.trim().chars().take(60).collect();
         if name.is_empty() {
@@ -2306,12 +2323,14 @@ impl Ctrl {
         if self.fx_demo {
             fx_showcase(&mut cars, self.fx_stage);
         }
-        // telecamera sulla propria macchina mentre si studia; altrimenti tutto il circuito
-        let auto = self.study_state != State::Studying;
-        let overview = match self.race_view {
-            Some((s, v)) if s == self.study_state => v,
-            _ => auto,
-        };
+        // con qualcuno in pista la gara si vede da vicino, se non si è scelto il circuito; senza
+        // nessuno c'è solo il circuito dall'alto
+        let live_race = cars.iter().any(|c| c.racing);
+        let overview = !live_race
+            || match self.race_view {
+                Some((s, v)) if s == self.study_state => v,
+                _ => self.px_fallback,
+            };
         st.set_race_overview(overview);
         // pit stop: i 10 minuti per rientrare con le gomme nuove
         let (pit_frac, pit_left) = match (self.study_state, self.pit_since) {
@@ -2345,35 +2364,41 @@ impl Ctrl {
                 }
             }
         }
-        // «Mostra nel circuito»: la telecamera segue la monoposto di un altro finché è in pista e
-        // la sua scheda resta aperta. Con «Segui» da un dispositivo che non sta studiando: il
-        // primo in pista. La telecamera usa la stessa velocità della macchina (niente scatti tra
-        // un aggiornamento e l'altro)
-        let mut target = self.cam_follow.clone().and_then(|fid| {
-            let c = cars.iter().find(|c| c.id.as_str() == fid && c.racing);
-            if c.is_none() {
-                self.cam_follow = None;
-            }
-            c.cloned()
-        });
-        if target.is_none() && self.study_state != State::Studying && !overview {
-            target = cars.iter().filter(|c| c.racing).max_by(|a, b| a.f.total_cmp(&b.f)).cloned();
+        // chi segue la telecamera: chi si è scelto («Segui» sulla sua scheda), se no la propria
+        // macchina (anche se si studia da un altro proprio dispositivo), se no uno a caso tra chi è
+        // in pista. Entrando in pista si torna sulla propria. La telecamera usa la stessa velocità
+        // della macchina (niente scatti tra un aggiornamento e l'altro)
+        let me_on = cars.iter().any(|c| c.me && c.racing);
+        if me_on && !self.cam_me_on {
+            self.cam_follow = None;
         }
-        if let Some(c) = target {
-            if self.cam_follow.is_some() {
-                st.set_race_overview(false);
-            }
+        self.cam_me_on = me_on;
+        let racing: Vec<(&str, bool)> = cars.iter().filter(|c| c.racing).map(|c| (c.id.as_str(), c.me)).collect();
+        self.cam_follow.take_if(|f| !racing.iter().any(|(id, _)| *id == f.as_str()));
+        let cam = prep_core::group::camera_car(
+            self.cam_follow.as_deref(),
+            self.cam_other.as_deref(),
+            &racing,
+            now_ms.unsigned_abs(),
+        );
+        let target = cam.and_then(|id| cars.iter().find(|c| c.id.as_str() == id)).cloned();
+        self.cam_other = target.as_ref().filter(|c| !c.me).map(|c| c.id.to_string());
+        if self.cam_follow.is_some() {
+            st.set_race_overview(false);
+        }
+        // la propria, studiando qui, ha già la posizione più fresca (sopra)
+        if let Some(c) = target.filter(|c| !c.me || self.study_state != State::Studying) {
             st.set_cam_f(c.f);
             st.set_cam_speed(c.v.max(0.0));
         }
         // etichetta sul circuito: chi stai seguendo (con la ✕ per smettere)
         let (fname, fcolor) = self
-            .cam_follow
+            .cam_other
             .as_deref()
             .and_then(|fid| all.iter().find(|(id, _, _, _)| id.as_str() == fid))
             .map(|(_, s, _, _)| (s.name.clone(), slint::Color::from_argb_encoded(s.color)))
             .or_else(|| {
-                let fid = self.cam_follow.as_deref()?;
+                let fid = self.cam_other.as_deref()?;
                 let c = cars.iter().find(|c| c.id.as_str() == fid)?;
                 Some((c.name.to_string(), c.color))
             })
@@ -2458,7 +2483,7 @@ impl Ctrl {
                 }
                 st.set_car_info_me(me);
                 st.set_car_info_racing(*on && s.state == State::Studying);
-                st.set_car_info_following(self.cam_follow.as_deref() == Some(id.as_str()));
+                st.set_car_info_following(self.cam_other.as_deref() == Some(id.as_str()));
                 let photo = self.photo_image(&s.photo.clone());
                 st.set_car_info_has_photo(photo.is_some());
                 st.set_car_info_photo(photo.unwrap_or_default());
@@ -2735,7 +2760,7 @@ impl Ctrl {
             State::Pause => format!("Pit stop · giro {} · {}° su {}", laps + 1, my_pos, all.len()),
             State::Studying => format!("Giro {} · {}° su {} · {}", laps + 1, my_pos, all.len(), fmt_secs(t)),
         }));
-        st.set_race_live(on_track > 0);
+        st.set_race_live(live_race);
         st.set_race_chip(ss(match self.study_state {
             State::Idle => circuit.name.to_uppercase(),
             State::Pause => format!("PIT · GIRO {}", laps + 1),
@@ -3414,6 +3439,8 @@ fn fx_showcase(cars: &mut Vec<CarVM>, stage: u8) {
         c.has_photo = false;
         c.photo = Default::default();
         c.me = false;
+        // corrono anche se non si è in pista
+        (c.racing, c.pit, c.parked) = (true, false, false);
         c.color = slint::Color::from_argb_encoded(color);
         c.f += df;
         c.lane = lane;
