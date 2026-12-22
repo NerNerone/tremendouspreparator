@@ -470,7 +470,7 @@ fn drago(C: u32, f: u32, _: u32) -> Vec<Prim> {
     const BEL: Pal = p3(0xfff3c8, 0xe8d29a, 0xb09a60);
     const HN2: Pal = p3(0xfff6dc, 0xe9dcc0, 0x9a8a68);
     const CL: Pal = p3(0x4a4a52, 0x2a2a30, 0x101014);
-    let WG = pal_k(shade(C, 1.25), 1.2, 0.6);
+    let WG = pal_k(shade(C, 1.3), 1.15, 0.82);
     // sguscia: il corpo fa un'onda larga, le zampe fanno passi brevi
     let wig = move |x: f64| sin(x * 0.09 - q * TAU) * 4.2;
     let scl = move |L: V3, _: &Hit| -> Option<Pal> {
@@ -486,6 +486,9 @@ fn drago(C: u32, f: u32, _: u32) -> Vec<Prim> {
     }
     for i in 0..8 {
         let x = -12.0 + i as f64 * 3.6;
+        if abs(x - 8.0) < 5.0 {
+            continue; // sotto la sella
+        }
         P.push(
             e([x, wig(x), 16.4 - abs(i as f64 - 3.5) * 0.2], [1.0, 0.6, 1.8 + (i & 1) as f64 * 0.6], HN2)
                 .ax(rot_y(-0.5)),
@@ -548,34 +551,40 @@ fn drago(C: u32, f: u32, _: u32) -> Vec<Prim> {
         HN2,
         PrOpt { y: tp[1], ..PO },
     ));
-    let flap = 0.35 + sin(q * TAU * 1.5) * 0.55;
+    // ali da drago a metà schiena, dietro il pilota (che siede alla base del collo): braccio,
+    // polso e tre dita che reggono la membrana attaccata al fianco; non entrano mai nelle gambe
+    let flap = 0.7 + sin(q * TAU) * 0.5;
+    let (sa, ca) = flap.sin_cos();
     for sg in [-1.0, 1.0] {
-        // le ali partono dietro la sella: davanti finivano tra le gambe del pilota
-        let sh0 = [-9.0, wig(-9.0) + 5.0 * sg, 15.5];
-        let ca = cos(flap);
-        let sa = sin(flap);
-        let tip = add(sh0, [-5.0, 15.0 * ca * sg, 15.0 * sa + 1.6]);
-        let elb = add(sh0, [2.0, 7.5 * ca * sg, 7.5 * sa + 3.0]);
-        P.push(cap(sh0, elb, 0.9, Cp));
-        P.push(cap(elb, tip, 0.7, Cp));
-        P.push(e(add(sh0, [-4.6, 7.5 * ca * sg, 7.5 * sa]), [6.6, 8.0, 0.5], WG).ax(rot_x(flap * sg)).cut(
-            move |L, _| {
-                L[0] < -1.5
-                    && modp((L[1] * sg + 20.0) / 4.0, 1.0) < 0.3
-                    && L[0] < -5.0 + abs(modp((L[1] * sg) / 4.0, 1.0) - 0.5) * 3.0
-            },
-        ));
+        let sh0 = [1.0, wig(1.0) + 4.4 * sg, 15.4];
+        // nel piano dell'ala: x lungo il corpo, r verso la punta
+        let wp = |x: f64, r: f64| add(sh0, [x, sg * r * ca, r * sa]);
+        let m: M3 = [[1.0, 0.0, 0.0], [0.0, -sg * sa, ca], [0.0, sg * ca, sa]];
+        let o = PrOpt { ax: Some(m), pc: sh0, ..PO };
+        let (el, wr) = ([2.0, 7.5], [-0.5, 15.0]);
+        let tips = [[-5.0, 20.5], [-11.0, 17.0], [-13.0, 9.5]];
+        P.push(pr(&[wr, tips[0], tips[1]], 0.25, WG, o));
+        P.push(pr(&[wr, tips[1], tips[2]], 0.25, WG, o));
+        P.push(pr(&[[0.0, 0.0], el, wr, tips[2], [-9.0, 1.5]], 0.25, WG, o));
+        P.push(cap(wp(0.0, 0.0), wp(el[0], el[1]), 1.4, Cp));
+        P.push(cap(wp(el[0], el[1]), wp(wr[0], wr[1]), 1.1, Cp));
+        for t in tips {
+            P.push(cap(wp(wr[0], wr[1]), wp(t[0], t[1]), 0.55, Cp));
+        }
+        P.push(cap(wp(wr[0], wr[1]), wp(wr[0] + 1.8, wr[1] + 1.4), 0.5, CL));
     }
-    P.push(b([-1.0, wig(-1.0), 17.2], [4.6, 6.0, 0.9], p3(0x7a5030, 0x5a3820, 0x2a1a10)));
+    let rx = 8.0;
+    let ry = wig(rx);
+    P.push(b([rx, ry, 17.2], [4.6, 6.0, 0.9], p3(0x7a5030, 0x5a3820, 0x2a1a10)));
     rider(
         &mut P,
         Rider {
-            hip: [-1.0, wig(-1.0), 19.4],
+            hip: [rx, ry, 19.4],
             lean: 0.5,
             c: PIL,
-            hands: Some(sym([9.0, 3.0, 21.0])),
-            knees: Some(sym([4.6, 8.6, 15.6])),
-            feet: sym([3.0, 9.4, 10.0]),
+            hands: Some([[rx + 8.6, ry - 3.0, 20.6], [rx + 8.6, ry + 3.0, 20.6]]),
+            knees: Some([[rx + 5.4, ry - 8.4, 15.8], [rx + 5.4, ry + 8.4, 15.8]]),
+            feet: [[rx + 3.6, ry - 9.0, 11.0], [rx + 3.6, ry + 9.0, 11.0]],
             ..Default::default()
         },
     );

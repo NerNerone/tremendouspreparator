@@ -808,48 +808,79 @@ fn carrello(C: u32, f: u32, _: u32) -> Vec<Prim> {
 }
 
 fn sedia(C: u32, f: u32, _: u32) -> Vec<Prim> {
+    // sedia da gaming a misura del pilota: seduta all'altezza del ginocchio, coscia lunga quanto
+    // il busto, piedi a terra davanti alle ruote; schienale da corsa con fianchi e cuscini
     let Cp = pal(C);
     let sp = sp8(f);
     let mut P = vec![];
+    // base a stella ferma (una punta in avanti, tra i piedi): girano solo le ruotine
     for k in 0..5 {
-        let a = k as f64 * TAU / 5.0 + sp * 0.5;
-        let e_ = [cos(a) * 11.0, sin(a) * 11.0, 3.0];
-        P.push(cap([0.0, 0.0, 4.0], e_, 1.0, KB));
-        wh(&mut P, [e_[0], e_[1], 1.8], 1.8, 0.9, sp, Wo { n: 3.0, ..WN });
+        let a = k as f64 * TAU / 5.0;
+        let e_ = [cos(a) * 9.0, sin(a) * 9.0, 2.6];
+        P.push(cap([0.0, 0.0, 3.4], e_, 0.8, KB));
+        wh(&mut P, [e_[0], e_[1], 1.5], 1.5, 0.8, sp, Wo { n: 3.0, ..WN });
     }
-    P.push(cap([0.0, 0.0, 4.0], [0.0, 0.0, 13.0], 1.3, CH));
-    P.push(
-        pr(&[[-9.0, 13.0], [9.0, 13.0], [10.0, 17.0], [-9.0, 17.5]], 9.5, Cp, PO)
-            .dec(|L, _| (abs(L[1]) < 5.0).then_some(KB)),
-    );
-    P.push(pr(&[[-14.0, 15.0], [-9.0, 15.0], [-12.0, 42.0], [-17.0, 42.0]], 9.0, Cp, top(7.0)).dec(|L, _| {
-        if abs(L[1]) < 3.6 {
+    P.push(e([0.0, 0.0, 3.4], [2.2, 2.2, 1.1], KB));
+    P.push(cap([0.0, 0.0, 4.0], [0.0, 0.0, 6.4], 1.4, KB));
+    P.push(cap([0.0, 0.0, 6.0], [0.0, 0.0, 8.2], 0.8, CH));
+    P.push(b([-1.0, 0.0, 8.4], [4.0, 3.2, 0.5], KB));
+    let panel = |L: V3, _: &Hit| -> Option<Pal> {
+        if abs(L[1]) < 3.2 {
             Some(KB)
         } else {
-            (abs(abs(L[1]) - 5.2) < 0.7).then_some(WT)
+            (abs(abs(L[1]) - 4.4) < 0.45).then_some(WT)
+        }
+    };
+    // seduta: cuscino con il bordo davanti arrotondato e i fianchi rialzati
+    P.push(pr(&[[-9.2, 8.8], [4.8, 8.8], [5.6, 10.0], [4.4, 11.0], [-8.8, 10.8], [-9.6, 9.8]], 6.2, Cp, PO).dec(panel));
+    for sg in [-1.0, 1.0] {
+        P.push(cap([-8.0, 6.0 * sg, 11.0], [3.8, 6.0 * sg, 11.4], 1.1, Cp));
+    }
+    // schienale inclinato in tre pezzi: lombare, spalle larghe, testa
+    P.push(pr(&[[-12.0, 9.6], [-9.0, 9.6], [-10.5, 21.0], [-13.5, 21.0]], 6.2, Cp, PO).dec(panel));
+    P.push(pr(&[[-13.5, 21.0], [-10.5, 21.0], [-12.1, 32.5], [-15.1, 32.5]], 7.2, Cp, top(6.4)).dec(move |L, h| {
+        // le asole delle cinture in alto
+        if L[2] > 2.6 && L[2] < 4.4 && abs(abs(L[1]) - 2.4) < 0.6 {
+            Some(p3(0x1a1c20, 0x101114, 0x08090a))
+        } else {
+            panel(L, h)
         }
     }));
-    P.push(e([-15.5, 0.0, 37.0], [1.5, 4.0, 2.6], KB));
+    P.push(pr(&[[-15.1, 32.5], [-12.1, 32.5], [-12.6, 37.0], [-13.8, 38.4], [-15.6, 37.0]], 5.0, Cp, top(4.0)).dec(
+        |L, _| {
+            if abs(L[1]) < 2.2 {
+                Some(KB)
+            } else {
+                (abs(abs(L[1]) - 3.0) < 0.4).then_some(WT)
+            }
+        },
+    ));
     for sg in [-1.0, 1.0] {
-        P.push(b([0.0, 10.5 * sg, 22.0], [6.0, 1.0, 0.8], KB));
-        P.push(cap([-2.0, 10.5 * sg, 17.0], [-2.0, 10.5 * sg, 22.0], 0.6, KB));
+        P.push(cap([-9.8, 6.4 * sg, 12.6], [-12.2, 7.0 * sg, 29.0], 1.2, Cp));
+    }
+    // cuscini: lombare e poggiatesta dietro il casco
+    P.push(e([-9.4, 0.0, 14.6], [0.8, 3.2, 1.8], KB));
+    P.push(e([-11.1, 0.0, 27.4], [0.9, 3.2, 1.7], KB));
+    // braccioli
+    for sg in [-1.0, 1.0] {
+        P.push(cap([-3.0, 7.4 * sg, 8.6], [-3.0, 8.0 * sg, 15.6], 0.7, KB));
+        P.push(b([-1.6, 8.0 * sg, 16.2], [4.2, 1.2, 0.6], KB));
     }
     rider(
         &mut P,
         Rider {
-            hip: [-6.0, 0.0, 18.0],
-            lean: -0.05,
+            hip: [-5.2, 0.0, 12.4],
+            lean: -0.15,
             c: C,
-            hands: Some(sym([7.0, 2.6, 21.5])),
-            // ginocchia oltre il bordo del sedile e piedi giù davanti: le gambe non lo bucano
-            knees: Some(sym([12.0, 4.0, 19.5])),
-            feet: sym([13.0, 4.0, 8.0]),
+            hands: Some(sym([3.2, 2.2, 16.8])),
+            knees: Some(sym([4.4, 3.9, 13.2])),
+            feet: sym([6.0, 4.4, 1.4]),
             ..Default::default()
         },
     );
     P.push(
-        b([8.0, 0.0, 21.5], [1.6, 4.4, 1.0], KB)
-            .dec(|L, _| (L[2] > 0.5 && abs(abs(L[1]) - 2.6) < 0.9).then_some(p3(0x7fe0a0, 0xe53935, 0x2b8fd6))),
+        b([3.4, 0.0, 16.9], [1.4, 3.6, 0.9], KB)
+            .dec(|L, _| (L[2] > 0.5 && abs(abs(L[1]) - 2.4) < 0.9).then_some(p3(0x7fe0a0, 0xe53935, 0x2b8fd6))),
     );
     P
 }
