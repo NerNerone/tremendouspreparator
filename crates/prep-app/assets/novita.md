@@ -3,6 +3,10 @@
 Le novità più recenti in alto. Ogni punto compare una volta sola, alla prima apertura dopo
 l'aggiornamento che lo porta.
 
+## 22 dicembre 2026
+
+- Linux: il Flatpak c'è anche per i computer ARM a 64 bit, `TremendousPreparator-aarch64.flatpak` nelle release. Si aggiorna dall'app come quello x86_64.
+
 ## 15 dicembre 2026
 
 - Home, ripasso dentro il piano di oggi: il piano ha due gruppi, «Da studiare» (conta nell'anello) e «Ripasso», con il suo contatore che non conta nel piano. Nel ripasso ci sono gli argomenti fermi da qualche giorno (quello che ripassi oggi resta, segnato fatto), le insicure e sbagliate e le flashcard di oggi. Le due righe che stavano sotto il piano non ci sono più.

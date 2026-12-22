@@ -606,6 +606,15 @@ mod tests {
             format!("{BASE}v0.3.0/TremendousPreparator-x86_64.flatpak")
         );
         assert_eq!(newer(&stable, "0.2.0", "x86_64", Pkg::Flatpak), None);
+        // su ARM a 64 bit il suo, mai quello x86_64
+        assert_eq!(newer(&fp, "0.2.0", "aarch64", Pkg::Flatpak), None);
+        let arm = serde_json::json!({"tag_name": "v0.3.0", "assets": [
+            {"name": "TremendousPreparator-x86_64.flatpak", "browser_download_url": format!("{BASE}v0.3.0/TremendousPreparator-x86_64.flatpak")},
+            {"name": "TremendousPreparator-aarch64.flatpak", "browser_download_url": format!("{BASE}v0.3.0/TremendousPreparator-aarch64.flatpak")}]});
+        for a in ["x86_64", "aarch64"] {
+            let u = newer(&arm, "0.2.0", a, Pkg::Flatpak).unwrap();
+            assert_eq!(u.asset_name, format!("TremendousPreparator-{a}.flatpak"));
+        }
         // Windows: l'installatore x86_64, mai il Flatpak o l'APK
         let all = serde_json::json!({"tag_name": "v0.3.0", "assets": [
             {"name": "TremendousPreparator.apk", "browser_download_url": format!("{BASE}v0.3.0/TremendousPreparator.apk")},

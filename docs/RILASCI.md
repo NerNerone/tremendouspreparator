@@ -36,7 +36,7 @@ git push origin main v0.2.0
 ```
 
 Il workflow [android.yml](../.github/workflows/android.yml) costruisce gli APK (universale e uno per
-architettura, con `SPLIT=1 tools/build_apk.sh`), il Flatpak e l'installatore Windows e crea la release
+architettura, con `SPLIT=1 tools/build_apk.sh`), il Flatpak (x86_64 e aarch64) e l'installatore Windows e crea la release
 `v0.2.0` con le note italiane. A ogni push su `main` aggiorna invece la pre-release `beta`, firmata con la stessa chiave.
 
 ### Windows

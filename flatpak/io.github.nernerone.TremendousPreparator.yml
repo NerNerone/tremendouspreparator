@@ -1,4 +1,4 @@
-# Flatpak x86_64 (desktop Linux, es. Framework Laptop 12 con Aurora/KDE).
+# Flatpak x86_64 e aarch64 (desktop Linux, es. Framework Laptop 12 con Aurora/KDE).
 # Il binario viene compilato dalla CI (cargo build --release) e copiato qui come
 # flatpak/tremendous-preparator prima di flatpak-builder.
 app-id: io.github.nernerone.TremendousPreparator

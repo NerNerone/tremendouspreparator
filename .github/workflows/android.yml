@@ -1,6 +1,6 @@
 name: APK Android, Flatpak e Windows
 
-# Costruisce l'APK (universale: arm64-v8a e armeabi-v7a), il Flatpak (x86_64) e l'installatore
+# Costruisce l'APK (universale: arm64-v8a e armeabi-v7a), il Flatpak (x86_64 e aarch64) e l'installatore
 # Windows (x86_64, non firmato).
 # - push su main: release «beta» (pre-release, sostituita a ogni build, stessa firma delle release);
 # - tag vX.Y.Z (uguale alla versione in Cargo.toml): release stabile.
@@ -15,6 +15,7 @@ on:
       - "flatpak/**"
       - "windows/**"
       - "tools/build_apk.sh"
+      - "tools/allega_release.sh"
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/workflows/android.yml"
@@ -156,7 +157,7 @@ jobs:
             gh release delete beta --cleanup-tag --yes 2>/dev/null || true
             gh release create beta "${FILES[@]}" --target "$GITHUB_SHA" --prerelease \
               --title "Beta $VERSION+$APP_BUILD" \
-              --notes "Build automatica dell'ultimo commit (${GITHUB_SHA::7}), non ancora rilasciata: firmata con la stessa chiave delle release, si installa sopra la versione precedente. APK Android: TremendousPreparator.apk è universale (se non sai quale scegliere, prendi questo); -arm64-v8a e -armeabi-v7a sono più leggeri, per telefoni a 64 o 32 bit. Flatpak x86_64. Windows: TremendousPreparator-x86_64-setup.exe (non firmato: se compare «Windows ha protetto il PC», Ulteriori informazioni › Esegui comunque). Certificato SHA-256: ${CERT_SHA256}"
+              --notes "Build automatica dell'ultimo commit (${GITHUB_SHA::7}), non ancora rilasciata: firmata con la stessa chiave delle release, si installa sopra la versione precedente. APK Android: TremendousPreparator.apk è universale (se non sai quale scegliere, prendi questo); -arm64-v8a e -armeabi-v7a sono più leggeri, per telefoni a 64 o 32 bit. Flatpak Linux: x86_64 (quasi tutti i PC) o aarch64 (ARM a 64 bit). Windows: TremendousPreparator-x86_64-setup.exe (non firmato: se compare «Windows ha protetto il PC», Ulteriori informazioni › Esegui comunque). Certificato SHA-256: ${CERT_SHA256}"
           else
             NOTES="$RUNNER_TEMP/note.md"
             cp "fastlane/metadata/android/it-IT/changelogs/$(python3 tools/version_code.py).txt" "$NOTES"
@@ -166,9 +167,18 @@ jobs:
           fi
 
   flatpak:
-    # pacchetto desktop x86_64 (Framework Laptop 12 / Linux), allegato alla stessa release
+    # pacchetti desktop Linux, compilati insieme ognuno sulla sua architettura. Quello x86_64
+    # (Framework Laptop 12) si allega qui; quello aarch64 dopo Windows (job `flatpak-arm64`),
+    # perché SHA256SUMS e il manifest firmato si aggiornano un pacchetto alla volta
     needs: apk
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-24.04 }
+          - { arch: aarch64, runner: ubuntu-24.04-arm }
+    name: flatpak ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     permissions:
       contents: write
@@ -191,9 +201,12 @@ jobs:
       - name: Dipendenze di sistema
         run: |
           # risoluzione DNS robusta (bypass systemd-resolved) e bypass mirror Azure su runner noble
+          # (gli archivi arm64 stanno su ports.ubuntu.com: lì non si tocca niente)
           echo -e "nameserver 8.8.8.8\nnameserver 1.1.1.1" | sudo tee /etc/resolv.conf
-          sudo sed -i 's|mirror+file:/etc/apt/apt-mirrors.txt|https://archive.ubuntu.com/ubuntu/|g' /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list 2>/dev/null || true
-          sudo sed -i 's|http://azure.archive.ubuntu.com|https://archive.ubuntu.com|g; s|http://archive.ubuntu.com|https://archive.ubuntu.com|g; s|http://security.ubuntu.com|https://security.ubuntu.com|g' /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list /etc/apt/apt-mirrors.txt 2>/dev/null || true
+          if [ "$(uname -m)" = x86_64 ]; then
+            sudo sed -i 's|mirror+file:/etc/apt/apt-mirrors.txt|https://archive.ubuntu.com/ubuntu/|g' /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list 2>/dev/null || true
+            sudo sed -i 's|http://azure.archive.ubuntu.com|https://archive.ubuntu.com|g; s|http://archive.ubuntu.com|https://archive.ubuntu.com|g; s|http://security.ubuntu.com|https://security.ubuntu.com|g' /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list /etc/apt/apt-mirrors.txt 2>/dev/null || true
+          fi
           for i in 1 2 3; do sudo apt-get update -qq && break || sleep 5; done
           sudo apt-get install -y -qq libfontconfig1-dev libxkbcommon-dev libwayland-dev flatpak flatpak-builder
           # bubblewrap (flatpak-builder) ha bisogno degli user namespace non privilegiati
@@ -237,9 +250,9 @@ jobs:
           grep -m2 '<release ' flatpak/io.github.nernerone.TremendousPreparator.metainfo.xml
           cd flatpak
           flatpak-builder --user --force-clean --repo=repo build io.github.nernerone.TremendousPreparator.yml
-          flatpak build-bundle repo ../TremendousPreparator-x86_64.flatpak io.github.nernerone.TremendousPreparator \
+          flatpak build-bundle repo ../TremendousPreparator-${{ matrix.arch }}.flatpak io.github.nernerone.TremendousPreparator \
             --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
-          ls -la ../TremendousPreparator-x86_64.flatpak
+          ls -la ../TremendousPreparator-${{ matrix.arch }}.flatpak
 
       # copia di comodo: il file vero è nella release; se il servizio artifact di GitHub
       # non risponde non deve bloccare la pubblicazione
@@ -247,50 +260,25 @@ jobs:
         continue-on-error: true
         timeout-minutes: 4
         with:
-          name: TremendousPreparator-flatpak
-          path: TremendousPreparator-x86_64.flatpak
+          name: TremendousPreparator-flatpak-${{ matrix.arch }}
+          path: TremendousPreparator-${{ matrix.arch }}.flatpak
 
       - name: Allega alla release
+        if: matrix.arch == 'x86_64'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.apk.outputs.tag }}
           VERSION: ${{ needs.apk.outputs.version }}
           RUN_NUMBER: ${{ github.run_number }}
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-        run: |
-          dl_ok=0
-          for i in 1 2 3 4; do
-            if gh release download "$TAG" -p SHA256SUMS --clobber; then dl_ok=1; break; fi
-            sleep $((i * 10))
-          done
-          [ "$dl_ok" = 1 ] || { echo "::error::impossibile scaricare SHA256SUMS della release $TAG"; exit 1; }
-          grep -v 'TremendousPreparator-x86_64.flatpak$' SHA256SUMS > SHA256SUMS.tmp || true
-          sha256sum TremendousPreparator-x86_64.flatpak >> SHA256SUMS.tmp
-          mv SHA256SUMS.tmp SHA256SUMS
-          FILES=(TremendousPreparator-x86_64.flatpak SHA256SUMS)
-          if [ -n "$UPDATE_SIGNING_KEY" ]; then
-            if [ "$TAG" = beta ]; then
-              MVER="$VERSION+${RUN_NUMBER}-${GITHUB_SHA::7}"
-              CHAN=beta
-            else
-              MVER="$VERSION"
-              CHAN=stable
-            fi
-            cargo run --locked -q -p prep-core --bin prep -- sign-release \
-              --version="$MVER" --channel="$CHAN" --sums=SHA256SUMS
-            FILES+=(UPDATE_MANIFEST.json UPDATE_MANIFEST.sig)
-          fi
-          # GitHub a volte risponde 404 sul caricamento appena dopo la creazione della release: riprova
-          for i in 1 2 3 4; do
-            gh release upload "$TAG" "${FILES[@]}" --clobber && exit 0
-            sleep $((i * 15))
-          done
-          exit 1
+        run: tools/allega_release.sh TremendousPreparator-x86_64.flatpak
 
   windows:
     # installatore Windows x86_64 (per l'utente, senza permessi di amministratore), compilato da
     # Linux con MinGW e NSIS; dopo il Flatpak, perché entrambi aggiornano SHA256SUMS e il manifest
     needs: [apk, flatpak]
+    # anche se una delle due build Flatpak non riesce
+    if: ${{ !cancelled() && needs.apk.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -362,31 +350,44 @@ jobs:
           VERSION: ${{ needs.apk.outputs.version }}
           RUN_NUMBER: ${{ github.run_number }}
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: tools/allega_release.sh TremendousPreparator-x86_64-setup.exe
+
+  flatpak-arm64:
+    # il Flatpak per ARM a 64 bit si allega per ultimo; se la sua build non riesce il resto della
+    # release è già a posto
+    needs: [apk, flatpak, windows]
+    if: ${{ !cancelled() && needs.apk.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - run: git config --global init.defaultBranch main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Rust stable
         run: |
-          dl_ok=0
-          for i in 1 2 3 4; do
-            if gh release download "$TAG" -p SHA256SUMS --clobber; then dl_ok=1; break; fi
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Prendi il pacchetto compilato
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in 1 2 3; do
+            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n TremendousPreparator-flatpak-aarch64 && break
             sleep $((i * 10))
           done
-          [ "$dl_ok" = 1 ] || { echo "::error::impossibile scaricare SHA256SUMS della release $TAG"; exit 1; }
-          grep -v 'TremendousPreparator-x86_64-setup.exe$' SHA256SUMS > SHA256SUMS.tmp || true
-          sha256sum TremendousPreparator-x86_64-setup.exe >> SHA256SUMS.tmp
-          mv SHA256SUMS.tmp SHA256SUMS
-          FILES=(TremendousPreparator-x86_64-setup.exe SHA256SUMS)
-          if [ -n "$UPDATE_SIGNING_KEY" ]; then
-            if [ "$TAG" = beta ]; then
-              MVER="$VERSION+${RUN_NUMBER}-${GITHUB_SHA::7}"
-              CHAN=beta
-            else
-              MVER="$VERSION"
-              CHAN=stable
-            fi
-            cargo run --locked -q -p prep-core --bin prep -- sign-release \
-              --version="$MVER" --channel="$CHAN" --sums=SHA256SUMS
-            FILES+=(UPDATE_MANIFEST.json UPDATE_MANIFEST.sig)
-          fi
-          for i in 1 2 3 4; do
-            gh release upload "$TAG" "${FILES[@]}" --clobber && exit 0
-            sleep $((i * 15))
-          done
-          exit 1
+          ls -la TremendousPreparator-aarch64.flatpak
+
+      - name: Allega alla release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.apk.outputs.tag }}
+          VERSION: ${{ needs.apk.outputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: tools/allega_release.sh TremendousPreparator-aarch64.flatpak
