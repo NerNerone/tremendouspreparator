@@ -38,6 +38,9 @@ const LATI: [f64; 2] = [-1.0, 1.0];
 
 /// Il corpo vestito sulla posa `o`; `c` è il colore del mezzo.
 pub(crate) fn corpo(P: &mut Vec<Prim>, o: Posa, ab: Abiti, c: u32) {
+    if ab.via {
+        return;
+    }
     for (i, [hp, kn, an, punta]) in o.gambe.iter().copied().enumerate() {
         gamba(P, o.R, [hp, kn, an], ab, c, 70 + i as i32);
         scarpa(P, o.R, [an, punta, kn], ab, c, 74 + i as i32);
@@ -296,7 +299,7 @@ pub(crate) fn di_corsa(P: &mut Vec<Prim>, q: f64, c: u32, ab: Abiti) {
 
 /// Fermo in piedi, le braccia un po' staccate dal corpo perché si vedano gli abiti; respira
 /// (`q` 0..1). Stesse misure di chi corre: l'armadietto passa dall'uno all'altro.
-pub(crate) fn in_piedi(P: &mut Vec<Prim>, q: f64, c: u32, ab: Abiti) {
+pub(crate) fn in_piedi(P: &mut Vec<Prim>, q: f64, c: u32, ab: Abiti, festa: u64) {
     let piede = 0.82 * RP;
     let hz = 2.0 * OSSO_GAMBA + piede;
     let sh = [0.0, 0.0, hz + BUSTO + sin(q * TAU) * 0.3];
@@ -307,6 +310,12 @@ pub(crate) fn in_piedi(P: &mut Vec<Prim>, q: f64, c: u32, ab: Abiti) {
     let braccia = LATI.map(|s| {
         let s0 = add(sh, [0.0, 1.62 * RP * s, -0.55 * RP]);
         let l = OSSO_BRACCIO;
+        // vittoria: due braccia in alto (1) o una sola che saluta (2)
+        if festa == 1 || (festa == 2 && s > 0.0) {
+            let w = sin(q * TAU) * 0.22 * s;
+            let el = add(s0, [0.6, (0.72 + w * 0.3) * l * s, 0.62 * l]);
+            return [s0, el, add(el, [0.4, (0.22 + w) * l * s, 0.98 * l])];
+        }
         [s0, add(s0, [-0.5, 0.24 * l * s, -0.97 * l]), add(s0, [1.6, 0.36 * l * s, -1.9 * l])]
     });
     let posa = Posa {

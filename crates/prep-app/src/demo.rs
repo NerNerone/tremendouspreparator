@@ -229,7 +229,7 @@ pub fn maybe_run(ui: &AppWindow) {
                 // podio all'avvio con membri finti: podium:week, podium:month, podium:day, podium:alone
                 // (podium:week2 = due compagni in gara)
                 "podium" => crate::app::demo_podium(arg),
-                // Gran Premio fermo a un istante della scena: gpat:5.2 (gpat:fz = foto finish)
+                // premiazione ferma a un istante della scena: gpat:5.2 (gpat:fz = foto finish)
                 "gpat" => crate::app::demo_gp_at(arg),
                 // formulario dell'unità aperta (unit:<id> prima)
                 "unitform" => st.invoke_unit_formulario(),

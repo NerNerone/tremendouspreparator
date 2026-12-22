@@ -4,8 +4,8 @@ use crate::periodic;
 use crate::{
     AppState, AppWindow, BlockVM, BookVM, BtDevVM, CarVM, CrewVM, ExamDateVM, ExamSectionVM, ExamVM, FeedbackVM,
     FlagVM, FocusAppVM, GoalVM, GpBookVM, GroupVM, JoinReqVM, NavCellVM, NavRowVM, NewsVM, OfferVM, OptionVM, PeerVM,
-    PodVM, QzOptVM, RankVM, RemVM, ResultItemVM, SimRowVM, SimSrcVM, SubjectVM, SwRowVM, SwSubVM, SwatchVM, TocVM,
-    ToolVM, TopicVM, UnitVM,
+    QzOptVM, RankVM, RemVM, ResultItemVM, SimRowVM, SimSrcVM, SubjectVM, SwRowVM, SwSubVM, SwatchVM, TocVM, ToolVM,
+    TopicVM, UnitVM,
 };
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 use prep_core::answer::{is_correct, Given};
@@ -40,12 +40,11 @@ mod creator;
 mod devices;
 mod exams;
 mod feedback;
+mod festa;
 mod filesheet;
 mod focus;
 mod github;
 mod goals;
-mod gp;
-mod gpview;
 mod group;
 mod locker;
 mod mappa;
@@ -62,7 +61,6 @@ mod report;
 mod simlog;
 mod simsrc;
 mod simweights;
-mod stands;
 mod tools;
 mod updates;
 
@@ -602,9 +600,9 @@ pub struct Ctrl {
     podium_wait: i64,
     /// note legali e novità già passate in questa apertura (vengono dopo le premiazioni)
     intro_done: bool,
-    /// Gran Premio in corso e il suo orologio dei fotogrammi
-    gp_run: Option<gpview::GpRun>,
-    gp_timer: Timer,
+    /// premiazione a pixel in corso e il suo orologio dei quadri
+    festa: Option<festa::Run>,
+    festa_timer: Timer,
     /// vista a pixel della gara in Squadra: motore, orologio, misura del riquadro, ultimo segnale
     px: Option<pixel::Px>,
     px_timer: Timer,
@@ -1105,9 +1103,19 @@ pub(crate) fn demo_podium(arg: &str) {
                 let secs: Vec<u32> =
                     (0..HIST_DAYS as u32).map(|i| avg * (3 + (i * 7 + k as u32 * 3) % 5) / 5).collect();
                 let pts = secs.iter().map(|x| x * 13 / 10).collect();
+                let (skin, abiti) = [
+                    ("drago", "cowboy,hawaii,,jeans,cowboy,,,olivastra"),
+                    ("kart", "berretto,felpa,cuffie,mimetici,ginnastica,,,ambrata"),
+                    ("gabbiano", "mago,smoking,mantello,eleganti,eleganti,,,rosata"),
+                    ("moto", ",pelle,,jeans,,,,porcellana"),
+                    ("unicorno", "corona,righe,ali,zampa,tacchi,,,bronzo"),
+                    ("trattore", "cantiere,canotta,,larghi,gomma,,,mogano"),
+                ][k % 6];
                 let status = Status {
                     name: name.to_string(),
                     color: *color,
+                    skin: skin.into(),
+                    abiti: abiti.into(),
                     hist: Some(Hist { day: today.format("%Y-%m-%d").to_string(), secs, pts, ..Default::default() }),
                     ..Default::default()
                 };
@@ -1130,11 +1138,11 @@ pub(crate) fn demo_podium(arg: &str) {
     });
 }
 
-/// Modalità dimostrativa: Gran Premio fermo al tempo della scena (secondi; «fz» = a metà del
+/// Modalità dimostrativa: premiazione ferma al tempo della scena (secondi; «fz» = a metà del
 /// fermo immagine del foto finish).
 #[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn demo_gp_at(arg: &str) {
-    with_ctrl(|c| c.gp_hold(if arg == "fz" { None } else { Some(arg.parse().unwrap_or(0.0)) }));
+    with_ctrl(|c| c.festa_hold(if arg == "fz" { None } else { Some(arg.parse().unwrap_or(0.0)) }));
 }
 
 /// Modalità dimostrativa: un'immagine scelta come foto profilo (apre il ritaglio).
@@ -1813,8 +1821,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         podium_cur: None,
         podium_wait: 0,
         intro_done: false,
-        gp_run: None,
-        gp_timer: Timer::default(),
+        festa: None,
+        festa_timer: Timer::default(),
         px: None,
         px_timer: Timer::default(),
         px_size: (0.0, 0.0, 0.0),
@@ -2607,7 +2615,6 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_discard_paused(|| with_ctrl(|c| c.discard_paused()));
     st.on_dialog_cancel(|| with_ctrl(|c| c.close_dialog()));
     st.on_pod_continue(|| with_ctrl(|c| c.podium_next()));
-    ui.global::<crate::Gp>().on_continue(|| with_ctrl(|c| c.gp_continue()));
     st.on_day_close(|| with_ctrl(|c| c.podium_next()));
     st.on_day_tap(|| with_ctrl(|c| c.podium_open_day()));
 

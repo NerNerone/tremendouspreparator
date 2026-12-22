@@ -151,6 +151,8 @@ pub struct Abiti {
     pub f: u8,
     /// fermo in piedi: niente vento, mantello e sciarpa cadono dritti
     pub fermo: bool,
+    /// il pilota è sceso: sul mezzo non c'è nessuno
+    pub via: bool,
 }
 
 impl Abiti {
@@ -177,7 +179,7 @@ impl Abiti {
             let k = v >> (DA + BIT * i as u32) & ((1 << BIT) - 1);
             *n = if (k as usize) < CAPI[i].len() { k as u8 } else { 0 };
         }
-        Abiti { capi, f: (f % 8) as u8, fermo: v & IN_PIEDI != 0 }
+        Abiti { capi, f: (f % 8) as u8, fermo: v & IN_PIEDI != 0, via: v & 1 != 0 }
     }
     /// Senza niente addosso oltre a quello di serie (pelle e capelli non contano).
     pub fn svestito(self) -> bool {

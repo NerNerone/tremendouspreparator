@@ -603,7 +603,7 @@ fn carletto(C: u32, f: u32, v: u64) -> Vec<Prim> {
     let mut P = vec![];
     let (q, ab) = (f as f64 / 8.0, Abiti::da(v, f));
     if v & abiti::IN_PIEDI != 0 {
-        pilota::in_piedi(&mut P, q, C, ab);
+        pilota::in_piedi(&mut P, q, C, ab, v >> 61 & 3);
     } else {
         pilota::di_corsa(&mut P, q, C, ab);
     }

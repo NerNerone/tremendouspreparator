@@ -2,18 +2,33 @@
 //! delle novità): il Gran Premio del mese, il podio della settimana appena finita a tutto schermo e il
 //! piccolo avviso di chi ha vinto ieri. Da soli in gara: un riepilogo personale.
 
+use super::locker::abiti_v;
 use super::*;
+use crate::{Festa, FestaRiga};
 use prep_core::podium::{self, Kind, Place};
+use prep_px::vittoria::{Chi, Genere};
 
 /// Una cosa da mostrare all'avvio.
 #[derive(Debug, Clone)]
 pub(super) enum PodShow {
     /// podio a tutto schermo
-    Full { title: String, head: String, sub: String, top: Vec<PodVM>, me_rank: String, me_line: String, me_sub: String },
+    Full { title: String, head: String, rows: Vec<FestaRiga>, go: f32, chi: Vec<Chi> },
     /// avviso che scende sopra la Home; `open` = un tocco apre la classifica di ieri
-    Toast { kicker: String, title: String, sub: String, color: slint::Color, open: bool },
+    Toast { kicker: String, title: String, sub: String, chi: Chi, open: bool },
     /// il Gran Premio del mese
-    Gp(super::gpview::GpShow),
+    Gp(GpShow),
+}
+
+/// Il Gran Premio: chi corre (dal primo all'ultimo) e le scritte.
+#[derive(Debug, Clone)]
+pub(super) struct GpShow {
+    title: String,
+    sub: String,
+    chi: Vec<Chi>,
+    rows: Vec<FestaRiga>,
+    win_kicker: String,
+    win_name: String,
+    win_line: String,
 }
 
 /// Il gruppo attivo per le classifiche.
@@ -45,8 +60,15 @@ fn span(from: NaiveDate, to: NaiveDate) -> String {
     }
 }
 
-fn color_of(argb: u32) -> slint::Color {
-    slint::Color::from_argb_encoded(argb)
+/// Un premiato col mezzo e gli abiti del suo armadietto.
+fn chi(p: &Place, me: bool) -> Chi {
+    Chi {
+        nome: if me { "Tu".into() } else { p.status.name.clone() },
+        skin: prep_px::draw::skin_id(&p.status.skin),
+        c: p.status.color & 0xff_ffff,
+        v: abiti_v(&p.status.abiti),
+        me,
+    }
 }
 
 fn plural_pos(n: i64) -> String {
@@ -151,30 +173,30 @@ impl Ctrl {
             podium::mark_one(&mut s.podium_seen, k, Local::now().date_naive());
             let _ = self.store.save_settings(&s);
         }
+        self.festa_stop();
         let ui = self.ui();
         let st = ui.global::<AppState>();
+        let g = ui.global::<Festa>();
         match self.podium_queue.pop_front() {
-            Some((k, PodShow::Full { title, head, sub, top, me_rank, me_line, me_sub })) => {
+            Some((k, PodShow::Full { title, head, rows, go, chi })) => {
                 self.podium_cur = Some(k);
                 st.set_day_visible(false);
-                st.set_pod_title(ss(title));
-                st.set_pod_head(ss(head));
-                st.set_pod_sub(ss(sub));
-                st.set_pod_top(model(top));
-                st.set_pod_me_rank(ss(me_rank));
-                st.set_pod_me_line(ss(me_line));
-                st.set_pod_me_sub(ss(me_sub));
+                g.set_pod_title(ss(title));
+                g.set_pod_head(ss(head));
+                g.set_pod_rows(model(rows));
+                g.set_pod_go(go);
+                self.festa_start(Genere::Settimana, chi);
                 st.set_pod_run(st.get_pod_run() + 1);
                 st.set_pod_visible(true);
             }
-            Some((k, PodShow::Toast { kicker, title, sub, color, open })) => {
+            Some((k, PodShow::Toast { kicker, title, sub, chi, open })) => {
                 self.podium_cur = Some(k);
                 st.set_pod_visible(false);
                 st.set_day_kicker(ss(kicker));
                 st.set_day_title(ss(title));
                 st.set_day_sub(ss(sub));
-                st.set_day_color(color);
                 st.set_day_open(open);
+                self.festa_start(Genere::Giorno, vec![chi]);
                 st.set_day_run(st.get_day_run() + 1);
                 st.set_day_visible(true);
             }
@@ -185,7 +207,14 @@ impl Ctrl {
                 let _ = self.store.save_settings(&s);
                 st.set_pod_visible(false);
                 st.set_day_visible(false);
-                self.gp_start(show);
+                g.set_gp_title(ss(show.title));
+                g.set_gp_sub(ss(show.sub));
+                g.set_gp_win_kicker(ss(show.win_kicker));
+                g.set_gp_win_name(ss(show.win_name));
+                g.set_gp_win_line(ss(show.win_line));
+                g.set_gp_rows(model(show.rows));
+                self.festa_start(Genere::Mese, show.chi);
+                g.set_gp_visible(true);
             }
             None => {
                 st.set_pod_visible(false);
@@ -258,7 +287,7 @@ impl Ctrl {
                         if days == 1 { "giorno" } else { "giorni" },
                         group::fmt_pts(p.pts)
                     ),
-                    color: color_of(p.status.color),
+                    chi: chi(p, true),
                     open: false,
                 }),
                 Kind::Month => Some(PodShow::Toast {
@@ -269,7 +298,7 @@ impl Ctrl {
                         if days == 1 { "giorno" } else { "giorni" },
                         group::fmt_pts(p.pts)
                     ),
-                    color: color_of(p.status.color),
+                    chi: chi(p, true),
                     open: false,
                 }),
             };
@@ -298,66 +327,37 @@ impl Ctrl {
                         format!("Ha vinto {}", w.status.name)
                     },
                     sub,
-                    color: color_of(w.status.color),
+                    chi: chi(w, me_pos == Some(0)),
                     open: true,
                 })
             }
             Kind::Month if v.len() >= 2 && gp_ok => {
                 let month = podium::month_name(from);
-                let racers = v.iter().map(|p| (name(p), p.status.color, p.id == me_id)).collect();
-                let hours = |secs: u64| {
-                    if secs >= 3600 {
-                        format!("{} h", (secs as f64 / 3600.0).round())
-                    } else {
-                        hmin(secs)
-                    }
-                };
-                let mut res: Vec<crate::GpRes> = v
+                let mut rows: Vec<FestaRiga> = v
                     .iter()
                     .enumerate()
-                    .map(|(i, p)| crate::GpRes {
-                        rank: ss((i + 1).to_string()),
-                        name: ss(name(p)),
-                        line: ss(if i < 3 {
-                            format!("{} · {}", hours(p.secs), group::fmt_pts(p.pts))
-                        } else {
-                            hours(p.secs)
-                        }),
-                        me: p.id == me_id,
-                    })
+                    .map(|(i, p)| riga(i, name(p), format!("{} punti", group::fmt_pts(p.pts)), p.id == me_id))
                     .collect();
                 if me_pos.is_none() {
-                    res.push(crate::GpRes { rank: ss("–"), name: ss("Tu"), line: ss("nessuno studio"), me: true });
+                    rows.push(FestaRiga { rank: ss("–"), ..riga(0, "Tu".into(), "nessuno studio".into(), true) });
                 }
-                // al massimo 5 righe, per non coprire le monoposto sul podio
-                let res = cap_rows(res, |r| r.me);
                 let w = &v[0];
-                Some(PodShow::Gp(super::gpview::GpShow {
+                Some(PodShow::Gp(GpShow {
                     title: format!("GRAN PREMIO DI {}", month.to_uppercase()),
                     sub: format!("{} · {} in gara", people.group, v.len()),
-                    racers,
-                    res,
-                    win_kicker: if me_pos == Some(0) {
-                        format!("HAI VINTO {}", month.to_uppercase())
-                    } else {
-                        format!("CAMPIONE DI {}", month.to_uppercase())
-                    },
-                    win_name: name(w).to_uppercase(),
-                    win_line: format!("{} di studio · {} punti", hours(w.secs), group::fmt_pts(w.pts)),
+                    chi: v.iter().map(|p| chi(p, p.id == me_id)).collect(),
+                    // al massimo 5 righe, per non coprire il vincitore
+                    rows: cap_rows(rows, |r| r.me),
+                    win_kicker: format!(
+                        "{} VINTO {}",
+                        if me_pos == Some(0) { "HAI" } else { "HA" },
+                        month.to_uppercase()
+                    ),
+                    win_name: name(w),
+                    win_line: format!("{} · {} punti", hmin(w.secs), group::fmt_pts(w.pts)),
                 }))
             }
             Kind::Week | Kind::Month => {
-                let top: Vec<PodVM> = v
-                    .iter()
-                    .take(3)
-                    .map(|p| PodVM {
-                        name: ss(name(p)),
-                        color: color_of(p.status.color),
-                        l1: ss(hmin(p.secs)),
-                        l2: ss(format!("{} punti", group::fmt_pts(p.pts))),
-                        me: p.id == me_id,
-                    })
-                    .collect();
                 // posizioni guadagnate rispetto al periodo prima
                 let prev_pos = {
                     let len = (to - from).num_days() + 1;
@@ -367,13 +367,21 @@ impl Ctrl {
                     };
                     rank(pf, pt).iter().position(|p| p.id == me_id)
                 };
-                let (me_rank, me_line, me_sub) = match me_pos {
+                // ogni riga compare quando il suo pilota è sul gradino, la propria dopo tutte
+                let n = v.len().min(3);
+                let arrivo = |i: usize| 1.8 + 0.7 * (n - 1 - i) as f32;
+                let linea = |p: &Place| format!("{} · {} punti", hmin(p.secs), group::fmt_pts(p.pts));
+                let mut rows: Vec<FestaRiga> = v[..n]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| FestaRiga { at: arrivo(i), ..riga(i, name(p), linea(p), p.id == me_id) })
+                    .collect();
+                match me_pos {
                     Some(i) => {
-                        let p = &v[i];
                         let mut sub = if i < 3 {
                             "sei sul podio".to_string()
                         } else {
-                            format!("a {} punti dal podio", group::fmt_pts((v[2].pts - p.pts).ceil()))
+                            format!("a {} punti dal podio", group::fmt_pts((v[2].pts - v[i].pts).ceil()))
                         };
                         if let Some(j) = prev_pos {
                             let d = j as i64 - i as i64;
@@ -381,19 +389,24 @@ impl Ctrl {
                                 sub.push_str(&format!(" · {}", plural_pos(d)));
                             }
                         }
-                        (format!("{}°", i + 1), format!("Tu · {} · {} punti", hmin(p.secs), group::fmt_pts(p.pts)), sub)
+                        if i >= n {
+                            rows.push(FestaRiga { at: arrivo(0) + 0.6, ..riga(i, "Tu".into(), linea(&v[i]), true) });
+                        }
+                        if let Some(r) = rows.iter_mut().find(|r| r.me) {
+                            r.sub = ss(sub);
+                        }
                     }
-                    None => (
-                        "–".into(),
-                        "Tu · nessuno studio".into(),
-                        if k == Kind::Week {
+                    None => rows.push(FestaRiga {
+                        rank: ss("–"),
+                        sub: ss(if k == Kind::Week {
                             "questa settimana ti aspettiamo in pista"
                         } else {
                             "questo mese ti aspettiamo in pista"
-                        }
-                        .into(),
-                    ),
-                };
+                        }),
+                        at: arrivo(0) + 0.6,
+                        ..riga(0, "Tu".into(), "nessuno studio".into(), true)
+                    }),
+                }
                 let (title, head) = match k {
                     Kind::Week => {
                         (format!("SETTIMANA {}", span(from, to).to_uppercase()), "Podio della settimana".into())
@@ -405,15 +418,17 @@ impl Ctrl {
                 Some(PodShow::Full {
                     title,
                     head,
-                    sub: format!("{} · {} in gara", people.group, v.len()),
-                    top,
-                    me_rank,
-                    me_line,
-                    me_sub,
+                    rows,
+                    go: arrivo(0) + 1.0,
+                    chi: v[..n].iter().map(|p| chi(p, p.id == me_id)).collect(),
                 })
             }
         }
     }
+}
+
+fn riga(i: usize, name: String, line: String, me: bool) -> FestaRiga {
+    FestaRiga { rank: ss(format!("{}°", i + 1)), name: ss(name), line: ss(line), me, ..Default::default() }
 }
 
 /// Classifica del Gran Premio in 5 righe al massimo: le prime 5, o le prime 4 e io se sono più giù.

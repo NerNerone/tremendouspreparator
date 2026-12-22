@@ -1,264 +1,312 @@
-// Podio della squadra all'avvio: il podio della settimana a tutto schermo (sfondo dell'accento,
-// gradini che salgono, monoposto dal 3° al 1°, «1° posto», coriandoli, la propria posizione) e il
-// piccolo avviso di chi ha vinto ieri, che scende sopra la Home e risale da solo dopo 4 s.
+// Premiazioni della squadra all'avvio, a pixel: il Gran Premio del mese e il podio della settimana a
+// tutto schermo, e l'avviso di chi ha vinto ieri, che scende sopra la Home e risale da solo dopo
+// 4 s. Le scene le disegna il motore (src/app/festa.rs) nel global Festa: qui testi e pulsanti.
 
 import { M3, Type, Motion } from "theme.slint";
-import { AppState, PodVM } from "state.slint";
-import { Car } from "pages/group.slint";
+import { AppState } from "state.slint";
 
-component Confetti inherits Rectangle {
-    // pseudo-casuale 0..1 da un indice (sempre lo stesso: i coriandoli non cambiano tra i fotogrammi)
-    pure function rnd(i: int, k: int) -> float {
-        return mod(abs(sin((i * 12.9898 + k * 78.233) * 1rad) * 43758.5453), 1);
-    }
-    // millisecondi dall'esplosione (< 0: niente)
-    in property <float> ms;
-    in property <length> cx;
-    in property <length> cy;
-    property <[color]> pal: [#ffd84a, #e5484d, #2fb36d, #3b82f6, #f2a33a, #ffffff, #b48cff];
-    for i in (root.ms >= 0 && root.ms < 2600 ? 90 : 0): Rectangle {
-        property <float> s: root.ms / 16;
-        property <float> vx: (root.rnd(i, 1) - 0.5) * 7;
-        property <float> vy: -root.rnd(i, 2) * 9 - 3;
-        x: root.cx + (root.rnd(i, 3) - 0.5) * 60px + self.vx * self.s * 1px;
-        y: root.cy + (self.vy * self.s + 0.09 * self.s * self.s) * 1px;
-        width: 4px + root.rnd(i, 4) * 4px;
-        height: 4px;
-        background: root.pal[mod(i, 7)];
-        transform-rotation: (root.rnd(i, 5) * 6 + (root.rnd(i, 6) - 0.5) * 0.4 * self.s) * 1rad;
-    }
+export struct FestaPunto {
+    x: length,
+    y: length,
 }
 
-export component PodiumView inherits Rectangle {
-    in property <length> top-inset;
+// una riga della classifica; `at` = quando compare (secondi della scena)
+export struct FestaRiga {
+    rank: string,
+    name: string,
+    line: string,
+    // seconda riga (solo la propria): distacco dal podio e posizioni guadagnate
+    sub: string,
+    me: bool,
+    at: float,
+}
+
+export global Festa {
+    // la scena: il quadro, quanto è grande un suo pixel, i secondi passati
+    in property <image> frame;
+    in property <float> k: 2;
+    in property <float> t;
+    // quanto ne copre il foglio con la classifica (in fondo, o a destra con lo schermo largo)
+    in-out property <length> cover: 244px;
+    // podio: dove mettere i nomi (dal primo)
+    in property <[FestaPunto]> heads;
+    in property <string> pod-title;
+    in property <string> pod-head;
+    in property <[FestaRiga]> pod-rows;
+    // quando si accende «Continua»
+    in property <float> pod-go;
+    in property <bool> gp-visible;
+    in property <string> gp-title;
+    in property <string> gp-sub;
+    in property <string> gp-win-kicker;
+    in property <string> gp-win-name;
+    in property <string> gp-win-line;
+    in property <[FestaRiga]> gp-rows;
+    // quando compaiono il nome del vincitore e la classifica
+    in property <float> gp-win-at;
+    in property <float> gp-res-at;
+}
+
+component Scena inherits Image {
+    source: Festa.frame;
+    width: self.source.width * Festa.k * 1px;
+    height: self.source.height * Festa.k * 1px;
+    image-fit: fill;
+    image-rendering: pixelated;
+}
+
+// bordo a quadretti sopra il foglio, come nella gara
+component Quadretti inherits Image {
+    in property <color> c;
+    source: AppState.px-fade-strip;
+    colorize: root.c;
+    width: self.source.width * max(Festa.k, 1.5) * 1px;
+    height: self.source.height * max(Festa.k, 1.5) * 1px;
+    image-fit: fill;
+    image-rendering: pixelated;
+}
+
+component Titolo inherits Text {
+    horizontal-alignment: center;
+    color: #ffffff;
+    font-weight: 700;
+    overflow: elide;
+    stroke: #15171c80;
+    stroke-width: 1px;
+}
+
+// classifica e «Continua»: in fondo, o in una scheda a destra se lo schermo è largo
+component Foglio inherits Rectangle {
+    in property <bool> wide;
     in property <length> bottom-inset;
-    // tempo dall'apertura (ms); fermo a fine animazione (e subito con le animazioni ridotte)
-    property <duration> t0;
-    property <bool> settled: Motion.reduce;
-    property <float> t: root.settled ? 4000 : (animation-tick() - root.t0) / 1ms;
-    init => {
-        root.t0 = animation-tick();
-    }
-    Timer {
-        interval: 4000ms;
-        running: !root.settled;
-        triggered => {
-            root.settled = true;
-        }
-    }
-    pure function ease(a: float, b: float) -> float {
-        return 1 - pow(1 - clamp((root.t - a) / b, 0, 1), 3);
-    }
-    // gradini: 2°, 1°, 3° da sinistra; entrano dal 3° al 1°
-    // su schermi larghi tutto sta in una colonna centrale
-    property <length> cw: min(root.width, 520px);
-    property <length> cx: (root.width - root.cw) / 2;
-    property <length> colw: (root.cw - 40px) / 3;
-    property <length> base: root.height - root.bottom-inset - 190px;
-    background: M3.accent.darker(0.6);
-    clip: true;
+    in property <[FestaRiga]> rows;
+    in property <float> go;
+    callback continue();
+    property <float> attesa: clamp(Festa.t / max(root.go, 0.01), 0, 1);
+    height: col.preferred-height;
+    background: M3.surface;
+    border-radius: root.wide ? 28px : 0px;
+    // i tocchi non passano sotto
     TouchArea { }
-    // luce dell'accento in alto
-    // (quadrata e trasparente prima dei bordi: nessuno stacco su schermi larghi)
-    Rectangle {
-        width: max(root.width, root.height) * 1.3;
-        height: self.width;
+    if !root.wide: Rectangle {
+        y: -self.height;
+        height: q.height;
+        clip: true;
+        q := Quadretti {
+            x: 0px;
+            c: M3.surface;
+        }
+    }
+    col := VerticalLayout {
+        width: min(root.width, 520px);
         x: (root.width - self.width) / 2;
-        y: root.height * 0.2 - self.height / 2;
-        background: @radial-gradient(circle, M3.accent 0%, M3.accent.with-alpha(0) 55%);
-    }
-
-    VerticalLayout {
-        y: root.top-inset + 44px;
-        height: self.preferred-height;
-        padding-left: 20px;
-        padding-right: 20px;
-        spacing: 4px;
-        opacity: root.ease(60, 400);
-        Text {
-            text: AppState.pod-title;
-            horizontal-alignment: center;
-            font-size: 13px;
-            font-weight: 700;
-            letter-spacing: 1.2px;
-            color: #ffffffbb;
-        }
-        Text {
-            text: AppState.pod-head;
-            horizontal-alignment: center;
-            font-size: 28px;
-            font-weight: 800;
-            color: #ffffff;
-            wrap: word-wrap;
-        }
-        Text {
-            text: AppState.pod-sub;
-            horizontal-alignment: center;
-            font-size: 14px;
-            color: #ffffffcc;
-        }
-    }
-
-    for p[i] in AppState.pod-top: slot := Rectangle {
-        // posto i (0 = primo); colonna: 2° a sinistra, 1° al centro, 3° a destra
-        property <int> c: i == 0 ? 1 : i == 1 ? 0 : 2;
-        property <float> start: i == 0 ? 1500 : i == 1 ? 1000 : 500;
-        property <length> h: (i == 0 ? 150px : i == 1 ? 110px : 80px) * min(1, root.height / 800px);
-        property <float> grow: root.ease(self.start, 450);
-        property <float> arrive: root.ease(self.start + 250, 650);
-        x: root.cx + 20px + self.c * root.colw;
-        y: 0;
-        width: root.colw;
-        height: root.height;
-        // gradino
-        Rectangle {
-            x: 3px;
-            width: parent.width - 6px;
-            height: slot.h * slot.grow;
-            y: root.base - self.height;
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: root.wide ? 16px : 6px;
+        padding-bottom: 16px + (root.wide ? 0px : root.bottom-inset);
+        for r in root.rows: fila := Rectangle {
+            height: r.sub != "" ? 54px : 40px;
             border-radius: 12px;
-            background: #ffffff26;
-            Text {
-                y: 10px;
-                width: parent.width;
-                horizontal-alignment: center;
-                text: i + 1;
-                font-size: 34px;
-                font-weight: 800;
-                color: #ffffffdd;
-                opacity: slot.grow;
-            }
-        }
-        // chi, sopra il gradino: «1° posto», la monoposto, il nome, tempo e punti
-        VerticalLayout {
-            width: parent.width;
-            height: self.preferred-height;
-            y: root.base - slot.h * slot.grow - self.height - 6px;
-            spacing: 2px;
-            if i == 0: Text {
-                text: "1° POSTO";
-                horizontal-alignment: center;
-                font-size: 13px;
-                font-weight: 800;
-                color: #ffd84a;
-                opacity: root.ease(2500, 300);
-            }
-            Rectangle {
-                // alta quanto la monoposto ingrandita (20 px × la scala)
-                height: (i == 0 ? 2.4 : 2.0) * 20px + 8px;
-                Car {
-                    x: (parent.width - self.width) / 2 + (slot.arrive - 1) * 260px;
-                    y: (parent.height - self.height) / 2;
-                    transform-scale-x: i == 0 ? 2.4 : 2.0;
-                    transform-scale-y: i == 0 ? 2.4 : 2.0;
-                    road: M3.accent.darker(0.6);
-                    // la scia solo mentre entra
-                    on-road: slot.arrive < 1;
-                    opacity: slot.arrive > 0 ? 1 : 0;
-                    car: { color: p.color, racing: true, fx: i == 0 ? 256 : 0 };
+            background: r.me ? M3.primary-container : transparent;
+            opacity: clamp((Festa.t - r.at) / 0.3, 0, 1);
+            property <color> ink: r.me ? M3.on-primary-container : M3.on-surface;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 10px;
+                Text {
+                    width: 28px;
+                    vertical-alignment: center;
+                    text: r.rank;
+                    font-size: 15px;
+                    font-weight: 800;
+                    color: r.me ? fila.ink : M3.primary;
                 }
-            }
-            Text {
-                text: p.name;
-                horizontal-alignment: center;
-                font-size: 16px;
-                font-weight: 700;
-                color: #ffffff;
-                overflow: elide;
-                opacity: root.ease(slot.start + 700, 300);
-            }
-            Text {
-                text: p.l1 + "\n" + p.l2;
-                horizontal-alignment: center;
-                font-size: 12px;
-                color: #ffffffcc;
-                opacity: root.ease(slot.start + 700, 300);
-            }
-        }
-    }
-
-    Confetti {
-        width: root.width;
-        height: root.height;
-        ms: root.settled ? -1 : root.t - 2500;
-        cx: root.width / 2;
-        cy: root.height * 0.42;
-    }
-
-    // la propria posizione
-    Rectangle {
-        x: root.cx + 16px;
-        y: root.height - root.bottom-inset - 168px + (1 - root.ease(2900, 400)) * 16px;
-        width: root.cw - 32px;
-        height: 68px;
-        border-radius: 20px;
-        background: #ffffff21;
-        opacity: root.ease(2900, 400);
-        HorizontalLayout {
-            padding-left: 14px;
-            padding-right: 14px;
-            spacing: 12px;
-            VerticalLayout {
-                alignment: center;
-                Rectangle {
-                    width: 40px;
-                    height: 40px;
-                    border-radius: 20px;
-                    background: #ffffff;
-                    Text {
-                        text: AppState.pod-me-rank;
-                        font-size: 15px;
-                        font-weight: 800;
-                        color: #0b1020;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: r.name;
+                            font-size: 15px;
+                            font-weight: 700;
+                            color: fila.ink;
+                            overflow: elide;
+                        }
+                        Text {
+                            vertical-alignment: center;
+                            text: r.line;
+                            font-size: 13px;
+                            color: r.me ? fila.ink : M3.on-surface-variant;
+                        }
+                    }
+                    if r.sub != "": Text {
+                        text: r.sub;
+                        font-size: 12px;
+                        color: M3.on-primary-container;
+                        opacity: 0.8;
+                        overflow: elide;
                     }
                 }
             }
-            VerticalLayout {
-                alignment: center;
-                Text {
-                    text: AppState.pod-me-line;
-                    font-size: 15px;
-                    font-weight: 700;
-                    color: #ffffff;
-                    overflow: elide;
-                }
-                Text {
-                    text: AppState.pod-me-sub;
-                    font-size: 12px;
-                    color: #ffffffcc;
-                    overflow: elide;
+        }
+        Rectangle {
+            height: 10px;
+        }
+        // «Continua»: si accende a fine animazione (intanto si riempie)
+        Rectangle {
+            height: 52px;
+            border-radius: 26px;
+            background: M3.primary.with-alpha(root.attesa < 1 ? 0.6 : 1);
+            clip: true;
+            Rectangle {
+                x: 0px;
+                width: parent.width * root.attesa;
+                background: M3.primary;
+            }
+            Text {
+                text: "Continua";
+                font-size: 16px;
+                font-weight: 700;
+                color: M3.on-primary;
+            }
+            TouchArea {
+                enabled: root.attesa >= 1;
+                clicked => {
+                    root.continue();
                 }
             }
         }
     }
+}
 
-    // «Continua»: si accende a fine animazione (la barra si svuota intanto)
-    Rectangle {
-        property <bool> ready: root.t >= 3500;
-        x: root.cx + 16px;
-        y: root.height - root.bottom-inset - 76px;
-        width: root.cw - 32px;
-        height: 52px;
-        border-radius: 26px;
-        background: #ffffff;
-        clip: true;
-        Rectangle {
-            x: 0;
-            width: parent.width * (1 - clamp((root.t - 60) / 3400, 0, 1));
-            height: parent.height;
-            background: #00000022;
+component Pagina inherits Rectangle {
+    in property <length> top-inset;
+    in property <length> bottom-inset;
+    in property <[FestaRiga]> rows;
+    in property <float> go;
+    in property <float> show: 1;
+    callback continue();
+    property <bool> wide: root.width > root.height;
+    // la parte di scena libera dal foglio
+    out property <length> free: root.wide ? root.width - Festa.cover : root.width;
+    property <length> cover: root.wide ? min(380px, root.width * 0.45) + 20px : foglio.height;
+    changed cover => {
+        Festa.cover = root.cover;
+    }
+    init => {
+        Festa.cover = root.cover;
+    }
+    background: #15171c;
+    clip: true;
+    TouchArea { }
+    Scena {
+        x: 0px;
+        y: 0px;
+    }
+    @children
+    foglio := Foglio {
+        wide: root.wide;
+        bottom-inset: root.bottom-inset;
+        rows: root.rows;
+        go: root.go;
+        visible: root.show > 0;
+        opacity: root.show;
+        width: root.wide ? Festa.cover - 20px : root.width;
+        x: root.width - self.width - (root.wide ? 20px : 0px);
+        y: root.wide ? (root.height - self.height) / 2 : root.height - self.height;
+        continue => {
+            root.continue();
         }
-        Text {
-            text: "Continua";
-            font-size: 16px;
+    }
+}
+
+export component PodiumView inherits Pagina {
+    rows: Festa.pod-rows;
+    go: Festa.pod-go;
+    continue => {
+        AppState.pod-continue();
+    }
+    VerticalLayout {
+        x: 16px;
+        width: root.free - 32px;
+        y: root.top-inset + (root.width > root.height ? 12px : 32px);
+        height: self.preferred-height;
+        Titolo {
+            text: Festa.pod-title;
+            font-size: 13px;
+        }
+        Titolo {
+            text: Festa.pod-head;
+            font-size: 27px;
+            font-weight: 800;
+        }
+    }
+    // i nomi sopra le teste, quando ognuno è arrivato sul suo gradino
+    for p[i] in Festa.heads: Rectangle {
+        property <FestaRiga> r: Festa.pod-rows[i];
+        x: p.x - self.width / 2;
+        y: p.y - self.height;
+        width: min(nome.preferred-width + 20px, 120px);
+        height: 26px;
+        border-radius: 13px;
+        background: i == 0 ? #ffd84a : #15171cdd;
+        opacity: clamp((Festa.t - self.r.at) / 0.3, 0, 1);
+        nome := Text {
+            width: min(self.preferred-width, 100px);
+            text: parent.r.name;
+            font-size: 13px;
             font-weight: 700;
-            color: #0b1020;
+            color: i == 0 ? #15171c : #ffffff;
+            overflow: elide;
         }
-        TouchArea {
-            enabled: parent.ready;
-            clicked => {
-                AppState.pod-continue();
-            }
+    }
+}
+
+export component GrandPrix inherits Pagina {
+    rows: Festa.gp-rows;
+    show: clamp((Festa.t - Festa.gp-res-at) / 0.3, 0, 1);
+    continue => {
+        AppState.pod-continue();
+    }
+    VerticalLayout {
+        property <float> t: Festa.t;
+        x: 16px;
+        width: root.width - 32px;
+        y: root.top-inset + (root.width > root.height ? 12px : 32px);
+        height: self.preferred-height;
+        opacity: clamp((self.t - 0.2) / 0.3, 0, 1) * clamp((2 - self.t) / 0.3, 0, 1);
+        Titolo {
+            text: Festa.gp-title;
+            font-size: 13px;
+        }
+        Titolo {
+            text: Festa.gp-sub;
+            font-size: 27px;
+            font-weight: 800;
+        }
+    }
+    VerticalLayout {
+        x: 16px;
+        width: root.free - 32px;
+        y: root.top-inset + (root.width > root.height ? 12px : 32px);
+        height: self.preferred-height;
+        opacity: clamp((Festa.t - Festa.gp-win-at) / 0.3, 0, 1);
+        Titolo {
+            text: Festa.gp-win-kicker;
+            font-size: 13px;
+            color: #ffd84a;
+        }
+        Titolo {
+            text: Festa.gp-win-name;
+            font-size: 46px;
+            font-weight: 800;
+        }
+        Titolo {
+            text: Festa.gp-win-line;
+            font-size: 14px;
         }
     }
 }
@@ -305,61 +353,57 @@ export component DayToast inherits Rectangle {
         x: (root.width - self.width) / 2;
         y: root.top-inset + 10px - (1 - root.show) * (self.height + root.top-inset + 30px);
         height: tl.preferred-height;
-        border-radius: 22px;
+        border-radius: 24px;
         background: M3.surface-container-high;
         drop-shadow-blur: 18px;
         drop-shadow-color: #00000040;
         drop-shadow-offset-y: 6px;
+        clip: true;
         tl := VerticalLayout {
-            padding: 14px;
-            padding-bottom: 12px;
-            spacing: 10px;
-            HorizontalLayout {
-                spacing: 14px;
-                Rectangle {
-                    width: 58px;
-                    height: 34px;
-                    Car {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        transform-scale-x: 1.6;
-                        transform-scale-y: 1.6;
-                        road: M3.surface-container-high;
-                        car: { color: AppState.day-color };
-                    }
+            // la scena: il mezzo arriva, il pilota salta giù (misure anche in src/app/festa.rs)
+            Rectangle {
+                height: round(card.width * 84 / 190 / 1px) * 1px;
+                clip: true;
+                Scena {
+                    x: 0px;
+                    y: 0px;
                 }
-                VerticalLayout {
-                    alignment: center;
-                    horizontal-stretch: 1;
-                    Text {
-                        text: AppState.day-kicker;
-                        font-size: 12px;
-                        font-weight: 700;
-                        color: M3.on-surface-variant;
-                        overflow: elide;
-                    }
-                    Text {
-                        text: AppState.day-title;
-                        font-size: 17px;
-                        font-weight: 700;
-                        color: M3.on-surface;
-                        overflow: elide;
-                    }
-                    Text {
-                        text: AppState.day-sub;
-                        font-size: Type.label;
-                        color: M3.on-surface-variant;
-                        wrap: word-wrap;
-                    }
+                Quadretti {
+                    x: 0px;
+                    y: parent.height - self.height;
+                    c: card.background;
+                }
+            }
+            VerticalLayout {
+                padding: 16px;
+                padding-top: 8px;
+                padding-bottom: 12px;
+                Text {
+                    text: AppState.day-kicker;
+                    font-size: 12px;
+                    font-weight: 700;
+                    color: M3.on-surface-variant;
+                    overflow: elide;
+                }
+                Text {
+                    text: AppState.day-title;
+                    font-size: 19px;
+                    font-weight: 700;
+                    color: M3.on-surface;
+                    overflow: elide;
+                }
+                Text {
+                    text: AppState.day-sub;
+                    font-size: Type.label;
+                    color: M3.on-surface-variant;
+                    wrap: word-wrap;
                 }
             }
             Rectangle {
                 height: 3px;
-                border-radius: 2px;
                 background: M3.surface-container-highest;
-                clip: true;
                 Rectangle {
-                    x: 0;
+                    x: 0px;
                     width: parent.width * (Motion.reduce ? 1 : 1 - clamp((root.t - 600) / 4000, 0, 1));
                     background: M3.primary;
                 }
