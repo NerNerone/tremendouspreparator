@@ -257,6 +257,47 @@ impl Ctrl {
         self.save_abiti(Abiti::leggi(&self.store.settings().car_abiti).spoglia());
     }
 
+    /// Mezzo o abiti cambiati qui: segna l'istante e, a scelta fatta, lo dice agli altri propri
+    /// dispositivi (vedi [`Self::locker_tell_tick`]).
+    pub(super) fn locker_touch(&mut self, s: &mut prep_core::store::Settings) {
+        let now = Self::now_secs();
+        s.locker_at = now.max(s.locker_at + 1);
+        self.locker_tell = now;
+    }
+
+    /// Provando un capo dopo l'altro si manda solo l'ultimo: due secondi dopo l'ultimo tocco. Chi
+    /// è spento lo trova nella scheda sui relay.
+    pub(super) fn locker_tell_tick(&mut self, now: i64) {
+        if self.locker_tell == 0 || now - self.locker_tell < 2 {
+            return;
+        }
+        self.locker_tell = 0;
+        if self.p2p.as_ref().is_some_and(|p| p.started) {
+            self.with_engine(Sess::Sync, |e, c| e.reannounce(c));
+            // subito anche la scheda: spesso dopo aver scelto si chiude l'app
+            self.own_card_tick(now, true);
+        }
+    }
+
+    /// Armadietto di un altro proprio dispositivo: se è più recente vale anche qui.
+    pub(super) fn locker_in(&mut self, l: &prep_core::p2p::Locker) {
+        let mut s = self.store.settings();
+        if !l.replaces(&s.locker()) {
+            return;
+        }
+        (s.car_skin, s.car_abiti, s.locker_at) = (l.skin.clone(), l.abiti.clone(), l.at);
+        let _ = self.store.save_settings(&s);
+        self.locker_tell = 0;
+        self.px_refresh_mine();
+        if self.locker.is_some() {
+            self.px_refresh_skins();
+            self.locker_wardrobe();
+            self.locker_draw();
+        }
+        self.group_send();
+        self.refresh_group();
+    }
+
     fn save_abiti(&mut self, ab: Abiti) {
         let mut s = self.store.settings();
         let new = ab.scrivi();
@@ -264,6 +305,7 @@ impl Ctrl {
             return;
         }
         s.car_abiti = new;
+        self.locker_touch(&mut s);
         let _ = self.store.save_settings(&s);
         self.px_refresh_mine();
         self.locker_wardrobe();

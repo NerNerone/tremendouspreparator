@@ -369,6 +369,25 @@ pub struct ExamOffer {
     pub shareable: bool,
 }
 
+/// L'armadietto: mezzo e abiti del pilota, uguali su tutti i propri dispositivi.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Locker {
+    /// quando è stato cambiato: tra i propri dispositivi vale il più recente (primo campo: a parità
+    /// di istante decide il contenuto, così tutti arrivano allo stesso)
+    pub at: i64,
+    #[serde(default)]
+    pub skin: String,
+    #[serde(default)]
+    pub abiti: String,
+}
+
+impl Locker {
+    /// Quello arrivato da un altro proprio dispositivo prende il posto di `mine`.
+    pub fn replaces(&self, mine: &Locker) -> bool {
+        self.skin.len() <= 32 && self.abiti.len() <= 256 && self > mine
+    }
+}
+
 /// Profilo che i propri dispositivi tengono uguale: la foto (hash, vuoto = nessuna) e quando
 /// è stata cambiata; vince la più recente.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -399,6 +418,9 @@ pub struct Profile {
     /// nome del dispositivo (per riconoscerlo quando arriva solo la sua scheda conservata)
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub device: String,
+    /// mezzo e abiti (assente nelle versioni precedenti)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locker: Option<Locker>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -1781,6 +1803,29 @@ mod tests {
         let again = c.0.exams_changed(&c.1);
         run(&mut c, &mut aa, &room, again, 0);
         assert!(c.1.files.contains_key(&("anat".into(), "progress/sessions/s1.json".into())));
+    }
+
+    #[test]
+    fn locker_newest_wins_on_every_own_device() {
+        let l = |at, skin: &str, abiti: &str| Locker { at, skin: skin.into(), abiti: abiti.into() };
+        // vince il più recente, anche se toglie tutto
+        assert!(l(20, "", "").replaces(&l(10, "drago", "cowboy")));
+        assert!(!l(10, "drago", "").replaces(&l(20, "", "")));
+        // a parità di istante uno solo dei due versi: i dispositivi finiscono uguali
+        let (a, b) = (l(1, "kart", ""), l(1, "moto", "cowboy"));
+        assert!(a.replaces(&b) != b.replaces(&a));
+        assert!(!a.replaces(&a));
+        // roba fuori misura no
+        assert!(!l(99, &"x".repeat(40), "").replaces(&a));
+        // viaggia nel profilo; quello delle versioni precedenti non ce l'ha
+        let p = Profile { locker: Some(b.clone()), ..Default::default() };
+        let back: Profile = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(back.locker, Some(b));
+        assert_eq!(serde_json::from_str::<Profile>(r#"{"photo":"","at":0}"#).unwrap().locker, None);
+        // scelto prima che si sincronizzasse: vale come il più vecchio, ma più di chi non ha scelto
+        let old = crate::store::Settings { car_skin: "drago".into(), ..Default::default() };
+        assert!(old.locker().replaces(&crate::store::Settings::default().locker()));
+        assert_eq!(old.locker().at, 1);
     }
 
     #[test]

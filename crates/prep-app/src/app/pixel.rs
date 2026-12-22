@@ -169,14 +169,21 @@ impl Ctrl {
         let set = self.store.settings();
         let id = prep_px::draw::skin_id(&set.car_skin);
         let img = preview(id, self.my_color() & 0xff_ffff, abiti_v(&set.car_abiti)).unwrap_or_default();
-        self.ui().global::<AppState>().set_car_skin_img(img);
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_car_skin_img(img);
+        st.set_car_skin_name(ss(prep_px::models::name(id)));
     }
 
     /// Sceglie la skin (va anche agli altri della squadra).
     pub(super) fn set_car_skin(&mut self, id: &str) {
         let id = prep_px::draw::skin_id(id);
         let mut s = self.store.settings();
-        s.car_skin = if id == "mono" { String::new() } else { id.to_string() };
+        let new = if id == "mono" { String::new() } else { id.to_string() };
+        if s.car_skin != new {
+            s.car_skin = new;
+            self.locker_touch(&mut s);
+        }
         let _ = self.store.save_settings(&s);
         self.px_refresh_skins();
         if self.locker.is_some() {

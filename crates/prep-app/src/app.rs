@@ -630,6 +630,8 @@ pub struct Ctrl {
     focus_query: String,
     /// telecamera della gara su un altro membro («Mostra nel circuito»)
     cam_follow: Option<String>,
+    // armadietto cambiato qui: quando, finché non lo si è detto agli altri propri dispositivi
+    locker_tell: i64,
     // un altro inquadrato adesso, scelto a mano o a caso (`None`: la propria macchina)
     cam_other: Option<String>,
     // la propria macchina era in pista all'ultimo aggiornamento
@@ -965,7 +967,9 @@ impl p2p::Host for Ctrl {
         let s = self.store.settings();
         // una foto messa prima che si sincronizzasse vale come la più vecchia possibile
         let at = if s.photo_at == 0 && !s.photo.is_empty() { 1 } else { s.photo_at };
+        let locker = Some(s.locker()).filter(|l| l.at > 0);
         Some(p2p::Profile {
+            locker,
             photo: s.photo,
             at,
             uid: s.user_id,
@@ -1825,6 +1829,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         fx_stage: 0,
         focus_query: String::new(),
         cam_follow: None,
+        locker_tell: 0,
         cam_other: None,
         cam_me_on: false,
         px_fallback: false,

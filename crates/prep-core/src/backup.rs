@@ -42,6 +42,7 @@ pub const SETTINGS_KEYS: &[&str] = &[
     "car_color",
     "car_skin",
     "car_abiti",
+    "locker_at",
     "theme_color",
     "theme_mode",
     "reduce_motion",

@@ -9,6 +9,7 @@ l'aggiornamento che lo porta.
 - Squadra, «Segui»: se sei in pista la gara segue sempre te, anche se stai studiando da un altro tuo dispositivo. Se non lo sei ma altri corrono, si apre da vicino su uno a caso tra loro, con il nome in alto: la ✕ riporta al circuito, un altro tocco su «Segui» ne sceglie di nuovo uno. Per seguire qualcuno in particolare c'è «Segui» sulla sua scheda.
 - Armadietto, mezzi ridisegnati: tutti e 31 i mezzi sono rifatti da capo in uno stile solo, con forme più nette e animazioni nuove, e chi guida è il tuo pilota con gli abiti che hai scelto.
 - Armadietto, il tuo pilota: nella scheda «Pilota» scegli pelle, capelli, tinta, cappello, torso, accessori, pantaloni e scarpe, provandoli addosso. Trascina per girarlo, «Corri» per vederlo correre. Gli abiti si vedono in gara, anche ai compagni.
+- Armadietto uguale su tutti i tuoi dispositivi: con la sincronizzazione accesa mezzo e abiti scelti su uno arrivano anche agli altri, dove vale l'ultima scelta fatta.
 - Linux: il Flatpak c'è anche per i computer ARM a 64 bit, `TremendousPreparator-aarch64.flatpak` nelle release. Si aggiorna dall'app come quello x86_64.
 
 ## 15 dicembre 2026

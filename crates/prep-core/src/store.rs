@@ -89,6 +89,9 @@ pub struct Settings {
     /// abiti del pilota (id separati da virgole), vuoto = di serie
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub car_abiti: String,
+    /// quando mezzo o abiti sono cambiati (0 = mai): tra i propri dispositivi vince il più recente
+    #[serde(default)]
+    pub locker_at: i64,
     /// acceso prima dei primi quadri a pixel e spento quando vanno: se all'avvio è ancora acceso,
     /// l'app si è chiusa mentre disegnava e si riparte dal circuito visto dall'alto
     #[serde(default)]
@@ -198,6 +201,16 @@ fn d_repo() -> String {
     String::new()
 }
 
+impl Settings {
+    /// Mezzo e abiti, per gli altri propri dispositivi. Scelti prima che si sincronizzassero
+    /// valgono come i più vecchi possibile.
+    pub fn locker(&self) -> crate::p2p::Locker {
+        let chosen = !self.car_skin.is_empty() || !self.car_abiti.is_empty();
+        let at = if self.locker_at == 0 && chosen { 1 } else { self.locker_at };
+        crate::p2p::Locker { at, skin: self.car_skin.clone(), abiti: self.car_abiti.clone() }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
@@ -223,6 +236,7 @@ impl Default for Settings {
             car_color: 0,
             car_skin: String::new(),
             car_abiti: String::new(),
+            locker_at: 0,
             px_guard: false,
             theme_color: 0,
             theme_mode: 0,

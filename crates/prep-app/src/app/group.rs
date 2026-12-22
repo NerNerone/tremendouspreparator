@@ -1036,6 +1036,7 @@ impl Ctrl {
             }
         }
         self.own_card_tick(now, false);
+        self.locker_tell_tick(now);
         if now % 15 == 0 {
             self.group_snapshot_tick(now);
         }
@@ -1500,6 +1501,9 @@ impl Ctrl {
                 self.group_connect();
             }
             self.refresh_group();
+        }
+        if let Some(l) = p.locker.as_ref() {
+            self.locker_in(l);
         }
         let mut s = self.store.settings();
         let mine = if s.photo_at == 0 && !s.photo.is_empty() { 1 } else { s.photo_at };
