@@ -74,10 +74,22 @@ const SPOTS: [[f64; 4]; 7] = [
 ];
 
 fn mucca(C: u32, f: u32, v: u32) -> Vec<Prim> {
+    // galoppo da gara: dietro sinistra, dietro destra, davanti sinistra, davanti destra, poi un
+    // tratto in volo con le zampe raccolte. La schiena si raccoglie e si allunga (metà davanti e
+    // metà dietro beccheggiano in opposizione), il corpo sale in volo e affonda all'appoggio; la
+    // testa va giù e su col collo; mammelle, coda e orecchie volano dietro. Il corpo si disegna
+    // fermo e poi si muove tutto insieme (con il pilota); gli zoccoli restano piantati a terra
     let Cp = pal(C);
     let q = f as f64 / 8.0;
-    let bob = -sin(q * TAU) * 0.8;
-    let hb = sin(q * TAU + 1.0) * 1.3;
+    let a = q * TAU;
+    let bob = 0.0;
+    let body_t = [0.0, 0.0, 2.0 * (a - 0.15 * TAU).sin() - 0.3];
+    let pitch = 0.08 * (a + 0.2 * TAU).sin();
+    let flex = 0.08 * (a - 0.1 * TAU).cos();
+    let body_r = rot_ypr(0.02 * a.sin(), pitch, 0.03 * a.sin());
+    let rear_r = rot_ypr(0.02 * a.sin(), pitch + flex, 0.03 * a.sin());
+    let front_r = rot_ypr(0.02 * a.sin(), pitch - flex, 0.03 * a.sin());
+    let body_pv = [0.0, 0.0, 20.0];
     let mut P = vec![];
     P.push(e([0.0, 0.0, 22.0 + bob], [17.0, 9.0, 8.6], WHC).g(1).dec(|L, _| {
         SPOTS
@@ -85,9 +97,12 @@ fn mucca(C: u32, f: u32, v: u32) -> Vec<Prim> {
             .any(|&[x, y, z, r]| (L[0] - x).powi(2) + (L[1] - y).powi(2) + (L[2] - z).powi(2) < r * r)
             .then_some(BK)
     }));
+    // mammelle: dondolano in ritardo, di lato e in avanti
+    let ud = P.len();
     P.push(e([-5.0, 0.0, 13.6 + bob], [3.6, 3.2, 2.4], PK).g(1));
     P.push(e([14.0, 0.0, 25.5 + bob], [6.5, 5.0, 6.0], WHC).g(1).ax(rot_y(-0.6)));
-    let Hc = [21.5, 0.0, 28.5 + bob + hb];
+    let Hc = [21.5, 0.0, 28.5 + bob];
+    let h0 = P.len();
     P.push(e(Hc, [6.2, 4.8, 5.2], WHC).g(2).dec(|L, _| (L[1] < -1.5 && L[0] < 1.5 && L[2] > -0.5).then_some(BK)));
     P.push(e(add(Hc, [5.0, 0.0, -3.0]), [3.4, 4.1, 3.0], PK).g(2).dec(|L, _| {
         (L[0] > 2.2 && abs(abs(L[1]) - 1.6) < 0.7 && abs(L[2]) < 0.9).then_some(p3(0xc47a88, 0x9a5a66, 0x6a3a44))
@@ -95,35 +110,79 @@ fn mucca(C: u32, f: u32, v: u32) -> Vec<Prim> {
     for sg in [-1.0, 1.0] {
         P.push(e(add(Hc, [2.6, 4.4 * sg, 1.6]), [1.0, 0.7, 1.2], BK));
         P.push(cap(add(Hc, [-2.0, 3.0 * sg, 4.0]), add(Hc, [-1.6, 5.2 * sg, 7.4]), 0.9, HN));
-        P.push(cap(add(Hc, [-3.0, 4.4 * sg, 2.4]), add(Hc, [-3.6, 8.6 * sg, 3.0]), 1.2, WHC));
+        // orecchie che sbatacchiano dopo la testa
+        let fl = 0.9 * (a - 1.6 + if sg > 0.0 { 0.0 } else { 0.7 }).sin();
+        P.push(cap(add(Hc, [-3.0, 4.4 * sg, 2.4]), add(Hc, [-3.6, 8.6 * sg, 3.0 + fl]), 1.2, WHC));
     }
-    // passo corto e fitto: la mucca trotterella, non galoppa
-    four(&mut P, q, [-11.0, 18.0 + bob], [11.0, 18.0 + bob], 4.6, [8.5, 8.5, 2.7, 1.9], 0.55, WHC, HF);
-    let w = sin(q * TAU) * 0.5;
-    let t0 = [-16.5, 0.0, 27.0 + bob];
-    let t1 = add(t0, [-4.0, -w * 3.0, -3.0]);
-    let t2 = add(t1, [-2.0, -w * 4.0, -6.0]);
+    let h1 = P.len();
+    if v & 1 == 0 {
+        P.push(b([0.0, 0.0, 30.6 + bob], [5.0, 6.2, 1.0], Cp).g(4));
+        rider(
+            &mut P,
+            Rider {
+                hip: [-1.0, 0.0, 33.0 + bob],
+                lean: 0.55,
+                c: C,
+                hands: Some(sym([15.0, 3.6, 35.5 + bob])),
+                knees: Some(sym([5.0, 9.4, 28.0 + bob])),
+                feet: sym([3.0, 9.8, 21.0 + bob]),
+                ..Default::default()
+            },
+        );
+    }
+    // la testa annuisce due volte a passo, in ritardo; le mammelle oscillano dopo il corpo
+    let head_r = rot_ypr(0.03 * (a - 0.8).sin(), 0.16 * (a - 0.35 * TAU).sin(), 0.0);
+    let head_pv = [15.0, 0.0, 26.0];
+    for p in &mut P[h0..h1] {
+        muovi(p, head_r, head_pv, [0.0; 3]);
+    }
+    let ud_t = [-0.8 + 0.6 * (a - 1.8).sin(), -0.4 * (a - 1.2).sin(), -0.8 * (a - 1.0).sin()];
+    muovi(&mut P[ud], AX, [0.0; 3], ud_t);
+    // dietro i fianchi, davanti spalle, collo e testa, in mezzo sella e pilota
+    let parte = |x: f64| {
+        if x < -5.0 {
+            rear_r
+        } else if x > 6.0 {
+            front_r
+        } else {
+            body_r
+        }
+    };
+    for p in &mut P {
+        let r = parte(p.c[0]);
+        muovi(p, r, body_pv, body_t);
+    }
+    let corpo = |x: V3| muovi_pt(x, parte(x[0]), body_pv, body_t);
+    if v & 1 == 0 {
+        for sg in [-1.0, 1.0] {
+            let hd = corpo(muovi_pt(add(Hc, [3.6, 4.6 * sg, -1.6]), head_r, head_pv, [0.0; 3]));
+            P.push(cap(corpo([15.0, 3.6 * sg, 35.5]), hd, 0.35, LE));
+        }
+    }
+    // coda che vola indietro e sbatte su e giù in ritardo
+    let w = (a - 1.4).sin();
+    // attaccata dentro la groppa (il corpo è un pezzo solo e si muove con `body_r`)
+    let t0 = muovi_pt([-15.2, 0.0, 24.6], body_r, body_pv, body_t);
+    let t1 = add(t0, [-4.6, -w * 0.8, -1.4 + 1.2 * w]);
+    let t2 = add(t1, [-5.0, -w * 1.4, -2.4 + 2.6 * (a - 2.0).sin()]);
     P.push(cap(t0, t1, 0.8, WHC));
     P.push(cap(t1, t2, 0.7, WHC));
     P.push(e(t2, [1.5, 1.5, 2.0], BK));
-    if v & 1 != 0 {
-        return P;
-    }
-    P.push(b([0.0, 0.0, 30.6 + bob], [5.0, 6.2, 1.0], Cp).g(4));
-    rider(
-        &mut P,
-        Rider {
-            hip: [-1.0, 0.0, 33.0 + bob],
-            lean: 0.55,
-            c: C,
-            hands: Some(sym([15.0, 3.6, 35.5 + bob])),
-            knees: Some(sym([5.0, 9.4, 28.0 + bob])),
-            feet: sym([3.0, 9.8, 21.0 + bob]),
-            ..Default::default()
-        },
-    );
-    for sg in [-1.0, 1.0] {
-        P.push(cap([15.0, 3.6 * sg, 35.5 + bob], add(Hc, [3.6, 4.6 * sg, -1.6]), 0.35, LE));
+    // zampe: galoppo a falcate lunghe, zoccoli fermi a terra; davanti il ginocchio va avanti,
+    // dietro il garretto va indietro (le ossa non si allungano)
+    for (hx, y, ph, fore, LP) in [
+        (-11.0, 4.6, 0.0, false, WHC),
+        (-11.0, -4.6, 0.9, false, WHC),
+        (11.0, 4.6, 0.62, true, WHC),
+        (11.0, -4.6, 0.52, true, WHC),
+    ] {
+        let hip = corpo([hx, y, 18.0]);
+        let (fw, up) = passo(q + ph, 0.34, 20.0, 6.0);
+        let ft = [hx + if fore { 3.0 } else { -1.0 } + fw, y, 1.2 + up];
+        let k = ik(hip, ft, 9.6, 9.4, if fore { [1.0, 0.0, 0.0] } else { [-1.0, 0.0, 0.0] });
+        P.push(cap(hip, k, 2.7, LP));
+        P.push(cap(k, ft, 1.9, LP));
+        P.push(e(add(ft, [0.3, 0.0, 0.4]), [1.9 * 1.1, 1.9 * 1.05, 1.9 * 0.75], HF));
     }
     P
 }

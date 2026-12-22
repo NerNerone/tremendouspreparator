@@ -95,9 +95,8 @@ pub fn cadence(id: &str) -> f64 {
     match id {
         "signorina" => 30.0,
         "drago" => 15.0,
-        "mucca" => 22.0,
-        "cavallo" | "unicorno" | "patrick" | "carletto" | "pinguino" => 16.0,
-        "orsogufo" => 11.0,
+        "cavallo" | "unicorno" | "patrick" | "carletto" | "pinguino" | "mucca" => 16.0,
+        "orsogufo" => 14.0,
         // l'UFO galleggia piano: un ciclo quasi al secondo
         "ufo" => 9.0,
         _ => 18.0,
