@@ -3134,18 +3134,49 @@ export component GroupPage inherits Page {
                     }
                     Text {
                         horizontal-stretch: 1;
-                        text: !AppState.group-has ? "Studia insieme ad altri, ognuno dal suo dispositivo"
-                            : AppState.group-info + (AppState.relay-sync-spin ? " · sincronizzo…" : AppState.relay-sync-ago != "" ? " · " + AppState.relay-sync-ago : "");
+                        text: !AppState.group-has ? "Studia insieme ad altri, ognuno dal suo dispositivo" : AppState.group-info;
                         font-size: 12px;
                         color: M3.on-surface-variant;
                         // dentro un gruppo una riga sola (prima andava a capo e spingeva giù la gara)
                         wrap: AppState.group-has ? no-wrap : word-wrap;
                         overflow: elide;
-                        // un tocco: si richiede tutto ai relay e ci si ripresenta a tutti
-                        TouchArea {
-                            clicked => {
-                                if (has-group && AppState.relay-sync-can) {
-                                    AppState.relay-sync();
+                    }
+                    // «⟳ 2 min fa»: quando è arrivato l'ultimo aggiornamento, e un tocco sincronizza
+                    // (si richiede tutto ai relay e ci si ripresenta a tutti); l'icona gira mentre lavora.
+                    // Prende il posto del pulsante in alto, che toglieva spazio al nome del gruppo
+                    if has-group && AppState.relay-sync-can: VerticalLayout {
+                        alignment: center;
+                        sync-chip := Rectangle {
+                            height: 20px;
+                            border-radius: 10px;
+                            background: sync-ta.pressed ? M3.secondary-container.darker(0.08) : M3.secondary-container;
+                            HorizontalLayout {
+                                padding-left: 5px;
+                                padding-right: 8px;
+                                spacing: 3px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Icon {
+                                        width: 14px;
+                                        height: 14px;
+                                        source: Icons.sync;
+                                        tint: M3.on-secondary-container;
+                                        transform-rotation: AppState.relay-sync-spin ? -360deg * mod(animation-tick() / 1s, 1) : 0deg;
+                                    }
+                                }
+                                Text {
+                                    vertical-alignment: center;
+                                    text: AppState.relay-sync-spin ? "sincronizzo…" : AppState.relay-sync-ago;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: M3.on-secondary-container;
+                                }
+                            }
+                            sync-ta := TouchArea {
+                                clicked => {
+                                    if (!AppState.relay-sync-spin) {
+                                        AppState.relay-sync();
+                                    }
                                 }
                             }
                         }
@@ -3161,19 +3192,6 @@ export component GroupPage inherits Page {
                     tint: root.cal-open ? M3.primary : M3.on-surface;
                     clicked => {
                         root.cal-open = !root.cal-open;
-                    }
-                }
-            }
-            // «Sincronizza ora» (anche toccando la riga sotto il nome): si richiede tutto ai
-            // relay e ci si ripresenta a tutti; gira mentre sincronizza
-            if has-group: VerticalLayout {
-                alignment: center;
-                IconButton {
-                    icon: Icons.sync;
-                    tint: AppState.relay-sync-spin ? M3.primary : M3.on-surface;
-                    enabled: AppState.relay-sync-can && !AppState.relay-sync-spin;
-                    clicked => {
-                        AppState.relay-sync();
                     }
                 }
             }

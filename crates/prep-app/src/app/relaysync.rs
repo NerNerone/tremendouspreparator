@@ -95,7 +95,7 @@ impl Ctrl {
         p.map(|p| (p.open.iter().filter(|o| **o).count(), p.open.len())).unwrap_or((0, 0))
     }
 
-    /// Riga «Sincronizzato 8 s fa» e icona che gira, nell'intestazione della Squadra.
+    /// Chip «⟳ 8 s fa» (icona che gira mentre sincronizza) nel sottotitolo della Squadra.
     pub(super) fn refresh_sync_ui(&mut self) {
         let now = Self::now_secs();
         let rx = [self.group.as_ref(), self.p2p.as_ref()].into_iter().flatten().map(|p| p.rx_at).max().unwrap_or(0);
@@ -103,9 +103,9 @@ impl Ctrl {
         let text = if !live {
             String::new()
         } else if rx == 0 {
-            "In attesa dei relay…".to_string()
+            "in attesa".to_string()
         } else {
-            format!("Sincronizzato {}", devices::ago(now - rx))
+            devices::ago(now - rx)
         };
         let ui = self.ui();
         let st = ui.global::<AppState>();
