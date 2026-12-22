@@ -6,12 +6,8 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.graphics.drawable.Icon;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.PowerManager;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.io.File;
@@ -24,8 +20,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Notifiche fisse dello studio. Su Android 16+ sono «aggiornamenti in tempo reale»
- * (ProgressStyle, come la navigazione di Maps), col proprio mezzo sulla barra.
+ * Notifiche fisse dello studio, col proprio mezzo che corre sulla barra e ai box sta fermo (vedi
+ * {@link NotifyBar}).
  * <ul>
  * <li>Sessione di studio ({@link #ID}, canale «studio»): cronometro, cosa si studia, segmenti da
  *     25 minuti, uno per scatto del ritmo.</li>
@@ -49,86 +45,12 @@ final class StudyNotify {
     /** Ultima notifica della concentrazione, per il servizio (altro processo) che la riparte. */
     private static final String FOCUS_FILE = "notifica/concentrazione.json";
 
-    // il proprio mezzo sulla barra (Android 16+): fotogrammi disegnati dall'app in
-    // files/notifica/mezzo-<k>.png; corre ripubblicando la notifica col fotogramma dopo, ai box
-    // resta fermo. Con lo schermo spento non si ripubblica (batteria).
-    private static final long FRAME_MS = 333;
-    private static final Handler ANIM = new Handler(Looper.getMainLooper());
-    private static String carKey = "";
-    private static Icon[] carFrames;
-    private static int frame;
-    private static JSONObject last;
-    private static Context app;
-    private static final Runnable TICK = new Runnable() {
-        @Override
-        public void run() {
-            try {
-                tick();
-            } catch (Exception e) {
-                // un fotogramma perso: l'animazione si ferma, la notifica resta
-            }
-        }
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    /** Si sta studiando (non ai box): il mezzo corre, anche sulla notifica del piano di oggi. */
+    private static volatile boolean moving;
 
-        private void tick() {
-            JSONObject j = last;
-            Context c = app;
-            Icon[] fr = carFrames;
-            if (j == null || c == null || fr == null || !j.optBoolean("moving", false)) return;
-            PowerManager pm = c.getSystemService(PowerManager.class);
-            if (pm != null && !pm.isInteractive()) {
-                ANIM.postDelayed(TICK, 2000);
-                return;
-            }
-            NotificationManager nm = c.getSystemService(NotificationManager.class);
-            if (nm == null) return;
-            if (j.has("focus") && !FocusService.enforcing(c)) {
-                // concentrazione finita nel frattempo: niente notifica rimessa dopo che il servizio l'ha tolta
-                nm.cancel(FOCUS_ID);
-                return;
-            }
-            frame = (frame + 1) % fr.length;
-            if (j.has("focus")) {
-                nm.notify(FOCUS_ID, buildFocus(c, j));
-            } else {
-                nm.notify(ID, build(c, j));
-            }
-            ANIM.postDelayed(TICK, FRAME_MS);
-        }
-    };
-
-    /** Fotogrammi del mezzo indicati dallo stato (riletti solo se cambiano skin o colore). */
-    private static void loadCar(Context c, JSONObject j) {
-        String key = j.optString("car", "");
-        int n = Math.max(0, Math.min(16, j.optInt("car_frames", 0)));
-        if (key.isEmpty() || n == 0) {
-            carKey = "";
-            carFrames = null;
-            return;
-        }
-        if (key.equals(carKey) && carFrames != null) return;
-        Icon[] out = new Icon[n];
-        for (int k = 0; k < n; k++) {
-            Bitmap b = BitmapFactory.decodeFile(new File(c.getFilesDir(), "notifica/mezzo-" + k + ".png").getPath());
-            if (b == null) {
-                carKey = "";
-                carFrames = null;
-                return;
-            }
-            out[k] = Icon.createWithBitmap(b);
-        }
-        carKey = key;
-        carFrames = out;
-        frame = 0;
-    }
-
-    /** Mezzo che corre (in pista, Android 16+) o fermo: riparte o si ferma l'animazione. */
-    private static void animate(Context c, JSONObject j) {
-        ANIM.removeCallbacks(TICK);
-        last = j;
-        app = c.getApplicationContext();
-        if (j != null && j.optBoolean("moving", false) && carFrames != null && android.os.Build.VERSION.SDK_INT >= 36) {
-            ANIM.postDelayed(TICK, FRAME_MS);
-        }
+    static boolean moving() {
+        return moving;
     }
 
     /** Canale visibile ma senza suono né vibrazione (aggiornamenti continui). */
@@ -174,13 +96,11 @@ final class StudyNotify {
 
     /**
      * Stato dal lato Rust: {"state":0|1|2, "title", "text", "since":ms, "progress", "max",
-     * "segment", "color":argb, "car", "car_frames", "moving", "focus":{…}}. Stato 0 senza
-     * "focus" = nessuna notifica. Sul thread principale (come l'animazione), così un fotogramma
-     * in ritardo non ripubblica una notifica appena tolta.
+     * "segment", "color":argb, "moving", "focus":{…}}. Stato 0 senza "focus" = nessuna notifica.
      */
     static void show(Context c, String json) {
         final Context ctx = c.getApplicationContext();
-        ANIM.post(() -> {
+        MAIN.post(() -> {
             try {
                 showNow(ctx, json);
             } catch (Exception e) {
@@ -216,27 +136,28 @@ final class StudyNotify {
         }
         // concentrazione già finita (stato in ritardo): niente notifica che resta appesa
         if (j.has("focus") && !FocusService.enforcing(c)) j.remove("focus");
+        boolean run = j.optBoolean("moving", false);
+        if (run != moving) {
+            moving = run;
+            // anche sul piano di oggi il mezzo parte e si ferma
+            Reminders.refreshGoals(c);
+        }
         if (j.has("focus")) {
             focusChannel(c);
-            loadCar(c, j);
             saveFocus(c, json);
             nm.notify(FOCUS_ID, buildFocus(c, j));
             // la sessione è dentro la notifica della concentrazione
             nm.cancel(ID);
-            animate(c, j);
             return;
         }
         // finita la concentrazione (se il servizio non l'ha già tolta)
         if (!FocusService.enforcing(c)) nm.cancel(FOCUS_ID);
         if (j.optInt("state", 0) == 0) {
-            animate(c, null);
             nm.cancel(ID);
             return;
         }
         channel(c);
-        loadCar(c, j);
         nm.notify(ID, build(c, j));
-        animate(c, j);
     }
 
     private static void saveFocus(Context c, String json) {
@@ -283,7 +204,6 @@ final class StudyNotify {
                 // resta vuota
             }
         }
-        loadCar(c, j);
         return buildFocus(c, j);
     }
 
@@ -317,9 +237,10 @@ final class StudyNotify {
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setGroup(FOCUS_CHANNEL)
             .setColor(color);
-        // fino ad Android 15 sullo sfondo nel colore dell'app (notifica del servizio in primo
-        // piano); dal 16 no, se no non diventa un aggiornamento in tempo reale
-        if (android.os.Build.VERSION.SDK_INT < 36) b.setColorized(true);
+        // sullo sfondo nel colore dell'app (notifica del servizio in primo piano): scritte e barra
+        // in bianco o nero, quello che si legge meglio
+        b.setColorized(true);
+        int ink = android.graphics.Color.luminance(color) > 0.179f ? 0xff000000 : 0xffffffff;
         if (until > now) {
             // conto alla rovescia del sistema: non serve ripubblicare
             b.setShowWhen(true).setWhen(until).setUsesChronometer(true).setChronometerCountDown(true);
@@ -334,21 +255,19 @@ final class StudyNotify {
             JSONObject g = plan.optJSONObject(k);
             if (g == null) continue;
             int size = Math.max(1, g.optInt("size", 1));
-            segs.add(new int[] {size, (int) g.optLong("color", color)});
+            segs.add(new int[] {size, ink});
             progress += Math.max(0, Math.min(size, g.optInt("done", 0)));
         }
         long start = f.optLong("start", 0);
         if (segs.isEmpty() && until > now && start > 0 && start < until) {
             int total = (int) Math.max(1, (until - start) / 60_000);
-            segs.add(new int[] {total, color});
+            segs.add(new int[] {total, ink});
             progress = (int) Math.max(0, Math.min(total, (now - start) / 60_000));
         }
         int max = 0;
         for (int[] s : segs) max += s[0];
-        Icon[] fr = carFrames;
-        Icon car = fr == null ? null : fr[j.optBoolean("moving", false) ? frame % fr.length : 0];
-        boolean styled = max > 0 && progressStyle(c, b, progress, segs, color, car);
-        if (!styled) {
+        String title = f.optString("title", "Concentrazione");
+        if (!NotifyBar.apply(c, b, title, text.toString(), progress, segs, ink, j.optBoolean("moving", false), ink)) {
             b.setStyle(new Notification.BigTextStyle().bigText(text.toString()));
             if (max > 0) b.setProgress(max, progress, false);
         }
@@ -370,17 +289,7 @@ final class StudyNotify {
             if (!"termina".equals(verb)) pub.addAction(act);
         }
         b.setPublicVersion(pub.build());
-        promote(b);
         return b.build();
-    }
-
-    /** Android 16: promossa ad aggiornamento in tempo reale (barra di stato, schermata di blocco). */
-    private static void promote(Notification.Builder b) {
-        try {
-            Notification.Builder.class.getMethod("setRequestPromotedOngoing", boolean.class).invoke(b, true);
-        } catch (Exception e) {
-            // versione precedente
-        }
     }
 
     static Notification build(Context c, JSONObject j) {
@@ -403,49 +312,10 @@ final class StudyNotify {
             .setUsesChronometer(true);
         List<int[]> segs = new ArrayList<>();
         for (int done = 0; done < max; done += segment) segs.add(new int[] {Math.min(segment, max - done), color});
-        Icon[] fr = carFrames;
-        Icon car = fr == null ? null : fr[j.optBoolean("moving", false) ? frame % fr.length : 0];
-        if (!progressStyle(c, b, progress, segs, color, car)) {
+        if (!NotifyBar.apply(c, b, j.optString("title", "Sessione di studio"), j.optString("text", ""), progress, segs, color,
+                j.optBoolean("moving", false), 0)) {
             b.setProgress(max, progress, false);
         }
-        promote(b);
         return b.build();
-    }
-
-    /**
-     * ProgressStyle (Android 16+), per riflessione: compila con la piattaforma attuale. Spicchi
-     * {lunghezza, colore}; dopo l'avanzamento il sistema li sbiadisce. Mai «colorizzata»: le
-     * notifiche colorate non diventano aggiornamenti in tempo reale.
-     */
-    private static boolean progressStyle(Context c, Notification.Builder b, int progress, List<int[]> parts, int color,
-                                         Icon car) {
-        if (android.os.Build.VERSION.SDK_INT < 36) return false;
-        try {
-            Class<?> ps = Class.forName("android.app.Notification$ProgressStyle");
-            Class<?> seg = Class.forName("android.app.Notification$ProgressStyle$Segment");
-            Object style = ps.getConstructor().newInstance();
-            List<Object> segs = new ArrayList<>();
-            for (int[] p : parts) {
-                Object s = seg.getConstructor(int.class).newInstance(p[0]);
-                seg.getMethod("setColor", int.class).invoke(s, p[1]);
-                segs.add(s);
-            }
-            ps.getMethod("setProgressSegments", List.class).invoke(style, segs);
-            ps.getMethod("setProgress", int.class).invoke(style, progress);
-            ps.getMethod("setStyledByProgress", boolean.class).invoke(style, true);
-            // il proprio mezzo (skin e colore scelti, muso nel verso della barra); senza i suoi
-            // fotogrammi la monoposto stilizzata nel colore dell'app
-            Icon tracker = car;
-            if (tracker == null) {
-                int res = c.getResources().getIdentifier("ic_car", "drawable", c.getPackageName());
-                tracker = Icon.createWithResource(c, res != 0 ? res : smallIcon(c));
-                tracker.setTint(color);
-            }
-            ps.getMethod("setProgressTrackerIcon", Icon.class).invoke(style, tracker);
-            b.setStyle((Notification.Style) style);
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
     }
 }

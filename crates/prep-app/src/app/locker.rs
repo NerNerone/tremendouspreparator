@@ -289,6 +289,7 @@ impl Ctrl {
         let _ = self.store.save_settings(&s);
         self.locker_tell = 0;
         self.px_refresh_mine();
+        self.notify_car();
         if self.locker.is_some() {
             self.px_refresh_skins();
             self.locker_wardrobe();
@@ -308,6 +309,7 @@ impl Ctrl {
         self.locker_touch(&mut s);
         let _ = self.store.save_settings(&s);
         self.px_refresh_mine();
+        self.notify_car();
         self.locker_wardrobe();
         self.locker_draw();
         self.group_send();

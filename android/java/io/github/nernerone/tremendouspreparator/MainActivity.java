@@ -232,6 +232,17 @@ public class MainActivity extends NativeActivity {
         StudyNotify.show(this, json);
     }
 
+    /** L'app ha ridisegnato il mezzo per le notifiche (armadietto cambiato). */
+    public void notifyCar() {
+        runOnUiThread(() -> {
+            try {
+                Reminders.refreshGoals(this);
+            } catch (Exception e) {
+                // resta la notifica di prima
+            }
+        });
+    }
+
     /** Notifica immediata (avvisi del gruppo di studio). */
     public void notifyNow(String text) {
         String[] parts = text.split("\n", 2);

@@ -29,8 +29,7 @@ def check(cond, msg):
 code, out, err = run(SAMPLE)
 check(code == 0, f"manifest normale: {err}")
 for n in ("ReminderReceiver", "FocusService", 'android:launchMode="singleTask"', "android.intent.action.SEND",
-          'android:allowBackup="false"', 'android:usesCleartextTraffic="false"', "BLUETOOTH_CONNECT",
-          "POST_PROMOTED_NOTIFICATIONS"):
+          'android:allowBackup="false"', 'android:usesCleartextTraffic="false"', "BLUETOOTH_CONNECT"):
     check(n in out, f"manca {n}")
 check("REQUEST_INSTALL_PACKAGES" not in out, "senza TP_UPDATES niente permesso di installare (F-Droid)")
 check(out.count("<activity") == out.count("</activity>"), "attività chiuse")

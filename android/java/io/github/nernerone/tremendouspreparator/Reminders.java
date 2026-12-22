@@ -309,7 +309,7 @@ final class Reminders {
         b.setOngoing(true);
         int max = 0;
         for (int[] s : segs) max += s[0];
-        if (!(max > 0 && goalsBar(c, b, progress, segs, text + "\n" + lines))) {
+        if (!NotifyBar.apply(c, b, title, text + "\n" + lines, progress, segs, 0xff1565c0, StudyNotify.moving(), 0)) {
             b.setStyle(new Notification.BigTextStyle().bigText(text + "\n" + lines));
             if (max > 0) b.setProgress(max, progress, false);
         }
@@ -329,40 +329,22 @@ final class Reminders {
         nm.notify(GOALS_ID, b.build());
     }
 
+    /** Mezzo o abiti cambiati, studio iniziato o ai box: se la notifica del piano c'è, si aggiorna. */
+    static void refreshGoals(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        for (android.service.notification.StatusBarNotification n : nm.getActiveNotifications()) {
+            if (n.getId() == GOALS_ID) {
+                showGoals(c);
+                return;
+            }
+        }
+    }
+
     /** «Domani»: per oggi la notifica degli obiettivi non torna. */
     static void goalsLater(Context c) {
         c.getSharedPreferences(GOALS_PREFS, Context.MODE_PRIVATE).edit().putString("later", LocalDate.now().toString()).apply();
         clearGoals(c);
-    }
-
-    /** Barra a spicchi (Android 16+, per riflessione), col proprio mezzo fermo se c'è. */
-    private static boolean goalsBar(Context c, Notification.Builder b, int progress, java.util.List<int[]> parts, String text) {
-        if (android.os.Build.VERSION.SDK_INT < 36) return false;
-        try {
-            Class<?> ps = Class.forName("android.app.Notification$ProgressStyle");
-            Class<?> seg = Class.forName("android.app.Notification$ProgressStyle$Segment");
-            Object style = ps.getConstructor().newInstance();
-            java.util.List<Object> segs = new java.util.ArrayList<>();
-            for (int[] p : parts) {
-                Object s = seg.getConstructor(int.class).newInstance(p[0]);
-                seg.getMethod("setColor", int.class).invoke(s, p[1]);
-                segs.add(s);
-            }
-            ps.getMethod("setProgressSegments", java.util.List.class).invoke(style, segs);
-            ps.getMethod("setProgress", int.class).invoke(style, progress);
-            ps.getMethod("setStyledByProgress", boolean.class).invoke(style, true);
-            android.graphics.Bitmap car = android.graphics.BitmapFactory.decodeFile(
-                new File(c.getFilesDir(), "notifica/mezzo-0.png").getPath());
-            if (car != null) {
-                ps.getMethod("setProgressTrackerIcon", android.graphics.drawable.Icon.class)
-                    .invoke(style, android.graphics.drawable.Icon.createWithBitmap(car));
-            }
-            b.setContentText(text);
-            b.setStyle((Notification.Style) style);
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     static void clearGoals(Context c) {

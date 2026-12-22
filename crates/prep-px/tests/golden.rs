@@ -125,7 +125,7 @@ fn di_lato_per_la_notifica() {
     let lato = 96;
     for k in prep_px::models::SKINS {
         let fr = prep_px::models::di_lato(k, 0x2b8fd6, 0, 4, lato);
-        assert_eq!(fr.len(), 4, "{k}");
+        assert_eq!(fr.len(), 5, "{k}");
         for f in &fr {
             assert_eq!(f.len(), lato * lato, "{k}");
             let pieni = f.iter().filter(|p| **p != 0).count();
@@ -135,6 +135,16 @@ fn di_lato_per_la_notifica() {
             assert!(basso > lato * 3 / 4, "{k}: {basso}");
         }
     }
+    // l'ultimo è da fermo: a piedi il pilota sta in piedi (più stretto che di corsa), e veste gli
+    // abiti dell'armadietto; un mezzo da fermo è il primo fotogramma
+    let largo = |f: &[u32]| (0..lato).filter(|&x| (0..lato).any(|y| f[y * lato + x] != 0)).count();
+    let abiti = prep_px::models::abiti::Abiti::leggi("mago,smoking,mantello,eleganti,eleganti").variante();
+    let nudo = prep_px::models::di_lato("carletto", 0x2b8fd6, 0, 4, lato);
+    let vestito = prep_px::models::di_lato("carletto", 0x2b8fd6, abiti, 4, lato);
+    assert!(largo(&vestito[4]) < largo(&vestito[0]));
+    assert!(nudo.iter().zip(&vestito).all(|(a, b)| a != b));
+    let kart = prep_px::models::di_lato("kart", 0x2b8fd6, abiti, 4, lato);
+    assert_eq!(kart[0], kart[4]);
     // monoposto: la colonna più alta (l'alettone) sta nella metà sinistra
     let f = &prep_px::models::di_lato("mono", 0x2b8fd6, 0, 1, lato)[0];
     let alto = |x: usize| (0..lato).find(|y| f[y * lato + x] != 0).unwrap_or(lato);
@@ -151,7 +161,7 @@ fn ritaglio_per_la_notifica() {
         let fr = prep_px::models::di_lato(k, 0x2b8fd6, 0, 4, lato);
         let (w, h, rit) = prep_px::models::ritaglia(&fr, lato);
         assert!(w > 0 && h > 0 && w <= 2 * h && h <= 2 * w, "{k}: {w}x{h}");
-        assert_eq!(rit.len(), 4, "{k}");
+        assert_eq!(rit.len(), 5, "{k}");
         let pieni = |f: &[u32]| f.iter().filter(|p| **p != 0).count();
         for (a, b) in fr.iter().zip(&rit) {
             assert_eq!(b.len(), w * h, "{k}");

@@ -11,6 +11,8 @@ l'aggiornamento che lo porta.
 - Armadietto, il tuo pilota: nella scheda «Pilota» scegli pelle, capelli, tinta, cappello, torso, accessori, pantaloni e scarpe, provandoli addosso. Trascina per girarlo, «Corri» per vederlo correre. Gli abiti si vedono in gara, anche ai compagni.
 - Armadietto uguale su tutti i tuoi dispositivi: con la sincronizzazione accesa mezzo e abiti scelti su uno arrivano anche agli altri, dove vale l'ultima scelta fatta.
 - Squadra, premiazioni a pixel: l'avviso di chi ha vinto ieri, il podio della settimana e la gara del mese sono ridisegnati nello stile della gara, con il mezzo e gli abiti che ognuno ha nell'armadietto. Ieri: il vincitore arriva e salta giù dal mezzo. Settimana: i piloti salgono sul podio dal 3° al 1°, sotto c'è la classifica con la tua posizione. Mese: la gara dal semaforo al foto finish, poi il vincitore e la classifica.
+- Squadra, pit stop: quando vai ai box la gara resta sul tuo mezzo, fermo a lato della pista, invece di passare al circuito dall'alto.
+- Android, notifiche con il tuo mezzo: nella sessione di studio, nella concentrazione e nel «Piano di oggi» il mezzo corre sulla barra mentre studi, anche con l'app in sottofondo, e sta fermo durante il pit stop. È quello dell'armadietto, con gli abiti che hai scelto.
 - Linux: il Flatpak c'è anche per i computer ARM a 64 bit, `TremendousPreparator-aarch64.flatpak` nelle release. Si aggiorna dall'app come quello x86_64.
 
 ## 15 dicembre 2026

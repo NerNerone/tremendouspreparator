@@ -67,10 +67,6 @@ name = "android.permission.INTERNET"
 [[package.metadata.android.uses_permission]]
 name = "android.permission.POST_NOTIFICATIONS"
 
-# Android 16: la notifica della sessione di studio può diventare un aggiornamento in tempo reale
-[[package.metadata.android.uses_permission]]
-name = "android.permission.POST_PROMOTED_NOTIFICATIONS"
-
 [[package.metadata.android.uses_permission]]
 name = "android.permission.RECEIVE_BOOT_COMPLETED"
 

@@ -36,6 +36,8 @@ pub(super) struct Px {
     gap: HashMap<String, Scivola>,
     cam: Option<Segui>,
     cam_h: Option<f64>,
+    /// quanto la telecamera è spostata di lato rispetto al centro della pista (ai box)
+    cam_lato: Option<f64>,
     start: Instant,
     last: Option<Instant>,
     /// quadri riusciti in questa apertura
@@ -186,6 +188,8 @@ impl Ctrl {
         }
         let _ = self.store.save_settings(&s);
         self.px_refresh_skins();
+        // subito, non al prossimo secondo: spesso dopo aver scelto si chiude l'app
+        self.notify_car();
         if self.locker.is_some() {
             self.locker_draw();
         }
@@ -278,6 +282,7 @@ impl Ctrl {
                 gap: HashMap::new(),
                 cam: None,
                 cam_h: None,
+                cam_lato: None,
                 start: keep.as_ref().map(|p| p.start).unwrap_or_else(Instant::now),
                 last: None,
                 good: keep.as_ref().map(|p| p.good).unwrap_or(0),
@@ -350,6 +355,10 @@ impl Ctrl {
         // posizione si sta riallineando (ingresso nella vista, paracadute, aggiornamenti in ritardo)
         let mut cam_id: Option<String> = None;
         let mut my_id: Option<String> = None;
+        // ai box il mezzo sta di lato alla pista: la telecamera ci si sposta, invece di guardare
+        // la strada vuota
+        let (mut lato, mut lato_me) = (0.0, 0.0);
+        let ai_box = |c: &crate::CarVM| if c.pit { c.side as f64 * (tr.hw + 20.0) } else { 0.0 };
         for i in 0..cars_m.row_count() {
             let Some(c) = cars_m.row_data(i) else { continue };
             if c.parked || c.offline {
@@ -360,9 +369,11 @@ impl Ctrl {
             let f = slot.passo(c.f as f64, c.v as f64, dato, secs);
             if cam_other.as_deref() == Some(id.as_str()) {
                 cam_id = Some(id.clone());
+                lato = ai_box(&c);
             }
             if c.me {
                 my_id = Some(id.clone());
+                lato_me = ai_box(&c);
             }
             if !c.pit {
                 let (lungo, largo) = prep_px::models::ingombro(prep_px::draw::skin_id(&c.skin));
@@ -402,7 +413,17 @@ impl Ctrl {
             .or(my_id)
             .and_then(|id| Some(pos.get(&id)? * tr.l + p.gap.get(&id).map_or(0.0, |g| g.g)))
             .unwrap_or(raw);
-        let me = tr.at(cs);
+        if segui_me {
+            lato = lato_me;
+        }
+        let g = p.cam_lato.get_or_insert(lato);
+        if reduce {
+            *g = lato;
+        } else {
+            // in un secondo scarso, entrando e uscendo dai box
+            *g += (lato - *g) * (1.0 - 0.02f64.powf(dt));
+        }
+        let me = tr.pt(cs, *g);
         let look = tr.at(cs + 60.0);
         let ch = match p.cam_h {
             Some(h) if !reduce => {

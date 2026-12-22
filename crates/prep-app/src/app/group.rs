@@ -1758,7 +1758,8 @@ impl Ctrl {
         self.refresh_group();
     }
 
-    /// «Segui» / «Tutto il circuito»: la vista scelta a mano vale finché non cambia lo stato
+    /// «Segui» / «Tutto il circuito»: la vista scelta a mano vale finché non inizia o finisce la
+    /// sessione
     pub(super) fn race_view_toggle(&mut self) {
         let now = self.ui().global::<AppState>().get_race_overview();
         // seguendo un altro, «Tutto il circuito» smette di seguirlo
@@ -2329,10 +2330,14 @@ impl Ctrl {
         }
         // con qualcuno in pista la gara si vede da vicino, se non si è scelto il circuito; senza
         // nessuno c'è solo il circuito dall'alto
-        let live_race = cars.iter().any(|c| c.racing);
+        // (ai box la telecamera resta sul proprio mezzo, o su quello che si è scelto di seguire)
+        let seguibile =
+            |c: &CarVM, scelto: Option<&str>| c.racing || (c.pit && (c.me || scelto == Some(c.id.as_str())));
+        let live_race = cars.iter().any(|c| seguibile(c, self.cam_follow.as_deref()));
         let overview = !live_race
             || match self.race_view {
-                Some((s, v)) if s == self.study_state => v,
+                // (pista e box sono la stessa sessione: la scelta resta)
+                Some((s, v)) if (s == State::Idle) == (self.study_state == State::Idle) => v,
                 _ => self.px_fallback,
             };
         st.set_race_overview(overview);
@@ -2372,12 +2377,13 @@ impl Ctrl {
         // macchina (anche se si studia da un altro proprio dispositivo), se no uno a caso tra chi è
         // in pista. Entrando in pista si torna sulla propria. La telecamera usa la stessa velocità
         // della macchina (niente scatti tra un aggiornamento e l'altro)
-        let me_on = cars.iter().any(|c| c.me && c.racing);
+        let me_on = cars.iter().any(|c| c.me && (c.racing || c.pit));
         if me_on && !self.cam_me_on {
             self.cam_follow = None;
         }
         self.cam_me_on = me_on;
-        let racing: Vec<(&str, bool)> = cars.iter().filter(|c| c.racing).map(|c| (c.id.as_str(), c.me)).collect();
+        let racing: Vec<(&str, bool)> =
+            cars.iter().filter(|c| seguibile(c, self.cam_follow.as_deref())).map(|c| (c.id.as_str(), c.me)).collect();
         self.cam_follow.take_if(|f| !racing.iter().any(|(id, _)| *id == f.as_str()));
         let cam = prep_core::group::camera_car(
             self.cam_follow.as_deref(),
@@ -3706,6 +3712,8 @@ impl Ctrl {
         let focus_on = focus_state.as_ref().and_then(|j| j["active"].as_bool()).unwrap_or(false);
         // l'inizio e la fine della concentrazione cambiano notifica: subito, non al prossimo giro
         let key = code + if focus_on { 10 } else { 0 };
+        // anche senza sessione: il mezzo sta pure sulla notifica del piano di oggi
+        self.notify_car();
         let (last, last_key) = self.study_notified;
         if key == last_key && (key == 0 || now - last < 30) {
             return;
@@ -3716,14 +3724,11 @@ impl Ctrl {
             return;
         }
         let color = self.accent.unwrap_or(crate::palette::DEFAULT_SEED);
-        let car = self.notify_car();
         let mut json = serde_json::json!({
             "state": code,
             "color": color,
             // il proprio mezzo sulla barra: corre in pista, fermo ai box
-            "car": car,
-            "car_frames": NOTIFY_FRAMES,
-            "moving": self.study_state == State::Studying,
+            "moving": self.study_state == State::Studying && self.store.settings().reduce_motion != 1,
         });
         if code != 0 {
             let today = self.my_group_status(now, false).today;
@@ -3912,37 +3917,40 @@ const NOTIFY_FRAMES: usize = 4;
 const NOTIFY_SIDE: usize = 96;
 
 impl Ctrl {
-    /// Il proprio mezzo di lato per la barra della notifica (Android): `NOTIFY_FRAMES` immagini in
-    /// `notifica/mezzo-<k>.png`, rifatte solo quando cambiano skin, colore o abiti. Dà la
-    /// chiave di skin, colore e abiti, così la notifica sa quando rileggerle.
-    fn notify_car(&mut self) -> String {
+    /// Il proprio mezzo di lato per la barra delle notifiche (Android): `NOTIFY_FRAMES` immagini di
+    /// corsa in `notifica/mezzo-<k>.png` e una da fermo in `mezzo-fermo.png`, con gli abiti
+    /// dell'armadietto. Rifatte solo quando cambiano skin, colore o abiti (anche scelti su un altro
+    /// proprio dispositivo), e allora le notifiche a schermo si aggiornano.
+    pub(super) fn notify_car(&mut self) {
         let set = self.store.settings();
         let skin = prep_px::draw::skin_id(&set.car_skin).to_string();
         let v = abiti_v(&set.car_abiti);
         let c = self.my_color() & 0xff_ffff;
         let key = format!("{skin}-{c:06x}-{v:x}");
-        if !cfg!(target_os = "android") || self.notify_car == key {
-            return key;
+        if self.notify_car == key {
+            return;
         }
+        self.notify_car = key;
+        if !cfg!(target_os = "android") || self.draw_notify_car(&skin, c, v) {
+            // quella dello studio riparte col mezzo nuovo al prossimo giro, senza aspettare i 30 s
+            self.study_notified.0 = 0;
+            crate::notify_car();
+        }
+    }
+
+    fn draw_notify_car(&self, skin: &str, c: u32, v: u64) -> bool {
         let dir = self.store.base.join("notifica");
         let _ = std::fs::create_dir_all(&dir);
-        let mut ok = true;
         // ritagliati attorno al mezzo: la barra lo disegna alto sempre uguale, quindi il vuoto
         // sopra e sotto lo farebbe piccolo
         let (w, h, fr) =
-            prep_px::models::ritaglia(&prep_px::models::di_lato(&skin, c, v, NOTIFY_FRAMES, NOTIFY_SIDE), NOTIFY_SIDE);
-        ok &= fr.len() == NOTIFY_FRAMES;
-        for (k, f) in fr.iter().enumerate() {
-            let png = png_argb(f, w, h);
-            ok &= !png.is_empty()
-                && prep_core::store::write_atomic_private(&dir.join(format!("mezzo-{k}.png")), &png).is_ok();
-        }
-        if !ok {
-            // senza tutti i fotogrammi la notifica usa la monoposto stilizzata
-            return String::new();
-        }
-        self.notify_car = key.clone();
-        key
+            prep_px::models::ritaglia(&prep_px::models::di_lato(skin, c, v, NOTIFY_FRAMES, NOTIFY_SIDE), NOTIFY_SIDE);
+        fr.len() == NOTIFY_FRAMES + 1
+            && fr.iter().enumerate().all(|(k, f)| {
+                let name = if k < NOTIFY_FRAMES { format!("mezzo-{k}.png") } else { "mezzo-fermo.png".to_string() };
+                let png = png_argb(f, w, h);
+                !png.is_empty() && prep_core::store::write_atomic_private(&dir.join(name), &png).is_ok()
+            })
     }
 }
 

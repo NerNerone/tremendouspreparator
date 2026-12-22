@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Contenuto delle notifiche col mezzo (vedi NotifyBar.java): titolo, righe e barra. L'animazione è
+     del ViewFlipper: la fa girare il sistema, anche con l'app in sottofondo o fermata. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+    <TextView
+        android:id="@+id/titolo"
+        style="@android:style/TextAppearance.Material.Notification.Title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:includeFontPadding="false"
+        android:singleLine="true" />
+    <TextView
+        android:id="@+id/righe"
+        style="@android:style/TextAppearance.Material.Notification"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:layout_marginBottom="2dp"
+        android:ellipsize="end"
+        android:maxLines="8" />
+    <ImageView
+        android:id="@+id/fermo"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:adjustViewBounds="true"
+        android:importantForAccessibility="no"
+        android:scaleType="fitStart" />
+    <ViewFlipper
+        android:id="@+id/corsa"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:autoStart="true"
+        android:flipInterval="150"
+        android:importantForAccessibility="no"
+        android:measureAllChildren="true">
+        <ImageView android:id="@+id/corsa0" android:layout_width="match_parent" android:layout_height="wrap_content" android:adjustViewBounds="true" android:scaleType="fitStart" />
+        <ImageView android:id="@+id/corsa1" android:layout_width="match_parent" android:layout_height="wrap_content" android:adjustViewBounds="true" android:scaleType="fitStart" />
+        <ImageView android:id="@+id/corsa2" android:layout_width="match_parent" android:layout_height="wrap_content" android:adjustViewBounds="true" android:scaleType="fitStart" />
+        <ImageView android:id="@+id/corsa3" android:layout_width="match_parent" android:layout_height="wrap_content" android:adjustViewBounds="true" android:scaleType="fitStart" />
+    </ViewFlipper>
+</LinearLayout>

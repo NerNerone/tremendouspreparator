@@ -155,6 +155,12 @@ pub(crate) fn study_notify(json: &str) {
     }
 }
 
+/// Il mezzo delle notifiche è stato ridisegnato (Android): quella del piano di oggi si aggiorna.
+pub(crate) fn notify_car() {
+    #[cfg(target_os = "android")]
+    let _ = android_call("notifyCar", None);
+}
+
 /// Notifica di sistema immediata (Android, browser): titolo e testo separati da un a capo.
 pub(crate) fn notify_now(text: &str) {
     #[cfg(target_os = "android")]

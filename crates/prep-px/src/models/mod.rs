@@ -154,12 +154,13 @@ pub fn di_lato(id: &str, c: u32, v: u64, n: usize, lato: usize) -> Vec<Vec<u32>>
         return vec![];
     };
     let n = n.max(1);
+    // fermo: il pilota a piedi sta in piedi, gli altri come al primo fotogramma
+    let fermo = if id == "carletto" { v | abiti::IN_PIEDI } else { v };
     let tutti = |s: f64| -> Vec<crate::sol::Sprite> {
         (0..n)
-            .map(|k| {
-                let f = (k * 8 / n) as u32;
-                crate::sol::render(&m(c, f, v), -PI / 2.0, 8f64.to_radians(), s, crate::sol::Sky::Day)
-            })
+            .map(|k| ((k * 8 / n) as u32, v))
+            .chain([(0, fermo)])
+            .map(|(f, v)| crate::sol::render(&m(c, f, v), -PI / 2.0, 8f64.to_radians(), s, crate::sol::Sky::Day))
             .collect()
     };
     // un solo riquadro per tutti i fotogrammi (stessa misura e stesso posto mentre corre), con
@@ -183,13 +184,13 @@ pub fn di_lato(id: &str, c: u32, v: u64, n: usize, lato: usize) -> Vec<Vec<u32>>
     // le skin con pixel della stessa grandezza)
     let (x0, x1, y0, y1) = riquadro(&tutti(0.42));
     if x0 > x1 || y0 > y1 {
-        return vec![vec![0; lato * lato]; n];
+        return vec![vec![0; lato * lato]; n + 1];
     }
     let grande = (x1 - x0 + 1).max(y1 - y0 + 1) as f64;
     let sps = tutti((0.42 * (lato as f64 * 0.94 / 2.0) / grande).clamp(0.1, 2.0));
     let (x0, x1, y0, y1) = riquadro(&sps);
     if x0 > x1 || y0 > y1 {
-        return vec![vec![0; lato * lato]; n];
+        return vec![vec![0; lato * lato]; n + 1];
     }
     let (w, h) = ((x1 - x0 + 1) as usize, (y1 - y0 + 1) as usize);
     let z = (lato / w.max(h)).max(1);

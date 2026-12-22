@@ -696,7 +696,7 @@ pub struct Ctrl {
     last_rank: Option<usize>,
     /// ultima notifica della sessione: (istante, stato)
     study_notified: (i64, i32),
-    /// skin, colore e abiti del mezzo già disegnato per la barra della notifica (vedi `notify_car`)
+    /// skin, colore e abiti del mezzo già disegnato per le notifiche (vedi `notify_car`)
     notify_car: String,
     /// riga della gara per la notifica della concentrazione («Circuito … · giro N · 2° in squadra»)
     notify_race: String,
