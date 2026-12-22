@@ -94,7 +94,10 @@ pub fn cockpit_prims(prims: Vec<Prim>, skin: &str) -> (Vec<Prim>, V3) {
     let near = |c: V3| {
         hs.iter().any(|h| ((c[0] - h[0]).powi(2) + (c[1] - h[1]).powi(2) + (c[2] - h[2]).powi(2)).sqrt() < r * 1.6)
     };
-    let keep = prims.into_iter().filter(|p| p.g != Some(G_TESTA) && p.g != Some(G_BUSTO) && !near(p.c)).collect();
+    let keep = prims
+        .into_iter()
+        .filter(|p| p.g != Some(G_BUSTO) && !crate::models::abiti::sulla_testa(p) && !near(p.c))
+        .collect();
     (keep, eye)
 }
 
@@ -192,7 +195,7 @@ pub fn camera(x: f64, y: f64, h: f64, skin: &str, w: usize, hh: usize, foot: f64
 /// Il mezzo visto da dentro, già disegnato per ogni fotogramma (si rifà solo se cambia il
 /// mezzo, il colore, il quadro o la luce).
 /// Cosa decide il disegno del mezzo visto da dentro: mezzo, colore, quadro, lente e luce.
-type CockpitKey = (String, u32, usize, usize, u64, u64, u64, u8);
+type CockpitKey = (String, u32, u64, usize, usize, u64, u64, u64, u8);
 
 #[derive(Default)]
 pub struct Cockpit {
@@ -202,8 +205,9 @@ pub struct Cockpit {
 
 impl Cockpit {
     #[allow(clippy::too_many_arguments)]
-    fn sprite(&mut self, skin: &str, col: u32, f: u32, cam: &Camera, sky: Sky) -> Option<&Sprite> {
-        let k = (skin.to_string(), col, cam.w, cam.h, cam.f.to_bits(), cam.cx.to_bits(), cam.cy.to_bits(), sky as u8);
+    fn sprite(&mut self, skin: &str, col: u32, v: u64, f: u32, cam: &Camera, sky: Sky) -> Option<&Sprite> {
+        let k =
+            (skin.to_string(), col, v, cam.w, cam.h, cam.f.to_bits(), cam.cx.to_bits(), cam.cy.to_bits(), sky as u8);
         if self.key.as_ref() != Some(&k) {
             self.key = Some(k);
             self.frames = vec![None; 8];
@@ -211,7 +215,9 @@ impl Cockpit {
         let i = (f % 8) as usize;
         if self.frames[i].is_none() {
             let m = crate::models::model(skin).or_else(|| crate::models::model("mono"))?;
-            let (prims, eye) = cockpit_prims(m(col, f % 8, 0), skin);
+            // gli occhi sono quelli del pilota di serie: un cappello non sposta la vista
+            let (_, eye) = cockpit_prims(m(col, f % 8, 0), skin);
+            let (prims, _) = cockpit_prims(m(col, f % 8, v), skin);
             // la stessa inclinazione della cinepresa della scena
             let fw = [(1.0 - cam.f3[2] * cam.f3[2]).max(0.0).sqrt(), 0.0, cam.f3[2]];
             self.frames[i] = Some(render_view(&prims, eye, fw, cam.f, cam.cx, cam.cy, cam.w, cam.h, 0.8, sky));
@@ -223,7 +229,7 @@ impl Cockpit {
 /// Il mezzo visto da dentro, il semaforo e il «VIA!» sopra la scena, dopo `u` secondi; `cam` è
 /// la cinepresa della scena (stessa lente), `t` il tempo per le andature.
 #[allow(clippy::too_many_arguments)]
-pub fn overlay(fr: &mut Frame, ck: &mut Cockpit, skin: &str, col: u32, u: f64, t: f64, cam: &Camera, sky: Sky) {
+pub fn overlay(fr: &mut Frame, ck: &mut Cockpit, skin: &str, col: u32, v: u64, u: f64, t: f64, cam: &Camera, sky: Sky) {
     let (w, h) = (fr.w as i64, fr.h as i64);
     if w < 8 || h < 8 || cam.w != fr.w || cam.h != fr.h {
         return;
@@ -252,7 +258,7 @@ pub fn overlay(fr: &mut Frame, ck: &mut Cockpit, skin: &str, col: u32, u: f64, t
     } else {
         ((t * fps) as i64).rem_euclid(8) as u32
     };
-    if let Some(sp) = ck.sprite(skin, col, f, cam, sky) {
+    if let Some(sp) = ck.sprite(skin, col, v, f, cam, sky) {
         fr.sprite(sp, 0, shake, 1.0);
     }
     if sospeso {
@@ -335,7 +341,7 @@ mod tests {
                 let mut fr = Frame::new(w, h);
                 let cam = camera(0.0, 0.0, 0.0, s, w, h, (h / 3) as f64);
                 for u in [0.0, 1.6, GO + 0.3, DUR] {
-                    overlay(&mut fr, &mut ck, s, 0xe53935, u, u, &cam, Sky::Day);
+                    overlay(&mut fr, &mut ck, s, 0xe53935, 0, u, u, &cam, Sky::Day);
                     dither(&mut fr, u / DUR);
                 }
             }

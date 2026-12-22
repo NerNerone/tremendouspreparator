@@ -282,7 +282,7 @@ pub fn track(env: Env) -> Track {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     /// modello solido (casa, campanile, lampione, tribuna, cascina)
-    Solid { id: &'static str, c: u32, v: u32, rot: f64 },
+    Solid { id: &'static str, c: u32, v: u64, rot: f64 },
     /// albero, pino, palma, ombrellone disegnati a pixel
     Gen { g: Gen, hgt: f64, u: Option<u32> },
     /// guardrail e barriere: un segmento lungo 20
@@ -320,7 +320,7 @@ pub fn props(env: Env, t: &Track) -> Vec<Prop> {
         let a = t.pt(s, d);
         p.push(Prop { x: a.x, y: a.y, h: a.h, s, d, k });
     };
-    let solid = |id, c, v: u32| Kind::Solid { id, c, v, rot: 0.0 };
+    let solid = |id, c, v: u32| Kind::Solid { id, c, v: v as u64, rot: 0.0 };
     let lamp = |rot| Kind::Solid { id: "lampione", c: 0, v: 0, rot };
     let tree = |g, hgt| Kind::Gen { g, hgt, u: None };
     match env {

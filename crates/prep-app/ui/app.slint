@@ -77,7 +77,7 @@ export component AppWindow inherits Window {
     property <bool> wide-screen: root.width >= 840px;
     // gara a tutta pagina nella Squadra: resta aperta passando a Oggi o Studia e tornando; si
     // chiude quando si esce di pista (o si sceglie tutto il circuito), così non si riapre da sola
-    property <bool> px-full-race: AppState.px-on && !AppState.race-overview;
+    property <bool> px-full-race: !AppState.race-overview;
     changed px-full-race => {
         if (!root.px-full-race) {
             AppState.px-full = false;

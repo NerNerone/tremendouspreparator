@@ -79,8 +79,8 @@ diritto. Nessuno ne verifica la correttezza: controlla sempre sulle fonti uffici
 viaggiano cifrati, direttamente tra i dispositivi quando la rete lo permette e altrimenti attraverso relay pubblici \
 gestiti da terzi, che scegli tu nelle Opzioni; per stabilire il collegamento diretto l'app chiede il proprio indirizzo \
 a server STUN pubblici (Google, Cloudflare), che non ricevono dati. I relay di norma inoltrano i messaggi senza \
-conservarli; fanno eccezione gli avvisi «vieni a studiare» dei gruppi di studio, che restano cifrati sui relay \
-per arrivare anche a chi è offline e scadono dopo 24 ore (un relay potrebbe non rispettare la scadenza). Foto profilo \
+conservarli; fanno eccezione gli avvisi «vieni a studiare» dei gruppi di studio e l'ultima scheda di ogni dispositivo (tempi, \
+punti, stato e profilo), che restano cifrati sui relay per arrivare anche a chi è offline e scadono dopo 48 ore (un relay potrebbe non rispettare la scadenza). Foto profilo \
 e del gruppo e il nome utente li vedono i membri dei gruppi in cui entri. Se configuri GitHub, i progressi vanno nel tuo \
 repository. Questi servizi hanno le loro condizioni e la loro gestione dei dati (per esempio \
 possono vedere l'indirizzo IP): usarli è una tua scelta, e la password della sincronizzazione va custodita da te. \
@@ -89,6 +89,9 @@ da GitHub o da Amazon S3; le pagine da leggere restano sul dispositivo.
 
 • Risultati. Percentuali di preparazione, punteggi attesi, simulazioni e obiettivi sono stime indicative e non \
 garantiscono l'esito di alcun esame.
+
+• Immagini. Il pinguino tra i mezzi della gara è ispirato a Tux, disegnato da Larry Ewing (lewing@isc.tamu.edu) con \
+The GIMP.
 
 Toccando «Ho letto e accetto» dichiari di aver letto queste condizioni e di accettarle.";
 
@@ -611,10 +614,10 @@ pub struct Ctrl {
     px_intro_req: bool,
     /// quando si è premuto «Scendi in pista»: l'intro parte anche se la vista nasce adesso
     px_go: Option<Instant>,
-    /// anteprime delle skin (colore con cui sono disegnate)
-    skin_previews: Option<(u32, Vec<slint::Image>)>,
-    /// miniature dei mezzi dei membri (classifica), per skin e colore
-    skin_thumbs: std::collections::HashMap<(String, u32), slint::Image>,
+    /// anteprime delle skin (colore e abiti con cui sono disegnate)
+    skin_previews: Option<((u32, u64), Vec<slint::Image>)>,
+    /// miniature dei mezzi dei membri (classifica), per skin, colore e abiti
+    skin_thumbs: std::collections::HashMap<(String, u32, u64), slint::Image>,
     /// armadietto aperto: il mezzo girabile e i suoi quadri già pronti
     locker: Option<locker::Locker>,
     /// pagina da cui si è aperto l'armadietto (Tu, Opzioni o Squadra)
@@ -687,7 +690,7 @@ pub struct Ctrl {
     last_rank: Option<usize>,
     /// ultima notifica della sessione: (istante, stato)
     study_notified: (i64, i32),
-    /// skin e colore del mezzo già disegnato per la barra della notifica (vedi `notify_car`)
+    /// skin, colore e abiti del mezzo già disegnato per la barra della notifica (vedi `notify_car`)
     notify_car: String,
     /// riga della gara per la notifica della concentrazione («Circuito … · giro N · 2° in squadra»)
     notify_race: String,
@@ -2464,12 +2467,14 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_car_color(|v| with_ctrl(|c| c.set_car_color(v as u32)));
     st.on_px_ping(|w, h, f| with_ctrl(|c| c.px_ping(w, h, f)));
     st.on_px_map_ping(|th, u0, v0, u1, v1| with_ctrl(|c| c.map_ping(th, u0, v0, u1, v1)));
-    st.on_px_set(|on| with_ctrl(|c| c.px_set(on)));
-    st.on_px_beta_ok(|| with_ctrl(|c| c.px_beta_ok()));
     st.on_car_skin(|id| with_ctrl(|c| c.set_car_skin(&id)));
     st.on_lk_open(|| with_ctrl(|c| c.locker_open()));
     st.on_lk_turn(|dx, dy| with_ctrl(|c| c.locker_turn(dx, dy)));
     st.on_lk_tick(|| with_ctrl(|c| c.locker_tick()));
+    st.on_lk_mode(|p, corre| with_ctrl(|c| c.locker_mode(p, corre)));
+    st.on_lk_slot_set(|p| with_ctrl(|c| c.locker_slot(p)));
+    st.on_lk_wear(|i| with_ctrl(|c| c.locker_wear(i)));
+    st.on_lk_strip(|| with_ctrl(|c| c.locker_strip()));
     st.on_theme_color(|v| with_ctrl(|c| c.set_theme_color(v as u32)));
     st.on_theme_set_mode(|v| with_ctrl(|c| c.set_theme_mode(v)));
     st.on_reduce_motion_set(|v| with_ctrl(|c| c.set_reduce_motion(v)));

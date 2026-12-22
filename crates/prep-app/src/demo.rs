@@ -222,6 +222,10 @@ pub fn maybe_run(ui: &AppWindow) {
                 }
                 "pxfull" => st.set_px_full(arg != "0"),
                 "locker" => st.invoke_lk_open(),
+                // abiti: lktab:1 (scheda Pilota), lkslot:n (posto), lkwear:n (capo)
+                "lktab" => st.set_lk_tab(arg.parse().unwrap_or(0)),
+                "lkslot" => st.invoke_lk_slot_set(arg.parse().unwrap_or(0)),
+                "lkwear" => st.invoke_lk_wear(arg.parse().unwrap_or(0)),
                 // podio all'avvio con membri finti: podium:week, podium:month, podium:day, podium:alone
                 // (podium:week2 = due compagni in gara)
                 "podium" => crate::app::demo_podium(arg),

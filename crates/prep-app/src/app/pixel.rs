@@ -1,8 +1,9 @@
 //! La gara di Squadra vista a pixel (motore [`prep_px`]): un quadro circa 30 volte al secondo, solo
-//! mentre la vista è accesa, si segue la propria monoposto e il riquadro è sullo schermo (lo dice il
+//! mentre si segue la propria monoposto e il riquadro è sullo schermo (lo dice il
 //! componente stesso, che ogni mezzo secondo chiama `px-ping`). Nomi e tocchi restano in Slint,
 //! sopra il quadro, nei punti che il motore restituisce.
 
+use super::locker::abiti_v;
 use super::*;
 use crate::{PxTagVM, SkinVM};
 use chrono::Timelike;
@@ -17,8 +18,6 @@ use prep_px::track::Env;
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use std::collections::HashMap;
 
-/// Accesa di predefinito (in prova: si torna a quella di prima dalla Squadra o dalle Opzioni).
-const DEFAULT_ON: bool = true;
 /// pixel del quadro al più (costo del disegno), prima del regolatore
 const CAP: f64 = 46_000.0;
 /// quadri riusciti dopo i quali si spegne il segnale di ripiego
@@ -104,9 +103,9 @@ fn rgb_of(c: slint::Color) -> u32 {
 }
 
 /// Anteprima di una skin (tre quarti davanti, di giorno) come immagine con lo sfondo trasparente.
-fn preview(id: &str, c: u32) -> Option<Image> {
+fn preview(id: &str, c: u32, v: u64) -> Option<Image> {
     let m = prep_px::models::model(id)?;
-    let sp = prep_px::sol::render(&m(c, 0, 0), 0.75, 0.32, 1.0, Sky::Day);
+    let sp = prep_px::sol::render(&m(c, 0, v), 0.75, 0.32, 1.0, Sky::Day);
     if sp.w == 0 || sp.h == 0 {
         return None;
     }
@@ -123,27 +122,28 @@ fn preview(id: &str, c: u32) -> Option<Image> {
 
 impl Ctrl {
     /// Miniatura del mezzo di un membro (classifica), nel suo colore; tenuta pronta.
-    pub(super) fn skin_thumb(&mut self, skin: &str, color: u32) -> Image {
+    pub(super) fn skin_thumb(&mut self, skin: &str, color: u32, v: u64) -> Image {
         let id = prep_px::draw::skin_id(skin).to_string();
         let c = color & 0xff_ffff;
-        if let Some(i) = self.skin_thumbs.get(&(id.clone(), c)) {
+        if let Some(i) = self.skin_thumbs.get(&(id.clone(), c, v)) {
             return i.clone();
         }
         if self.skin_thumbs.len() >= 64 {
             self.skin_thumbs.clear();
         }
-        let img = preview(&id, c).unwrap_or_default();
-        self.skin_thumbs.insert((id, c), img.clone());
+        let img = preview(&id, c, v).unwrap_or_default();
+        self.skin_thumbs.insert((id, c, v), img.clone());
         img
     }
 
     /// Le skin da scegliere in Opzioni, nel colore della propria monoposto.
     pub(super) fn px_refresh_skins(&mut self) {
-        let chosen = prep_px::draw::skin_id(&self.store.settings().car_skin);
-        let c = self.my_color() & 0xff_ffff;
-        if self.skin_previews.as_ref().is_none_or(|(pc, _)| *pc != c) {
-            let imgs = prep_px::models::SKINS.iter().map(|k| preview(k, c).unwrap_or_default()).collect();
-            self.skin_previews = Some((c, imgs));
+        let set = self.store.settings();
+        let chosen = prep_px::draw::skin_id(&set.car_skin);
+        let k = (self.my_color() & 0xff_ffff, abiti_v(&set.car_abiti));
+        if self.skin_previews.as_ref().is_none_or(|(pk, _)| *pk != k) {
+            let imgs = prep_px::models::SKINS.iter().map(|id| preview(id, k.0, k.1).unwrap_or_default()).collect();
+            self.skin_previews = Some((k, imgs));
         }
         let Some((_, imgs)) = &self.skin_previews else { return };
         let v: Vec<SkinVM> = prep_px::models::SKINS
@@ -164,6 +164,14 @@ impl Ctrl {
         st.set_car_skin_img(imgs.get(i).cloned().unwrap_or_default());
     }
 
+    /// Rifà solo l'anteprima del proprio mezzo (scheda Tu) quando cambiano gli abiti.
+    pub(super) fn px_refresh_mine(&mut self) {
+        let set = self.store.settings();
+        let id = prep_px::draw::skin_id(&set.car_skin);
+        let img = preview(id, self.my_color() & 0xff_ffff, abiti_v(&set.car_abiti)).unwrap_or_default();
+        self.ui().global::<AppState>().set_car_skin_img(img);
+    }
+
     /// Sceglie la skin (va anche agli altri della squadra).
     pub(super) fn set_car_skin(&mut self, id: &str) {
         let id = prep_px::draw::skin_id(id);
@@ -178,51 +186,16 @@ impl Ctrl {
         self.refresh_group();
     }
 
-    /// All'avvio: la vista a pixel accesa o no su questo dispositivo. Se l'ultima volta l'app si è
-    /// chiusa mentre la disegnava, si torna a quella di prima.
+    /// All'avvio. Se l'ultima volta l'app si è chiusa mentre disegnava la gara da vicino, si
+    /// riparte dal circuito visto dall'alto («Segui» la riapre).
     pub(super) fn px_init(&mut self) {
         let mut s = self.store.settings();
         if s.px_guard {
             s.px_guard = false;
-            s.px_view = 2;
             let _ = self.store.save_settings(&s);
+            self.race_view = Some((prep_core::group::State::Studying, true));
         }
-        let env_on = std::env::var("PREP_PX").ok().as_deref() == Some("1");
-        let on = env_on
-            || match s.px_view {
-                1 => true,
-                2 => false,
-                _ => DEFAULT_ON,
-            };
-        let ui = self.ui();
-        let st = ui.global::<AppState>();
-        st.set_px_on(on);
-        st.set_px_beta_note(on && !s.px_beta_seen);
-        st.set_px_fade_strip(fade_strip());
-    }
-
-    /// Avviso della vista in prova letto: non si mostra più su questo dispositivo.
-    pub(super) fn px_beta_ok(&mut self) {
-        let mut s = self.store.settings();
-        if !s.px_beta_seen {
-            s.px_beta_seen = true;
-            let _ = self.store.save_settings(&s);
-        }
-        self.ui().global::<AppState>().set_px_beta_note(false);
-    }
-
-    /// Accende o spegne la vista a pixel (solo su questo dispositivo).
-    pub(super) fn px_set(&mut self, on: bool) {
-        let mut s = self.store.settings();
-        s.px_view = if on { 1 } else { 2 };
-        let _ = self.store.save_settings(&s);
-        let ui = self.ui();
-        let st = ui.global::<AppState>();
-        st.set_px_on(on);
-        st.set_px_beta_note(on && !s.px_beta_seen);
-        if !on {
-            self.px_stop();
-        }
+        self.ui().global::<AppState>().set_px_fade_strip(fade_strip());
     }
 
     /// Il riquadro a pixel è sullo schermo (ogni mezzo secondo) e la sua misura.
@@ -245,7 +218,6 @@ impl Ctrl {
 
     /// Il segnale di ripiego vale solo mentre si disegnano i primi quadri: chiusa la vista (o
     /// l'app in sottofondo, dove Android può chiuderla quando vuole) non c'è stato nessun crash.
-    /// Prima restava acceso e al riavvio la vista a pixel si spegneva da sola.
     pub(super) fn px_guard_clear(&mut self) {
         let mut s = self.store.settings();
         if s.px_guard {
@@ -257,8 +229,7 @@ impl Ctrl {
     fn px_should_run(&self) -> bool {
         let ui = self.ui();
         let st = ui.global::<AppState>();
-        st.get_px_on()
-            && !st.get_race_overview()
+        !st.get_race_overview()
             && self.px_seen.is_some_and(|t| t.elapsed() < Duration::from_millis(1500))
             && self.px_size.0 >= 1.0
             && self.px_size.1 >= 1.0
@@ -268,12 +239,10 @@ impl Ctrl {
         if !self.px_should_run() {
             // il segnale «visibile» in ritardo (telefono occupato): si salta il quadro ma si tiene
             // tutto (mondo, posizioni, telecamera), altrimenti si ripartirebbe da capo con un
-            // salto; si libera la memoria solo con la vista spenta o non vista da un po'
+            // salto; si libera la memoria solo dall'alto o se non si vede da un po'
             let ui = self.ui();
             let st = ui.global::<AppState>();
-            let late = st.get_px_on()
-                && !st.get_race_overview()
-                && self.px_seen.is_some_and(|t| t.elapsed() < Duration::from_secs(5));
+            let late = !st.get_race_overview() && self.px_seen.is_some_and(|t| t.elapsed() < Duration::from_secs(5));
             if !late {
                 self.px_stop();
             }
@@ -457,8 +426,10 @@ impl Ctrl {
         }
         let fo = (aw as f64 * 0.95).min(ah as f64 * 1.5);
         let lift = foot * sf / k / 2.0;
-        let (my_skin, my_col) =
-            my.as_ref().map(|c| (prep_px::draw::skin_id(&c.skin), rgb_of(c.color))).unwrap_or(("mono", 0));
+        let (my_skin, my_col, my_abiti) = my
+            .as_ref()
+            .map(|c| (prep_px::draw::skin_id(&c.skin), rgb_of(c.color), abiti_v(&c.abiti)))
+            .unwrap_or(("mono", 0, 0));
         let cam = match iu {
             Some(u) => {
                 let lane = my.as_ref().map(|c| c.lane as f64 * tr.hw * 0.55).unwrap_or(0.0);
@@ -490,6 +461,7 @@ impl Ctrl {
             let o = SkinOpt {
                 skin: prep_px::draw::skin_id(&c.skin),
                 c: col,
+                v: abiti_v(&c.abiti),
                 i: i as u32,
                 // la propria a grandezza fissa solo quando la cinepresa segue lei: seguendo un
                 // altro va in prospettiva come tutti (prima restava enorme anche lontana)
@@ -529,7 +501,7 @@ impl Ctrl {
         let drawn = draw_all(&mut p.frame, w, &cam, &mut p.cache, &mut items, t);
         fx::overlays(&mut p.frame, &fxc, &drawn, t);
         if let Some(u) = iu {
-            intro::overlay(&mut p.frame, &mut p.cockpit, my_skin, my_col, u, t, &cam, w.sky);
+            intro::overlay(&mut p.frame, &mut p.cockpit, my_skin, my_col, my_abiti, u, t, &cam, w.sky);
             if u < intro::FADE {
                 intro::dither(&mut p.frame, 1.0 - u / intro::FADE);
             } else if u > intro::DUR - intro::FADE {

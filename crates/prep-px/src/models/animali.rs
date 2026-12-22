@@ -1,143 +1,219 @@
 //! Skin a zampe, pinne e ali (`models2.js`).
 
+use super::solidi::{dl, guscio, tubo, Fm};
 use super::*;
-use crate::js::to_i32;
 
 pub(super) fn get(id: &str) -> Option<Model> {
     Some(match id {
         "mucca" => mucca,
         "cavallo" => cavallo,
         "unicorno" => unicorno,
-        "patrick" => patrick,
         "carletto" => carletto,
-        "signorina" => signorina,
         "drago" => drago,
-        "tartaruga" => tartaruga,
-        "lumaca" => lumaca,
-        "papera" => papera,
-        "pesce" => pesce,
-        "pinguino" => pinguino,
         "orsogufo" => orsogufo,
         _ => return None,
     })
 }
 
 const LE: Pal = p3(0xa8764a, 0x7a5030, 0x3e2716);
-const WHT: Pal = Pal::one(EM | 0xffffff);
 /// pilota con la tuta chiara, per chi cavalca un animale con la sella colorata
 const PIL: u32 = 0xf4f6f8;
 
-fn gait(ph: f64) -> (f64, f64) {
-    let ph = modp(ph, 1.0);
-    if ph < 0.45 {
-        let u = ph / 0.45;
-        return (0.55 - 1.15 * u, 0.1);
+// —— solidi scolpiti: i corpi dei quadrupedi ——
+
+/// Sezione di un corpo lungo x: quote (alto, mezzo, basso) e mezze larghezze alle stesse quote.
+/// Il fianco alto rientra verso il dorso (chiaro), quello basso verso la pancia (medio).
+fn sez(x: f64, z: V3, w: V3) -> [V3; 6] {
+    [[x, w[0], z[0]], [x, -w[0], z[0]], [x, w[1], z[1]], [x, -w[1], z[1]], [x, w[2], z[2]], [x, -w[2], z[2]]]
+}
+/// La stessa sezione in un riferimento (la testa): `z` lungo il muso, x dalla fronte alla gola.
+fn sef(f: Fm, z: f64, x: V3, w: V3) -> [V3; 6] {
+    sez(z, x, w).map(|p| f.w([p[2], p[1], p[0]]))
+}
+/// Pezzo di corpo fra due sezioni: quelle in comune combaciano sempre, anche se si muovono.
+fn tronco(a: &[V3], b: &[V3], p: Pal) -> Prim {
+    guscio(&[a, b].concat(), p)
+}
+/// Tronco di piramide da `a` a `b`, mezze misure (x, y) ai due capi.
+fn cuneo(a: V3, b: V3, m: [f64; 2], n: [f64; 2], sm: f64, p: Pal) -> Prim {
+    Fm::su(a, sub(b, a)).fr(0.0, [m[0], m[1], 0.0], len(sub(b, a)), [n[0], n[1], 0.0], sm, p)
+}
+/// Come [`muovi`], ma il disegno dei prismi (dato nel mondo) segue la forma invece di scivolarci sopra.
+fn mv(p: &mut Prim, r: M3, pv: V3, t: V3) {
+    muovi(p, r, pv, t);
+    if !matches!(p.shape, Shape::H { .. }) {
+        return;
     }
-    let u = (ph - 0.45) / 0.55;
-    (-0.6 + 1.15 * u, sin(u * PI) * 1.4)
+    if let Some(d) = p.dec.take() {
+        let giu = move |v: V3| add(add(mul(r[0], v[0]), mul(r[1], v[1])), mul(r[2], v[2]));
+        p.dec = Some(std::rc::Rc::new(move |l, h| {
+            let l = add(pv, giu(sub(sub(l, pv), t)));
+            d(l, &Hit { t: h.t, n: giu(h.n), l })
+        }));
+    }
 }
 
-/// Una zampa: `amp` è l'ampiezza del passo (1 = falcata piena del cavallo).
-fn leg(P: &mut Vec<Prim>, hip: V3, ph: f64, fore: bool, L: [f64; 4], amp: f64, LP: Pal, HP: Pal) {
-    let [L1, L2, r1, r2] = L;
-    let (th, kb) = gait(ph);
-    let (th, kb) = (th * amp, kb * amp);
-    let k = add(hip, [sin(th) * L1, 0.0, -cos(th) * L1]);
-    let t2 = th + if fore { -kb } else { kb };
-    let ft = add(k, [sin(t2) * L2, 0.0, -cos(t2) * L2]);
-    P.push(cap(hip, k, r1, LP));
-    P.push(cap(k, ft, r2, LP));
-    P.push(e(add(ft, [0.3, 0.0, 0.4]), [r2 * 1.1, r2 * 1.05, r2 * 0.75], HP));
+/// Chi sta in sella non è avvitato alla sella: ginocchia e piedi (le staffe) e le mani sulle redini vanno
+/// col corpo `f`, il bacino ne prende poco più di metà del su e giù, il busto si chiude di `piega`. `o` è la
+/// posa a corpo fermo, `quota` quanto il corpo sta in media più in alto di lì.
+fn in_sella(P: &mut Vec<Prim>, f: impl Fn(V3) -> V3, quota: f64, piega: f64, o: Rider) {
+    let h = f(o.hip);
+    let z = o.hip[2] + quota;
+    rider(
+        P,
+        Rider {
+            hip: [h[0], h[1], z + 0.55 * (h[2] - z)],
+            lean: o.lean + piega,
+            hands: o.hands.map(|m| m.map(&f)),
+            knees: o.knees.map(|m| m.map(&f)),
+            feet: o.feet.map(&f),
+            ..o
+        },
+    );
 }
 
-/// Quattro zampe: `L` = lunghezze e raggi di coscia e stinco, `amp` = ampiezza del passo.
-fn four(P: &mut Vec<Prim>, q: f64, rear: [f64; 2], front: [f64; 2], w: f64, L: [f64; 4], amp: f64, LP: Pal, HP: Pal) {
-    leg(P, [rear[0], w, rear[1]], q + 0.08, false, L, amp, LP, HP);
-    leg(P, [front[0], w, front[1]], q + 0.58, true, L, amp, LP, HP);
-    leg(P, [rear[0], -w, rear[1]], q, false, L, amp, LP, HP);
-    leg(P, [front[0], -w, front[1]], q + 0.5, true, L, amp, LP, HP);
+/// Le misure di una zampa scolpita: coscia in alto (x, y), ginocchio, caviglia, orlo dello stivale, zoccolo.
+struct Zampa {
+    coscia: [f64; 2],
+    gin: f64,
+    cav: f64,
+    orlo: f64,
+    zoc: f64,
+    /// quanto è girata la faccia esterna: + dietro, - davanti, così la zampa distesa resta di un tono solo
+    gira: f64,
+}
+/// Coscia e stinco: la coscia è larga all'anca, poi rientra verso il dorso e sparisce nel fianco.
+fn gamba(P: &mut Vec<Prim>, g: i32, hip: V3, k: V3, ft: V3, Z: &Zampa, LP: Pal) {
+    let (u1, u2) = (nrm(sub(hip, k)), nrm(sub(k, ft)));
+    let (f, l, sg) = (Fm::su(k, u1), len(sub(hip, k)), if hip[1] < 0.0 { -1.0 } else { 1.0 });
+    let [cx, cy] = Z.coscia;
+    let (m, n) = (Z.gin, Z.gin * 0.45);
+    let mut v = vec![];
+    for (z, a, y0, y1) in [(-m * 0.5, m, -m, m), (l, cx, -cy, cy), (l + 7.0, cx * 0.55, -cy, cy * 0.1)] {
+        let s = n.min(a);
+        for q in [[a, y0], [-a, y0], [a, y1 - s], [-a, y1 - s], [a - s, y1 - Z.gira * a], [s - a, y1 + Z.gira * a]] {
+            v.push(f.w([q[0], q[1] * sg, z]));
+        }
+    }
+    P.push(guscio(&v, LP).g(g));
+    // lo stinco è girato di poco verso l'esterno, per lo stesso motivo
+    let f = Fm::su(ft, u2);
+    let (x, y) = (f.ax[0], f.ax[1]);
+    let f = Fm { o: ft, ax: [nrm(sub(x, mul(y, 0.32 * sg))), nrm(add(y, mul(x, 0.32 * sg))), f.ax[2]], k: 1.0 };
+    // inclinato, l'orlo basso dello stinco scenderebbe sotto il piede: parte più su di quanto pende
+    let giu = 2.0 * Z.cav * hypot(u2[0], u2[1]);
+    P.push(
+        f.fr(
+            if Z.orlo > 0.0 { 0.0 } else { giu.min(4.4) },
+            [Z.cav, Z.cav, 0.0],
+            len(sub(k, ft)) + m * 0.5,
+            [m * 0.96, m * 0.96, 0.0],
+            m * 0.3,
+            LP,
+        )
+        .g(g),
+    );
+}
+/// Zampa con lo zoccolo: stivale svasato e zoccolo a campana (che in aria segue lo stinco e a terra sta
+/// piatto).
+fn zampa(P: &mut Vec<Prim>, g: i32, hip: V3, k: V3, ft: V3, Z: Zampa, LP: Pal, SP: Pal, HP: Pal) {
+    let u2 = nrm(sub(k, ft));
+    gamba(P, g, hip, k, ft, &Z, LP);
+    // `ft` sta 1,2 sopra il suolo quando è appoggiato: lo zoccolo si inclina solo quando ha lo spazio
+    // sotto, se no la punta affonderebbe
+    let l = ((ft[2] - 1.2) / 5.0).clamp(0.0, 1.0);
+    let f = Fm::su(ft, add(mul(u2, l + 0.1), [0.0, 0.0, 1.0 - l]));
+    if Z.orlo > 0.0 {
+        P.push(f.fr(1.2, [Z.orlo, Z.orlo * 0.94, 0.0], 6.0, [Z.cav * 1.1, Z.cav * 1.1, 0.0], 0.7, SP).g(g));
+    }
+    P.push(
+        f.fr(-0.9, [Z.zoc * 1.12, Z.zoc, Z.zoc * 0.28], 2.2, [Z.zoc * 0.74, Z.zoc * 0.74, 0.0], Z.zoc * 0.36, HP).g(g),
+    );
+}
+/// Osso che esce di lato (o un'asta qualsiasi) da `a` a `b`: mezze misure lungo x e nell'altro verso.
+fn osso(a: V3, b: V3, m: [f64; 2], n: [f64; 2], p: Pal) -> Prim {
+    let z = nrm(sub(b, a));
+    let x = nrm(sub([1.0, 0.0, 0.0], mul(z, z[0])));
+    (Fm { o: a, ax: [x, cross(z, x), z], k: 1.0 }).fr(
+        0.0,
+        [m[0], m[1], 0.0],
+        len(sub(b, a)),
+        [n[0], n[1], 0.0],
+        n[1].min(m[1]) * 0.45,
+        p,
+    )
+}
+/// Rotazione di `ang` attorno all'asse `u`, per [`muovi`] e [`muovi_pt`].
+fn attorno(u: V3, ang: f64) -> M3 {
+    let u = nrm(u);
+    let (s, c) = ang.sin_cos();
+    [0, 1, 2].map(|i| {
+        let e = AX[i];
+        // riga i: la trasposta porta il versore i indietro di `ang`
+        add(add(mul(e, c), mul(u, u[i] * (1.0 - c))), mul(cross(e, u), s))
+    })
+}
+/// L'occhio della famiglia: una barra scura.
+const OCC: Pal = Pal::one(0x1c1822);
+
+/// La falcata di un piede (fase 0..1): a terra per `st` del giro, tirato indietro a velocità costante, poi
+/// in aria ad arco. Appena staccato va ancora un po' indietro e prima di posarsi si ritira già: così non
+/// punta i piedi. Ritorna (avanti, su).
+fn falcata(ph: f64, st: f64, lungo: f64, alto: f64) -> (f64, f64) {
+    let p = modp(ph, 1.0);
+    if p < st {
+        return (lungo * (0.5 - p / st), 0.0);
+    }
+    let t = (p - st) / (1.0 - st);
+    let scia = 0.4 * lungo * (1.0 - st) / st;
+    (lungo * (t * t * (3.0 - 2.0 * t) - 0.5) - scia * t * (1.0 - t) * (1.0 - 2.0 * t), alto * (PI * t).sin())
 }
 
 // —— mucca ——
-const WHC: Pal = p3(0xffffff, 0xf1eee6, 0xc4bdae);
-const PK: Pal = p3(0xffd3db, 0xf2a7b3, 0xc47a88);
+const WHC: Pal = p3(0xffffff, 0xe8e3d8, 0xb6ad9c);
+const PK: Pal = p3(0xffc4d0, 0xee98a8, 0xb86a7c);
 const HF: Pal = p3(0x6a5a50, 0x3a3330, 0x1d1816);
 const HN: Pal = p3(0xfff6dc, 0xe9dcc0, 0xb8a888);
-const SPOTS: [[f64; 4]; 7] = [
-    [6.0, -8.0, 3.0, 5.5],
-    [-8.0, -7.5, -1.0, 6.0],
-    [-3.0, 8.0, 4.0, 6.0],
-    [10.0, 6.0, -3.0, 4.5],
-    [-14.0, 0.0, 5.0, 5.0],
-    [1.0, -9.0, -5.0, 4.0],
-    [-12.0, -6.0, 6.0, 3.5],
+/// Macchie a poligoni sul fianco, in (x, z) del corpo fermo: destra (y < 0) e sinistra.
+const MAC: [&[&[[f64; 2]]]; 2] = [
+    &[
+        &[[-18.0, 33.0], [-7.5, 33.0], [-5.6, 27.0], [-9.0, 19.5], [-15.0, 22.0], [-18.0, 26.0]],
+        &[[2.5, 23.5], [8.0, 26.5], [13.5, 22.5], [10.5, 14.0], [4.5, 15.0]],
+    ],
+    &[
+        &[[-14.0, 28.5], [-6.5, 27.0], [-4.0, 19.0], [-10.5, 14.5], [-15.5, 21.0]],
+        &[[4.0, 33.0], [15.0, 33.0], [14.5, 25.0], [9.0, 20.5], [5.0, 25.5]],
+    ],
 ];
+/// Il punto sta nel poligono convesso (vertici in senso orario).
+fn dentro(p: &[[f64; 2]], x: f64, z: f64) -> bool {
+    (0..p.len()).all(|i| {
+        let (a, q) = (p[i], p[(i + 1) % p.len()]);
+        (q[0] - a[0]) * (z - a[1]) - (q[1] - a[1]) * (x - a[0]) <= 0.0
+    })
+}
 
-fn mucca(C: u32, f: u32, v: u32) -> Vec<Prim> {
-    // galoppo da gara: dietro sinistra, dietro destra, davanti sinistra, davanti destra, poi un
-    // tratto in volo con le zampe raccolte. La schiena si raccoglie e si allunga (metà davanti e
-    // metà dietro beccheggiano in opposizione), il corpo sale in volo e affonda all'appoggio; la
-    // testa va giù e su col collo; mammelle, coda e orecchie volano dietro. Il corpo si disegna
-    // fermo e poi si muove tutto insieme (con il pilota); gli zoccoli restano piantati a terra
+fn mucca(C: u32, f: u32, v: u64) -> Vec<Prim> {
+    // galoppo da gara: dietro sinistra (0), dietro destra (0,1), davanti sinistra (0,38), davanti destra
+    // (0,48), poi in volo (0,82-1) con le zampe raccolte. Il corpo sta in alto a metà del volo e in basso
+    // quando le zampe sono aperte; il muso scende sull'appoggio davanti e sale sulla spinta dietro; la
+    // schiena è chiusa ad arco in volo e distesa a fine spinta (metà davanti e metà dietro beccheggiano
+    // in opposizione). Testa, mammelle, coda e orecchie arrivano dopo. Il corpo si disegna fermo e poi si
+    // muove; gli zoccoli restano piantati a terra
     let Cp = pal(C);
     let q = f as f64 / 8.0;
     let a = q * TAU;
-    let bob = 0.0;
-    let body_t = [0.0, 0.0, 2.0 * (a - 0.15 * TAU).sin() - 0.3];
-    let pitch = 0.08 * (a + 0.2 * TAU).sin();
-    let flex = 0.08 * (a - 0.1 * TAU).cos();
+    let onda = |x: f64| (a - x * TAU).cos();
+    let body_t = [0.0, 0.0, 2.1 * onda(0.91) - 0.4];
+    let pitch = 0.075 * onda(0.6);
+    let flex = 0.08 * onda(0.42);
     let body_r = rot_ypr(0.02 * a.sin(), pitch, 0.03 * a.sin());
     let rear_r = rot_ypr(0.02 * a.sin(), pitch + flex, 0.03 * a.sin());
     let front_r = rot_ypr(0.02 * a.sin(), pitch - flex, 0.03 * a.sin());
     let body_pv = [0.0, 0.0, 20.0];
-    let mut P = vec![];
-    P.push(e([0.0, 0.0, 22.0 + bob], [17.0, 9.0, 8.6], WHC).g(1).dec(|L, _| {
-        SPOTS
-            .iter()
-            .any(|&[x, y, z, r]| (L[0] - x).powi(2) + (L[1] - y).powi(2) + (L[2] - z).powi(2) < r * r)
-            .then_some(BK)
-    }));
-    // mammelle: dondolano in ritardo, di lato e in avanti
-    let ud = P.len();
-    P.push(e([-5.0, 0.0, 13.6 + bob], [3.6, 3.2, 2.4], PK).g(1));
-    P.push(e([14.0, 0.0, 25.5 + bob], [6.5, 5.0, 6.0], WHC).g(1).ax(rot_y(-0.6)));
-    let Hc = [21.5, 0.0, 28.5 + bob];
-    let h0 = P.len();
-    P.push(e(Hc, [6.2, 4.8, 5.2], WHC).g(2).dec(|L, _| (L[1] < -1.5 && L[0] < 1.5 && L[2] > -0.5).then_some(BK)));
-    P.push(e(add(Hc, [5.0, 0.0, -3.0]), [3.4, 4.1, 3.0], PK).g(2).dec(|L, _| {
-        (L[0] > 2.2 && abs(abs(L[1]) - 1.6) < 0.7 && abs(L[2]) < 0.9).then_some(p3(0xc47a88, 0x9a5a66, 0x6a3a44))
-    }));
-    for sg in [-1.0, 1.0] {
-        P.push(e(add(Hc, [2.6, 4.4 * sg, 1.6]), [1.0, 0.7, 1.2], BK));
-        P.push(cap(add(Hc, [-2.0, 3.0 * sg, 4.0]), add(Hc, [-1.6, 5.2 * sg, 7.4]), 0.9, HN));
-        // orecchie che sbatacchiano dopo la testa
-        let fl = 0.9 * (a - 1.6 + if sg > 0.0 { 0.0 } else { 0.7 }).sin();
-        P.push(cap(add(Hc, [-3.0, 4.4 * sg, 2.4]), add(Hc, [-3.6, 8.6 * sg, 3.0 + fl]), 1.2, WHC));
-    }
-    let h1 = P.len();
-    if v & 1 == 0 {
-        P.push(b([0.0, 0.0, 30.6 + bob], [5.0, 6.2, 1.0], Cp).g(4));
-        rider(
-            &mut P,
-            Rider {
-                hip: [-1.0, 0.0, 33.0 + bob],
-                lean: 0.55,
-                c: C,
-                hands: Some(sym([15.0, 3.6, 35.5 + bob])),
-                knees: Some(sym([5.0, 9.4, 28.0 + bob])),
-                feet: sym([3.0, 9.8, 21.0 + bob]),
-                ..Default::default()
-            },
-        );
-    }
-    // la testa annuisce due volte a passo, in ritardo; le mammelle oscillano dopo il corpo
-    let head_r = rot_ypr(0.03 * (a - 0.8).sin(), 0.16 * (a - 0.35 * TAU).sin(), 0.0);
+    // la testa pesa: annuisce dopo le spalle
+    let head_r = rot_ypr(0.03 * (a - 0.8).sin(), 0.15 * onda(0.7), 0.0);
     let head_pv = [15.0, 0.0, 26.0];
-    for p in &mut P[h0..h1] {
-        muovi(p, head_r, head_pv, [0.0; 3]);
-    }
-    let ud_t = [-0.8 + 0.6 * (a - 1.8).sin(), -0.4 * (a - 1.2).sin(), -0.8 * (a - 1.0).sin()];
-    muovi(&mut P[ud], AX, [0.0; 3], ud_t);
     // dietro i fianchi, davanti spalle, collo e testa, in mezzo sella e pilota
     let parte = |x: f64| {
         if x < -5.0 {
@@ -148,41 +224,156 @@ fn mucca(C: u32, f: u32, v: u32) -> Vec<Prim> {
             body_r
         }
     };
-    for p in &mut P {
-        let r = parte(p.c[0]);
-        muovi(p, r, body_pv, body_t);
-    }
     let corpo = |x: V3| muovi_pt(x, parte(x[0]), body_pv, body_t);
-    if v & 1 == 0 {
-        for sg in [-1.0, 1.0] {
-            let hd = corpo(muovi_pt(add(Hc, [3.6, 4.6 * sg, -1.6]), head_r, head_pv, [0.0; 3]));
-            P.push(cap(corpo([15.0, 3.6 * sg, 35.5]), hd, 0.35, LE));
+    let capo = |x: V3| muovi_pt(muovi_pt(x, head_r, head_pv, [0.0; 3]), front_r, body_pv, body_t);
+    let mut P = vec![];
+    // il tronco: una cassa con la schiena piatta e le ossa delle anche; le sezioni si muovono con la
+    // loro metà, così la schiena si piega senza gradini
+    let s = [
+        (-17.5, [28.0, 24.5, 18.0], [2.6, 5.2, 4.0]),
+        (-11.5, [31.0, 27.0, 14.0], [5.4, 9.4, 6.0]),
+        (-3.0, [29.8, 23.5, 12.6], [5.0, 9.2, 6.4]),
+        (7.0, [30.2, 23.0, 12.8], [4.6, 9.4, 5.6]),
+        (16.5, [30.0, 24.5, 14.0], [3.0, 5.4, 2.6]),
+    ]
+    .map(|(x, z, w): (f64, V3, V3)| sez(x, z, w).map(corpo));
+    let fermo = Fm { o: corpo([0.0; 3]), ax: AX.map(|e| ruota(body_r, e)), k: 1.0 };
+    for i in 0..4 {
+        P.push(
+            dl(tronco(&s[i], &s[i + 1], WHC), fermo, |L, _| {
+                MAC[(L[1] > 0.0) as usize].iter().any(|p| dentro(p, L[0], L[2])).then_some(BK)
+            })
+            .g(1),
+        );
+    }
+    // il collo: dal petto alla nuca, con la giogaia
+    let Hc = [21.5, 0.0, 28.5];
+    let (mut nk, mut ca) = (vec![], vec![]);
+    for sg in [-1.0, 1.0] {
+        for (x, y, z) in [(8.0, 3.4, 30.4), (10.0, 6.4, 24.0), (17.0, 1.6, 14.6)] {
+            nk.push(muovi_pt([x, y * sg, z], front_r, body_pv, body_t));
+        }
+        for (x, y, z) in [(19.0, 2.0, 32.4), (20.0, 4.0, 28.0), (22.0, 1.4, 23.0)] {
+            nk.push(capo([x, y * sg, z]));
         }
     }
-    // coda che vola indietro e sbatte su e giù in ritardo
-    let w = (a - 1.4).sin();
-    // attaccata dentro la groppa (il corpo è un pezzo solo e si muove con `body_r`)
-    let t0 = muovi_pt([-15.2, 0.0, 24.6], body_r, body_pv, body_t);
-    let t1 = add(t0, [-4.6, -w * 0.8, -1.4 + 1.2 * w]);
-    let t2 = add(t1, [-5.0, -w * 1.4, -2.4 + 2.6 * (a - 2.0).sin()]);
-    P.push(cap(t0, t1, 0.8, WHC));
-    P.push(cap(t1, t2, 0.7, WHC));
-    P.push(e(t2, [1.5, 1.5, 2.0], BK));
+    P.push(guscio(&nk, WHC).g(1));
+    // mammelle: dondolano in ritardo, di lato e in avanti
+    let ud_t = [
+        -0.8 - 0.8 * onda(0.55),
+        -0.5 * (a - 1.2).sin(),
+        // il corpo ricade e loro sono ancora su
+        0.9 * onda(0.04),
+    ];
+    let ud = Fm::su(add([-5.6, 0.0, 10.8], ud_t), [0.0, 0.0, 1.0]);
+    ca.push(ud.fr(0.0, [2.6, 2.8, 0.0], 4.0, [4.4, 4.6, 0.0], 1.2, PK).g(1));
+    for (x, y) in [(-1.4, -1.6), (-1.4, 1.6), (1.4, -1.6), (1.4, 1.6)] {
+        ca.push(
+            Fm::su(ud.w([x, y, -1.4]), [0.0, 0.0, 1.0]).fr(0.0, [0.5, 0.5, 0.0], 1.8, [0.8, 0.8, 0.0], 0.3, PK).g(1),
+        );
+    }
+    for mut p in ca {
+        mv(&mut p, rear_r, body_pv, body_t);
+        P.push(p);
+    }
+    // la testa: fronte piatta, guance e un gran muso rosa a mattone
+    let h0 = P.len();
+    let h = Fm::su(Hc, [0.0, 0.0, 1.0]);
+    let viso =
+        move |L: V3, n: V3| (abs(n[1]) > 0.5 && L[0] > 0.4 && L[0] < 2.2 && L[2] > -0.8 && L[2] < 2.4).then_some(OCC);
+    let c = [sez(-4.6, [4.0, 0.4, -4.6], [2.2, 4.6, 2.6]), sez(4.6, [2.8, -1.0, -5.6], [2.0, 4.2, 2.4])]
+        .map(|s| s.map(|p| h.w(p)));
+    P.push(dl(tronco(&c[0], &c[1], WHC), h, viso).g(2));
+    let c = [sez(3.6, [0.8, -3.4, -7.0], [2.4, 4.7, 3.2]), sez(9.2, [-1.2, -4.0, -6.8], [2.0, 4.2, 3.0])]
+        .map(|s| s.map(|p| h.w(p)));
+    P.push(
+        dl(tronco(&c[0], &c[1], PK), h, |L, n| {
+            (n[0] > 0.6 && abs(abs(L[1]) - 2.0) < 0.75 && L[2] > -4.0 && L[2] < -2.0).then_some(Pal::one(0x8a4452))
+        })
+        .g(2),
+    );
+    for sg in [-1.0, 1.0] {
+        // corna corte e grosse, in due pezzi: in fuori, poi in su, con la punta scura
+        let (c0, c1, c2) =
+            (add(Hc, [-2.2, 1.6 * sg, 3.0]), add(Hc, [-2.2, 4.4 * sg, 5.4]), add(Hc, [-1.2, 5.6 * sg, 9.4]));
+        P.push(cuneo(c0, c1, [1.5, 1.4], [1.2, 1.1], 0.4, HN).g(6));
+        P.push(cuneo(add(c1, [0.0, -0.3 * sg, -0.8]), c2, [1.3, 1.2], [0.4, 0.4], 0.4, HN).g(6));
+        // orecchie a pala che sbatacchiano dopo la testa
+        let fl = 1.2 * onda(if sg > 0.0 { 0.1 } else { 0.17 });
+        let (o0, o1) = (add(Hc, [-3.0, 3.4 * sg, 1.6]), add(Hc, [-4.0, 9.0 * sg, 1.4 + fl * 1.4]));
+        let av = [1.0, 0.0, 0.0];
+        let su = [0.0, 0.0, 1.0];
+        let m = add(mul(add(o0, o1), 0.5), [0.0, 0.0, 0.3]);
+        let mut o = vec![];
+        for (p, x, z) in [(o0, 0.6, 0.8), (m, 0.7, 1.8), (o1, 0.3, 0.6)] {
+            for (i, k) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+                o.push(add(p, add(mul(av, x * i), mul(su, z * k))));
+            }
+        }
+        P.push(guscio(&o, BK).g(7));
+    }
+    for p in &mut P[h0..] {
+        mv(p, head_r, head_pv, [0.0; 3]);
+        mv(p, front_r, body_pv, body_t);
+    }
+    if v & 1 == 0 {
+        gualdrappa(&mut P, [-6.0, 6.5], [31.4, 22.0], [6.0, 10.0], Cp);
+        if let Some(p) = P.last_mut() {
+            mv(p, body_r, body_pv, body_t);
+        }
+        in_sella(
+            &mut P,
+            corpo,
+            -0.4,
+            0.07 * onda(0.7),
+            Rider {
+                hip: [-1.0, 0.0, 33.0],
+                lean: 0.55,
+                c: C,
+                hands: Some(sym([15.0, 3.6, 35.5])),
+                knees: Some(sym([5.0, 9.4, 28.0])),
+                feet: sym([3.0, 9.8, 21.0]),
+                ab: Abiti::da(v, f),
+                ..Default::default()
+            },
+        );
+        for sg in [-1.0, 1.0] {
+            P.push(tubo(corpo([15.0, 3.6 * sg, 35.5]), capo(add(Hc, [3.8, 4.4 * sg, -2.4])), 0.4, LE));
+        }
+    }
+    // coda che vola indietro e sbatte su e giù in ritardo; attaccata dentro la groppa
+    let w = onda(0.03);
+    let t0 = corpo([-15.8, 0.0, 26.0]);
+    let t1 = add(t0, [-4.6, -w * 0.8, -1.4 + 1.3 * w]);
+    let t2 = add(t1, [-5.0, -w * 1.4, -2.4 + 2.8 * onda(0.13)]);
+    let d = nrm(sub(t2, t1));
+    P.push(cuneo(t0, add(t1, mul(nrm(sub(t1, t0)), 0.5)), [1.4, 1.2], [1.0, 0.9], 0.4, WHC).g(8));
+    P.push(cuneo(t1, t2, [1.0, 0.9], [0.8, 0.8], 0.3, WHC).g(8));
+    P.push(cuneo(add(t2, mul(d, -2.4)), add(t2, mul(d, 0.8)), [0.9, 0.9], [2.1, 1.9], 0.6, BK).g(9));
+    P.push(cuneo(add(t2, mul(d, 0.8)), add(t2, mul(d, 3.4)), [2.1, 1.9], [0.7, 0.6], 0.6, BK).g(9));
     // zampe: galoppo a falcate lunghe, zoccoli fermi a terra; davanti il ginocchio va avanti,
     // dietro il garretto va indietro (le ossa non si allungano)
-    for (hx, y, ph, fore, LP) in [
-        (-11.0, 4.6, 0.0, false, WHC),
-        (-11.0, -4.6, 0.9, false, WHC),
-        (11.0, 4.6, 0.62, true, WHC),
-        (11.0, -4.6, 0.52, true, WHC),
-    ] {
+    for (i, (hx, y, ph, fore)) in
+        [(-11.0, 4.6, 0.0, false), (-11.0, -4.6, 0.9, false), (11.0, 4.6, 0.62, true), (11.0, -4.6, 0.52, true)]
+            .into_iter()
+            .enumerate()
+    {
         let hip = corpo([hx, y, 18.0]);
-        let (fw, up) = passo(q + ph, 0.34, 20.0, 6.0);
-        let ft = [hx + if fore { 3.0 } else { -1.0 } + fw, y, 1.2 + up];
+        let (fw, up) = falcata(q + ph, 0.34, 20.0, if fore { 6.5 } else { 6.0 });
+        let ft = [hx + if fore { 1.6 } else { -0.6 } + fw, y, 1.2 + up];
         let k = ik(hip, ft, 9.6, 9.4, if fore { [1.0, 0.0, 0.0] } else { [-1.0, 0.0, 0.0] });
-        P.push(cap(hip, k, 2.7, LP));
-        P.push(cap(k, ft, 1.9, LP));
-        P.push(e(add(ft, [0.3, 0.0, 0.4]), [1.9 * 1.1, 1.9 * 1.05, 1.9 * 0.75], HF));
+        let coscia = if fore { [3.7, 4.3] } else { [5.4, 4.6] };
+        zampa(
+            &mut P,
+            30 + i as i32,
+            hip,
+            k,
+            ft,
+            Zampa { coscia, gin: 2.4, cav: 1.4, orlo: 0.0, zoc: 3.1, gira: if fore { 0.0 } else { 0.3 } },
+            WHC,
+            WHC,
+            HF,
+        );
     }
     P
 }
@@ -197,777 +388,481 @@ const RB: [Pal; 6] = [
     p3(0xd0a8ff, 0xa36bff, 0x5a2ab0),
 ];
 
-fn horse(BR: Pal, MN: Pal, uni: bool, C: u32, f: u32) -> Vec<Prim> {
+fn horse(BR: Pal, MN: Pal, uni: bool, C: u32, f: u32, v: u64) -> Vec<Prim> {
     let Cp = pal(C);
     let q = f as f64 / 8.0;
-    let bob = -sin(q * TAU) * 1.6;
-    let nb = sin(q * TAU + 0.7) * 1.4;
+    // galoppo disteso: dietro sinistra (0), dietro destra (0,1), davanti sinistra (0,36), davanti destra
+    // (0,46), poi in volo (0,76-1) con le zampe raccolte sotto la pancia. Come la mucca ma più lungo e con
+    // la schiena quasi dritta: è il corpo intero che dondola (muso su quando spinge dietro, giù quando
+    // appoggia davanti); collo e testa annuiscono in ritardo, criniera e coda fanno un'onda verso la punta
+    let a = q * TAU;
+    let onda = |x: f64| (a - x * TAU).cos();
+    let body_t = [0.0, 0.0, 1.8 * onda(0.87)];
+    let (pitch, flex) = (0.07 * onda(0.58), 0.035 * onda(0.42));
+    let (yaw, roll) = (0.015 * a.sin(), 0.025 * a.sin());
+    let body_r = rot_ypr(yaw, pitch, roll);
+    let rear_r = rot_ypr(yaw, pitch + flex, roll);
+    let front_r = rot_ypr(yaw, pitch - flex, roll);
+    let body_pv = [0.0, 0.0, 28.0];
+    let parte = |x: f64| {
+        if x < -5.0 {
+            rear_r
+        } else if x > 6.0 {
+            front_r
+        } else {
+            body_r
+        }
+    };
+    let corpo = |x: V3| muovi_pt(x, parte(x[0]), body_pv, body_t);
+    // il collo gira alla base; la testa ne recupera metà, così il muso resta puntato avanti
+    let nod = 0.11 * onda(0.68);
+    let (collo_r, collo_pv) = (rot_ypr(0.0, nod, 0.0), [12.0, 0.0, 30.0]);
+    let (testa_r, nuca) = (rot_ypr(0.0, -0.5 * nod, 0.0), [19.5, 0.0, 41.0]);
+    let collo = |x: V3| muovi_pt(muovi_pt(x, collo_r, collo_pv, [0.0; 3]), front_r, body_pv, body_t);
+    let capo = |x: V3| collo(muovi_pt(x, testa_r, nuca, [0.0; 3]));
     let mut P = vec![];
-    P.push(e([0.0, 0.0, 27.0 + bob], [15.0, 7.4, 7.6], BR).g(1));
-    P.push(e([10.0, 0.0, 27.4 + bob], [7.0, 7.0, 8.0], BR).g(1));
-    P.push(e([-10.0, 0.0, 28.0 + bob], [8.0, 7.6, 8.0], BR).g(1));
-    let nk0 = [13.0, 0.0, 30.0 + bob];
-    let nk1 = [20.0, 0.0, 40.0 + bob + nb];
-    P.push(cap(nk0, nk1, 4.2, BR).g(1));
-    let Hc = [24.5, 0.0, 40.5 + bob + nb];
-    P.push(e(Hc, [6.6, 3.5, 3.4], BR).g(2).ax(axis([0.75, 0.0, -0.66], None)));
-    P.push(
-        e(
-            add(Hc, [4.6, 0.0, -4.0]),
-            [3.0, 2.9, 2.7],
-            if uni {
-                p3(0xffe6ee, 0xf2c8d6, 0xb08898)
-            } else {
-                p3(shade(BR.c[1], 1.1), shade(BR.c[1], 0.8), shade(BR.c[1], 0.5))
-            },
-        )
-        .g(2),
-    );
-    for sg in [-1.0, 1.0] {
-        P.push(e(add(Hc, [-0.6, 3.1 * sg, 1.2]), [1.0, 0.6, 1.0], BK));
-        P.push(cap(add(Hc, [-3.6, 1.6 * sg, 3.0]), add(Hc, [-4.0, 2.0 * sg, 7.0]), 0.9, BR));
+    // tronco a facce: groppa a tetto, vita retratta, petto a prua
+    let s = [
+        (-18.0, [32.0, 29.0, 24.0], [2.0, 4.0, 3.0]),
+        (-11.5, [36.0, 30.0, 20.0], [3.6, 8.2, 5.0]),
+        (-2.0, [34.2, 27.0, 21.8], [4.4, 7.0, 4.4]),
+        (9.0, [35.0, 28.5, 18.0], [3.0, 7.8, 4.6]),
+        (17.0, [31.0, 27.5, 21.0], [1.8, 4.2, 2.4]),
+    ]
+    .map(|(x, z, w): (f64, V3, V3)| sez(x, z, w).map(corpo));
+    for i in 0..4 {
+        P.push(tronco(&s[i], &s[i + 1], BR).g(1));
     }
-    for i in 0..6 {
-        let u = i as f64 / 5.0;
-        let p = add(nk0, mul(sub(nk1, nk0), u));
-        let sw = sin(q * TAU + i as f64) * 1.2;
+    // il collo: un cuneo profondo che nasce dal petto, con la cresta stretta
+    let nk0 = [13.0, 0.0, 30.0];
+    let nk1 = [20.0, 0.0, 40.0];
+    let mut nk = vec![];
+    for sg in [-1.0, 1.0] {
+        for (x, y, z) in [(8.0, 1.4, 34.8), (16.6, 3.0, 24.4), (11.0, 6.6, 28.0)] {
+            nk.push(muovi_pt([x, y * sg, z], front_r, body_pv, body_t));
+        }
+        for (x, y, z) in [(16.4, 1.0, 43.8), (22.4, 2.0, 37.0), (20.0, 3.2, 39.5)] {
+            nk.push(collo([x, y * sg, z]));
+        }
+    }
+    P.push(guscio(&nk, BR).g(1));
+    // la testa: guancia larga, canna del naso piatta, muso
+    let h0 = P.len();
+    let Hc = [24.5, 0.0, 40.5];
+    let h = Fm::su(Hc, [0.75, 0.0, -0.66]);
+    let lista = move |L: V3, n: V3| {
+        if n[0] < -0.75 && !uni && abs(L[1]) < 1.1 && L[2] > -3.0 {
+            return Some(WT);
+        }
+        if L[2] > 4.8 && L[2] < 5.9 {
+            return Some(LE);
+        }
+        (abs(n[1]) > 0.6 && abs(L[2] + 1.4) < 0.75 && L[0] > -2.6 && L[0] < 0.2).then_some(OCC)
+    };
+    let c = [
+        sef(h, -6.6, [-2.4, 0.6, 3.2], [1.1, 2.9, 1.8]),
+        sef(h, 0.4, [-3.3, 1.2, 4.4], [1.7, 3.7, 2.2]),
+        sef(h, 7.0, [-2.2, 1.0, 2.6], [1.1, 2.7, 1.6]),
+    ];
+    P.push(dl(tronco(&c[0], &c[1], BR), h, lista).g(2));
+    P.push(dl(tronco(&c[1], &c[2], BR), h, lista).g(2));
+    let muso = if uni { p3(0xffdce6, 0xf2b8ca, 0xb87c90) } else { p3(0x7a5038, 0x583624, 0x2e1a10) };
+    let c = [sef(h, 6.4, [-2.6, 1.2, 3.4], [1.5, 3.2, 2.0]), sef(h, 10.4, [-1.5, 1.0, 2.6], [1.0, 2.5, 1.6])];
+    P.push(tronco(&c[0], &c[1], muso).g(2));
+    for sg in [-1.0, 1.0] {
         P.push(
-            e(add(p, [-2.6 - u * 0.5, 0.0, 3.6]), [2.2, 1.6, 2.4], if uni { RB[i] } else { MN })
-                .ax(rot_y(-0.5 + sw * 0.2)),
+            cuneo(add(Hc, [-4.0, 1.5 * sg, 2.6]), add(Hc, [-4.2, 2.5 * sg, 8.0]), [1.5, 1.0], [0.4, 0.3], 0.3, BR).g(2),
         );
     }
     if uni {
-        P.push(
-            cap(add(Hc, [-1.6, 0.0, 3.4]), add(Hc, [2.4, 0.0, 10.0]), 0.9, YL)
-                .dec(|L, _| (modp(L[0] * 2.0, 2.0) < 0.7).then_some(p3(0xfff8c8, 0xe0b84a, 0x8a6a1a))),
-        );
-    }
-    four(
-        &mut P,
-        q,
-        [-11.0, 23.0 + bob],
-        [11.0, 23.0 + bob],
-        4.4,
-        [11.5, 11.5, 2.6, 1.6],
-        1.0,
-        BR,
-        p3(0x4a3a30, 0x2a2220, 0x141010),
-    );
-    let tw = sin(q * TAU) * 1.5;
-    for i in 0..5 {
-        let u = i as f64 / 4.0;
-        let p = [-17.0 - u * 7.0, 0.0, 30.0 + bob - u * 6.0 + sin(u * 2.0 + q * TAU) * 1.5];
-        P.push(e(p, [2.6, 1.6 + u * 0.5, 1.8], if uni { RB[i] } else { MN }).ax(rot_y(0.5 + tw * 0.1)));
-    }
-    P.push(b([0.0, 0.0, 35.0 + bob], [5.0, 7.6, 0.9], Cp));
-    P.push(b([1.0, 0.0, 36.0 + bob], [4.0, 4.0, 1.0], KB));
-    rider(
-        &mut P,
-        Rider {
-            hip: [0.0, 0.0, 37.0 + bob],
-            lean: 0.6,
-            c: C,
-            hands: Some(sym([11.0, 2.6, 38.0 + bob])),
-            knees: Some(sym([6.0, 7.6, 33.0 + bob])),
-            feet: sym([3.0, 8.0, 27.0 + bob]),
-            ..Default::default()
-        },
-    );
-    for sg in [-1.0, 1.0] {
-        P.push(cap([11.0, 2.6 * sg, 38.0 + bob], add(Hc, [4.5, 3.0 * sg, -3.0]), 0.35, LE));
-    }
-    P
-}
-
-fn cavallo(C: u32, f: u32, _: u32) -> Vec<Prim> {
-    horse(p3(0xc08a58, 0x8a5a36, 0x4e3220), p3(0x3a2a22, 0x22160f, 0x100a06), false, C, f)
-}
-
-fn unicorno(C: u32, f: u32, _: u32) -> Vec<Prim> {
-    horse(p3(0xffffff, 0xf4f0fa, 0xc8bcd8), RB[0], true, C, f)
-}
-
-// —— Patrick, la lepre ——
-// lepre comune: pelo brizzolato (bruno, fulvo, grigio), petto e pancia chiari, orecchie lunghissime
-// con la punta nera, zampe lunghe e magre
-const FU: Pal = p3(0xbc9870, 0x8e6c4a, 0x4a3424);
-const DK: Pal = p3(0x7c5e42, 0x5e4430, 0x34241a);
-const LT: Pal = p3(0xdcc29a, 0xb8986e, 0x6a5038);
-const GR: Pal = p3(0xc8bca8, 0x9a8e7a, 0x5a5244);
-const CR: Pal = p3(0xf6eee0, 0xe2d6c2, 0xa8987e);
-
-fn gz(L: V3) -> Option<Pal> {
-    let n = to_i32(floor(L[0] * 1.5) * 73856093.0)
-        ^ to_i32(floor(L[1] * 1.5) * 19349663.0)
-        ^ to_i32(floor(L[2] * 1.5) * 83492791.0);
-    let r = ((n as u32) % 997) as f64 / 997.0;
-    if r < 0.16 {
-        Some(DK)
-    } else if r > 0.88 {
-        Some(LT)
-    } else if r > 0.8 {
-        Some(GR)
-    } else {
-        None
-    }
-}
-
-fn patrick(C: u32, f: u32, _: u32) -> Vec<Prim> {
-    // salto della lepre: le zampe dietro spingono, il corpo si allunga e vola, atterrano prima le
-    // zampe davanti (una dopo l'altra), poi la schiena si arcua e le zampe dietro passano avanti
-    // alle davanti per il salto dopo. La testa resta quasi ferma, le orecchie seguono in ritardo
-    let Cp = pal(C);
-    let q = f as f64 / 8.0;
-    let a = q * TAU;
-    let mut P = vec![];
-    // 1 = tutto allungato (in volo), 0 = raccolto con la schiena ad arco
-    let ex = 0.5 + 0.5 * (a - 0.3 * TAU).cos();
-    let fly = max(0.0, (a - 0.08 * TAU).sin());
-    let zc = 16.0 + 4.5 * fly;
-    let pitch = 0.16 * (a - 0.05 * TAU).cos();
-    let d = 12.0 + 5.0 * ex;
-    let (sp, cp) = pitch.sin_cos();
-    let pv = [-1.0 - d / 2.0 * cp, 0.0, zc - d / 2.0 * sp];
-    let ch = [-1.0 + d / 2.0 * cp, 0.0, zc + d / 2.0 * sp];
-    let mid = add(mul(add(pv, ch), 0.5), [0.0, 0.0, 1.0 + 3.0 * (1.0 - ex)]);
-    let ang = |p0: V3, p1: V3| -(p1[2] - p0[2]).atan2(p1[0] - p0[0]);
-    let belly = |L: V3, _: &Hit| if L[2] < -3.0 { Some(CR) } else { gz(L) };
-    P.push(e(pv, [9.0, 6.0, 7.8], FU).g(1).dec(belly).ax(rot_y(ang(pv, mid))));
-    P.push(e(mid, [7.6, 5.4, 6.8], FU).g(1).dec(belly).ax(rot_y(0.5 * (ang(pv, mid) + ang(mid, ch)))));
-    P.push(e(ch, [7.8, 5.0, 6.2], FU).g(1).dec(belly).ax(rot_y(ang(mid, ch))));
-    // testa: segue il petto ma assorbe metà del su e giù
-    let Hc = [ch[0] + 9.0, 0.0, 0.5 * (ch[2] + 6.5) + 0.5 * 22.5];
-    P.push(cap(add(ch, [3.0, 0.0, 2.0]), add(Hc, [-3.0, 0.0, -1.0]), 3.6, FU).g(2).dec(|L, _| gz(L)));
-    P.push(e(Hc, [7.2, 4.5, 5.0], FU).g(2).dec(|L, _| if L[2] < -2.4 && L[0] > -1.0 { Some(CR) } else { gz(L) }));
-    P.push(e(add(Hc, [5.6, 0.0, -1.7]), [3.4, 2.9, 2.6], LT).g(2).dec(|L, _| (L[2] < -1.0).then_some(CR)));
-    P.push(e(add(Hc, [8.7, 0.0, -0.9]), [0.9, 1.2, 0.8], p3(0x8a6458, 0x6a4a40, 0x3a2820)));
-    for sg in [-1.0, 1.0] {
-        P.push(e(add(Hc, [2.0, 3.7 * sg, 1.5]), [2.3, 0.9, 2.1], p3(0xf0b84a, 0xc88a24, 0x6a4010)));
-        P.push(e(add(Hc, [2.4, 4.35 * sg, 1.5]), [1.0, 0.4, 1.3], BK));
-        P.push(e(add(Hc, [2.8, 4.5 * sg, 2.3]), [0.35, 0.25, 0.35], WHT));
-        // orecchie: all'indietro in volo, su all'atterraggio; quella lontana un po' dopo
-        let ea = 0.22 + 0.2 * (a - 1.3 - if sg > 0.0 { 0.4 } else { 0.0 }).sin();
-        let e0 = add(Hc, [-2.4, 2.0 * sg, 3.6]);
-        let e1 = add(e0, [-21.0 * ea.sin(), 4.6 * sg, 21.0 * ea.cos()]);
-        let le = len(sub(e1, e0));
-        P.push(cap_rz(e0, e1, 1.0, 3.0, FU).dec(move |L, _| {
-            if L[0] > le / 2.0 - 4.2 {
-                Some(BK)
-            } else if L[2] > 0.7 {
-                Some(GR)
-            } else {
-                gz(L)
-            }
+        // il corno: grosso, a facce, con le fasce
+        let c = Fm::su(add(Hc, [-1.8, 0.0, 2.4]), [4.0, 0.0, 6.6]);
+        P.push(dl(c.fr(0.0, [1.7, 1.7, 0.0], 10.4, [0.3, 0.3, 0.0], 0.7, YL), c, |L, _| {
+            (modp(L[2] + L[1] * 0.5, 2.8) < 0.9).then_some(p3(0xfff8c8, 0xe0a83a, 0x8a5a10))
         }));
     }
-    // coda a batuffolo: nera sopra, bianca sotto, sobbalza
-    P.push(
-        e(add(pv, [-8.6, 0.0, 3.4 + 1.2 * (a - 2.0).sin()]), [2.6, 2.6, 2.6], p3(0xffffff, 0xf0f0f0, 0xc0c0c0))
-            .dec(|L, _| (L[2] > 0.6).then_some(p3(0x3a3430, 0x26221e, 0x121010))),
-    );
-    // dove sta un piede: appoggiato da `q0` per `sd` del giro (trascinato indietro dal suolo che
-    // scorre), poi in aria ad arco fino al prossimo appoggio. Ritorna (punta, quanto ha spinto 0..1, in aria)
-    let v = 26.0;
-    // `tardi`: in aria il piede resta indietro (dietro, allungate in volo) o va subito avanti
-    // (davanti, che cercano terra)
-    let piede = |q0: f64, sd: f64, xl: f64, h: f64, tardi: bool| -> (V3, f64, bool) {
-        let dq = modp(q - q0, 1.0);
-        if dq < sd {
-            ([xl - v * dq, 0.0, 0.0], dq / sd, false)
-        } else {
-            let t = (dq - sd) / (1.0 - sd);
-            let lv = xl - v * sd;
-            let u = if tardi { ((t - 0.4) / 0.6).clamp(0.0, 1.0) } else { (t / 0.7).clamp(0.0, 1.0) };
-            let s = u * u * (3.0 - 2.0 * u);
-            let back = if tardi { 4.0 * (PI * (t / 0.5).min(1.0)).sin() } else { 0.0 };
-            ([lv + (xl - lv) * s - back, 0.0, h * (PI * t).sin()], 1.0, true)
-        }
-    };
-    let FD = p3(shade(FU.c[0], 0.9), shade(FU.c[1], 0.84), FU.c[2]);
-    for (sg, LP, dl) in [(1.0, FD, 0.0), (-1.0, FU, 0.05)] {
-        // dietro: anca → ginocchio avanti → garretto → piede lungo che si stacca dal tallone
-        let hip = add(pv, [-1.5, 4.2 * sg, -2.5]);
-        let (t0, pr_, air) = piede(0.8 + dl, 0.3, -5.0, 5.0, true);
-        let toe = [t0[0] + 3.0, 4.6 * sg, t0[2] + 0.6];
-        let fa = if air { 0.7 } else { 0.2 + 0.9 * pr_ };
-        let ank = add(toe, [-8.2 * fa.cos(), 0.0, 8.2 * fa.sin()]);
-        let kn = ik(hip, ank, 8.6, 8.8, [1.0, 0.0, 0.2]);
-        P.push(cap(hip, kn, 2.8, LP).dec(|L, _| gz(L)));
-        P.push(cap(kn, ank, 1.4, LP));
-        P.push(cap_rz(ank, toe, 1.15, 0.9, LP).dec(|L, _| (L[2] < -0.3).then_some(LT)));
-        // davanti: spalla → gomito indietro → zampina; atterrano una dopo l'altra
-        let sh = add(ch, [3.0, 2.8 * sg, -3.0]);
-        let (pw, _, _) = piede(0.45 + dl * 1.4, 0.24, 14.0, 4.0, false);
-        let pw = [pw[0], 3.0 * sg, pw[2] + 0.9];
-        let el = ik(sh, pw, 7.8, 8.0, [-1.0, 0.0, 0.1]);
-        P.push(cap(sh, el, 1.3, LP));
-        P.push(cap(el, pw, 1.0, LP));
-        P.push(e(add(pw, [0.8, 0.0, 0.0]), [1.6, 1.2, 0.9], LT));
+    for p in &mut P[h0..] {
+        mv(p, testa_r, nuca, [0.0; 3]);
+        mv(p, collo_r, collo_pv, [0.0; 3]);
+        mv(p, front_r, body_pv, body_t);
     }
-    // fazzoletto al collo che sventola
-    P.push(e(add(Hc, [-4.8, 0.0, -3.2]), [2.2, 5.0, 4.4], Cp).g(3));
-    let fl = (a - 1.0).sin();
-    P.push(cap_rz(add(Hc, [-5.0, -3.4, -3.2]), add(Hc, [-13.0, -6.0, -1.0 + fl * 2.0]), 1.3, 0.5, Cp));
-    // sella e pilota: il pilota assorbe il salto con le ginocchia (si alza sulle staffe in volo)
-    let zt = mid[2] + 6.6;
-    P.push(e([mid[0], 0.0, zt], [6.4, 6.8, 1.8], Cp).g(4).ax(rot_y(0.5 * (ang(pv, mid) + ang(mid, ch)))));
-    P.push(e([mid[0] - 5.6, 0.0, zt + 1.6], [1.4, 5.2, 2.2], Cp).g(4));
-    let rz = zt + 2.6 + 1.2 * fly;
-    rider(
-        &mut P,
-        Rider {
-            hip: [mid[0] - 1.0, 0.0, rz],
-            lean: 0.55 + 0.12 * (1.0 - ex),
-            c: PIL,
-            hands: Some(sym([ch[0] + 6.5, 3.0, Hc[2] - 3.0])),
-            knees: Some(sym([mid[0] + 4.0, 8.2, rz - 4.0])),
-            feet: sym([mid[0] + 2.0, 8.6, zt - 7.5]),
-            ..Default::default()
-        },
-    );
-    P
-}
-
-/// «Stile Carletto»: il proprio pilota sceso dal mezzo, con la tuta (e poi gli abiti
-/// dell'armadietto), che corre a scatto pieno come Carletto. Il colore del mezzo è la riga sulla
-/// tuta.
-fn carletto(C: u32, f: u32, _: u32) -> Vec<Prim> {
-    let mut P = vec![];
-    pilota::di_corsa(&mut P, f as f64 / 8.0, C, &pilota::Pilota::default());
-    P
-}
-
-/// La Signorina: cammina a ponte, a quattro zampe, come nei film horror.
-fn signorina(C: u32, f: u32, _: u32) -> Vec<Prim> {
-    // cammina a ponte, pancia in su, come un ragno: va avanti a coppie in diagonale (mano destra
-    // con piede sinistro), il corpo sale e scende a ogni appoggio, rolla verso le zampe a terra e
-    // torce spalle contro fianchi; testa, capelli e gonna seguono in ritardo
-    let Cp = pal(C);
-    let a = f as f64 / 8.0 * TAU;
-    let mut P = vec![];
-    const SK: Pal = p3(0xf6f2ee, 0xd6cfca, 0x8c827c);
-    const HR: Pal = p3(0x3a3a44, 0x16161c, 0x060608);
-    const SKR: Pal = p3(0x4a5a7a, 0x26324a, 0x121a28);
-    const PLI: Pal = p3(0x26324a, 0x121a28, 0x080c14);
-    const ORL: Pal = p3(0x6a7a9a, 0x3a4866, 0x1a2234);
-    const SO: Pal = p3(0xffffff, 0xe6e8ee, 0x9aa0aa);
-    let z0 = 17.0;
-    let bob = -0.7 * (2.0 * a).cos();
-    let rl = 0.08 * a.sin();
-    let tw = 0.14 * a.sin();
-    // dal corpo fermo al corpo che si muove (torsione lungo x, rollio, su e giù)
-    let tf = move |p: V3| -> V3 {
-        let (x, y, z) = (p[0], p[1], p[2] - z0);
-        let (sy, cy_) = (tw * x / 7.0).sin_cos();
-        let (x1, y1) = (x * cy_ - y * sy, x * sy + y * cy_);
-        let (sr, cr) = rl.sin_cos();
-        [x1, y1 * cr - z * sr, z0 + bob + y1 * sr + z * cr]
-    };
-    let hip = tf([-7.0, 0.0, z0 + 1.0]);
-    let waist = tf([-2.0, 0.0, z0 + 0.6]);
-    let sh = tf([7.0, 0.0, z0]);
-    // gonna tutt'uno coi fianchi: il bacino è vestito di gonna e da lì la stoffa ricade a terra
-    // aprendosi a campana; l'orlo dondola in ritardo sul passo
-    P.push(cap(hip, waist, 4.5, SKR).g(2).dec(|L, _| (modp(atan2(L[1], L[0]) * 14.0 / TAU, 1.0) < 0.3).then_some(PLI)));
-    P.push(cap(waist, sh, 4.2, WT).g(1));
-    let sw = 0.9 * (a - 1.2).sin();
-    let top = add(hip, [0.6, 0.0, -0.4]);
-    let skirt = [[-7.2 + sw, -8.6], [7.0 + sw, -8.6], [4.2, 0.0], [-4.2, 0.0]];
-    for r in [0.0, PI / 4.0] {
-        // nei prismi la decorazione riceve il punto nel mondo: pieghe e orlo misurati dalla vita
-        P.push(pr(&skirt, 7.2, SKR, PrOpt { top: Some(4.2), ax: Some(rot_z(r)), pc: top, ..PO }).g(2).dec(
-            move |L, _| {
-                if L[2] < top[2] - 7.0 {
-                    Some(ORL)
-                } else {
-                    (modp(atan2(L[1] - top[1], L[0] - top[0]) * 14.0 / TAU, 1.0) < 0.3).then_some(PLI)
-                }
-            },
-        ));
-    }
-    // colletto alla marinara e fiocco
-    P.push(
-        e(tf([7.0, 0.0, z0 + 2.8]), [3.4, 6.4, 1.6], Cp).g(3).dec(|L, _| (abs(abs(L[1]) - 5.0) < 0.55).then_some(WT)),
-    );
-    P.push(e(tf([10.0, 0.0, z0 + 3.4]), [1.4, 2.0, 1.0], p3(0xff8a80, 0xe53935, 0x902020)));
-    // testa capovolta che penzola: dondola di lato e annuisce dopo il corpo
-    let lag = a - 0.9;
-    let Hc = add(tf([13.5, 0.0, z0 - 5.0]), [0.0, 1.3 * lag.sin(), 0.5 * (2.0 * lag).cos()]);
-    P.push(cap(tf([10.0, 0.0, z0 - 1.0]), Hc, 1.7, SK));
-    P.push(e(Hc, [3.8, 3.5, 4.2], SK).g(4));
-    P.push(e(add(Hc, [3.0, -1.9, -1.0]), [0.7, 0.9, 1.1], WHT));
-    P.push(e(add(Hc, [3.6, -1.9, -1.0]), [0.35, 0.5, 0.55], Pal::one(EM | 0x0a0a0a)));
-    for i in 0..10 {
-        if i == 3 || i == 4 {
-            continue;
-        }
-        let y = -4.2 + i as f64 * 0.9;
-        let hs = (a - 1.6 + i as f64 * 0.3).sin() * 1.4;
+    // criniera a lame, come la cresta del pilota; ondeggia
+    for i in 0..6 {
+        let u = i as f64 / 5.0;
+        let p = add(nk0, mul(sub(nk1, nk0), u));
+        // la prima lama parte dal garrese, l'ultima sta sulla nuca; ognuna arriva dopo quella prima
+        let a = 0.75 + 0.26 * onda(0.05 + 0.3 * u);
+        let p = add(p, [-1.0 - u * 1.2, 0.0, 1.8 + u * 0.6]);
+        let p0 = add(mul(corpo(p), 1.0 - u), mul(collo(p), u));
+        let l = if uni { 7.4 } else { 6.2 } * (1.0 - u * 0.3);
         P.push(
-            cap(
-                add(Hc, [-0.6, y * 0.8, 2.0]),
-                [Hc[0] + 1.5 + hs + (i % 3) as f64 * 0.8, y * 1.05 + Hc[1] * 0.6, 0.8],
-                0.85,
-                HR,
+            cuneo(
+                p0,
+                add(p0, [-sin(a) * l, 0.0, cos(a) * l]),
+                if uni { [2.2, 2.3] } else { [2.0, 1.7] },
+                [0.9, 0.5],
+                0.4,
+                if uni { RB[i] } else { MN },
             )
-            .g(5),
+            .g(3),
         );
     }
-    // arti a due ossa che non si allungano: gomiti e ginocchia alti e in fuori, mani e piedi
-    // fermi a terra mentre il corpo passa sopra
-    for sg in [1.0, -1.0] {
-        let ph = if sg > 0.0 { 0.0 } else { 0.5 };
-        // braccio
-        let (fw, up) = passo(a / TAU + ph, 0.6, 5.0, 3.0);
-        let s0 = tf([7.0, 4.4 * sg, z0 - 1.0]);
-        let hd = [16.0 + fw, 13.0 * sg, 0.9 + up];
-        let el = ik(s0, hd, 13.0, 24.0, [0.2, 0.4 * sg, 1.0]);
-        P.push(cap(s0, el, 1.4, SK));
-        P.push(cap(el, hd, 1.2, SK));
-        P.push(e(add(hd, [0.6, 0.0, 0.1]), [1.4, 1.4, 0.8], SK));
-        // gamba (in diagonale col braccio dell'altro lato)
-        let (fw, up) = passo(a / TAU + ph + 0.5, 0.6, 5.0, 3.0);
-        let h0 = add(hip, rot3(tf, [0.0, 4.0 * sg, -1.0]));
-        let ft = [-10.0 + fw, 12.5 * sg, 0.9 + up];
-        let kn = ik(h0, ft, 13.5, 25.0, [-0.2, 0.4 * sg, 1.0]);
-        let lo = add(kn, mul(sub(ft, kn), 0.45));
-        P.push(cap(h0, kn, 1.9, SK));
-        P.push(cap(kn, lo, 1.6, SK));
-        P.push(cap(lo, ft, 1.6, SO));
-        P.push(e(add(ft, [1.2, 0.0, 0.1]), [2.3, 1.5, 1.1], BK));
+    let ZO = if uni { p3(0xffe07a, 0xe8b030, 0x9a6a14) } else { p3(0x5a4a40, 0x352a26, 0x181210) };
+    let CA = if uni { BR } else { p3(0xffffff, 0xe6e2da, 0xaea698) };
+    for (i, (hx, y, ph, fore)) in
+        [(-11.0, 4.4, 0.0, false), (-11.0, -4.4, 0.9, false), (11.0, 4.4, 0.64, true), (11.0, -4.4, 0.54, true)]
+            .into_iter()
+            .enumerate()
+    {
+        let hip = corpo([hx, y, 23.0]);
+        let (fw, up) = falcata(q + ph, 0.3, 20.0, if fore { 9.0 } else { 8.0 });
+        let ft = [hx + if fore { 2.0 } else { -1.8 } + fw, y, 1.2 + up];
+        let k = ik(hip, ft, 11.5, 11.5, if fore { [1.0, 0.0, 0.0] } else { [-1.0, 0.0, 0.0] });
+        zampa(
+            &mut P,
+            30 + i as i32,
+            hip,
+            k,
+            ft,
+            Zampa {
+                coscia: if fore { [4.0, 4.2] } else { [5.8, 4.6] },
+                gin: 2.2,
+                cav: 1.4,
+                orlo: 2.8,
+                zoc: 3.0,
+                gira: if fore { 0.0 } else { 0.18 },
+            },
+            BR,
+            CA,
+            ZO,
+        );
     }
-    // sella con maniglia: ci si monta come su un cavallo
-    const SA: Pal = p3(0xa06a40, 0x7a4a2a, 0x3e2414);
-    P.push(b(tf([-1.5, 0.0, z0 + 5.6]), [5.0, 5.6, 1.0], SA));
-    P.push(cap(tf([3.0, 0.0, z0 + 6.0]), tf([4.0, 0.0, z0 + 9.4]), 0.8, SA));
-    P.push(e(tf([4.2, 0.0, z0 + 9.8]), [1.3, 1.3, 1.0], SA));
-    for sg in [-1.0, 1.0] {
-        P.push(cap(tf([-1.5, 5.4 * sg, z0 + 5.4]), tf([-1.0, 6.4 * sg, z0 - 1.5]), 0.35, KB));
-        P.push(b(tf([-1.0, 6.6 * sg, z0 - 2.2]), [1.4, 0.4, 0.9], CH));
+    // coda: un mazzo di lame, ognuna infilata nella precedente
+    let attacco = corpo([-16.4, 0.0, 30.6]);
+    let nodo = |i: usize| {
+        let u = i as f64 / 4.0;
+        let su = 2.6 * u * onda(0.98 + 0.28 * u);
+        add(attacco, [-u * 7.0, 1.2 * u * onda(0.3 + 0.28 * u), su - u * 6.0])
+    };
+    for i in 0..5 {
+        let (a, z) = (nodo(i), nodo(i + 1));
+        let d = nrm(sub(z, a));
+        let (m, n, l) = [(1.4, 2.6, 3.4), (2.0, 3.3, 3.4), (2.5, 3.6, 3.4), (2.6, 3.3, 3.4), (2.6, 0.7, 5.4)][i];
+        P.push(cuneo(sub(a, d), add(a, mul(d, l)), [m, m * 0.8], [n, n * 0.8], 0.6, if uni { RB[i] } else { MN }).g(5));
     }
-    rider(
+    // gualdrappa col colore di chi corre e sella
+    let s0 = P.len();
+    gualdrappa(&mut P, [-7.5, 6.0], [36.0, 27.0], [4.4, 8.8], Cp);
+    P.push(Fm::su([1.0, 0.0, 35.6], [0.0, 0.0, 1.0]).fr(0.0, [5.0, 4.6, 0.0], 1.5, [4.2, 3.8, 0.0], 1.0, KB));
+    for p in &mut P[s0..] {
+        mv(p, body_r, body_pv, body_t);
+    }
+    in_sella(
         &mut P,
+        corpo,
+        0.0,
+        0.07 * onda(0.68),
         Rider {
-            hip: tf([-2.0, 0.0, z0 + 8.0]),
-            lean: 0.4,
-            c: PIL,
-            hands: Some([tf([4.2, -1.6, z0 + 10.0]), tf([4.2, 1.6, z0 + 10.0])]),
-            knees: Some([tf([3.0, -7.6, z0 + 4.8]), tf([3.0, 7.6, z0 + 4.8])]),
-            feet: [tf([-0.5, -7.4, z0 - 1.6]), tf([-0.5, 7.4, z0 - 1.6])],
+            hip: [0.0, 0.0, 37.0],
+            lean: 0.6,
+            c: C,
+            hands: Some(sym([11.0, 2.6, 38.0])),
+            knees: Some(sym([6.0, 7.6, 33.0])),
+            feet: sym([3.0, 8.0, 27.0]),
+            ab: Abiti::da(v, f),
             ..Default::default()
         },
     );
+    for sg in [-1.0, 1.0] {
+        P.push(tubo(corpo([11.0, 2.6 * sg, 38.0]), capo(h.w([1.0, 3.0 * sg, 5.4])), 0.4, LE));
+    }
+    P
+}
+/// Coperta sotto la sella che scende sui fianchi, con l'orlo bianco: x da-a, quote e larghezze alto-basso.
+fn gualdrappa(P: &mut Vec<Prim>, x: [f64; 2], z: [f64; 2], w: [f64; 2], C: Pal) {
+    let v: Vec<V3> = [-1.0, 1.0]
+        .iter()
+        .flat_map(|s| x.iter().flat_map(move |x| [[*x, w[0] * s, z[0]], [*x, w[1] * s, z[1]]]))
+        .collect();
+    let orlo = z[1] + 1.8;
+    P.push(guscio(&v, C).g(4).dec(move |L, _| (L[2] < orlo).then_some(WT)));
+}
+
+fn cavallo(C: u32, f: u32, v: u64) -> Vec<Prim> {
+    horse(p3(0xc08a58, 0x8a5a36, 0x4e3220), p3(0x3a2a22, 0x22160f, 0x100a06), false, C, f, v)
+}
+
+fn unicorno(C: u32, f: u32, v: u64) -> Vec<Prim> {
+    horse(p3(0xffffff, 0xe8e2f4, 0xb8abd0), RB[0], true, C, f, v)
+}
+
+/// «Stile Carletto»: il proprio pilota sceso dal mezzo, con la tuta o gli abiti dell'armadietto,
+/// che corre a scatto pieno come Carletto (o sta in piedi, per provarsi gli abiti). Il colore del
+/// mezzo è la riga sulla tuta.
+fn carletto(C: u32, f: u32, v: u64) -> Vec<Prim> {
+    let mut P = vec![];
+    let (q, ab) = (f as f64 / 8.0, Abiti::da(v, f));
+    if v & abiti::IN_PIEDI != 0 {
+        pilota::in_piedi(&mut P, q, C, ab);
+    } else {
+        pilota::di_corsa(&mut P, q, C, ab);
+    }
     P
 }
 
-/// Spostamento `d` dato nel corpo fermo, girato come il corpo che si muove (`tf` senza traslazione).
-fn rot3(tf: impl Fn(V3) -> V3, d: V3) -> V3 {
-    sub(tf(add([0.0, 0.0, 17.0], d)), tf([0.0, 0.0, 17.0]))
-}
-
-/// Drago-lucertola: corpo basso e lungo che serpeggia, zampe divaricate a passo incrociato, muso
-/// piatto, coda lunghissima.
-fn drago(C: u32, f: u32, _: u32) -> Vec<Prim> {
+/// Drago-lucertola: corpo basso e lungo che serpeggia, zampe divaricate a passo incrociato, testa a
+/// cuneo larga con la mascella che si apre, piastre sul dorso, coda lunghissima con la punta a vanga.
+fn drago(C: u32, f: u32, v: u64) -> Vec<Prim> {
     let Cp = pal_k(C, 1.3, 0.55);
     let q = f as f64 / 8.0;
     let mut P = vec![];
-    const BEL: Pal = p3(0xfff3c8, 0xe8d29a, 0xb09a60);
-    const HN2: Pal = p3(0xfff6dc, 0xe9dcc0, 0x9a8a68);
-    const CL: Pal = p3(0x4a4a52, 0x2a2a30, 0x101014);
+    const BEL: Pal = p3(0xfff3c8, 0xecd8a0, 0xb49c60);
+    const HN2: Pal = p3(0xfff6dc, 0xf0e2c0, 0xac9870);
+    const OCD: Pal = Pal::one(EM | 0xffd54a);
     let WG = pal_k(shade(C, 1.3), 1.15, 0.82);
-    // sguscia: il corpo fa un'onda larga, le zampe fanno passi brevi
-    let wig = move |x: f64| sin(x * 0.09 - q * TAU) * 4.2;
-    let scl = move |L: V3, _: &Hit| -> Option<Pal> {
-        if L[2] < -2.2 {
-            Some(if modp(L[0], 3.0) < 0.6 { p3(0xe8d29a, 0xc9b070, 0x8a7040) } else { BEL })
-        } else {
-            (modp(L[0] * 0.7 + L[1] * 0.7, 3.4) < 0.55).then_some(sh3(C, 1.05, 0.78, 0.5))
+    // sguscia: zampe in diagonale (davanti sinistra con dietro destra) e il corpo fa un'onda larga che scorre
+    // verso la coda, a tempo con le zampe: quando un piede si posa davanti, da quel lato la spalla (o l'anca)
+    // è tutta avanti, e il passo si allunga. Il corpo cede a metà di ogni appoggio, due volte a giro
+    let a = q * TAU;
+    let onda = |x: f64| (a - x * TAU).cos();
+    let su = -0.7 * (2.0 * (a - 0.23 * TAU)).cos();
+    let wig = move |x: f64| sin(x * 0.09 - a + 1.5) * 4.2;
+    // la bocca: socchiusa, spalancata, si richiude
+    let bocca = [0.0f64, 0.12, 0.32, 0.24][f as usize % 4];
+    let apre = f % 4 >= 2;
+    // pancia chiara a grandi placche
+    let pancia = move |z: f64| {
+        move |L: V3, _: &Hit| {
+            (L[2] < z).then_some(if modp(L[0], 4.4) < 0.9 { p3(0xd8bc78, 0xc4a462, 0x8a7040) } else { BEL })
         }
     };
-    for i in 0..6 {
-        let x = -14.0 + i as f64 * 5.6;
-        P.push(e([x, wig(x), 11.0], [5.4, 7.0 - abs(i as f64 - 2.5) * 0.4, 5.4], Cp).g(1).dec(scl));
+    let anello = |x: f64, y: f64, z: V3, w: V3| sez(x, z, w).map(|p| [p[0], p[1] + y, p[2] + su]);
+    // la testa resta più ferma del corpo
+    let Hc = [29.0, wig(29.0), 14.4 + 0.3 * su];
+    // dalla groppa alla nuca: dorso stretto, fianchi a due facce
+    let s = [
+        anello(-17.0, wig(-17.0), [15.0, 11.2, 6.4], [1.6, 5.0, 3.8]),
+        anello(-9.0, wig(-9.0), [17.0, 11.6, 5.4], [2.6, 7.4, 5.8]),
+        anello(1.0, wig(1.0), [17.2, 11.4, 5.2], [3.0, 7.4, 5.8]),
+        anello(12.0, wig(12.0), [17.2, 11.6, 5.4], [3.0, 7.8, 6.0]),
+        anello(21.0, wig(21.0), [17.2, 12.6, 7.6], [1.8, 4.8, 3.6]),
+        anello(26.0, Hc[1], [18.2, 14.0, 9.6], [1.8, 4.4, 3.2]).map(|p| [p[0], p[1], p[2] - 0.7 * su]),
+    ];
+    for i in 0..5 {
+        P.push(tronco(&s[i], &s[i + 1], Cp).g(1).dec(pancia([7.6, 7.6, 7.6, 8.4, 10.8][i])));
     }
-    for i in 0..8 {
-        let x = -12.0 + i as f64 * 3.6;
-        if abs(x - 8.0) < 5.0 {
-            continue; // sotto la sella
-        }
+    // piastre sul dorso: poche e grandi, piegate all'indietro (non sotto la sella)
+    let piastra = |P: &mut Vec<Prim>, x: f64, z: f64, h: f64| {
+        let y = wig(x);
+        let d = (wig(x + 1.0) - wig(x - 1.0)) / 2.0;
+        let p = |a: f64, b: f64, c: f64| [x + a, y + a * d + b, z + c + su];
         P.push(
-            e([x, wig(x), 16.4 - abs(i as f64 - 3.5) * 0.2], [1.0, 0.6, 1.8 + (i & 1) as f64 * 0.6], HN2)
-                .ax(rot_y(-0.5)),
+            guscio(
+                &[
+                    p(h * 0.55, 0.0, 0.0),
+                    p(-h * 0.55, 0.0, 0.0),
+                    p(0.0, 1.1, -0.4),
+                    p(0.0, -1.1, -0.4),
+                    p(-h * 0.6, 0.0, h),
+                ],
+                HN2,
+            )
+            .g(3),
         );
+    };
+    for (x, z, h) in [(-14.5, 15.0, 4.0), (-9.0, 16.4, 5.0), (-3.4, 16.6, 4.6), (18.6, 16.8, 3.6), (22.6, 17.2, 3.4)] {
+        piastra(&mut P, x, z, h);
     }
-    let nx = 18.0;
-    let nk = [nx + 4.0, wig(nx + 4.0), 13.4];
-    let Hc = [nx + 11.0, wig(nx + 11.0) * 1.3, 14.4];
-    P.push(cap([nx - 2.0, wig(nx), 11.4], nk, 4.2, Cp).g(1).dec(scl));
-    P.push(cap(nk, Hc, 3.6, Cp).g(1));
-    P.push(e(Hc, [5.6, 4.4, 3.2], Cp).g(2));
-    P.push(e(add(Hc, [6.0, 0.0, -0.6]), [5.0, 3.0, 2.0], Cp).g(2));
-    P.push(e(add(Hc, [5.4, 0.0, -2.4]), [5.0, 2.8, 1.0], BEL).g(2).ax(rot_y(if f % 4 >= 2 { -0.25 } else { 0.0 })));
+    // la testa: cranio largo, muso a cuneo, sopracciglia che diventano corna
+    let h = Fm::su(Hc, [0.0, 0.0, 1.0]);
+    let t = |x: f64, z: V3, w: V3| sez(x, z, w).map(|p| h.w(p));
+    let viso = move |L: V3, n: V3| {
+        if n[2] > 0.1 && abs(L[1]) > 2.2 && L[0] > -1.8 && L[0] < 2.4 && L[2] > 1.0 && L[2] < 3.6 {
+            return Some(if L[0] > 0.2 && L[0] < 1.7 { OCC } else { OCD });
+        }
+        (n[0] > 0.7 && abs(abs(L[1]) - 1.5) < 0.5 && L[2] > 0.0).then_some(OCC)
+    };
+    let c = [
+        t(-6.6, [4.0, 0.6, -2.4], [2.0, 4.6, 3.4]),
+        t(2.4, [4.6, 0.4, -2.0], [2.2, 6.2, 5.0]),
+        t(12.6, [1.8, -0.2, -1.8], [1.6, 3.4, 2.8]),
+    ];
+    P.push(dl(tronco(&c[0], &c[1], Cp), h, viso).g(2));
+    P.push(dl(tronco(&c[1], &c[2], Cp), h, viso).g(2));
+    // mascella: cerniera sotto l'occhio
+    let (sj, cj) = bocca.sin_cos();
+    let m = |x: f64, z: V3, w: V3| {
+        sez(x, z, w).map(|p| h.w([-3.0 + p[0] * cj + p[2] * sj, p[1], -1.8 - p[0] * sj + p[2] * cj]))
+    };
+    let c = [m(0.0, [0.6, -0.6, -2.4], [3.6, 4.4, 2.4]), m(14.2, [0.0, -0.8, -1.8], [2.4, 2.9, 1.6])];
+    P.push(tronco(&c[0], &c[1], BEL).g(12).dec(|_, h| (h.n[2] > 0.5).then_some(p3(0xe0605a, 0xb03a40, 0x702028))));
     for sg in [-1.0, 1.0] {
-        P.push(e(add(Hc, [1.6, 3.4 * sg, 1.6]), [1.5, 0.7, 1.0], p3(EM | 0xfff6a0, EM | 0xffd54a, EM | 0xc98a1a)));
-        P.push(e(add(Hc, [1.9, 3.8 * sg, 1.6]), [0.4, 0.3, 0.9], BK));
-        P.push(cap(add(Hc, [-2.6, 2.4 * sg, 2.4]), add(Hc, [-8.0, 3.4 * sg, 4.6]), 0.8, HN2));
-        P.push(e(add(Hc, [10.4, sg, -0.2]), [0.5, 0.4, 0.4], BK));
+        let k = |x: f64, y: f64, z: f64| add(Hc, [x, y * sg, z]);
+        P.push(
+            guscio(
+                &[
+                    k(4.6, 2.0, 3.6),
+                    k(4.0, 4.4, 3.0),
+                    k(-4.0, 2.4, 4.0),
+                    k(-4.0, 6.2, 3.2),
+                    k(-4.0, 3.6, 6.0),
+                    k(3.0, 2.6, 5.0),
+                ],
+                Cp,
+            )
+            .g(2),
+        );
+        P.push(cuneo(k(-3.0, 3.8, 4.0), k(-7.6, 5.4, 6.2), [1.5, 1.5], [1.2, 1.2], 0.5, HN2).g(13));
+        P.push(cuneo(k(-7.0, 5.2, 5.8), k(-11.6, 6.0, 9.6), [1.25, 1.2], [0.3, 0.3], 0.4, HN2).g(13));
+        P.push(cuneo(k(10.4, 2.6, -1.4), k(10.6, 2.8, -3.6), [0.8, 0.7], [0.2, 0.2], 0.2, HN2).g(2));
     }
-    if f % 4 >= 2 {
-        for i in 0..5 {
-            let i_ = i as f64;
-            P.push(e(
-                add(Hc, [12.0 + i_ * 4.2, 0.0, -1.4 + i_ * 0.2]),
-                [1.8 + i_ * 0.9, 1.4 + i_ * 0.8, 1.4 + i_ * 0.7],
-                if i < 1 { p3(EM | 0xffffff, EM | 0xfff6b0, EM | 0xffd54a) } else { FL },
-            ));
+    if apre {
+        // la fiammata: tronchi di piramide sempre più larghi, poi tre lingue
+        const F1: Pal = p3(EM | 0xffffff, EM | 0xffffff, EM | 0xfff6b0);
+        const F2: Pal = p3(EM | 0xfff6b0, EM | 0xffe678, EM | 0xffc845);
+        const F3: Pal = p3(EM | 0xffc845, EM | 0xffa030, EM | 0xf4701e);
+        const F4: Pal = p3(EM | 0xff9a3a, EM | 0xf4601e, EM | 0xd8400e);
+        let k = |x: f64, y: f64, z: f64| add(Hc, [x, y, z - 2.6]);
+        P.push(cuneo(k(9.0, 0.0, 0.0), k(16.0, 0.0, 0.4), [1.0, 1.0], [2.2, 2.4], 0.7, F1).g(14));
+        P.push(cuneo(k(15.0, 0.0, 0.3), k(21.5, 0.0, 0.8), [2.4, 2.7], [4.0, 4.4], 1.4, F2).g(14));
+        P.push(cuneo(k(20.5, 0.0, 0.7), k(26.0, 0.0, 1.0), [4.2, 4.7], [3.6, 4.0], 1.6, F3).g(14));
+        // il primo sbuffo è più corto
+        let c = if f % 4 == 2 { 3.0 } else { 0.0 };
+        for (y, z, l) in [(0.0, 2.6, 34.0 - c), (3.0, -1.4, 31.0 - c), (-3.0, -1.0, 31.5 - c)] {
+            P.push(cuneo(k(24.5, y * 0.55, 0.9 + z * 0.4), k(l, y, 1.0 + z), [2.4, 2.4], [0.3, 0.3], 0.8, F4).g(14));
         }
     }
     // zampe da lucertola: la coscia esce di lato, il ginocchio sta in alto e in fuori, il piede a terra
-    let legL = |P: &mut Vec<Prim>, x0: f64, sg: f64, ph: f64, fore: bool| {
-        let a = modp(ph, 1.0) * TAU;
-        let sw = cos(a) * 2.8;
-        let up = max(0.0, sin(a)) * 2.0;
-        let hip = [x0, wig(x0) + 5.4 * sg, 10.0];
-        let kn = [x0 + sw * 0.5 + if fore { 2.0 } else { -2.0 }, 12.5 * sg, 13.0 + up * 0.4];
-        let ft = [x0 + sw + if fore { 4.0 } else { -1.0 }, 13.6 * sg, 1.2 + up];
-        P.push(cap(hip, kn, 2.4, Cp).dec(scl));
-        P.push(cap(kn, ft, 1.9, Cp));
-        for d in [-1.4, 0.0, 1.4] {
-            P.push(cap(ft, add(ft, [3.0, d * sg + d, -0.6]), 0.5, CL));
+    for (i, (x0, sg, ph, fore)) in
+        [(13.0, 1.0, q, true), (-12.0, 1.0, q + 0.5, false), (13.0, -1.0, q + 0.5, true), (-12.0, -1.0, q, false)]
+            .into_iter()
+            .enumerate()
+    {
+        let g = 30 + i as i32;
+        let (fw, up) = falcata(ph, 0.46, 11.0, 3.2);
+        let hip = [x0, wig(x0) + 4.4 * sg, 9.6 + su];
+        let ft = [x0 + fw + if fore { 3.6 } else { -0.6 }, 13.6 * sg, 1.2 + up];
+        // il ginocchio resta in alto e in fuori; coscia e stinco non si allungano
+        let kn = ik(hip, ft, 8.8, 11.2, [if fore { 0.15 } else { -0.15 }, 0.7 * sg, 1.0]);
+        P.push(osso(hip, add(kn, [0.0, 0.6 * sg, 0.2]), [4.6, 3.6], [3.0, 2.4], Cp).g(g));
+        P.push(osso(add(ft, [-0.4, 0.0, 0.4]), add(kn, [0.0, -0.3 * sg, 1.0]), [1.5, 1.2], [3.7, 3.4], Cp).g(g));
+        // lo spuntone del ginocchio, in su e all'indietro
+        P.push(
+            cuneo(add(kn, [-1.0, 0.8 * sg, 0.6]), add(kn, [-3.8, 1.8 * sg, 5.2]), [1.7, 1.4], [0.3, 0.3], 0.4, HN2)
+                .g(3),
+        );
+        // piede a cuneo, tre unghie chiare; in aria punta un po' in giù
+        let (sp, cp) = (0.3 * ((up - 0.8) / 2.4).clamp(0.0, 1.0)).sin_cos();
+        let piede = |p: V3| add(ft, [p[0] * cp + p[2] * sp, p[1], p[2] * cp - p[0] * sp]);
+        let c = [sez(-3.0, [2.0, 0.0, -1.1], [1.2, 2.2, 2.4]), sez(3.8, [0.6, -0.4, -1.1], [2.0, 3.6, 3.8])]
+            .map(|s| s.map(piede));
+        P.push(tronco(&c[0], &c[1], Cp).g(g));
+        for d in [-2.4, 0.0, 2.4] {
+            P.push(
+                cuneo(piede([3.0, d, -0.1]), piede([6.8, d * 1.25, -0.9]), [1.1, 1.1], [0.3, 0.3], 0.3, HN2).g(g + 10),
+            );
         }
-        P.push(e(ft, [2.2, 1.8, 1.1], Cp));
-    };
-    legL(&mut P, 13.0, 1.0, q, true);
-    legL(&mut P, -12.0, 1.0, q + 0.5, false);
-    legL(&mut P, 13.0, -1.0, q + 0.5, true);
-    legL(&mut P, -12.0, -1.0, q, false);
-    let mut tp = [-17.0, wig(-17.0), 11.0];
-    for i in 1..=7 {
-        let u = i as f64 / 7.0;
-        let x = -17.0 - 30.0 * u;
-        let np = [x, wig(x) * (1.0 + 2.2 * u), 10.0 - 6.0 * u + sin(u * 3.0) * 1.2];
-        P.push(cap(tp, np, 4.4 - u * 3.6, Cp).g(1).dec(scl));
-        tp = np;
     }
-    P.push(pr(
-        &[[tp[0] + 1.0, tp[2] - 2.4], [tp[0] - 5.0, tp[2]], [tp[0] + 1.0, tp[2] + 2.4], [tp[0] + 3.0, tp[2]]],
-        0.5,
-        HN2,
-        PrOpt { y: tp[1], ..PO },
-    ));
-    // ali da drago a metà schiena, dietro il pilota (che siede alla base del collo): braccio,
-    // polso e tre dita che reggono la membrana attaccata al fianco; non entrano mai nelle gambe
-    let flap = 0.7 + sin(q * TAU) * 0.5;
+    // coda: quattro tronchi che si assottigliano, poi la vanga
+    let nodo =
+        |u: f64| [-17.0 - 30.0 * u, wig(-17.0 - 30.0 * u) * (1.0 + 2.2 * u), 10.0 - 6.0 * u + sin(u * 3.0) * 1.2];
+    let mut tp = s[0];
+    let us = [0.24, 0.5, 0.76, 1.0];
+    for (i, u) in us.into_iter().enumerate() {
+        let (c, r) = (nodo(u), 4.4 - u * 3.5);
+        let n = anello(c[0], c[1], [c[2] + r * 1.05, c[2] + r * 0.1, c[2] - r], [r * 0.35, r * 1.12, r * 0.75]);
+        P.push(tronco(&tp, &n, Cp).g(1).dec(pancia([7.0, 5.4, 4.0, 0.0][i])));
+        tp = n;
+    }
+    for (u, h) in [(0.2, 3.2), (0.46, 2.6)] {
+        let c = nodo(u);
+        let z = c[2] + (4.4 - u * 3.5) * 0.95 + su;
+        let c = add(c, [0.0, 0.0, su]);
+        P.push(
+            guscio(
+                &[
+                    add(c, [h * 0.6, 0.0, z - c[2]]),
+                    add(c, [-h * 0.6, 0.0, z - c[2]]),
+                    [c[0], c[1] + 0.9, z - 0.4],
+                    [c[0], c[1] - 0.9, z - 0.4],
+                    [c[0] - h * 0.7, c[1], z + h],
+                ],
+                HN2,
+            )
+            .g(3),
+        );
+    }
+    let c = add(nodo(1.0), [0.0, 0.0, su]);
+    let k = |x: f64, y: f64, z: f64| add(c, [x, y, z]);
+    P.push(
+        guscio(
+            &[
+                k(2.4, 0.0, 0.0),
+                k(-1.6, 0.0, 3.8),
+                k(-1.6, 0.0, -3.4),
+                k(-0.8, 1.6, 0.0),
+                k(-0.8, -1.6, 0.0),
+                k(-7.6, 0.0, 0.4),
+            ],
+            HN2,
+        )
+        .g(15),
+    );
+    // ali da drago a metà schiena, dietro il pilota (che siede alla base del collo): braccio, polso e tre
+    // dita che reggono la membrana col bordo a punte; non entrano mai nelle gambe
+    // il colpo in giù è più rapido della risalita; dal polso in là la membrana resta indietro e frusta
+    let flap = 0.76 + 0.44 * (a + 0.35 * a.cos()).sin();
+    let frusta = -0.3 * onda(0.02);
     let (sa, ca) = flap.sin_cos();
-    for sg in [-1.0, 1.0] {
-        let sh0 = [1.0, wig(1.0) + 4.4 * sg, 15.4];
+    for (w, sg) in [-1.0, 1.0].into_iter().enumerate() {
+        let sh0 = [1.0, wig(1.0) + 4.4 * sg, 15.4 + su];
         // nel piano dell'ala: x lungo il corpo, r verso la punta
-        let wp = |x: f64, r: f64| add(sh0, [x, sg * r * ca, r * sa]);
-        let m: M3 = [[1.0, 0.0, 0.0], [0.0, -sg * sa, ca], [0.0, sg * ca, sa]];
-        let o = PrOpt { ax: Some(m), pc: sh0, ..PO };
+        let wp = |p: [f64; 2]| add(sh0, [p[0], sg * p[1] * ca, p[1] * sa]);
+        let ala = Fm { o: sh0, ax: [[1.0, 0.0, 0.0], [0.0, -sg * sa, ca], [0.0, sg * ca, sa]], k: 1.0 };
+        let o = PrOpt { ax: Some(ala.ax), pc: sh0, ..PO };
         let (el, wr) = ([2.0, 7.5], [-0.5, 15.0]);
-        let tips = [[-5.0, 20.5], [-11.0, 17.0], [-13.0, 9.5]];
-        P.push(pr(&[wr, tips[0], tips[1]], 0.25, WG, o));
-        P.push(pr(&[wr, tips[1], tips[2]], 0.25, WG, o));
-        P.push(pr(&[[0.0, 0.0], el, wr, tips[2], [-9.0, 1.5]], 0.25, WG, o));
-        P.push(cap(wp(0.0, 0.0), wp(el[0], el[1]), 1.4, Cp));
-        P.push(cap(wp(el[0], el[1]), wp(wr[0], wr[1]), 1.1, Cp));
-        for t in tips {
-            P.push(cap(wp(wr[0], wr[1]), wp(t[0], t[1]), 0.55, Cp));
+        let tips = [[-5.0, 21.5], [-12.5, 18.5], [-14.5, 9.5]];
+        // fra una punta e l'altra il bordo rientra
+        let ri = |a: [f64; 2], b: [f64; 2]| [0, 1].map(|i| (a[i] + b[i]) * 0.36 + wr[i] * 0.28);
+        let (n0, n1) = (ri(tips[0], tips[1]), ri(tips[1], tips[2]));
+        let g = 16 + w as i32;
+        // la cerniera è la linea dal polso all'ultimo dito: la membrana resta attaccata
+        let (cer, giro) = (wp(wr), attorno(sub(wp(tips[2]), wp(wr)), -sg * frusta));
+        let fuori = |p: [f64; 2]| muovi_pt(wp(p), giro, cer, [0.0; 3]);
+        for t in [[wr, tips[0], n0], [wr, n0, tips[1]], [wr, tips[1], n1], [wr, n1, tips[2]]] {
+            let mut p = pr(&t, 0.3, WG, o).g(g);
+            muovi(&mut p, giro, cer, [0.0; 3]);
+            P.push(p);
         }
-        P.push(cap(wp(wr[0], wr[1]), wp(wr[0] + 1.8, wr[1] + 1.4), 0.5, CL));
+        P.push(pr(&[[0.0, 0.0], el, wr, tips[2], [-9.0, 1.5]], 0.3, WG, o).g(g));
+        P.push(osso(wp([0.0, -1.0]), wp([el[0], el[1] + 0.6]), [1.9, 1.6], [1.4, 1.3], Cp).g(g));
+        P.push(osso(wp(el), wp([wr[0], wr[1] + 0.8]), [1.4, 1.3], [1.1, 1.0], Cp).g(g));
+        for t in tips {
+            P.push(osso(wp(wr), fuori(t), [0.8, 0.7], [0.3, 0.35], Cp).g(g));
+        }
+        P.push(osso(wp(wr), fuori([wr[0] + 3.2, wr[1] + 2.4]), [0.9, 0.8], [0.2, 0.2], HN2).g(g));
     }
     let rx = 8.0;
     let ry = wig(rx);
-    P.push(b([rx, ry, 17.2], [4.6, 6.0, 0.9], p3(0x7a5030, 0x5a3820, 0x2a1a10)));
+    P.push(Fm::su([rx, ry, 16.0 + su], [0.0, 0.0, 1.0]).fr(
+        0.0,
+        [5.0, 5.8, 0.0],
+        2.2,
+        [4.2, 4.4, 0.0],
+        1.2,
+        p3(0x7a5030, 0x5a3820, 0x2a1a10),
+    ));
     rider(
         &mut P,
         Rider {
-            hip: [rx, ry, 19.4],
-            lean: 0.5,
+            // il bacino prende metà del colpo, il busto si chiude dopo
+            hip: [rx, ry, 19.4 + 0.45 * su],
+            lean: 0.5 - 0.05 * (2.0 * (a - 0.3 * TAU)).cos(),
             c: PIL,
-            hands: Some([[rx + 8.6, ry - 3.0, 20.6], [rx + 8.6, ry + 3.0, 20.6]]),
-            knees: Some([[rx + 5.4, ry - 8.4, 15.8], [rx + 5.4, ry + 8.4, 15.8]]),
-            feet: [[rx + 3.6, ry - 9.0, 11.0], [rx + 3.6, ry + 9.0, 11.0]],
-            ..Default::default()
-        },
-    );
-    P
-}
-
-const POLV: Pal = p3(0xe8dcc8, 0xc9b79a, 0x8a7a60);
-
-fn tartaruga(C: u32, f: u32, _: u32) -> Vec<Prim> {
-    let Cp = pal(C);
-    let q = f as f64 / 8.0;
-    let mut P = vec![];
-    const SKG: Pal = p3(0xb8e08a, 0x7fb069, 0x3f6a2a);
-    P.push(e([0.0, 0.0, 12.0], [16.0, 13.0, 9.5], Cp).g(1).cut(|L, _| L[2] < -4.5).dec(move |L, _| {
-        let a = atan2(L[1], L[0]);
-        let r = hypot(L[0], L[1]);
-        ((abs(modp(a * 6.0 / PI, 2.0) - 1.0) < 0.12 && r > 5.0) || abs(r - 6.0) < 0.7).then_some(sh3(C, 0.7, 0.55, 0.4))
-    }));
-    // il piastrone: ovale come il guscio (il rettangolo usciva dai fianchi)
-    P.push(e([0.0, 0.0, 7.2], [15.0, 12.0, 1.3], p3(0xf0e2a8, 0xd8c27a, 0x9a8a4a)));
-    P.push(e([19.0, 0.0, 11.0], [5.0, 4.0, 3.6], SKG).g(2));
-    P.push(e([22.0, -3.0, 12.5], [1.0, 0.6, 1.0], BK));
-    P.push(
-        e([18.0, 0.0, 13.6], [3.0, 4.3, 1.0], p3(0x6a7080, 0x3a404b, 0x1a1e26))
-            .dec(|L, _| (abs(abs(L[1]) - 2.2) < 1.0 && L[0] > 0.0).then_some(p3(0xd8f4ff, 0x8fc6f3, 0x3a7ab0))),
-    );
-    for i in 0..4 {
-        let sx = if i < 2 { 1.0 } else { -1.0 };
-        let sg = if i % 2 == 1 { 1.0 } else { -1.0 };
-        let a = q * TAU * 2.0 + if sx * sg > 0.0 { 0.0 } else { PI };
-        P.push(
-            e([11.0 * sx + sin(a) * 3.5, 11.5 * sg, 4.5 + max(0.0, cos(a)) * 2.0], [4.4, 3.0, 2.4], SKG)
-                .ax(rot_y(sin(a) * 0.5)),
-        );
-    }
-    P.push(e([-16.0, 0.0, 9.0], [3.0, 2.0, 1.6], SKG));
-    for i in 0..3 {
-        let k_ = modp(q * 2.0 + i as f64 / 3.0, 1.0);
-        P.push(e(
-            [-18.0 - k_ * 12.0, -4.0 + i as f64 * 4.0, 1.0 + k_ * 3.0],
-            [1.4 + k_ * 1.6, 1.4 + k_ * 1.6, 1.0 + k_],
-            POLV,
-        ));
-    }
-    rider(
-        &mut P,
-        Rider {
-            hip: [-3.0, 0.0, 22.0],
-            lean: 0.45,
-            c: PIL,
-            hands: Some(sym([10.0, 3.0, 23.0])),
-            knees: Some(sym([3.0, 8.6, 19.0])),
-            feet: sym([1.0, 9.4, 13.0]),
-            ..Default::default()
-        },
-    );
-    P
-}
-
-/// Lumaca: piede che ondeggia, collo alzato, occhi sulle antenne, guscio a spirale logaritmica col
-/// colore del profilo.
-fn lumaca(C: u32, f: u32, _: u32) -> Vec<Prim> {
-    let q = f as f64 / 8.0;
-    let mut P = vec![];
-    const SL: Pal = p3(0xf4f0c8, 0xd6cf96, 0x8f8a52);
-    const SLD: Pal = p3(0xe6dca8, 0xbfb47a, 0x7a7040);
-    let SH = pal_k(C, 1.3, 0.55);
-    let RID = sh3(C, 1.5, 1.2, 0.75);
-    // il piede: un corpo solo, liscio, che si assottiglia verso la coda; l'onda che lo fa
-    // avanzare è una fascia più chiara che scorre (prima erano nove palline in fila)
-    let onda = q;
-    P.push(
-        e([-2.0, 0.0, 3.4], [20.0, 6.0, 3.3], SL)
-            .g(1)
-            .cut(|L, _| L[0] < -8.0 && abs(L[1]) > 6.0 * (1.0 + (L[0] + 8.0) / 24.0))
-            .dec(move |L, _| {
-                if L[2] > 1.6 && L[1] < -1.0 && L[1] > -3.0 {
-                    return Some(p3(0xffffff, 0xf8f6e4, 0xd6cf96));
-                }
-                (modp(L[0] / 9.0 - onda * 2.0, 1.0) < 0.22).then_some(SLD)
-            }),
-    );
-    let nod = sin(q * TAU) * 0.8;
-    P.push(cap([15.0, 0.0, 4.5], [21.0, 0.0, 12.0 + nod], 3.8, SL).g(1));
-    let Hc = [22.5, 0.0, 14.0 + nod];
-    P.push(e(Hc, [4.4, 4.4, 4.0], SL).g(2).dec(|L, _| {
-        (L[0] > 3.0 && L[2] < -0.6 && L[2] > -1.6 && abs(L[1]) < 2.0).then_some(p3(0x8f8a52, 0x6a6638, 0x4a4626))
-    }));
-    for sg in [-1.0, 1.0] {
-        let sw = sin(q * TAU + sg) * 1.2;
-        let tip = add(Hc, [3.0 + sw * 0.4, 3.0 * sg, 10.0 + sw]);
-        P.push(cap(add(Hc, [1.0, 1.6 * sg, 2.6]), tip, 0.7, SL));
-        P.push(e(tip, [1.8, 1.8, 1.8], p3(0xffffff, 0xeef0f2, 0x9aa0aa)));
-        P.push(e(add(tip, [1.4, 0.0, 0.2]), [0.6, 0.8, 0.9], BK));
-        P.push(cap(add(Hc, [3.6, 2.0 * sg, -1.4]), add(Hc, [6.4, 3.0 * sg, -1.8]), 0.5, SL));
-    }
-    P.push(e([-3.0, 0.0, 16.5], [12.5, 7.2, 12.5], SH).g(3).dec(move |L, h| {
-        let r = hypot(L[0], L[2]);
-        let th = atan2(L[2], L[0]);
-        if abs(h.n[1]) > 0.45 {
-            if r < 1.6 {
-                return Some(KB);
-            }
-            let k = modp(((r / 12.5).ln() / 0.22 - th) / TAU, 1.0);
-            return if k < 0.14 { Some(RID) } else { (k > 0.9).then_some(sh3(C, 1.1, 0.8, 0.45)) };
-        }
-        (modp(th * 4.0 + 1.0, 1.0) < 0.08).then_some(RID)
-    }));
-    P.push(e([7.5, 0.0, 8.6], [3.0, 6.2, 3.0], p3(0xfff6dc, 0xe9dcc0, 0xb8a888)));
-    for i in 0..4 {
-        let k_ = modp(q + i as f64 / 4.0, 1.0);
-        P.push(e([-26.0 - k_ * 14.0, 0.0, 0.3], [2.6, 4.0 - k_ * 2.0, 0.3], p3(0xf4fbff, 0xd0e8f4, 0x8aa8b8)));
-    }
-    rider(
-        &mut P,
-        Rider {
-            hip: [-3.0, 0.0, 31.0],
-            lean: 0.4,
-            c: PIL,
-            hands: Some(sym([7.0, 3.0, 31.0])),
-            knees: Some(sym([3.0, 7.4, 27.5])),
-            feet: sym([1.0, 8.2, 22.0]),
-            ..Default::default()
-        },
-    );
-    P
-}
-
-fn papera(C: u32, f: u32, _: u32) -> Vec<Prim> {
-    let q = f as f64 / 8.0;
-    let bob = sin(q * TAU) * 1.2;
-    let rk = sin(q * TAU) * 0.08;
-    let mut P = vec![];
-    const Y: Pal = p3(0xfff3a0, 0xffd54a, 0xc99a1a);
-    const AL: Pal = p3(0xfff0a0, 0xf2c230, 0xb08a10);
-    P.push(e([0.0, 0.0, 2.0], [21.0, 15.0, 1.4], p3(0xe0f6ff, 0x8fd0f2, 0x3a8cc0)));
-    for i in 0..6 {
-        let k_ = modp(q * 2.0 + i as f64 / 6.0, 1.0);
-        let a = i as f64 * 1.05;
-        P.push(e(
-            [-14.0 - k_ * 6.0 + cos(a) * 4.0, sin(a) * 12.0, 3.0 + sin(k_ * PI) * 6.0],
-            [1.0, 1.0, 1.0],
-            p3(0xffffff, 0xd8f4ff, 0x8fd0f2),
-        ));
-    }
-    P.push(e([0.0, 0.0, 11.0 + bob], [15.0, 11.0, 9.0], Y).g(1).cut(|L, _| L[2] < -6.5).ax(rot_y(rk)));
-    P.push(e([-13.0, 0.0, 17.0 + bob], [4.0, 5.0, 4.0], Y).g(1).ax(rot_y(-0.8)));
-    P.push(e([-1.0, -10.6, 13.0 + bob], [8.0, 1.4, 4.6], AL).g(1));
-    P.push(e([-1.0, 10.6, 13.0 + bob], [8.0, 1.4, 4.6], AL).g(1));
-    P.push(e([12.0, 0.0, 24.0 + bob], [7.0, 6.6, 7.0], Y).g(2));
-    P.push(e([19.4, 0.0, 22.0 + bob], [4.0, 3.0, 1.5], OR));
-    P.push(e([15.5, -5.4, 26.0 + bob], [1.5, 0.8, 1.7], BK));
-    P.push(e([16.0, -6.0, 26.8 + bob], [0.5, 0.3, 0.5], WHT));
-    P.push(e([15.5, 5.4, 26.0 + bob], [1.5, 0.8, 1.7], BK));
-    rider(
-        &mut P,
-        Rider {
-            hip: [-5.0, 0.0, 20.0 + bob],
-            lean: 0.3,
-            c: C,
-            hands: Some(sym([5.0, 4.0, 22.0 + bob])),
-            knees: Some(sym([0.0, 9.0, 17.0 + bob])),
-            feet: sym([-2.0, 10.0, 12.0 + bob]),
-            ..Default::default()
-        },
-    );
-    P
-}
-
-fn pesce(C: u32, f: u32, _: u32) -> Vec<Prim> {
-    let Cp = pal(C);
-    let q = f as f64 / 8.0;
-    let bob = sin(q * TAU) * 1.6;
-    let z = 17.0 + bob;
-    let mut P = vec![];
-    const SV: Pal = p3(0xeef6ff, 0xa8c4e0, 0x4f6a8a);
-    const FN: Pal = p3(0xe8faff, 0x9fd8f2, 0x4a8ab8);
-    const OC: Pal = p3(0xffffff, 0xe9ecf0, 0x9aa0aa);
-    P.push(e([0.0, 0.0, z], [20.0, 5.0, 6.0], SV).g(1).dec(move |L, _| {
-        if L[2] > 2.4 {
-            Some(Cp)
-        } else if L[2] < -2.6 {
-            Some(WT)
-        } else {
-            (modp(L[0] * 0.8 + abs(L[2]) * 0.6, 2.4) < 0.35).then_some(p3(0xc8dcf0, 0x8aa8c8, 0x4a6a8a))
-        }
-    }));
-    P.push(e([16.0, 0.0, z], [6.4, 4.4, 5.0], SV).g(1).dec(move |L, _| (L[2] > 2.0).then_some(Cp)));
-    P.push(e([18.4, -3.8, z + 1.2], [1.8, 0.8, 1.8], OC));
-    P.push(e([19.2, -4.3, z + 1.2], [0.9, 0.4, 1.0], BK));
-    P.push(e([18.4, 3.8, z + 1.2], [1.8, 0.8, 1.8], OC));
-    let flap = 0.25 + sin(q * TAU) * 0.45;
-    for sg in [-1.0, 1.0] {
-        P.push(
-            e([4.0, 13.0 * sg, z + 3.0 + sin(flap) * 5.0], [9.0, 11.0, 0.6], FN).ax(rot_x(flap * sg)).dec(|L, _| {
-                (modp(atan2(L[1], L[0] + 9.0) * 9.0, 1.0) < 0.2).then_some(p3(0xb8e4f8, 0x6ab0d8, 0x2a6a98))
-            }),
-        );
-    }
-    let beat = sin(q * TAU * 2.0) * 0.5;
-    P.push(e([-22.0, 0.0, z + 4.0], [6.4, 0.6, 2.6], FN).ax(mat(rot_y(0.6), rot_z(beat))));
-    P.push(e([-22.0, 0.0, z - 4.0], [6.4, 0.6, 2.6], FN).ax(mat(rot_y(-0.6), rot_z(beat))));
-    P.push(pr(&[[-6.0, z + 5.0], [4.0, z + 5.0], [-4.0, z + 10.0], [-8.0, z + 9.0]], 0.5, FN, PO));
-    for i in 0..5 {
-        let k_ = modp(q + i as f64 / 5.0, 1.0);
-        P.push(e(
-            [-26.0 - k_ * 16.0, sin(i as f64 * 2.0) * 4.0, z - 6.0 - k_ * 8.0],
-            [1.1, 1.1, 1.3],
-            p3(0xffffff, 0xc8ecff, 0x6ab0d8),
-        ));
-    }
-    rider(
-        &mut P,
-        Rider {
-            hip: [-1.0, 0.0, z + 6.5],
-            lean: 0.45,
-            c: C,
-            hands: Some(sym([9.0, 3.0, z + 7.0])),
-            knees: Some(sym([3.0, 6.6, z + 3.0])),
-            feet: sym([0.0, 6.8, z - 2.5]),
-            ..Default::default()
-        },
-    );
-    P
-}
-
-/// Tux, la mascotte di Linux (di Larry Ewing), che scivola sulla pancia come uno slittino col
-/// pilota in sella. La faccia è la sua: testa grossa e tonda, occhi bianchi grandi e ravvicinati sul
-/// davanti, becco largo e piatto giallo-arancio, mento e pancia bianchi, piedoni gialli dietro.
-/// C = colore della sella.
-fn pinguino(C: u32, f: u32, _: u32) -> Vec<Prim> {
-    let Cp = pal(C);
-    let q = f as f64 / 8.0;
-    let mut P = vec![];
-    let flap = sin(q * TAU * 2.0) * 0.6;
-    let rk = sin(q * TAU) * 0.4;
-    const YB: Pal = p3(0xffd23a, 0xf2a81e, 0x8a5a10);
-    const YF: Pal = p3(0xffc42a, 0xe8961a, 0x7a4a0c);
-    const WH: Pal = p3(0xffffff, 0xeef0f2, 0xb8bcc4);
-    const BKS: Pal = p3(0x3a3c44, 0x1c1d22, 0x08080a);
-    P.push(
-        e([0.0, 0.0, 9.4], [20.0, 13.4, 9.2], BKS)
-            .g(1)
-            .dec(|L, _| (L[2] < -1.4 || (L[0] > 11.0 && L[2] < 3.5 && abs(L[1]) < 9.0)).then_some(WH)),
-    );
-    let Hh = [19.5, 0.0, 16.0 + rk];
-    P.push(e(Hh, [8.8, 9.6, 8.6], BKS).g(2).dec(|L, _| (L[0] > 2.5 && L[2] < -2.8 && abs(L[1]) < 7.5).then_some(WH)));
-    // occhi: due ovali bianchi alti e vicini sul davanti, pupille nere un po' verso il centro, riflesso
-    for sg in [-1.0, 1.0] {
-        P.push(e(add(Hh, [7.4, 2.35 * sg, 2.6]), [1.8, 2.0, 3.0], WH).g(5));
-        P.push(e(add(Hh, [8.9, 1.9 * sg, 2.5]), [0.6, 0.9, 1.4], p3(0x15161a, 0x0c0c10, 0x000000)).g(5));
-        P.push(e(add(Hh, [9.3, 1.6 * sg, 3.4]), [0.3, 0.3, 0.35], WHT));
-    }
-    // becco largo e piatto, a due valve, che sporge in avanti
-    P.push(e(add(Hh, [9.2, 0.0, -1.6]), [4.4, 5.6, 1.7], YB).g(6));
-    P.push(e(add(Hh, [8.4, 0.0, -3.1]), [3.6, 4.8, 1.2], YF).g(6));
-    for sg in [-1.0, 1.0] {
-        P.push(e([4.0, 13.6 * sg, 10.0 + flap * 2.4], [8.6, 1.4, 2.6], BKS).ax(rot_x(flap * sg)));
-        P.push(e([-21.5, 5.0 * sg, 5.5 + sin(q * TAU * 2.0 + sg) * 1.4], [5.4, 3.8, 1.3], YF).g(7));
-    }
-    P.push(e([3.0, 0.0, 19.2], [7.0, 7.8, 1.8], Cp).g(3));
-    P.push(e([-2.6, 0.0, 20.6], [1.4, 6.4, 2.2], Cp).g(3));
-    for i in 0..6 {
-        let k_ = modp(q * 2.0 + i as f64 / 6.0, 1.0);
-        P.push(e(
-            [-26.0 - k_ * 12.0, -8.0 + i as f64 * 3.2, 1.0 + sin(k_ * PI) * 5.0],
-            [1.1, 1.1, 1.1],
-            p3(0xffffff, 0xe8f6ff, 0xa8d4f2),
-        ));
-    }
-    rider(
-        &mut P,
-        Rider {
-            hip: [1.0, 0.0, 21.2],
-            lean: 0.55,
-            c: PIL,
-            hands: Some(sym([11.0, 3.4, 22.0])),
-            knees: Some(sym([6.0, 10.8, 18.0])),
-            feet: sym([4.0, 11.8, 12.4]),
+            hands: Some([[rx + 8.6, ry - 3.0, 20.6 + su], [rx + 8.6, ry + 3.0, 20.6 + su]]),
+            knees: Some([[rx + 5.4, ry - 8.4, 15.8 + su], [rx + 5.4, ry + 8.4, 15.8 + su]]),
+            feet: [[rx + 3.6, ry - 9.0, 11.0 + su], [rx + 3.6, ry + 9.0, 11.0 + su]],
+            ab: Abiti::da(v, f),
             ..Default::default()
         },
     );
@@ -975,248 +870,386 @@ fn pinguino(C: u32, f: u32, _: u32) -> Vec<Prim> {
 }
 
 // —— orsogufo ——
-// creatura del fantasy classico, disegnata da capo: massiccio e ingobbito, spalle più alte dei
-// fianchi, niente collo; testa grossa da gufo reale (disco facciale chiaro, sopracciglia scure,
-// occhi ambra, becco a uncino, ciuffi alti), gorgiera di piume grigio-chiare che pende sul petto,
-// dorso di piume fulve a scaglie, zampe d'orso corte e scure con artigli lunghi e chiari
-fn orsogufo(C: u32, f: u32, _: u32) -> Vec<Prim> {
-    const FUR: Pal = p3(0x5a4232, 0x3a2a20, 0x1c140f);
-    const FEA: Pal = p3(0xd8a46a, 0xa8784a, 0x5e4228);
-    const FED: Pal = p3(0xa87a4e, 0x7a5434, 0x40281a);
-    const BRE: Pal = p3(0xe8e4dc, 0xbab4aa, 0x6e6a64);
-    const BRD: Pal = p3(0xb4aea4, 0x8a847a, 0x4a4640);
-    const FACE: Pal = p3(0xeadcc0, 0xc8b694, 0x7e6e54);
+// creatura del fantasy classico: un orso scuro e massiccio con addosso un mantello di penne grandi, spalle
+// più alte dei fianchi, niente collo; testa a blocco da gufo reale (maschera chiara in due facce, becco a
+// piramide, sopracciglia e ciuffi in un solo gesto a V), gorgiera a denti sul petto, zampone con artigli chiari
+fn orsogufo(C: u32, f: u32, v: u64) -> Vec<Prim> {
+    const FUR: Pal = p3(0x74553f, 0x4e392a, 0x2a1d15);
+    const FEA: Pal = p3(0xdca868, 0xb07c48, 0x664526);
+    const FED: Pal = p3(0xa87a4e, 0x7e5636, 0x46301e);
+    // le penne scuriscono verso il bacino: ambra, bruno rossiccio, bruno quasi come il pelo
+    const RUS: Pal = p3(0xa4663c, 0x7c472b, 0x48291c);
+    const RUD: Pal = p3(0x865438, 0x5e3a29, 0x362119);
+    const TIR: Pal = p3(0xdc9c60, 0xb0723e, 0x6c4428);
+    const TID: Pal = p3(0xb47a4c, 0x865434, 0x4e3020);
+    const TIP: Pal = p3(0xf6d8a4, 0xdcae74, 0x8a6238);
+    const BRE: Pal = p3(0xf4f0e6, 0xd2ccbe, 0x8a8476);
+    const BRD: Pal = p3(0xcac4b6, 0xa49c8e, 0x5e584e);
+    const FACE: Pal = p3(0xfaeed6, 0xe6d4b0, 0xa8946e);
     const BROW: Pal = p3(0x6a5038, 0x4a3424, 0x221810);
-    const BEAK: Pal = p3(0x8e9096, 0x5a5c62, 0x2a2c30);
-    const EYE: Pal = p3(0xffc23a, 0xf29a1e, 0x8a5010);
-    const CLAW: Pal = p3(0xf4eee4, 0xccc4b4, 0x6e6658);
+    const BEAK: Pal = p3(0x8a8c94, 0x565860, 0x26282e);
+    const CLAW: Pal = p3(0xf8f2e6, 0xd8d0be, 0x7a7262);
+    const EYE: Pal = Pal::one(0xffb52e);
     let Cp = pal(C);
-    // galoppo d'orso a falcate ampie: dietro sinistra, dietro destra, davanti destra, davanti
-    // sinistra, poi un tratto in volo. La schiena si raccoglie e si allunga (metà davanti e metà
-    // dietro beccheggiano in opposizione), il corpo sale in volo e affonda all'appoggio; la testa
-    // bassa ciondola in ritardo. Il corpo si disegna fermo e poi si muove (con piume e pilota);
-    // le zampe restano piantate a terra mentre ci passa sopra
+    // galoppo d'orso a falcate ampie: dietro sinistra (0), dietro destra (0,1), davanti destra (0,38),
+    // davanti sinistra (0,48), poi in volo (0,81-1). Il corpo sta in alto a metà del volo, raccolto, e in
+    // basso quando è tutto disteso; il muso scende sull'appoggio davanti e sale sulla spinta dietro; la
+    // testa bassa ciondola in ritardo e le penne arrivano ancora dopo, dalle spalle verso la groppa. Il
+    // corpo si disegna fermo e poi si muove (con piume e pilota); le zampe restano piantate a terra mentre
+    // ci passa sopra
     let q = f as f64 / 8.0;
     let a = q * TAU;
-    let bob = 0.0;
-    let body_t = [0.0, 0.0, 2.2 * (a - 0.15 * TAU).sin() - 0.4];
-    let pitch = 0.07 * (a + 0.2 * TAU).sin();
-    let flex = 0.09 * (a - 0.1 * TAU).cos();
-    let body_r = rot_ypr(0.03 * a.sin(), pitch, 0.04 * a.sin());
-    let rear_r = rot_ypr(0.03 * a.sin(), pitch + flex, 0.04 * a.sin());
-    let front_r = rot_ypr(0.03 * a.sin(), pitch - flex, 0.04 * a.sin());
-    let body_pv = [-2.0, 0.0, 20.0];
+    // il corpo è lungo: il bacino sta `LU` più indietro delle spalle di un orso tozzo, e tutto è spostato
+    // avanti di `AV` per restare al centro
+    const LU: f64 = 17.0;
+    const AV: f64 = LU * 0.45;
+    let onda = |x: f64| (a - x * TAU).cos();
+    const QUOTA: f64 = 1.8;
+    let body_t = [AV, 0.0, 1.6 * onda(0.9) + QUOTA];
+    let body_r = rot_ypr(0.03 * a.sin(), 0.055 * onda(0.6), 0.04 * a.sin());
+    let body_pv = [-2.0 - LU * 0.45, 0.0, 20.0];
+    // la schiena si piega in due punti, dietro le spalle e alle reni, e il bacino scorre avanti quando
+    // le zampe si raccolgono e indietro quando il corpo si distende
+    let flex = 0.09 * onda(0.42);
+    let (spalle, bacino) = (rot_ypr(0.0, -flex, 0.0), rot_ypr(0.0, flex, 0.0));
+    let (spalle_pv, reni) = ([-2.0, 0.0, 20.0], [-8.0 - LU * 0.55, 0.0, 22.0]);
+    let scorre = [1.5 * onda(0.92), 0.0, 0.0];
+    // la testa ciondola e annuisce dopo il corpo
+    let head_r = rot_ypr(0.16 * (a - 0.9).sin(), 0.08 * onda(0.7) - 0.05, 0.05 * (a - 0.9).sin());
+    let head_pv = [8.0, 0.0, 26.0];
+    // dietro le reni il bacino, davanti spalle e testa, in mezzo la schiena con sella e pilota
+    let piega = |x: f64| {
+        if x < reni[0] {
+            (bacino, reni, scorre)
+        } else if x > 2.0 {
+            (spalle, spalle_pv, [0.0; 3])
+        } else {
+            (AX, reni, [0.0; 3])
+        }
+    };
+    let corpo = |x: V3| {
+        let (r, pv, t) = piega(x[0]);
+        muovi_pt(muovi_pt(x, r, pv, t), body_r, body_pv, body_t)
+    };
+    let muovi_forma = |p: &mut Prim, x: f64| {
+        let (r, pv, t) = piega(x);
+        mv(p, r, pv, t);
+        mv(p, body_r, body_pv, body_t);
+    };
+    let davanti = |x: V3| muovi_pt(muovi_pt(x, spalle, spalle_pv, [0.0; 3]), body_r, body_pv, body_t);
+    let capo = |x: V3| davanti(muovi_pt(x, head_r, head_pv, [0.0; 3]));
+    // le penne: su quando il corpo ricade, giù quando risale; più sono indietro e più tardi arrivano
+    let sw = |x: f64| onda(0.02 + (10.0 - x) * 0.006);
     let mut P = vec![];
-    // piume a scaglie sfalsate, punta più scura in basso a ogni piuma
-    fn scale(L: V3, a: Pal, b: Pal) -> Pal {
-        let row = (L[2] / 2.4).floor();
-        let off = if modp(row, 2.0) < 1.0 { 0.0 } else { 1.5 };
-        if modp(L[2], 2.4) < 0.7 && modp(L[1] + off, 3.0) < 1.7 {
-            b
-        } else {
-            a
-        }
+    // l'orso: groppa bassa e larga, pancia, petto
+    let s = [
+        (-20.0 - LU, [23.4, 17.6, 10.4], [4.4, 8.0, 5.6]),
+        (-11.0 - LU, [27.4, 20.0, 7.4], [6.0, 11.0, 7.4]),
+        (-7.0 - LU * 0.5, [27.4, 20.6, 9.4], [5.6, 9.4, 6.2]),
+        (0.0, [30.0, 20.0, 7.0], [6.0, 10.2, 6.8]),
+        (12.0, [29.0, 19.0, 8.4], [5.0, 9.6, 5.6]),
+    ]
+    .map(|(x, z, w): (f64, V3, V3)| sez(x, z, w).map(corpo));
+    for i in 0..4 {
+        P.push(tronco(&s[i], &s[i + 1], FUR).g(1));
     }
-    // fianchi d'orso, più bassi
-    P.push(e([-9.0, 0.0, 17.0 + bob], [11.0, 10.0, 9.6], FUR).g(1));
-    // spalle alte e dorso di piume
-    P.push(e([4.0, 0.0, 21.0 + bob], [12.0, 11.6, 11.6], FEA).g(1).dec(|L, _| Some(scale(L, FEA, FED))));
-    P.push(e([-3.0, 0.0, 25.5 + bob], [9.0, 9.0, 5.0], FEA).g(1).dec(|L, _| Some(scale(L, FEA, FED))));
-    // gorgiera sul petto: piume lunghe che pendono
     P.push(
-        e([12.0, 0.0, 17.0 + bob], [6.4, 10.4, 11.0], BRE)
-            .g(1)
-            .dec(|L, _| (modp(L[1] + 0.6, 2.6) < 0.55 || modp(L[2] + 0.3 * L[1], 4.0) < 0.5).then_some(BRD)),
+        cuneo(corpo([-17.0 - LU, 0.0, 18.6]), corpo([-22.6 - LU, 0.0, 19.6]), [3.0, 3.2], [1.5, 1.7], 0.9, FUR).g(1),
     );
-    for row in 0..2 {
-        for i in 0..8 {
-            let r_ = row as f64;
-            let y = (i as f64 - 3.5) * 2.6 + r_ * 1.3 - 0.65;
-            let sw = sin(q * TAU + i as f64) * 0.4;
-            let base = [16.0 - abs(y) * 0.3 - r_ * 0.4, y, 18.0 + bob - r_ * 5.0 + abs(y) * 0.2];
-            let tip = [base[0] + 1.0 + sw, y * 1.1, 2.5 + bob + abs(y) * 0.3 + r_ * 0.8];
-            quill(&mut P, base, tip, 1.8, if (i + row) % 2 == 0 { BRE } else { BRD }, BRE);
+    // il mantello: un tetto di penne dalle spalle fino all'attacco delle cosce, a sezioni comuni che
+    // seguono la schiena quando si piega
+    let s = [
+        (12.5, [33.6, 23.6, 17.5], [4.8, 9.8, 8.6]),
+        (2.0, [32.6, 23.4, 17.0], [5.6, 11.8, 11.4]),
+        (-10.0, [30.6, 23.0, 17.4], [5.8, 11.4, 11.2]),
+        (-17.4, [29.4, 22.6, 17.6], [6.0, 11.2, 11.0]),
+        (-24.6, [28.6, 21.8, 18.0], [6.0, 11.5, 11.2]),
+        (-31.0, [27.0, 21.2, 19.0], [5.4, 10.6, 10.4]),
+    ]
+    .map(|(x, z, w): (f64, V3, V3)| sez(x, z, w).map(corpo));
+    for (i, p) in [FEA, FEA, RUS, RUS, RUD].into_iter().enumerate() {
+        P.push(tronco(&s[i], &s[i + 1], p).g(1));
+    }
+    // dal mantello alla nuca, senza collo
+    let mut nk = vec![];
+    for sg in [-1.0, 1.0] {
+        for (x, y, z) in [(4.0, 5.0, 33.0), (7.0, 10.0, 24.0), (13.0, 7.0, 18.0)] {
+            nk.push(davanti([x, y * sg, z]));
+        }
+        for (x, y, z) in [(10.0, 5.0, 37.0), (11.0, 8.4, 31.0), (15.0, 6.0, 25.0)] {
+            nk.push(capo([x, y * sg, z]));
         }
     }
-    // testa senza collo, grossa, raccordata al manto da un collare di piume
-    let Hc = [15.0, 0.0, 31.0 + bob * 1.2];
+    P.push(guscio(&nk, FEA).g(1));
+    // una penna: lama larga con la punta chiara
+    let penna = |P: &mut Vec<Prim>, g: i32, a: V3, b: V3, largo: V3, m: f64, p: Pal, t: Pal| {
+        let z = nrm(sub(b, a));
+        let y = nrm(sub(largo, mul(z, dot(largo, z))));
+        let f = Fm { o: a, ax: [cross(y, z), y, z], k: 1.0 };
+        let l = len(sub(b, a));
+        let mut v = vec![];
+        for (k, w, s) in [(0.0, m * 0.7, 0.9), (l * 0.62, m, 0.9), (l, m * 0.25, 0.3)] {
+            for (i, j) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+                v.push(f.w([s * i, w * j, k]));
+            }
+        }
+        let mut p = dl(guscio(&v, p), f, move |L, _| (L[2] > l * 0.7).then_some(t)).g(g);
+        // ogni penna si muove col pezzo di tronco da cui nasce
+        muovi_forma(&mut p, a[0]);
+        P.push(p);
+    };
+    // file di penne sui fianchi, dalle spalle all'anca: grandi e ambra davanti, più corte, rade e
+    // scure verso il bacino, dove l'orlo resta a punte
+    let tinta = |i: usize| match i {
+        0 | 2 => (FED, TIP),
+        1 | 3 => (FEA, TIP),
+        4 => (RUS, TIP),
+        5 | 6 => (RUS, TIR),
+        _ => (RUD, TID),
+    };
+    for sg in [-1.0, 1.0] {
+        for (i, (x, y, z, l)) in [
+            (10.6, 9.0, 21.6, 1.0),
+            (5.0, 10.0, 21.3, 1.0),
+            (-0.6, 10.0, 21.0, 1.0),
+            (-6.2, 10.0, 20.8, 1.0),
+            (-12.0, 10.0, 20.8, 0.96),
+            (-18.0, 10.0, 20.8, 0.86),
+            (-24.0, 10.2, 20.8, 0.8),
+            (-29.6, 9.8, 21.0, 0.66),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let b0 = [x, y * sg, z];
+            let b1 = add(b0, mul([-5.4 - i as f64 * 0.5, 3.0 * sg, -9.6 + i as f64 * 0.5 + sw(x) * 1.1], l));
+            let (p, t) = tinta(i);
+            penna(&mut P, 20, b0, b1, [1.0, 0.0, 0.0], 3.2, p, t);
+        }
+        for (i, (x, y, z, l)) in [
+            (8.6, 8.6, 26.6, 1.0),
+            (3.0, 9.0, 26.4, 1.0),
+            (-2.6, 9.0, 26.0, 1.0),
+            (-8.4, 9.0, 25.6, 1.0),
+            (-14.4, 8.8, 25.4, 1.0),
+            (-20.6, 8.8, 25.0, 0.9),
+            (-27.0, 8.6, 24.2, 0.8),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let b0 = [x, y * sg, z];
+            let b1 = add(b0, mul([-5.0 - i as f64 * 0.5, 4.4 * sg, -7.4 + i as f64 * 0.3 + sw(x) * 0.9], l));
+            let (p, t) = tinta(i + 1);
+            penna(&mut P, 21, b0, b1, [1.0, 0.0, 0.0], 3.1, p, t);
+        }
+    }
+    // sulla schiena, dietro la sella, a tegole
+    for (x, y, z, l, p, t) in [
+        (-12.0, 3.4, 30.6, 11.0, FED, TIP),
+        (-12.0, -3.4, 30.6, 11.0, FED, TIP),
+        (-17.4, 0.0, 30.0, 11.0, RUS, TIR),
+        (-17.4, 4.8, 28.6, 10.0, RUS, TIR),
+        (-17.4, -4.8, 28.6, 10.0, RUS, TIR),
+        (-23.0, 3.6, 29.2, 10.0, RUD, TID),
+        (-23.0, -3.6, 29.2, 10.0, RUD, TID),
+        (-28.6, 0.0, 28.2, 8.6, RUS, TIR),
+        (-28.6, 6.2, 26.2, 7.6, RUD, TID),
+        (-28.6, -6.2, 26.2, 7.6, RUD, TID),
+    ] {
+        let b0 = [x, y, z];
+        penna(&mut P, 20, b0, add(b0, [-l, y * 0.1, (x + 14.0) * 0.16 + sw(x) * 1.0]), [0.0, 1.0, 0.0], 3.3, p, t);
+    }
+    // due ali alzate dietro il pilota, una per lato, lungo il manto: lame lunghe a ventaglio, via via
+    // più corte e più inclinate all'indietro
+    for sg in [-1.0, 1.0] {
+        for (i, (x, y, z, l, k)) in [
+            (-11.6, 5.8, 28.6, 26.0, 0.66),
+            (-15.6, 7.0, 28.0, 24.5, 0.88),
+            (-19.6, 7.8, 27.0, 20.5, 1.08),
+            (-23.0, 8.2, 26.0, 16.0, 1.26),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            // la punta frusta: le lame dietro seguono quelle davanti
+            let k: f64 = k - 0.09 * onda(0.12 + 0.05 * i as f64);
+            let b0 = [x, y * sg, z];
+            penna(
+                &mut P,
+                if sg < 0.0 { 22 } else { 23 },
+                b0,
+                add(b0, [-l * k.sin(), l * 0.26 * sg, l * k.cos()]),
+                [k.cos(), 0.0, k.sin()],
+                2.7,
+                [FEA, FED, RUS, RUS][i],
+                [TIP, TIP, TIP, TIR][i],
+            );
+        }
+    }
+    let r0 = P.len();
+    // il bavaglio: tre lunghi denti di penne grigie sotto il becco
+    for (y, z, l, p) in [(-5.2, 21.0, 13.0, BRD), (5.2, 21.0, 13.0, BRD), (0.0, 22.5, 17.0, BRE)] {
+        let b0 = [12.6 - abs(y) * 0.2, y, z];
+        let on = 0.9 * onda(0.75 + abs(y) * 0.01);
+        let m = cuneo(b0, add(b0, [3.0 + on, y * -0.12, -l * 0.6]), [3.4, 4.4], [2.6, 3.6], 1.0, p).g(24);
+        let e0 = add(b0, [3.0 + on, y * -0.12, -l * 0.6]);
+        P.push(m);
+        P.push(cuneo(e0, add(b0, [1.6 + on * 1.6, y * -0.2, -l]), [2.6, 3.6], [0.5, 0.6], 1.0, p).g(24));
+    }
+    for p in &mut P[r0..] {
+        muovi_forma(p, 12.0);
+    }
+    // la testa: un blocco, la maschera chiara in due facce piegate sul becco
+    let Hc = [15.0, 0.0, 31.0];
     let h0 = P.len();
-    P.push(cap([7.0, 0.0, 25.0 + bob], add(Hc, [-3.0, 0.0, -1.0]), 8.6, FEA).g(1).dec(|L, _| Some(scale(L, FEA, FED))));
-    P.push(e(Hc, [8.0, 9.0, 8.2], FEA).g(2).dec(|L, _| Some(scale(L, FEA, FED))));
-    // disco facciale fatto di piume: raggi più scuri dal becco verso il bordo, il bordo che sfuma nel
-    // colore del manto
-    const FACD: Pal = p3(0xcdb890, 0xa8946e, 0x5e5038);
-    P.push(e(add(Hc, [5.0, 0.0, -0.6]), [3.6, 7.8, 6.6], FACE).g(2).dec(|L, _| {
-        let r = hypot(L[1] / 7.8, L[2] / 6.6);
-        let a = atan2(L[2], L[1]);
-        // chiaro attorno agli occhi, poi sfuma: raggi più fitti e scuri verso il bordo, che è già manto
-        let raggio = modp(a * 14.0 / TAU, 1.0) < 0.1 + r * 0.15;
-        if r > 0.9 {
-            Some(scale(L, FEA, FED))
-        } else if r > 0.74 {
-            Some(if raggio { FED } else { FACD })
-        } else if r > 0.5 && raggio {
-            Some(FACD)
-        } else {
-            None
+    let h = Fm::su(Hc, [0.0, 0.0, 1.0]);
+    let c = [
+        sez(-7.0, [6.6, 0.6, -5.6], [4.6, 7.8, 5.8]),
+        sez(0.0, [8.0, 0.4, -7.0], [5.4, 9.6, 6.8]),
+        sez(5.0, [6.6, 0.2, -6.4], [4.8, 8.8, 5.8]),
+    ]
+    .map(|s| s.map(|p| h.w(p)));
+    P.push(tronco(&c[0], &c[1], FEA).g(2));
+    P.push(tronco(&c[1], &c[2], FEA).g(2));
+    let volto = move |L: V3, _: V3| {
+        let y = abs(L[1]);
+        // occhi ambra con la barra scura; attorno alla maschera l'orlo di penne scure
+        if L[2] > -1.2 && L[2] < 2.8 && y > 2.2 && y < 6.0 {
+            return Some(if y > 3.2 && y < 4.9 { OCC } else { EYE });
         }
-    }));
-    // sotto il becco il volto non finisce: piume lunghe partono dal mento e scendono sul petto,
-    // sopra la gorgiera, come in un gufo reale; ai lati le guance si sfrangiano nel manto
-    for i in 0..9 {
-        let y = (i as f64 - 4.0) * 1.7;
-        let base = add(Hc, [5.6 - abs(y) * 0.25, y, -4.2 + abs(y) * 0.35]);
-        let len = 7.5 - abs(y) * 0.45;
-        let tip = add(base, [1.2, y * 0.15, -len]);
-        quill(&mut P, base, tip, 1.5, if i % 2 == 0 { FACE } else { BRE }, BRD);
-    }
+        (y > 7.2 || L[2] < -5.8).then_some(FED)
+    };
     for sg in [-1.0, 1.0] {
-        for j in 0..4 {
-            let z = 2.0 - j as f64 * 2.2;
-            let base = add(Hc, [2.6, 8.0 * sg, z]);
-            quill(&mut P, base, add(base, [-3.6, 2.2 * sg, -2.6]), 1.3, FEA, FED);
-        }
+        let k = |x: f64, y: f64, z: f64| add(Hc, [x, y * sg, z]);
+        let m = [
+            k(6.6, 0.0, 5.4),
+            k(9.8, 0.0, -3.0),
+            k(7.4, 0.0, -8.4),
+            k(3.0, 5.6, 6.4),
+            k(4.4, 8.8, 2.6),
+            k(5.4, 8.6, -3.2),
+            k(6.0, 4.4, -8.0),
+            k(2.0, 0.0, 5.4),
+            k(2.0, 0.0, -8.4),
+            k(2.0, 5.6, 5.0),
+            k(2.0, 8.4, -2.0),
+            k(2.0, 4.4, -8.0),
+        ];
+        P.push(dl(guscio(&m, FACE), h, volto).g(2));
+        // la V: il sopracciglio parte dal becco e finisce nel ciuffo
+        P.push(
+            guscio(
+                &[
+                    k(10.0, 0.2, 1.8),
+                    k(9.4, 0.2, 4.2),
+                    k(6.4, 0.2, 5.4),
+                    k(7.2, 7.0, 4.8),
+                    k(4.4, 7.6, 8.4),
+                    k(1.6, 4.4, 8.6),
+                    k(1.6, 8.8, 5.0),
+                    k(6.6, 6.0, 3.4),
+                ],
+                BROW,
+            )
+            .g(25),
+        );
+        P.push(
+            guscio(
+                &[
+                    k(5.8, 6.6, 5.0),
+                    k(3.6, 4.0, 7.4),
+                    k(0.2, 5.0, 7.2),
+                    k(1.4, 9.4, 5.0),
+                    k(-1.0, 8.6, 15.0),
+                    k(-1.8, 7.8, 14.6),
+                ],
+                BROW,
+            )
+            .g(25),
+        );
     }
-    // piume della fronte: una V fra gli occhi che sale sulla testa
-    for sg in [-1.0, 1.0] {
-        for j in 0..2 {
-            let j_ = j as f64;
-            let base = add(Hc, [7.6 - j_ * 2.0, (0.8 + j_ * 0.6) * sg, 2.4 + j_ * 1.8]);
-            quill(&mut P, base, add(base, [-3.4, 1.4 * sg, 2.6]), 1.0, FACE, FEA);
-        }
+    let k = |x: f64, y: f64, z: f64| add(Hc, [x, y, z]);
+    P.push(
+        guscio(
+            &[
+                k(9.4, 0.0, 2.2),
+                k(8.6, 2.0, 0.4),
+                k(8.6, -2.0, 0.4),
+                k(8.8, 1.7, -3.6),
+                k(8.8, -1.7, -3.6),
+                k(12.6, 0.0, -1.0),
+                k(12.0, 0.0, -5.4),
+            ],
+            BEAK,
+        )
+        .g(26),
+    );
+    for p in &mut P[h0..] {
+        mv(p, head_r, head_pv, [0.0; 3]);
+        muovi_forma(p, head_pv[0]);
     }
-    for sg in [-1.0, 1.0] {
-        P.push(e(add(Hc, [7.5, 3.2 * sg, 1.0]), [1.2, 2.0, 2.0], EYE).g(5));
-        P.push(e(add(Hc, [8.4, 3.0 * sg, 1.0]), [0.6, 0.9, 1.0], p3(0x15161a, 0x0c0c10, 0x000000)).g(5));
-        P.push(e(add(Hc, [8.7, 2.6 * sg, 1.7]), [0.3, 0.3, 0.3], WHT));
-        // sopracciglia scure e severe
-        P.push(cap(add(Hc, [7.6, 1.0 * sg, 2.6]), add(Hc, [6.6, 5.4 * sg, 3.8]), 0.9, BROW));
-        // ciuffi alti sulle orecchie
-        P.push(cap(add(Hc, [1.0, 5.0 * sg, 6.0]), add(Hc, [-2.4, 7.4 * sg, 12.0]), 1.7, FEA));
-        P.push(cap(add(Hc, [-2.4, 7.4 * sg, 12.0]), add(Hc, [-3.4, 8.0 * sg, 14.0]), 0.8, FED));
+    // gualdrappa, sella e pilota
+    let r0 = P.len();
+    gualdrappa(&mut P, [-10.5, 0.4], [32.8, 23.4], [6.4, 11.4], Cp);
+    P.push(Fm::su([-4.0, 0.0, 31.6], [0.0, 0.0, 1.0]).fr(0.0, [5.0, 4.8, 0.0], 1.6, [4.2, 4.0, 0.0], 1.0, KB));
+    for p in &mut P[r0..] {
+        muovi_forma(p, 0.0);
     }
-    P.push(cap(add(Hc, [8.2, 0.0, 0.2]), add(Hc, [10.4, 0.0, -2.2]), 1.4, BEAK).g(6));
-    P.push(cap(add(Hc, [10.4, 0.0, -2.2]), add(Hc, [10.0, 0.0, -3.8]), 0.8, BEAK).g(6));
-    let h1 = P.len();
-    // penne appuntite: una base spessa e una punta sottile, chiara
-    fn quill(P: &mut Vec<Prim>, a: V3, b: V3, r: f64, base: Pal, tip: Pal) {
-        let m = add(a, mul(sub(b, a), 0.6));
-        P.push(cap(a, m, r, base));
-        P.push(cap(m, b, r * 0.55, tip));
-    }
-    const TIP: Pal = p3(0xf4d29a, 0xd0a066, 0x7a5430);
-    let sw = sin(q * TAU) * 0.6;
-    // manto di penne lunghe sul dorso: file sovrapposte che si alzano all'indietro, più lunghe
-    // in mezzo, come le copritrici di un gufo arruffato
-    for row in 0..3 {
-        let r_ = row as f64;
-        for i in 0..7 {
-            let u = i as f64 / 6.0;
-            let a = (u - 0.5) * (2.4 - r_ * 0.4);
-            let base = [-4.0 - r_ * 4.0, sin(a) * (8.0 - r_), 25.0 + bob - r_ * 0.6 + cos(a) * 1.5];
-            let len = (12.0 + (1.0 - (u - 0.5).abs() * 2.0) * 10.0) * (1.0 - r_ * 0.15);
-            let tip = add(base, [-len * 0.45 + sw, sin(a) * len * 0.5, len * (0.85 - r_ * 0.12)]);
-            quill(&mut P, base, tip, 1.9 - r_ * 0.2, if (i + row) % 2 == 0 { FEA } else { FED }, TIP);
-        }
-    }
-    // ali di piume dalle spalle, a strati, verso dietro e in fuori
-    for sg in [-1.0, 1.0] {
-        for row in 0..2 {
-            for i in 0..6 {
-                let (i_, r_) = (i as f64, row as f64);
-                let base = [10.0 - i_ * 2.8, (10.0 + r_ * 0.8) * sg, 26.0 + bob - i_ * 0.7 - r_ * 4.0];
-                let tip = add(base, [-7.0 - i_ * 0.5, (2.6 + i_ * 0.3) * sg, -3.0 - r_ * 2.0 - i_ * 0.6 + sw * 0.5]);
-                quill(&mut P, base, tip, 1.5, if (i + row) % 2 == 0 { FEA } else { FED }, TIP);
-            }
-        }
-        // frange sui gomiti e sui fianchi
-        for (x, z) in [(9.0, 14.0), (-10.0, 14.0)] {
-            for j in 0..3 {
-                let base = [x + 1.0, (7.6 + 1.6) * sg, z + bob - j as f64 * 1.6];
-                quill(
-                    &mut P,
-                    base,
-                    add(base, [-4.6, 1.6 * sg, -2.6]),
-                    1.0,
-                    if x > 0.0 { BRD } else { FUR },
-                    if x > 0.0 { BRE } else { FED },
-                );
-            }
-        }
-    }
-    // dalla nuca le penne scendono a cascata sulle spalle e coprono la giuntura
-    for i in 0..9 {
-        let a = PI * (0.08 + 0.84 * i as f64 / 8.0);
-        let (cy, cz) = (cos(a), sin(a));
-        let base = add([15.0, 0.0, 31.0 + bob * 1.2], [-4.0, cy * 6.4, cz * 5.4]);
-        let tip = add(base, [-8.0, cy * 2.6, cz * 1.2 - 3.4]);
-        quill(&mut P, base, tip, 1.8, if i % 2 == 0 { FEA } else { FED }, TIP);
-    }
-    // coda corta
-    P.push(e([-19.0, 0.0, 19.0 + bob], [3.0, 3.0, 2.4], FUR));
-    P.push(b([-3.0, 0.0, 31.0 + bob], [5.0, 8.4, 0.9], Cp));
-    P.push(b([-2.0, 0.0, 32.0 + bob], [4.0, 4.4, 1.0], KB));
-    rider(
+    in_sella(
         &mut P,
+        // le mani stanno sulla schiena, non sul bacino che scorre
+        |x| corpo([x[0].max(reni[0]), x[1], x[2]]),
+        QUOTA,
+        0.07 * onda(0.7),
         Rider {
-            hip: [-3.0, 0.0, 33.0 + bob],
+            hip: [-5.0, 0.0, 33.0],
             lean: 0.55,
             c: PIL,
-            hands: Some(sym([6.5, 3.2, 34.0 + bob])),
-            knees: Some(sym([2.0, 10.0, 29.0 + bob])),
-            feet: sym([-1.0, 11.0, 23.0 + bob]),
+            hands: Some(sym([4.5, 3.2, 34.0])),
+            knees: Some(sym([0.0, 10.0, 29.0])),
+            feet: sym([-3.0, 11.0, 23.0]),
+            ab: Abiti::da(v, f),
             ..Default::default()
         },
     );
-    // la testa ciondola e annuisce dopo il corpo, poi tutto il corpo si muove
-    let head_r = rot_ypr(0.16 * (a - 0.9).sin(), 0.06 * (2.0 * a - 1.0).sin(), 0.05 * (a - 0.9).sin());
-    let head_pv = [8.0, 0.0, 26.0];
-    for p in &mut P[h0..h1] {
-        muovi(p, head_r, head_pv, [0.0; 3]);
-    }
-    // dietro i fianchi, davanti spalle e testa, in mezzo sella e pilota
-    let parte = |x: f64| {
-        if x < -6.0 {
-            rear_r
-        } else if x > 2.0 {
-            front_r
-        } else {
-            body_r
-        }
-    };
-    for p in &mut P {
-        let r = parte(p.c[0]);
-        muovi(p, r, body_pv, body_t);
-    }
-    let corpo = |x: V3| muovi_pt(x, parte(x[0]), body_pv, body_t);
     for sg in [-1.0, 1.0] {
-        let hd = corpo(muovi_pt(add(Hc, [8.6, 3.8 * sg, -1.6]), head_r, head_pv, [0.0; 3]));
-        P.push(cap(corpo([6.5, 3.2 * sg, 34.0]), hd, 0.35, LE));
+        P.push(tubo(corpo([4.5, 3.2 * sg, 34.0]), capo(add(Hc, [8.6, 2.0 * sg, -2.0])), 0.4, LE));
     }
-    // zampe d'orso tozze, artigli lunghi: piantate a terra mentre il corpo ci passa sopra,
-    // ginocchio e gomito che si piegano davvero (le ossa non si allungano)
-    for (hx, y, ph, fore) in
-        [(-10.0, 7.2, 0.0, false), (-10.0, -7.2, 0.9, false), (9.0, -7.6, 0.62, true), (9.0, 7.6, 0.52, true)]
+    // zampe d'orso tozze: piantate a terra mentre il corpo ci passa sopra, ginocchio e gomito che si
+    // piegano davvero (le ossa non si allungano)
+    for (i, (hx, y, ph, fore)) in
+        [(-10.0 - LU, 7.2, 0.0, false), (-10.0 - LU, -7.2, 0.9, false), (9.0, -7.6, 0.62, true), (9.0, 7.6, 0.52, true)]
+            .into_iter()
+            .enumerate()
     {
-        let hip = corpo([hx, y, 13.0]);
-        let (fw, up) = passo(q + ph, 0.36, 20.0, 6.5);
-        let ft = [hx + if fore { 3.0 } else { -1.0 } + fw, y * 1.05, 1.6 + up];
-        let k = ik(hip, ft, 8.2, 7.8, if fore { [-1.0, 0.0, 0.0] } else { [1.0, 0.0, 0.0] });
-        P.push(cap(hip, k, 4.8, FUR));
-        P.push(cap(k, ft, 3.8, FUR));
-        P.push(e(add(ft, [0.8, 0.0, 0.4]), [4.4, 4.0, 1.8], FUR));
-        // ciuffo di pelo lungo sopra la zampa
-        P.push(
-            e(add(ft, [0.0, 0.0, 2.8]), [4.6, 4.4, 2.0], FUR)
-                .dec(|L, _| (modp(L[1] * 1.3, 1.0) < 0.3).then_some(p3(0x6e5440, 0x4a3828, 0x241a12))),
+        let g = 30 + i as i32;
+        let hip = corpo([hx, y, 14.0]);
+        let (fw, up) = falcata(q + ph, 0.33, 25.0, if fore { 7.0 } else { 6.5 });
+        let ft = [hx + AV + if fore { 0.4 } else { 0.0 } + fw, y * 1.05, 1.6 + up];
+        let (l1, l2) = if fore { (10.9, 10.5) } else { (10.3, 9.9) };
+        let k = ik(hip, ft, l1, l2, if fore { [-1.0, 0.0, 0.0] } else { [1.0, 0.0, 0.0] });
+        let coscia = if fore { [5.4, 5.2] } else { [6.6, 5.4] };
+        gamba(
+            &mut P,
+            g,
+            hip,
+            k,
+            ft,
+            &Zampa { coscia, gin: 3.0, cav: 2.9, orlo: 0.0, zoc: 0.0, gira: if fore { 0.12 } else { 0.0 } },
+            FUR,
         );
-        // in aria gli artigli puntano un po' giù
-        let dz = if up > 0.2 { -0.6 } else { 0.0 };
-        for dy in [-2.4, -0.8, 0.8, 2.4] {
-            let a = add(ft, [3.6, dy, 1.0]);
-            let m = add(a, [3.2, dy * 0.12, 0.4 + dz]);
-            P.push(cap(a, m, 1.0, CLAW));
-            P.push(cap(m, add(m, [2.0, 0.0, -2.2]), 0.7, CLAW));
+        // zampona a cuneo; in aria punta un po' in giù
+        let (sp, cp) = (0.4 * ((up - 1.0) / 5.5).clamp(0.0, 1.0)).sin_cos();
+        let piede = |p: V3| add(ft, [p[0] * cp + p[2] * sp, p[1], p[2] * cp - p[0] * sp]);
+        let c = [sez(-4.0, [3.6, 0.6, -1.6], [3.0, 4.0, 3.8]), sez(5.6, [0.9, -0.5, -1.6], [3.6, 5.0, 4.8])]
+            .map(|s| s.map(piede));
+        P.push(tronco(&c[0], &c[1], FUR).g(g));
+        for d in [-3.2, 0.0, 3.2] {
+            P.push(
+                cuneo(piede([4.6, d, 0.0]), piede([10.2, d * 1.12, -1.3]), [1.7, 1.35], [0.4, 0.35], 0.4, CLAW)
+                    .g(g + 10),
+            );
         }
     }
     P

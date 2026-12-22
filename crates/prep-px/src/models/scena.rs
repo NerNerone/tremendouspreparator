@@ -30,7 +30,7 @@ const SHUT: [Pal; 3] =
     [p3(0x6fb06a, 0x4f8f4a, 0x2f5f2e), p3(0x7aa6c8, 0x5a86a8, 0x34587a), p3(0xa06a48, 0x7a4a30, 0x4a2a18)];
 const CORN: Pal = p3(0xefe6d6, 0xd0c6b2, 0x8a8070);
 
-fn casa(C: u32, _f: u32, v: u32) -> Vec<Prim> {
+fn casa(C: u32, _f: u32, v: u64) -> Vec<Prim> {
     let sd = (v & 255) as f64;
     let night = v >> 8 != 0;
     let W = 64.0 + round(h(sd) * 4.0) * 10.0;
@@ -111,7 +111,7 @@ fn casa(C: u32, _f: u32, v: u32) -> Vec<Prim> {
     P
 }
 
-fn campanile(C: u32, _f: u32, v: u32) -> Vec<Prim> {
+fn campanile(C: u32, _f: u32, v: u64) -> Vec<Prim> {
     let night = v >> 8 != 0;
     let wall = pal_k(C, 1.12, 0.72);
     let mut P = vec![];
@@ -148,7 +148,7 @@ fn campanile(C: u32, _f: u32, v: u32) -> Vec<Prim> {
     P
 }
 
-fn lampione(_C: u32, _f: u32, v: u32) -> Vec<Prim> {
+fn lampione(_C: u32, _f: u32, v: u64) -> Vec<Prim> {
     let night = v >> 8 != 0;
     const ML: Pal = p3(0x4a5160, 0x2c313b, 0x16191e);
     vec![
@@ -164,7 +164,7 @@ fn lampione(_C: u32, _f: u32, v: u32) -> Vec<Prim> {
     ]
 }
 
-fn tribuna(C: u32, f: u32, v: u32) -> Vec<Prim> {
+fn tribuna(C: u32, f: u32, v: u64) -> Vec<Prim> {
     let mut P = vec![];
     let night = v >> 8 != 0;
     const CON: Pal = p3(0xcfd3d8, 0xa8adb5, 0x6a7079);
@@ -201,7 +201,7 @@ fn tribuna(C: u32, f: u32, v: u32) -> Vec<Prim> {
     P
 }
 
-fn cascina(C: u32, _f: u32, v: u32) -> Vec<Prim> {
+fn cascina(C: u32, _f: u32, v: u64) -> Vec<Prim> {
     let mut P = vec![];
     let sd = (v & 255) as f64;
     let night = v >> 8 != 0;
@@ -233,7 +233,7 @@ fn cascina(C: u32, _f: u32, v: u32) -> Vec<Prim> {
 
 /// Il podio: 2° a sinistra, 1° al centro, 3° a destra (visto da davanti, +x verso chi guarda);
 /// numeri a pixel sul fronte. Le forme 0, 1, 2 sono i gradini del 2°, del 1° e del 3°.
-fn podio(_C: u32, _f: u32, _v: u32) -> Vec<Prim> {
+fn podio(_C: u32, _f: u32, _v: u64) -> Vec<Prim> {
     const DG: [[&[u8; 3]; 5]; 3] = [
         [b"010", b"110", b"010", b"010", b"111"],
         [b"111", b"001", b"111", b"100", b"111"],
@@ -268,7 +268,7 @@ fn podio(_C: u32, _f: u32, _v: u32) -> Vec<Prim> {
 
 /// Paracadute di frenata: cupola cava a spicchi (colore e bianco) con la bocca verso l'auto (+x),
 /// dentro in ombra; f = sventolio.
-fn paracadute(C: u32, f: u32, _v: u32) -> Vec<Prim> {
+fn paracadute(C: u32, f: u32, _v: u64) -> Vec<Prim> {
     let k = 1.0 + 0.06 * sin(f as f64 / 8.0 * TAU);
     let Cp = pal(C);
     const WH: Pal = p3(0xf4f6f8, 0xd5d9de, 0x8a9098);
@@ -298,7 +298,7 @@ fn paracadute(C: u32, f: u32, _v: u32) -> Vec<Prim> {
     ]
 }
 
-fn masso(_C: u32, f: u32, _v: u32) -> Vec<Prim> {
+fn masso(_C: u32, f: u32, _v: u64) -> Vec<Prim> {
     let a = f as f64 * PI / 4.0;
     vec![e([0.0, 0.0, 13.0], [14.0, 13.0, 12.5], p3(0xb8b2a6, 0x8a8478, 0x4e4a42)).ax(rot_z(0.0)).dec(move |L, _| {
         let u = cos(a) * L[0] - sin(a) * L[2];
@@ -308,7 +308,7 @@ fn masso(_C: u32, f: u32, _v: u32) -> Vec<Prim> {
     })]
 }
 
-fn barile(_C: u32, _f: u32, _v: u32) -> Vec<Prim> {
+fn barile(_C: u32, _f: u32, _v: u64) -> Vec<Prim> {
     vec![cy([0.0, 0.0, 12.0], 8.0, 12.0, p3(0xe85a4a, 0xc0392b, 0x6a1a12))
         .ax([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]])
         .dec(|L, _| {

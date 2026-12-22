@@ -62,7 +62,7 @@ struct SKey {
     e: i32,
     s: u64,
     sky: u8,
-    v: u32,
+    v: u64,
 }
 
 struct Ent<T> {
@@ -77,7 +77,7 @@ struct Ent<T> {
 pub struct Cache {
     spr: HashMap<SKey, Ent<Sprite>>,
     /// le varianti pronte di ogni modello (stesso id, colore, variante, cielo)
-    fam: HashMap<(&'static str, u32, u32, u8), Vec<SKey>>,
+    fam: HashMap<(&'static str, u32, u64, u8), Vec<SKey>>,
     gens: HashMap<(Gen, i64, u32, u8, u32), Ent<Img>>,
     sb: usize,
     gb: usize,
@@ -165,7 +165,7 @@ impl Cache {
         e: (i32, f64),
         s: f64,
         sky: Sky,
-        v: u32,
+        v: u64,
     ) -> Option<Rc<Sprite>> {
         let k = SKey { id, c, f, az: az.0, e: e.0, s: s.to_bits(), sky: sky_n(sky), v };
         let tick = self.tick;
@@ -237,7 +237,7 @@ pub struct SkinOpt {
     pub big: bool,
     /// fotogramma fisso
     pub fr: Option<u32>,
-    pub v: u32,
+    pub v: u64,
     /// quota del suolo sotto (per l'ombra)
     pub gz: f64,
     /// scala dell'ombra

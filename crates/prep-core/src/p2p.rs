@@ -277,7 +277,7 @@ impl Signer {
 }
 
 /// Frame di iscrizione agli eventi della stanza a partire da `since` (e a quelli conservati
-/// delle ultime 24 ore).
+/// delle ultime 48 ore, [`STORED_TTL`]).
 pub fn subscribe(sub_id: &str, tag: &str, since: i64) -> String {
     serde_json::to_string(&serde_json::json!(["REQ", sub_id,
         {"kinds": [KIND], "#t": [tag], "since": since},

@@ -794,62 +794,14 @@ component CarTags inherits Rectangle {
     }
 }
 
-// minimappa: tutto il circuito, le macchine come puntini
-component MiniMap inherits Rectangle {
-    in property <[CarVM]> cars;
-    in property <string> commands;
-    in property <float> aspect: 2.4;
-    in property <color> road;
-    property <length> pad: 8px;
-    property <length> sw: 5px;
-    property <length> tw: root.width - 2 * root.pad;
-    property <length> th: root.tw / root.aspect;
-    height: root.th + 2 * root.pad;
-    mm := Path {
-        x: root.pad - root.sw / 2;
-        y: root.pad - root.sw / 2;
-        width: root.tw + root.sw;
-        height: root.th + root.sw;
-        viewbox-width: 1000;
-        viewbox-height: 1000;
-        fit: ImageFit.fill;
-        commands: root.commands;
-        stroke: root.road;
-        stroke-width: root.sw;
-    }
-    for car in root.cars: Rectangle {
-        // posizione continua: ultimo valore ricevuto più la velocità per il tempo trascorso
-        property <float> f0: car.f;
-        property <duration> t0;
-        init => {
-            self.t0 = animation-tick();
-        }
-        changed f0 => {
-            self.t0 = animation-tick();
-        }
-        property <float> f: car.v > 0 ? self.f0 + car.v * ((animation-tick() - self.t0) / 1s) : self.f0;
-        property <Point> p: mm.point-at(self.f);
-        visible: !car.parked;
-        x: mm.x + self.p.x - self.width / 2;
-        y: mm.y + self.p.y - self.height / 2;
-        width: car.me ? 9px : 7px;
-        height: self.width;
-        border-radius: self.width / 2;
-        background: car.offline ? root.road.darker(0.4) : car.color;
-    }
-}
-
 // la gara vista a pixel: il quadro arriva dal motore in Rust; i nomi sopra le monoposto in Slint
 export component PixelRace inherits Rectangle {
     in property <length> foot-h;
-    // a tutto schermo: niente etichetta «BETA» in alto (c'è la barra) e un tocco su un nome segue
-    // quel mezzo invece di aprirne la scheda
+    // a tutto schermo un tocco su un nome segue quel mezzo invece di aprirne la scheda
     in property <bool> full: false;
     // card della gara: le ultime righe del quadro sfumano a quadretti nel colore della card
     in property <int> fade: 0;
     in property <color> fade-color;
-    // dove sta la pillola «BETA · vista classica» (nella card: in basso, il tabellone è in alto)
-    in property <length> beta-y: 8px;
     clip: true;
     // nella card, sotto il quadro (se arriva un attimo più corto dell'area) c'è il colore della
     // card, non una riga blu
@@ -876,28 +828,6 @@ export component PixelRace inherits Rectangle {
         source: AppState.px-frame;
         image-rendering: pixelated;
         image-fit: fill;
-    }
-    // la vista è in prova: si torna sempre a quella di prima con un tocco
-    if !AppState.px-beta-note && !root.full: Rectangle {
-        x: 8px;
-        y: root.beta-y;
-        width: bl.preferred-width + 16px;
-        height: 24px;
-        border-radius: 12px;
-        background: #0a0e1ccc;
-        bl := Text {
-            text: "BETA · vista classica";
-            font-size: 11px;
-            font-weight: 800;
-            color: #ffffff;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-        TouchArea {
-            clicked => {
-                AppState.px-set(false);
-            }
-        }
     }
     // cartellini fermi sopra ogni mezzo: la foto profilo (o l'iniziale) nel colore del mezzo;
     // per gli altri sotto la foto il nome in piccolo e una freccia che indica il mezzo
@@ -1315,43 +1245,18 @@ export component PixelFull inherits Rectangle {
     }
 }
 
-// la gara: da vicino la telecamera segue la tua macchina; altrimenti tutto il circuito.
-// Le posizioni vengono dal tracciato stesso (frazione di giro), quindi lo zoom non le sposta.
-component RaceView inherits Rectangle {
+// il circuito visto dall'alto (disegnato in Rust) coi mezzi sopra. Le posizioni vengono dal
+// tracciato stesso (frazione di giro). Da vicino la gara è `PixelRace`.
+component CircuitView inherits Rectangle {
     in property <[CarVM]> cars;
-    in property <float> cam-f;
-    in property <bool> overview;
-    in property <string> hud;
     in property <int> flash;
     in property <string> commands;
     in property <float> aspect: 2.4;
     in property <float> scale: 1;
-    in property <float> pad-x: 0.5;
-    in property <float> pad-y: 0.65;
-    // larghezza del paddock (frazione della larghezza del circuito): cresce con i membri
-    in property <float> pad-w: 0.2;
-    // Traguardo: il paddock sta in un riquadro flottante fuori dalla pista, non sotto il circuito
-    in property <bool> paddock-float: true;
-    // altezza del piede della gara sovrapposto in basso: la vista d'insieme si centra sopra
-    in property <length> foot-h: 0px;
-    // la strada: un solo colore, dal tema; la mezzeria nel colore dello sfondo
-    property <color> road: M3.surface-container-highest;
-    property <color> bg: M3.surface;
-    // il pulsante inverte la vista automatica (da vicino mentre studi, d'insieme altrimenti)
-    property <bool> flip: false;
-    property <bool> wide: root.overview != root.flip;
-    changed overview => {
-        root.flip = false;
-    }
-    // altezza della pista: grande da vicino (cresce con i membri), oppure tutta nella vista
-    property <length> fit-th: min((root.width - 110px) / root.aspect, (root.height - root.foot-h - 40px) / (root.paddock-float ? 1.2 : 1.78));
-    property <float> zoom: root.wide ? 0 : 1;
-    animate zoom {
-        duration: 700ms;
-        easing: ease-in-out;
-    }
-    property <length> near-th: 560px * root.scale;
-    property <length> TH: root.fit-th + (root.near-th - root.fit-th) * root.zoom;
+    // velocità di gara (giri al secondo): l'uscita di pista dura quanto basta a frenare da lì
+    in property <float> lap-v: 1 / 60;
+    // tutto il circuito nel riquadro
+    property <length> TH: min((root.width - 110px) / root.aspect, (root.height - 40px) / 1.2);
     property <length> TW: root.TH * root.aspect;
     property <length> P: 260px * root.scale;
     // carreggiata e corsie
@@ -1360,101 +1265,38 @@ component RaceView inherits Rectangle {
     // distanza dal centro della strada a cui si ferma chi fa il pit stop: metà carreggiata,
     // il lato della piazzola verso la pista (13 px della monoposto, in scala) e un margine
     property <length> pit-off: root.sw / 2 + 30px * root.k;
-    // monoposto in scala con la carreggiata: larghe circa 0,3 della strada, così tre stanno
-    // affiancate nelle corsie a qualunque zoom (piazzola e meccanici seguono la stessa scala)
-    // sul circuito a pixel i mezzi sono più grandi (lunghi 0,8 della strada, come in Rust
-    // `Mappa::car_scale`): effetti, piazzole e meccanici li seguono
-    property <float> k: root.pxm ? max(0.8 * root.sw, 14px) / 36px : 0.24 * root.sw / 20px;
+    // mezzi in scala con la carreggiata: lunghi 0,8 della strada, come in Rust `Mappa::car_scale`;
+    // effetti, piazzole e meccanici li seguono
+    property <float> k: max(0.8 * root.sw, 14px) / 36px;
     property <float> phase: 0;
-    // circuito a pixel (vista a pixel accesa): Rust disegna il terreno del riquadro visibile nella
-    // vista d'insieme e lo si posa sotto la strada, che resta per le posizioni ma non si disegna
-    property <bool> pxm: AppState.px-on;
-    property <float> m-u0: root.aspect / 2 - root.width / 2 / root.fit-th;
-    property <float> m-u1: root.aspect / 2 + root.width / 2 / root.fit-th;
-    property <float> m-v0: 0.5 + (root.paddock-float ? 0 : 0.2) - ((root.height - root.foot-h) / 2 + 12px) / root.fit-th;
-    property <float> m-v1: root.m-v0 + root.height / root.fit-th;
+    // Rust disegna il terreno del riquadro visibile e lo si posa sotto la strada, che serve solo per
+    // le posizioni (non si disegna)
+    property <float> m-u0: root.aspect / 2 - root.width / 2 / root.TH;
+    property <float> m-u1: root.aspect / 2 + root.width / 2 / root.TH;
+    property <float> m-v0: 0.5 - (root.height / 2 + 12px) / root.TH;
+    property <float> m-v1: root.m-v0 + root.height / root.TH;
     property <bool> m-dirty: true;
-    changed fit-th => { root.m-dirty = true; }
+    changed TH => { root.m-dirty = true; }
     changed width => { root.m-dirty = true; }
     changed height => { root.m-dirty = true; }
-    changed foot-h => { root.m-dirty = true; }
     changed commands => { root.m-dirty = true; }
     changed scale => { root.m-dirty = true; }
-    changed pxm => { root.m-dirty = true; }
     // a parte (non dentro un altro aggiornamento), e ogni 5 s per la luce del giorno
     Timer {
         interval: 150ms;
-        running: root.pxm && root.m-dirty;
+        running: root.m-dirty;
         triggered => {
             root.m-dirty = false;
-            AppState.px-map-ping(root.fit-th / 1px, root.m-u0, root.m-v0, root.m-u1, root.m-v1);
+            AppState.px-map-ping(root.TH / 1px, root.m-u0, root.m-v0, root.m-u1, root.m-v1);
         }
     }
     Timer {
         interval: 5s;
-        running: root.pxm;
+        running: true;
         triggered => {
             root.m-dirty = true;
         }
     }
-    // telecamera: la stessa animazione della propria macchina, così resta al centro
-    in property <float> cam-v;
-    property <float> cf0: root.cam-f;
-    property <duration> ct0;
-    init => {
-        root.ct0 = animation-tick();
-        root.ctp = animation-tick() - 3600s;
-        root.cl-side = root.cam-side;
-        root.cl-stack = root.cam-stack;
-        root.cl-run = root.cam-run;
-    }
-    // salto della telecamera («Segui» un'altra macchina, o di nuovo la propria): invece di
-    // saltare scorre lungo la pista in 600 ms; le piccole correzioni restano immediate
-    property <float> cf-prev: root.cam-f;
-    property <float> cv-prev: root.cam-v;
-    property <float> pan-d: 0;
-    property <duration> pan-t: -3600s;
-    changed cf0 => {
-        let old = root.cf-prev + root.cv-prev * ((animation-tick() - root.ct0) / 1s) + root.pan-d * (1 - root.pan-e);
-        let d = old - root.cf0;
-        let wd = d - round(d);
-        if (abs(wd) > 0.02 && !Motion.reduce) {
-            root.pan-d = wd;
-            root.pan-t = animation-tick();
-        }
-        root.cf-prev = root.cf0;
-        root.cv-prev = root.cam-v;
-        root.ct0 = animation-tick();
-    }
-    property <float> pan-k: clamp((animation-tick() - root.pan-t) / 600ms, 0, 1);
-    property <float> pan-e: root.pan-k < 0.5 ? 4 * root.pan-k * root.pan-k * root.pan-k : 1 - pow(2 - 2 * root.pan-k, 3) / 2;
-    in property <bool> cam-pit;
-    // velocità di gara (giri al secondo): l'uscita di pista dura quanto basta a frenare da lì
-    in property <float> lap-v: 1 / 60;
-    in property <float> cam-run;
-    // al pit stop la telecamera segue la stessa traiettoria della propria macchina (vedi sotto)
-    property <float> cl-side: 1;
-    property <float> cl-stack: 0;
-    property <float> cl-run: 0;
-    property <duration> ctp;
-    function cam-latch() {
-        if (root.cam-pit) {
-            root.cl-side = root.cam-side;
-            root.cl-stack = root.cam-stack;
-            root.cl-run = root.cam-run;
-        }
-    }
-    changed cam-pit => {
-        root.ctp = animation-tick();
-        root.cam-latch();
-    }
-    changed cam-run => { root.cam-latch(); }
-    changed cam-side => { root.cam-latch(); }
-    changed cam-stack => { root.cam-latch(); }
-    property <duration> cT: max(0.5s, 2 * root.cl-run / max(0.001, root.lap-v) * 1s);
-    property <float> clin: clamp((animation-tick() - root.ctp) / root.cT, 0, 1);
-    property <float> cq: root.cam-pit ? 1 - (1 - root.clin) * (1 - root.clin) : (1 - root.clin) * (1 - root.clin);
-    property <float> cf: (root.cam-v > 0 ? root.cf0 + root.cam-v * ((animation-tick() - root.ct0) / 1s) : root.cf0) + root.cl-run * root.cq + root.pan-d * (1 - root.pan-e);
     // direzione della strada nel punto `f`: dalla corda tra due punti vicini del tracciato DISEGNATO
     // (stirato in larghezza e altezza). La tangente del tracciato di partenza (angle-at) non tiene
     // conto dello stiramento e alle giunzioni delle curve può saltare: la monoposto girava su sé stessa.
@@ -1463,17 +1305,6 @@ component RaceView inherits Rectangle {
             (road-path.point-at(f + 1.0015).y - road-path.point-at(f + 0.9985).y) / 1px,
             (road-path.point-at(f + 1.0015).x - road-path.point-at(f + 0.9985).x) / 1px);
     }
-    property <Point> cp: road-path.point-at(root.cf);
-    property <angle> ca: root.heading(root.cf);
-    // al pit stop la telecamera si sposta sulla piazzola, fuori pista
-    in property <float> cam-side: 1;
-    in property <float> cam-stack;
-    property <float> cpp: root.cam-pit ? root.cq : 1 - root.clin * root.clin;
-    property <length> coff: root.cpp * root.cpp * (3 - 2 * root.cpp) * root.cl-side * (root.pit-off + 10px * root.k + root.cl-stack * 50px * root.k);
-    property <length> cam-px: road-path.x + root.cp.x - sin(root.ca) * root.coff;
-    property <length> cam-py: road-path.y + root.cp.y + cos(root.ca) * root.coff;
-    property <length> mid-x: root.P + root.TW / 2;
-    property <length> mid-y: root.P + root.TH * (0.5 + (root.paddock-float ? 0 : 0.2) * (1 - root.zoom));
     Timer {
         interval: 120ms;
         running: true;
@@ -1483,46 +1314,11 @@ component RaceView inherits Rectangle {
     }
     clip: true;
     world := Rectangle {
-        x: root.width / 2 - (root.mid-x + (root.cam-px - root.mid-x) * root.zoom);
-        y: (root.height - root.foot-h) / 2 + 12px * (1 - root.zoom) - (root.mid-y + (root.cam-py - root.mid-y) * root.zoom);
+        x: root.width / 2 - root.P - root.TW / 2;
+        y: root.height / 2 + 12px - root.P - root.TH / 2;
         width: root.TW + 2 * root.P;
         height: root.TH + 2 * root.P;
-        // paddock sotto il circuito, fuori pista: corsia box, muretto e garage; chi ha
-        // terminato la sessione o non è collegato aspetta qui nel suo box
-        if !root.paddock-float: Rectangle {
-            width: root.pad-w * root.TW;
-            height: root.TH * 0.2;
-            x: root.P + root.pad-x * root.TW - self.width / 2;
-            y: root.P + root.pad-y * root.TH - self.height / 2;
-            border-radius: min(self.height / 4, 18px);
-            background: root.road;
-            // corsia box tratteggiata
-            for i in 14: Rectangle {
-                x: parent.width * (i + 0.25) / 14;
-                y: parent.height * 0.12;
-                width: parent.width / 28;
-                height: max(1.5px, root.TH * 0.005);
-                background: root.bg;
-            }
-            // muretto dei box e tetto dei garage
-            Rectangle {
-                x: parent.width * 0.05;
-                y: 0px;
-                width: parent.width * 0.9;
-                height: max(2px, root.TH * 0.01);
-                border-radius: self.height / 2;
-                background: root.road.darker(0.25);
-            }
-            Rectangle {
-                x: parent.width * 0.05;
-                y: parent.height - self.height;
-                width: parent.width * 0.9;
-                height: max(3px, root.TH * 0.025);
-                border-radius: self.height / 2;
-                background: root.road.darker(0.25);
-            }
-        }
-        if root.pxm: Image {
+        Image {
             x: root.P + AppState.px-map-u0 * root.TH;
             y: root.P + AppState.px-map-v0 * root.TH;
             width: (AppState.px-map-u1 - AppState.px-map-u0) * root.TH;
@@ -1540,21 +1336,10 @@ component RaceView inherits Rectangle {
             viewbox-height: 1000;
             fit: ImageFit.fill;
             commands: root.commands;
-            stroke: root.pxm ? transparent : root.road;
+            stroke: transparent;
             stroke-width: root.sw;
         }
-        // linea di mezzeria tratteggiata
-        for i in (root.pxm ? 0 : 80): Rectangle {
-            property <float> t: (i + 0.25) / 80;
-            property <Point> p: road-path.point-at(self.t);
-            x: road-path.x + self.p.x - self.width / 2;
-            y: road-path.y + self.p.y - self.height / 2;
-            width: root.TW * root.scale * 0.006 + root.TH * 0.02;
-            height: max(1.5px, root.TH * 0.006);
-            background: root.bg;
-            transform-rotation: root.heading(self.t);
-        }
-        // traguardo a scacchi, di traverso sulla strada
+        // il traguardo, di traverso sulla strada (gli scacchi li disegna la mappa)
         Rectangle {
             property <Point> p: road-path.point-at(0);
             property <length> sq: root.sw / 8;
@@ -1563,13 +1348,6 @@ component RaceView inherits Rectangle {
             width: 2 * self.sq;
             height: root.sw;
             transform-rotation: root.heading(0);
-            for i in (root.pxm ? 0 : 16): Rectangle {
-                x: mod(i, 2) * parent.sq;
-                y: floor(i / 2) * parent.sq;
-                width: parent.sq;
-                height: parent.sq;
-                background: mod(i + floor(i / 2), 2) == 0 ? root.bg : root.road.darker(0.35);
-            }
             // giro completato: il traguardo si illumina e si spegne in 450 ms
             Rectangle {
                 x: -max(2px, parent.sq * 0.25);
@@ -1651,23 +1429,14 @@ component RaceView inherits Rectangle {
             property <angle> yaw: atan((car.pit ? 1 : -1) * (self.pad-off - self.lane-off) / max(1px, self.run-len) * 6 * self.sp * (1 - self.sp));
             property <Point> p: road-path.point-at(self.f);
             property <angle> a: root.heading(self.f);
-            property <length> cx: car.parked ? root.P + car.px * root.TW : road-path.x + self.p.x - sin(self.a) * self.off;
-            property <length> cy: car.parked ? root.P + car.py * root.TH : road-path.y + self.p.y + cos(self.a) * self.off;
+            property <length> cx: road-path.x + self.p.x - sin(self.a) * self.off;
+            property <length> cy: road-path.y + self.p.y + cos(self.a) * self.off;
             x: self.cx - self.width / 2;
             y: self.cy - self.height / 2;
             width: 48px;
             height: 48px;
-            visible: !(root.paddock-float && car.parked);
-            // box del garage: due pareti e il fondo, aperto verso la corsia box
-            if car.parked: Rectangle {
-                width: 30px * root.k;
-                height: 46px * root.k;
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2 + 2px * root.k;
-                Rectangle { x: 0px; y: 0px; width: max(1.5px, 2px * root.k); height: parent.height; background: root.bg; }
-                Rectangle { x: parent.width - self.width; y: 0px; width: max(1.5px, 2px * root.k); height: parent.height; background: root.bg; }
-                Rectangle { x: 0px; y: parent.height - self.height; width: parent.width; height: max(1.5px, 2px * root.k); background: root.bg; }
-            }
+            // chi ha finito o non è collegato sta nel paddock, sotto la scena
+            visible: !car.parked;
             // rotazione e specchio su due elementi distinti: il renderer applica la scala prima
             // della rotazione, e con lo specchio sullo stesso elemento in curva il muso si
             // girava dalla parte sbagliata (rientro dal pit sul lato interno)
@@ -1676,7 +1445,7 @@ component RaceView inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 width: 36px;
                 height: 20px;
-                transform-rotation: car.parked ? -90deg : parent.a + parent.yaw;
+                transform-rotation: parent.a + parent.yaw;
                 transform-scale-x: root.k;
                 transform-scale-y: root.k;
                 Car {
@@ -1686,14 +1455,14 @@ component RaceView inherits Rectangle {
                     arrived: car.pit && slot.lin >= 1;
                     on-road: abs(slot.off) <= root.sw / 2;
                     phase: root.phase;
-                    road: root.road;
-                    body: !root.pxm || car.spr.length == 0;
+                    road: M3.surface-container-highest;
+                    body: car.spr.length == 0;
                     // la piazzola e i meccanici dalla parte del pit
                     transform-scale-y: slot.l-side < 0 ? -1 : 1;
                 }
             }
             // il mezzo a pixel: la vista già girata più vicina (16 direzioni), mai ruotata qui
-            if root.pxm && car.spr.length > 0 && !car.parked: Image {
+            if car.spr.length > 0 && !car.parked: Image {
                 property <int> idx: mod(mod(round((parent.a + parent.yaw) / 22.5deg), 16) + 16, 16);
                 source: car.spr[self.idx];
                 width: self.source.width * AppState.px-map-q * 1px;
@@ -1713,99 +1482,6 @@ component RaceView inherits Rectangle {
             TouchArea {
                 clicked => {
                     AppState.car-tap(car.id);
-                }
-            }
-        }
-    }
-    Text {
-        x: 16px;
-        y: 10px;
-        width: root.width - 160px;
-        text: root.hud;
-        color: M3.on-surface-variant;
-        font-weight: 700;
-        font-size: 13px;
-        overflow: elide;
-    }
-    // la minimappa serve solo da vicino
-    if !root.wide: MiniMap {
-        x: root.width - self.width - 12px;
-        y: 10px;
-        width: 120px;
-        cars: root.cars;
-        road: root.road;
-        commands: root.commands;
-        aspect: root.aspect;
-    }
-    // chi stai seguendo (anche a scheda chiusa): un tocco sulla ✕ smette
-    if AppState.cam-follow-name != "": Rectangle {
-        x: 12px;
-        y: 10px;
-        width: min(fl.preferred-width + 20px, root.width - (root.wide ? 24px : 156px));
-        height: 32px;
-        border-radius: 16px;
-        background: M3.surface-container-high.with-alpha(0.94);
-        fl := HorizontalLayout {
-            x: 10px;
-            width: parent.width - 20px;
-            spacing: 6px;
-            VerticalLayout {
-                alignment: center;
-                Rectangle {
-                    width: 10px;
-                    height: 10px;
-                    border-radius: 5px;
-                    background: AppState.cam-follow-color;
-                }
-            }
-            Text {
-                text: "Segui " + AppState.cam-follow-name;
-                color: M3.on-surface;
-                font-size: Type.label;
-                font-weight: 700;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            VerticalLayout {
-                alignment: center;
-                Icon {
-                    width: 16px;
-                    height: 16px;
-                    source: Icons.close;
-                    tint: M3.on-surface-variant;
-                }
-            }
-        }
-        TouchArea {
-            clicked => {
-                AppState.car-unfollow();
-            }
-        }
-    }
-    // mentre studi: vista d'insieme o telecamera sulla tua macchina (con il piede della gara
-    // c'è già il pulsante in alto)
-    if AppState.study-state != 0 && root.foot-h == 0: Rectangle {
-        x: 12px;
-        y: root.height - self.height - 12px;
-        width: vt.preferred-width + 24px;
-        height: 32px;
-        border-radius: 16px;
-        background: M3.surface-container-high;
-        vt := Text {
-            text: root.wide ? "Segui la tua monoposto" : "Tutto il circuito";
-            color: M3.on-surface;
-            font-size: Type.label;
-            font-weight: 700;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-        TouchArea {
-            clicked => {
-                // con la vista a pixel la propria monoposto si segue nella gara a pixel
-                if (root.pxm && root.wide) {
-                    AppState.race-view-toggle();
-                } else {
-                    root.flip = !root.flip;
                 }
             }
         }
@@ -3379,7 +3055,7 @@ export component GroupPage inherits Page {
         // la gara a pixel (card A): la scena in cima alla card, col tabellone dentro (posizione,
         // giro, moltiplicatore, LIVE, Segui/Circuito), che sfuma a quadretti nel
         // colore della card; sotto il piede col tempo, i punti, la barra del giro e il paddock
-        if !AppState.grp-waiting && AppState.px-on: Rectangle {
+        if !AppState.grp-waiting: Rectangle {
             height: min(330px + cfoot.preferred-height, parent.height * 0.62);
             card-a := Rectangle {
                 x: 8px;
@@ -3397,29 +3073,16 @@ export component GroupPage inherits Page {
                             foot-h: 0px;
                             fade: 7;
                             fade-color: M3.surface-container;
-                            beta-y: self.height - 24px - 16px;
                         }
-                        if AppState.race-overview: RaceView {
+                        if AppState.race-overview: CircuitView {
                             width: parent.width;
                             height: parent.height;
                             cars: AppState.cars;
-                            cam-f: AppState.cam-f;
-                            cam-side: AppState.cam-side;
-                            cam-stack: AppState.cam-stack;
-                            cam-run: AppState.cam-run;
                             lap-v: AppState.lap-speed;
-                            cam-pit: AppState.study-state == 2;
-                            cam-v: AppState.cam-speed;
-                            overview: true;
                             commands: AppState.track-cmd;
                             aspect: AppState.track-aspect;
                             scale: AppState.track-scale;
-                            pad-x: AppState.pad-x;
-                            pad-y: AppState.pad-y;
-                            pad-w: AppState.pad-w;
-                            hud: "";
                             flash: AppState.lap-flash;
-                            foot-h: 0px;
                         }
                         // anche dall'alto il circuito sfuma a quadretti nel colore della card
                         if AppState.race-overview: Image {
@@ -3709,394 +3372,8 @@ export component GroupPage inherits Page {
                         }
                     }
                 }
-                // avviso della vista in prova, una volta per dispositivo
-                if AppState.px-beta-note: Rectangle {
-                    x: 10px;
-                    y: 46px;
-                    width: parent.width - 20px;
-                    height: note2.preferred-height;
-                    border-radius: 22px;
-                    background: M3.surface;
-                    drop-shadow-blur: 12px;
-                    drop-shadow-color: #0004;
-                    note2 := VerticalLayout {
-                        padding: 14px;
-                        spacing: 8px;
-                        Text {
-                            text: "Nuova vista della gara · beta";
-                            font-size: 16px;
-                            font-weight: 800;
-                            color: M3.on-surface;
-                            wrap: word-wrap;
-                        }
-                        Text {
-                            text: "Quando sei in pista la gara si vede a pixel, col mezzo che scegli nell'armadietto (scheda Tu). È in prova: se è lenta o dà problemi sul tuo dispositivo, torna alla vista di prima quando vuoi.";
-                            font-size: 13px;
-                            color: M3.on-surface-variant;
-                            wrap: word-wrap;
-                        }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            alignment: end;
-                            M3Button {
-                                text: "Torna alla vecchia";
-                                kind: 3;
-                                small: true;
-                                clicked => {
-                                    AppState.px-set(false);
-                                    AppState.px-beta-ok();
-                                }
-                            }
-                            M3Button {
-                                text: "Ho capito";
-                                kind: 0;
-                                small: true;
-                                clicked => {
-                                    AppState.px-beta-ok();
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
-        // la gara: riquadro grande con titolo, stato e il piede (tempo, pit stop, paddock)
-        if !AppState.grp-waiting && !AppState.px-on: Rectangle {
-            height: min(400px + (AppState.paddock-n > 0 ? 44px : 0px), parent.height * 0.56);
-            race-box := Rectangle {
-                x: 8px;
-                width: parent.width - 16px;
-                height: parent.height;
-                border-radius: 32px;
-                clip: true;
-                background: M3.surface-container;
-                VerticalLayout {
-                    HorizontalLayout {
-                        padding-left: 18px;
-                        padding-right: 14px;
-                        padding-top: 14px;
-                        padding-bottom: 2px;
-                        spacing: 8px;
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            Text {
-                                text: has-group ? "Gara di oggi" : "La tua gara";
-                                font-size: 18px;
-                                font-weight: 800;
-                                color: M3.on-surface;
-                                overflow: elide;
-                            }
-                            Text {
-                                text: AppState.race-hud;
-                                font-size: 13px;
-                                color: M3.on-surface-variant;
-                                overflow: elide;
-                            }
-                        }
-                        // «Segui» la propria monoposto o «Tutto il circuito»
-                        if AppState.race-live: VerticalLayout {
-                            alignment: start;
-                            Rectangle {
-                                height: 34px;
-                                width: vw.preferred-width + 24px;
-                                border-radius: 17px;
-                                background: vwa.pressed ? M3.surface-container-highest.darker(0.06) : M3.surface-container-highest;
-                                vw := HorizontalLayout {
-                                    x: 12px;
-                                    spacing: 5px;
-                                    VerticalLayout {
-                                        alignment: center;
-                                        Icon {
-                                            width: 16px;
-                                            height: 16px;
-                                            source: Icons.focus;
-                                            tint: M3.on-surface;
-                                        }
-                                    }
-                                    Text {
-                                        text: AppState.race-overview ? "Segui" : "Circuito";
-                                        font-size: 12px;
-                                        font-weight: 800;
-                                        color: M3.on-surface;
-                                        vertical-alignment: center;
-                                    }
-                                }
-                                vwa := TouchArea {
-                                    clicked => {
-                                        AppState.race-view-toggle();
-                                    }
-                                }
-                            }
-                        }
-                        // l'amministratore sceglie il circuito (o la rotazione giornaliera)
-                        if has-group && AppState.group-admin: VerticalLayout {
-                            alignment: start;
-                            Rectangle {
-                                width: 34px;
-                                height: 34px;
-                                border-radius: 17px;
-                                background: cta.pressed ? M3.secondary-container.darker(0.08) : M3.secondary-container;
-                                Icon {
-                                    x: 8px;
-                                    y: 8px;
-                                    width: 18px;
-                                    height: 18px;
-                                    source: Icons.tune;
-                                    tint: M3.on-secondary-container;
-                                }
-                                cta := TouchArea {
-                                    clicked => {
-                                        root.circuit-open = true;
-                                        AppState.sheet-open = true;
-                                    }
-                                }
-                            }
-                        }
-                        if AppState.race-live: VerticalLayout {
-                            alignment: start;
-                            Rectangle {
-                                height: 26px;
-                                width: 66px;
-                                border-radius: 13px;
-                                background: M3.error;
-                                live-row := HorizontalLayout {
-                                    spacing: 5px;
-                                    alignment: center;
-                                    VerticalLayout {
-                                        alignment: center;
-                                        Rectangle {
-                                            width: 7px;
-                                            height: 7px;
-                                            border-radius: 3.5px;
-                                            background: M3.on-error;
-                                        }
-                                    }
-                                    Text {
-                                        text: "LIVE";
-                                        font-size: 12px;
-                                        font-weight: 900;
-                                        color: M3.on-error;
-                                        vertical-alignment: center;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if AppState.px-on && !AppState.race-overview && !AppState.px-full: PixelRace {
-                        vertical-stretch: 1;
-                        foot-h: foot-box.visible ? foot-box.height + 10px : 0px;
-                    }
-                    if !AppState.px-on || AppState.race-overview: RaceView {
-                        vertical-stretch: 1;
-                        cars: AppState.cars;
-                        cam-f: AppState.cam-f;
-                        cam-side: AppState.cam-side;
-                        cam-stack: AppState.cam-stack;
-                        cam-run: AppState.cam-run;
-                        lap-v: AppState.lap-speed;
-                        cam-pit: AppState.study-state == 2;
-                        cam-v: AppState.cam-speed;
-                        overview: AppState.race-overview;
-                        commands: AppState.track-cmd;
-                        aspect: AppState.track-aspect;
-                        scale: AppState.track-scale;
-                        pad-x: AppState.pad-x;
-                        pad-y: AppState.pad-y;
-                        pad-w: AppState.pad-w;
-                        hud: "";
-                        flash: AppState.lap-flash;
-                        foot-h: foot-box.visible ? foot-box.height + 10px : 0px;
-                    }
-                }
-                // avviso della vista in prova, una volta per dispositivo
-                if AppState.px-beta-note: Rectangle {
-                    x: 10px;
-                    y: 56px;
-                    width: parent.width - 20px;
-                    height: note.preferred-height;
-                    border-radius: 22px;
-                    background: M3.surface;
-                    drop-shadow-blur: 12px;
-                    drop-shadow-color: #0004;
-                    note := VerticalLayout {
-                        padding: 14px;
-                        spacing: 8px;
-                        Text {
-                            text: "Nuova vista della gara · beta";
-                            font-size: 16px;
-                            font-weight: 800;
-                            color: M3.on-surface;
-                            wrap: word-wrap;
-                        }
-                        Text {
-                            text: "Quando sei in pista la gara si vede a pixel, col mezzo che scegli nelle Opzioni. È in prova: se è lenta o dà problemi sul tuo dispositivo, torna alla vista di prima quando vuoi.";
-                            font-size: 13px;
-                            color: M3.on-surface-variant;
-                            wrap: word-wrap;
-                        }
-                        HorizontalLayout {
-                            spacing: 8px;
-                            alignment: end;
-                            M3Button {
-                                text: "Torna alla vecchia";
-                                kind: 3;
-                                small: true;
-                                clicked => {
-                                    AppState.px-set(false);
-                                    AppState.px-beta-ok();
-                                }
-                            }
-                            M3Button {
-                                text: "Ho capito";
-                                kind: 0;
-                                small: true;
-                                clicked => {
-                                    AppState.px-beta-ok();
-                                }
-                            }
-                        }
-                    }
-                }
-                // la vista a pixel è in prova: un tocco per provarla
-                if !AppState.px-on && !AppState.race-overview && foot-box.visible: Rectangle {
-                    x: 18px;
-                    y: foot-box.y - self.height - 8px;
-                    width: tl-px.preferred-width + 16px;
-                    height: 24px;
-                    border-radius: 12px;
-                    background: M3.secondary-container;
-                    tl-px := Text {
-                        text: "Prova la vista a pixel · beta";
-                        font-size: 11px;
-                        font-weight: 800;
-                        color: M3.on-secondary-container;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    TouchArea {
-                        clicked => {
-                            AppState.px-set(true);
-                        }
-                    }
-                }
-                // piede della gara (Traguardo, proposta A): tempo, punti e giro; in pista il moltiplicatore e
-                // chi ti precede. La concentrazione sta nella plancia in basso (proposta B), con i
-                // comandi della gara
-                foot-box := Rectangle {
-                    visible: AppState.car-sel == "";
-                    x: 10px;
-                    width: parent.width - 20px;
-                    height: foot.preferred-height;
-                    y: parent.height - self.height - 10px;
-                    border-radius: 22px;
-                    background: M3.surface;
-                    foot := VerticalLayout {
-                    padding: 10px;
-                    padding-left: 14px;
-                    padding-bottom: AppState.paddock-n > 0 ? 0px : 10px;
-                    spacing: 6px;
-                    HorizontalLayout {
-                        spacing: 12px;
-                        // pit stop: i 10′ delle gomme nuove
-                        if AppState.study-state == 2 && AppState.pit-left != "": Rectangle {
-                            width: 58px;
-                            height: 58px;
-                            RingProgress {
-                                width: 58px;
-                                height: 58px;
-                                value: AppState.pit-frac;
-                                thickness: 6px;
-                                fill: M3.warn;
-                                track: M3.warn.with-alpha(0.18);
-                            }
-                            Text {
-                                text: AppState.pit-left;
-                                font-size: self.text.character-count > 5 ? 10px : 13px;
-                                font-weight: 900;
-                                color: M3.on-surface;
-                            }
-                        }
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            alignment: center;
-                            spacing: 2px;
-                            Text {
-                                text: AppState.study-state == 2 ? "Pit stop · gomme soft" : AppState.study-today + (AppState.focus-active && AppState.study-state == 1 ? " · DRS" : "");
-                                font-size: 15px;
-                                font-weight: 800;
-                                color: M3.on-surface;
-                                overflow: elide;
-                            }
-                            Text {
-                                text: AppState.study-elsewhere ? "Sessione aperta su un altro tuo dispositivo"
-                                    : AppState.study-state == 2 ? (AppState.pit-left != "" && AppState.pit-frac > 0 ? "rientra entro " + AppState.pit-left + " per il ×1,2 · " : "") + AppState.study-today
-                                    : AppState.study-state == 1 ? (AppState.ahead-text != "" ? AppState.ahead-text : "in pista")
-                                    : "al paddock · «Scendi in pista» col pulsante in basso";
-                                font-size: 12px;
-                                color: M3.on-surface-variant;
-                                wrap: word-wrap;
-                            }
-                            if AppState.study-state != 2: Rectangle {
-                                height: 6px;
-                                border-radius: 3px;
-                                background: M3.surface-container-highest;
-                                Rectangle {
-                                    x: 0px;
-                                    width: parent.width * AppState.study-lap;
-                                    border-radius: 3px;
-                                    background: M3.primary;
-                                }
-                            }
-                        }
-                        // in pista senza concentrazione: si attiva da qui, senza fermarsi
-                        if !AppState.focus-active && AppState.focus-available && AppState.study-state == 1: VerticalLayout {
-                            alignment: center;
-                            Rectangle {
-                                width: fcr.preferred-width + 20px;
-                                height: 32px;
-                                border-radius: 16px;
-                                background: fca.pressed ? M3.secondary-container.darker(0.08) : M3.secondary-container;
-                                fcr := HorizontalLayout {
-                                    x: 10px;
-                                    spacing: 4px;
-                                    VerticalLayout {
-                                        alignment: center;
-                                        Icon {
-                                            width: 16px;
-                                            height: 16px;
-                                            source: Icons.focus;
-                                            tint: M3.on-secondary-container;
-                                        }
-                                    }
-                                    Text {
-                                        text: "Concentrazione";
-                                        font-size: 12px;
-                                        font-weight: 800;
-                                        color: M3.on-secondary-container;
-                                        vertical-alignment: center;
-                                    }
-                                }
-                                fca := TouchArea {
-                                    clicked => {
-                                        AppState.focus-setup(true);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    // il paddock: ultima riga del piede, sotto una linea sottile
-                    if AppState.paddock-n > 0: Rectangle {
-                        height: 1px;
-                        background: M3.outline-variant;
-                    }
-                    if AppState.paddock-n > 0: Paddock {
-                        cars: AppState.paddock-cars;
-                    }
-                    }
-                }
-            }
-        }
-
         // schede: Classifica, Calendario, Membri
         if has-group && !AppState.grp-waiting: HorizontalLayout {
             height: 46px;
@@ -5472,7 +4749,7 @@ export component GroupPage inherits Page {
     }
     // in pista la gara a pixel occupa tutta la pagina Squadra; la barra delle schede resta sotto,
     // così Oggi e Studia (e i quiz) sono a un tocco e tornando qui la gara è ancora lì
-    if AppState.px-full && AppState.px-on && !AppState.race-overview: PixelFull {
+    if AppState.px-full && !AppState.race-overview: PixelFull {
         x: 0px;
         y: 0px;
         width: root.width;

@@ -225,12 +225,12 @@ fn inside(t: &Track, x: f64, y: f64) -> bool {
 }
 
 /// Un mezzo visto dall'alto con il muso verso `a` (radianti sullo schermo, y in basso), in un
-/// riquadro quadrato con il centro del mezzo al centro: l'app lo posa sulla strada senza ruotarlo.
-pub fn car_sprite(skin: &str, c: u32, a: f64, s: f64, sky: Sky) -> Option<Sprite> {
+/// riquadro quadrato (abiti nella variante `v`) con il centro del mezzo al centro: l'app lo posa sulla strada senza ruotarlo.
+pub fn car_sprite(skin: &str, c: u32, v: u64, a: f64, s: f64, sky: Sky) -> Option<Sprite> {
     let m = model(skin)?;
     // la cinepresa sta a sud (in basso sullo schermo): azimut del modello visto da lì
     let az = -PI / 2.0 + a;
-    let sp = render(&m(c, 0, 0), az, EL, s, sky);
+    let sp = render(&m(c, 0, v), az, EL, s, sky);
     let (ox, oy) = (sp.ox as i64, sp.oy as i64);
     let r = ox.max(sp.w as i64 - ox).max(oy).max(sp.h as i64 - oy).max(0) as usize;
     let n = 2 * r + 1;
@@ -284,7 +284,7 @@ mod tests {
     #[test]
     fn mezzo_centrato() {
         for a in [0.0, 1.0, 2.5, -2.0] {
-            let sp = car_sprite("mono", 0xe53935, a, 0.4, Sky::Day).unwrap();
+            let sp = car_sprite("mono", 0xe53935, 0, a, 0.4, Sky::Day).unwrap();
             assert_eq!(sp.w, sp.h);
             assert_eq!(sp.ox as usize * 2 + 1, sp.w);
             assert!(sp.px.iter().any(|&p| p != 0));

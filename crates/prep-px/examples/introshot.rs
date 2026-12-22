@@ -47,7 +47,7 @@ fn main() {
             items.extend(skin_item(&cam, b.x, b.y, 0.0, b.h, o));
         }
         draw_all(&mut fr, wd, &cam, &mut cache, &mut items, u);
-        intro::overlay(&mut fr, &mut intro::Cockpit::default(), sk, COL[n % 6], u, u, &cam, Sky::Day);
+        intro::overlay(&mut fr, &mut intro::Cockpit::default(), sk, COL[n % 6], 0, u, u, &cam, Sky::Day);
         fr.rect(1, 1, prep_px::canvas::text_w(sk, 1) + 4, 9, rgb(0x0d0f14));
         fr.text(sk, 3, 3, rgb(0xffffff), 1);
         let (ox, oy) = ((n % cols) * w, (n / cols) * h);

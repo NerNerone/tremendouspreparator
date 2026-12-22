@@ -1,44 +1,92 @@
 // Armadietto (scheda Tu): in alto il proprio mezzo, girabile col dito (di lato gira, in su e in
 // giù si inclina), con la propria foto sopra come in gara; sotto due schede: «Mezzo» con tutte
-// le skin e «Pilota» (in sviluppo: solo i posti per casco, tuta, guanti e accessorio).
-import { M3, Icons, Motion } from "../theme.slint";
-import { AppState } from "../state.slint";
-import { Page, Icon, Scroller, BigHeader } from "../components.slint";
+// le skin e «Pilota» con pelle, capelli e capi da indossare: lì
+// sul palco c'è il pilota, fermo in piedi o di corsa.
+import { M3, Icons, Motion, Type } from "../theme.slint";
+import { AppState, SkinVM } from "../state.slint";
+import { Page, Scroller, BigHeader, M3Button, Chip, SegButtons, Ripple } from "../components.slint";
 import { Avatar } from "group.slint";
 
-// un posto vuoto del pilota (in sviluppo)
-component Slot inherits Rectangle {
-    in property <string> label;
-    height: 64px;
-    border-radius: 16px;
-    border-width: 1.5px;
-    border-color: M3.outline-variant;
-    VerticalLayout {
-        alignment: center;
-        spacing: 4px;
-        HorizontalLayout {
-            alignment: center;
-            Icon {
-                width: 18px;
-                height: 18px;
-                source: Icons.key;
-                tint: M3.on-surface-variant.with-alpha(0.6);
-            }
+// un mezzo o un capo da scegliere: anteprima e nome
+component Cell inherits Rectangle {
+    in property <SkinVM> k;
+    callback pick();
+    Rectangle {
+        x: 3px;
+        y: 3px;
+        width: parent.width - 6px;
+        height: parent.height - 6px;
+        border-radius: 16px;
+        background: root.k.sel ? M3.primary-container : M3.surface-container;
+        border-width: root.k.sel ? 2px : 0px;
+        border-color: M3.primary;
+        Image {
+            y: 4px;
+            width: min(parent.width - 10px, self.source.width * 1px);
+            height: min(parent.height - 30px, self.source.height * 1px);
+            source: root.k.img;
+            image-rendering: pixelated;
+            image-fit: contain;
         }
         Text {
-            text: root.label;
-            font-size: 12px;
-            color: M3.on-surface-variant.with-alpha(0.8);
+            x: 3px;
+            y: parent.height - 22px;
+            width: parent.width - 6px;
+            height: 18px;
+            text: root.k.name;
+            font-size: 11px;
+            font-weight: root.k.sel ? 700 : 500;
+            color: root.k.sel ? M3.on-primary-container : M3.on-surface-variant;
             horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Ripple {
+            border-radius: 16px;
+            pressed: ta.pressed;
+            px: ta.pressed-x;
+            py: ta.pressed-y;
+        }
+        ta := TouchArea {
+            clicked => {
+                root.pick();
+            }
+        }
+    }
+}
+
+// griglia a colonne larghe quanto basta (almeno quattro)
+component Grid inherits Rectangle {
+    in property <[SkinVM]> items;
+    callback pick(int);
+    property <int> cols: max(4, floor(self.width / 80px));
+    property <length> cell: self.width / self.cols;
+    height: ceil(root.items.length / self.cols) * (self.cell + 18px);
+    for it[i] in root.items: Cell {
+        x: mod(i, root.cols) * root.cell;
+        y: floor(i / root.cols) * (root.cell + 18px);
+        width: root.cell;
+        height: root.cell + 18px;
+        k: it;
+        pick => {
+            root.pick(i);
         }
     }
 }
 
 export component LockerPage inherits Page {
     // 0 = mezzo, 1 = pilota
-    property <int> tab: 0;
-    // andatura in corso (pulsante sul palco); con le animazioni ridotte parte ferma
+    property <int> tab <=> AppState.lk-tab;
+    // andatura in corso (pulsante sul palco); con le animazioni ridotte parte ferma, e il pilota
+    // si veste da fermo
     property <bool> playing: !Motion.reduce;
+    changed tab => {
+        root.playing = root.tab == 0 && !Motion.reduce;
+        AppState.lk-mode(root.tab == 1, root.playing);
+    }
+    changed playing => {
+        AppState.lk-mode(root.tab == 1, root.playing);
+    }
     VerticalLayout {
         BigHeader {
             title: "Armadietto";
@@ -82,8 +130,9 @@ export component LockerPage inherits Page {
                     image-rendering: pixelated;
                     image-fit: fill;
                 }
-                // la propria foto ferma sopra il mezzo, come in gara
-                Avatar {
+                // la propria foto ferma sopra il mezzo, come in gara (non sul pilota: coprirebbe il
+                // cappello)
+                if root.tab == 0: Avatar {
                     width: 30px;
                     x: (parent.width - self.width) / 2;
                     y: max(8px, img.y + img.height * AppState.lk-top - self.height - 4px);
@@ -115,102 +164,70 @@ export component LockerPage inherits Page {
                 }
             }
             // riproduci / ferma l'animazione del mezzo
-            Rectangle {
+            M3Button {
                 x: parent.width - 16px - 12px - self.width;
                 y: 12px;
-                width: pl.preferred-width + 24px;
-                height: 40px;
-                border-radius: 20px;
-                background: pla.pressed ? M3.primary.darker(0.1) : M3.primary;
-                pl := HorizontalLayout {
-                    x: 10px;
-                    spacing: 6px;
-                    VerticalLayout {
-                        alignment: center;
-                        Icon {
-                            width: 18px;
-                            height: 18px;
-                            source: root.playing ? Icons.pause : Icons.play;
-                            tint: M3.on-primary;
-                        }
-                    }
-                    Text {
-                        text: root.playing ? "Ferma" : "Riproduci";
-                        font-size: 13px;
-                        font-weight: 800;
-                        color: M3.on-primary;
-                        vertical-alignment: center;
-                    }
-                }
-                pla := TouchArea {
-                    clicked => {
-                        root.playing = !root.playing;
-                    }
+                width: self.preferred-width;
+                height: 36px;
+                kind: 1;
+                small: true;
+                has-icon: true;
+                icon: root.playing ? Icons.pause : Icons.play;
+                text: root.playing ? "Ferma" : (root.tab == 1 ? "Corri" : "Riproduci");
+                clicked => {
+                    root.playing = !root.playing;
                 }
             }
             // l'andatura (si gira col dito anche da fermo)
             Timer {
                 interval: max(30ms, AppState.lk-ms * 1ms);
-                running: root.playing;
+                // da fermo il pilota respira e quello che sventola si muove appena
+                running: root.playing || (root.tab == 1 && !Motion.reduce);
                 triggered => {
                     AppState.lk-tick();
                 }
             }
         }
-        // nome del mezzo e scelta della scheda
+        // mezzo o pilota
         HorizontalLayout {
-            padding-left: 22px;
-            padding-right: 18px;
-            padding-top: 10px;
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 12px;
+            SegButtons {
+                items: [{ label: "Mezzo", icon: Icons.flag }, { label: "Pilota", icon: Icons.person }];
+                selected: root.tab;
+                picked(i) => {
+                    root.tab = i;
+                }
+            }
+        }
+        // nome di quello che c'è sul palco
+        HorizontalLayout {
+            padding-left: 20px;
+            padding-right: 16px;
+            padding-top: 6px;
+            padding-bottom: 2px;
             spacing: 8px;
+            // la riga resta alta uguale anche senza «Togli tutto»
+            Rectangle {
+                width: 0px;
+                height: 34px;
+            }
             Text {
                 horizontal-stretch: 1;
                 text: root.tab == 0 ? AppState.car-skin-name : "Il tuo pilota";
-                font-size: 18px;
+                font-size: Type.title;
                 font-weight: 800;
                 color: M3.on-surface;
                 vertical-alignment: center;
                 overflow: elide;
             }
-            Rectangle {
-                width: ch.preferred-width + 20px;
-                height: 26px;
-                border-radius: 13px;
-                background: root.tab == 0 ? M3.secondary-container : M3.tertiary-container;
-                ch := Text {
-                    text: root.tab == 0 ? "In uso" : "In sviluppo";
-                    font-size: 12px;
-                    font-weight: 700;
-                    color: root.tab == 0 ? M3.on-secondary-container : M3.on-tertiary-container;
-                }
-            }
-        }
-        Rectangle {
-            height: 52px;
-            Rectangle {
-                x: 16px;
-                y: 8px;
-                width: parent.width - 32px;
-                height: 40px;
-                border-radius: 20px;
-                background: M3.surface-container-high;
-                HorizontalLayout {
-                    padding: 3px;
-                    for t[ti] in ["Mezzo", "Pilota"]: Rectangle {
-                        border-radius: 17px;
-                        background: root.tab == ti ? M3.primary : transparent;
-                        Text {
-                            text: t;
-                            font-size: 14px;
-                            font-weight: 700;
-                            color: root.tab == ti ? M3.on-primary : M3.on-surface-variant;
-                        }
-                        TouchArea {
-                            clicked => {
-                                root.tab = ti;
-                            }
-                        }
-                    }
+            if root.tab == 1 && AppState.lk-dressed: M3Button {
+                kind: 3;
+                small: true;
+                text: "Togli tutto";
+                clicked => {
+                    AppState.lk-strip();
                 }
             }
         }
@@ -221,89 +238,55 @@ export component LockerPage inherits Page {
             pad: 16px;
             pad-top: 4px;
             gap: 0px;
-            skin-grid := Rectangle {
-                property <int> cols: max(4, floor(self.width / 80px));
-                property <length> cell: self.width / self.cols;
-                height: ceil(AppState.car-skins.length / self.cols) * (self.cell + 18px);
-                for k[i] in AppState.car-skins: Rectangle {
-                    x: mod(i, skin-grid.cols) * skin-grid.cell;
-                    y: floor(i / skin-grid.cols) * (skin-grid.cell + 18px);
-                    width: skin-grid.cell;
-                    height: skin-grid.cell + 18px;
-                    Rectangle {
-                        x: 3px;
-                        y: 3px;
-                        width: parent.width - 6px;
-                        height: parent.height - 6px;
-                        border-radius: 16px;
-                        background: k.sel ? M3.primary-container : (ska.pressed ? M3.surface-container-highest : M3.surface-container);
-                        border-width: k.sel ? 2px : 0px;
-                        border-color: M3.primary;
-                        Image {
-                            y: 4px;
-                            width: min(parent.width - 10px, self.source.width * 1px);
-                            height: min(parent.height - 30px, self.source.height * 1px);
-                            source: k.img;
-                            image-rendering: pixelated;
-                            image-fit: contain;
-                        }
-                        Text {
-                            x: 3px;
-                            y: parent.height - 22px;
-                            width: parent.width - 6px;
-                            height: 18px;
-                            text: k.name;
-                            font-size: 10px;
-                            color: k.sel ? M3.on-primary-container : M3.on-surface-variant;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
-                        ska := TouchArea {
-                            clicked => {
-                                AppState.car-skin(k.id);
-                            }
-                        }
+            Grid {
+                items: AppState.car-skins;
+                pick(i) => {
+                    AppState.car-skin(AppState.car-skins[i].id);
+                }
+            }
+        }
+        // pilota: i posti in una fila che scorre di lato, e le scelte di quello aperto provate addosso
+        if root.tab == 1: Flickable {
+            height: 44px;
+            viewport-width: max(self.width, posti.preferred-width);
+            viewport-height: self.height;
+            posti := HorizontalLayout {
+                x: 0px;
+                width: self.preferred-width;
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 2px;
+                padding-bottom: 6px;
+                spacing: 6px;
+                // `n` è il posto come lo numera il motore
+                for t in [
+                    { n: 7, nome: "Pelle" },
+                    { n: 5, nome: "Capelli" },
+                    { n: 6, nome: "Tinta" },
+                    { n: 0, nome: "Cappelli" },
+                    { n: 1, nome: "Torso" },
+                    { n: 2, nome: "Accessori" },
+                    { n: 3, nome: "Pantaloni" },
+                    { n: 4, nome: "Scarpe" },
+                ]: Chip {
+                    text: t.nome;
+                    selected: AppState.lk-slot == t.n;
+                    clicked => {
+                        AppState.lk-slot-set(t.n);
                     }
                 }
             }
         }
-        // pilota: in sviluppo, i posti ci sono ma non si sceglie niente
         if root.tab == 1: Scroller {
             vertical-stretch: 1;
             align: start;
-            pad: 18px;
+            pad: 16px;
             pad-top: 4px;
-            gap: 10px;
-            Text {
-                text: "Presto potrai vestire il pilota";
-                font-size: 15px;
-                font-weight: 800;
-                color: M3.on-surface;
-                wrap: word-wrap;
-            }
-            Text {
-                text: "Casco, tuta, guanti e accessori arriveranno qui, con l'anteprima da girare col dito. Per ora il pilota corre con la tuta di base.";
-                font-size: 13px;
-                color: M3.on-surface-variant;
-                wrap: word-wrap;
-            }
-            HorizontalLayout {
-                spacing: 10px;
-                Slot {
-                    label: "Casco";
-                }
-                Slot {
-                    label: "Tuta";
-                }
-            }
-            HorizontalLayout {
-                spacing: 10px;
-                Slot {
-                    label: "Guanti";
-                }
-                Slot {
-                    label: "Accessorio";
+            gap: 0px;
+            Grid {
+                items: AppState.lk-items;
+                pick(i) => {
+                    AppState.lk-wear(i);
                 }
             }
         }

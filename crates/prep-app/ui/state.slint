@@ -392,8 +392,10 @@ export struct CarVM {
     id: string,
     // skin della vista a pixel (vuota = quella di base)
     skin: string,
+    // abiti, capelli e pelle del pilota (id separati da virgole)
+    abiti: string,
     // la stessa vista dall'alto in 16 direzioni (una ogni 22,5°, da destra in senso orario) per
-    // il circuito a pixel; vuota con la vista a pixel spenta
+    // il circuito a pixel; vuota finché la mappa non c'è
     spr: [image],
     crew: [CrewVM],
     f: float,
@@ -415,8 +417,6 @@ export struct CarVM {
     stack: float,
     // tratto (frazione di giro) percorso per uscire di pista fino alla piazzola
     run: float,
-    px: float,
-    py: float,
     // malus: paracadute (concentrazione rotta a forza) e cortocircuito (bandiera gialla, anche
     // fuori pista)
     chute: bool,
@@ -981,9 +981,6 @@ export global AppState {
     in property <float> cam-f;
     // velocità della telecamera (giri al secondo): quella della macchina seguita
     in property <float> cam-speed;
-    in property <float> cam-side: 1;
-    in property <float> cam-stack: 0;
-    in property <float> cam-run: 0;
     // aggiornamento dell'app (build privata): versione disponibile, download in corso
     in property <string> update-version;
     in property <bool> update-busy;
@@ -998,9 +995,6 @@ export global AppState {
     in property <string> track-cmd;
     in property <float> track-aspect: 2.4;
     in property <float> track-scale: 1;
-    in property <float> pad-x: 0.5;
-    in property <float> pad-y: 0.65;
-    in property <float> pad-w: 0.2;
     in-out property <string> car-sel;
     in property <string> car-info-title;
     in property <string> car-info-body;
@@ -1038,14 +1032,10 @@ export global AppState {
     in property <bool> race-live;
     // vista d'insieme del circuito (chi è in pausa o fermo) invece della telecamera ravvicinata
     in-out property <bool> race-overview: true;
-    // vista a pixel (motore in Rust), solo su questo dispositivo: il quadro, i pixel logici per
+    // la gara a pixel (motore in Rust): il quadro, i pixel logici per
     // pixel del quadro, i nomi sopra le monoposto
-    in property <bool> px-on;
     // la gara a pixel a tutto schermo (sopra tutta l'app)
     in-out property <bool> px-full: false;
-    // avviso della vista a pixel in prova (una volta per dispositivo)
-    in property <bool> px-beta-note;
-    callback px-beta-ok();
     in property <image> px-frame;
     in property <float> px-k: 2;
     // la sfumatura a quadretti della card, da stendere sopra il circuito dall'alto
@@ -1056,7 +1046,7 @@ export global AppState {
     in-out property <color> px-fade-color;
     // il riquadro è sullo schermo: larghezza, altezza e piede che lo copre in basso (pixel logici)
     callback px-ping(float, float, float);
-    // circuito dall'alto a pixel: RaceView dice l'altezza del circuito (px logici, vista
+    // circuito dall'alto a pixel: CircuitView dice l'altezza del circuito (px logici, vista
     // d'insieme) e il riquadro visibile in altezze (u0, v0, u1, v1); torna l'immagine con il
     // riquadro disegnato davvero e i pixel logici per pixel
     callback px-map-ping(float, float, float, float, float);
@@ -1066,7 +1056,6 @@ export global AppState {
     in property <float> px-map-u1;
     in property <float> px-map-v1;
     in property <float> px-map-q: 2;
-    callback px-set(bool);
     in property <[RankVM]> ranking;
     in property <int> study-state;
     in property <string> study-today;
@@ -1330,6 +1319,17 @@ export global AppState {
     callback lk-open();
     callback lk-turn(float, float);
     callback lk-tick();
+    // scheda aperta (0 = mezzo, 1 = pilota); abiti: posto aperto, capi da scegliere, se il pilota
+    // ha addosso qualcosa di diverso da quello di serie
+    in-out property <int> lk-tab;
+    in property <int> lk-slot;
+    in property <[SkinVM]> lk-items;
+    in property <bool> lk-dressed;
+    // pilota (non mezzo) sul palco, e se corre
+    callback lk-mode(bool, bool);
+    callback lk-slot-set(int);
+    callback lk-wear(int);
+    callback lk-strip();
     callback car-color(int);
     // colore del tema (Aspetto)
     in property <[SwatchVM]> theme-swatches;

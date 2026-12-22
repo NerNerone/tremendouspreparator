@@ -86,15 +86,11 @@ pub struct Settings {
     /// skin della monoposto nella vista a pixel (id dell'elenco delle skin), vuota = quella di base
     #[serde(default)]
     pub car_skin: String,
-    /// vista a pixel della gara in Squadra, solo su questo dispositivo (non va nei backup):
-    /// 0 = quella predefinita, 1 = sì, 2 = no
-    #[serde(default)]
-    pub px_view: u8,
-    /// avviso «nuova visuale (beta)» già visto su questo dispositivo
-    #[serde(default)]
-    pub px_beta_seen: bool,
+    /// abiti del pilota (id separati da virgole), vuoto = di serie
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub car_abiti: String,
     /// acceso prima dei primi quadri a pixel e spento quando vanno: se all'avvio è ancora acceso,
-    /// l'app si è chiusa mentre disegnava e si torna alla vista di prima
+    /// l'app si è chiusa mentre disegnava e si riparte dal circuito visto dall'alto
     #[serde(default)]
     pub px_guard: bool,
     /// colore del tema (ARGB); 0 = quello di sistema se c'è, altrimenti il blu predefinito
@@ -226,8 +222,7 @@ impl Default for Settings {
             card_secret: String::new(),
             car_color: 0,
             car_skin: String::new(),
-            px_view: 0,
-            px_beta_seen: false,
+            car_abiti: String::new(),
             px_guard: false,
             theme_color: 0,
             theme_mode: 0,

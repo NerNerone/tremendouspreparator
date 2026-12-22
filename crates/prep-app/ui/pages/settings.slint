@@ -206,34 +206,6 @@ export component SettingsPage inherits Page {
                 }
                 GItem {
                     first: false;
-                    last: false;
-                    pad: 14px;
-                    HorizontalLayout {
-                        spacing: 12px;
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            alignment: center;
-                            spacing: 2px;
-                            ItemTitle {
-                                text: "Gara a pixel (beta)";
-                            }
-                            ItemText {
-                                text: "In Squadra la gara vista da vicino, disegnata a pixel. Solo su questo dispositivo.";
-                            }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            M3Switch {
-                                checked: AppState.px-on;
-                                toggled(v) => {
-                                    AppState.px-set(v);
-                                }
-                            }
-                        }
-                    }
-                }
-                GItem {
-                    first: false;
                     ItemTitle {
                         text: "Mezzo in gara";
                     }

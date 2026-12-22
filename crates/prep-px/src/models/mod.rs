@@ -10,14 +10,22 @@
 
 use crate::js::modp;
 use crate::sol::*;
+use abiti::Abiti;
+pub(crate) use pilota::rider;
+pub(crate) use solidi::*;
 
+pub mod abiti;
 mod animali;
+mod capelli;
+mod piccoli;
 pub mod pilota;
 mod ruote;
 mod scena;
+mod solidi;
 
-/// Un modello: colore della skin, fotogramma (0..8) e variante (1 = senza pilota, dove serve).
-pub type Model = fn(u32, u32, u32) -> Vec<Prim>;
+/// Un modello: colore della skin, fotogramma (0..8) e variante (1 = senza pilota, dove serve; dal
+/// terzo bit gli abiti del pilota, vedi [`Abiti::variante`]).
+pub type Model = fn(u32, u32, u64) -> Vec<Prim>;
 
 /// Le skin che si possono scegliere, nell'ordine della galleria.
 pub const SKINS: [&str; 31] = [
@@ -99,6 +107,10 @@ pub fn cadence(id: &str) -> f64 {
         "orsogufo" => 14.0,
         // l'UFO galleggia piano: un ciclo quasi al secondo
         "ufo" => 9.0,
+        // da corsa: molle dure e ruote veloci; poi le auto e chi vola, più morbidi
+        "mono" | "kart" | "moto" => 24.0,
+        "gabbiano" => 22.0,
+        "atos" | "taxi" | "motocarro" | "trattore" | "razzo" | "aereo" => 20.0,
         _ => 18.0,
     }
 }
@@ -134,16 +146,19 @@ pub fn ingombro(id: &str) -> (f64, f64) {
 }
 
 /// Il mezzo visto di lato, col muso a destra, in `n` fotogrammi quadrati di `lato` pixel (ARGB,
-/// 0 = trasparente): per la barra di avanzamento delle notifiche, dove corre verso destra.
+/// 0 = trasparente), con gli abiti della variante `v`: per la barra di avanzamento delle
+/// notifiche, dove corre verso destra.
 /// Pixel interi ingranditi (niente sfocature), appoggiato in basso al centro.
-pub fn di_lato(id: &str, c: u32, n: usize, lato: usize) -> Vec<Vec<u32>> {
-    let Some(m) = model(id).or_else(|| model("mono")) else { return vec![] };
+pub fn di_lato(id: &str, c: u32, v: u64, n: usize, lato: usize) -> Vec<Vec<u32>> {
+    let Some(m) = model(id).or_else(|| model("mono")) else {
+        return vec![];
+    };
     let n = n.max(1);
     let tutti = |s: f64| -> Vec<crate::sol::Sprite> {
         (0..n)
             .map(|k| {
                 let f = (k * 8 / n) as u32;
-                crate::sol::render(&m(c, f, 0), -PI / 2.0, 8f64.to_radians(), s, crate::sol::Sky::Day)
+                crate::sol::render(&m(c, f, v), -PI / 2.0, 8f64.to_radians(), s, crate::sol::Sky::Day)
             })
             .collect()
     };
@@ -247,7 +262,7 @@ pub fn name(id: &str) -> &'static str {
 
 /// Il modello con questo nome, se c'è.
 pub fn model(id: &str) -> Option<Model> {
-    ruote::get(id).or_else(|| animali::get(id)).or_else(|| scena::get(id))
+    ruote::get(id).or_else(|| piccoli::get(id)).or_else(|| animali::get(id)).or_else(|| scena::get(id))
 }
 
 pub(crate) const TY: Pal = p3(0x43464d, 0x22252a, 0x101114);
@@ -258,8 +273,6 @@ pub(crate) const WT: Pal = p3(0xffffff, 0xe9ecf0, 0xa9b0bb);
 pub(crate) const GL: Pal = p3(0xb8d6f2, 0x4a6a92, 0x1f2e46);
 /// Vetro trasparente: si vede il pilota dentro.
 pub(crate) const GV: Pal = p3(VT | 0xc8e2f8, VT | 0x7a9ac0, VT | 0x4a6a92);
-pub(crate) const VIS: Pal = p3(0x7f93b8, 0x2c3756, 0x141a2a);
-pub(crate) const SU: Pal = p3(0x5d6884, 0x3a4252, 0x22283a);
 pub(crate) const BK: Pal = p3(0x55555e, 0x2a2b30, 0x141518);
 pub(crate) const CH: Pal = p3(0xffffff, 0xc9ced6, 0x7d8590);
 pub(crate) const HL: Pal = p3(EM | 0xfffbe8, EM | 0xfff3c4, EM | 0xffe08a);
@@ -321,58 +334,32 @@ pub(crate) fn wh(P: &mut Vec<Prim>, c: V3, R: f64, hw: f64, spin: f64, o: Wo) {
     P.push(w);
 }
 
-/// Casco con visiera e striscia bianca.
-/// È la testa del pilota (gruppo [`pilota::G_TESTA`]): la prima persona guarda da lì.
-pub(crate) fn helm(c: V3, C: Pal, r: f64) -> Prim {
-    e(c, [r, r * 0.92, r], C).g(pilota::G_TESTA).dec(move |L, _| {
-        if L[0] > r * 0.42 && L[2] > -r * 0.22 && L[2] < r * 0.36 {
-            Some(VIS)
-        } else {
-            (L[2] > r * 0.55 && L[1].abs() < r * 0.28).then_some(WT)
-        }
-    })
-}
-
 /// Il pilota: busto, casco, braccia e gambe (se date).
 pub(crate) struct Rider {
     pub hip: V3,
     pub lean: f64,
     pub c: u32,
     pub helm: Option<Pal>,
-    pub suit: Option<Pal>,
     pub hands: Option<[V3; 2]>,
     pub knees: Option<[V3; 2]>,
     pub feet: [V3; 2],
+    /// gli abiti dell'armadietto
+    pub ab: Abiti,
+    /// quota della tettoia, se c'è
+    pub tetto: Option<f64>,
 }
 impl Default for Rider {
     fn default() -> Self {
-        Rider { hip: [0.0; 3], lean: 0.3, c: 0, helm: None, suit: None, hands: None, knees: None, feet: [[0.0; 3]; 2] }
-    }
-}
-
-pub(crate) fn rider(P: &mut Vec<Prim>, o: Rider) {
-    let lean = o.lean;
-    let hip = o.hip;
-    let sh = add(hip, [lean.sin() * 10.0, 0.0, lean.cos() * 10.0]);
-    let suit = o.suit.unwrap_or(SU);
-    P.push(cap(hip, sh, 3.2, suit).g(pilota::G_BUSTO));
-    P.push(helm(add(sh, [lean.sin() * 4.6 + 0.6, 0.0, lean.cos() * 4.6]), o.helm.unwrap_or_else(|| pal(o.c)), 3.6));
-    if let Some(hands) = o.hands {
-        for (i, hd) in hands.into_iter().enumerate() {
-            let sg = if i > 0 { 1.0 } else { -1.0 };
-            let s0 = add(sh, [0.0, 3.0 * sg, -0.5]);
-            P.push(cap(s0, hd, 1.3, suit));
-            P.push(e(hd, [1.3, 1.3, 1.3], BK));
-        }
-    }
-    if let Some(knees) = o.knees {
-        for (i, kn) in knees.into_iter().enumerate() {
-            let sg = if i > 0 { 1.0 } else { -1.0 };
-            let hp = add(hip, [0.0, 3.6 * sg, 0.0]);
-            let ft = o.feet[i];
-            P.push(cap(hp, kn, 2.0, suit));
-            P.push(cap(kn, ft, 1.7, suit));
-            P.push(e(add(ft, [0.6, 0.0, 0.0]), [2.1, 1.5, 1.2], BK));
+        Rider {
+            hip: [0.0; 3],
+            lean: 0.3,
+            c: 0,
+            helm: None,
+            hands: None,
+            knees: None,
+            feet: [[0.0; 3]; 2],
+            ab: Abiti::default(),
+            tetto: None,
         }
     }
 }

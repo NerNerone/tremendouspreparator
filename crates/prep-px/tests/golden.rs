@@ -71,7 +71,7 @@ fn modelli_come_nei_mockup() {
         };
         let d = std::f64::consts::PI / 180.0;
         let s =
-            render(&m(col, num(c, "f") as u32, num(c, "v") as u32), num(c, "a") * d, num(c, "e") * d, num(c, "s"), sky);
+            render(&m(col, num(c, "f") as u32, num(c, "v") as u64), num(c, "a") * d, num(c, "e") * d, num(c, "s"), sky);
         let nome = c["png"].as_str().unwrap().to_string();
         if aggiorna {
             aggiorna_caso(&dir, &mut testo, &nome, &s);
@@ -124,7 +124,7 @@ fn modelli_come_nei_mockup() {
 fn di_lato_per_la_notifica() {
     let lato = 96;
     for k in prep_px::models::SKINS {
-        let fr = prep_px::models::di_lato(k, 0x2b8fd6, 4, lato);
+        let fr = prep_px::models::di_lato(k, 0x2b8fd6, 0, 4, lato);
         assert_eq!(fr.len(), 4, "{k}");
         for f in &fr {
             assert_eq!(f.len(), lato * lato, "{k}");
@@ -136,7 +136,7 @@ fn di_lato_per_la_notifica() {
         }
     }
     // monoposto: la colonna più alta (l'alettone) sta nella metà sinistra
-    let f = &prep_px::models::di_lato("mono", 0x2b8fd6, 1, lato)[0];
+    let f = &prep_px::models::di_lato("mono", 0x2b8fd6, 0, 1, lato)[0];
     let alto = |x: usize| (0..lato).find(|y| f[y * lato + x] != 0).unwrap_or(lato);
     let piu_alta = (0..lato).min_by_key(|&x| alto(x)).unwrap();
     assert!(piu_alta < lato / 2, "alettone a {piu_alta}");
@@ -148,7 +148,7 @@ fn di_lato_per_la_notifica() {
 fn ritaglio_per_la_notifica() {
     let lato = 96;
     for k in prep_px::models::SKINS {
-        let fr = prep_px::models::di_lato(k, 0x2b8fd6, 4, lato);
+        let fr = prep_px::models::di_lato(k, 0x2b8fd6, 0, 4, lato);
         let (w, h, rit) = prep_px::models::ritaglia(&fr, lato);
         assert!(w > 0 && h > 0 && w <= 2 * h && h <= 2 * w, "{k}: {w}x{h}");
         assert_eq!(rit.len(), 4, "{k}");

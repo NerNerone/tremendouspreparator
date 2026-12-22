@@ -1,5 +1,6 @@
 //! Studio di gruppo: gara, classifica, amministrazione, foto e avvisi.
 
+use super::locker::abiti_v;
 use super::*;
 
 /// Dimensione massima (JSON) di un messaggio di schede: sta comodo in un evento dei relay.
@@ -174,7 +175,9 @@ impl Ctrl {
             self.score_now(now),
         );
         s.pit_since = self.pit_since.unwrap_or(0);
-        s.skin = self.store.settings().car_skin;
+        let set = self.store.settings();
+        s.skin = set.car_skin;
+        s.abiti = set.car_abiti;
         // l'istante al millesimo (se è ancora lo stesso secondo): gli altri stimano meglio lo
         // scarto degli orologi
         let ms = Utc::now().timestamp_millis();
@@ -1094,7 +1097,7 @@ impl Ctrl {
         self.group_send_info_as(false);
     }
 
-    /// Impostazioni del gruppo da conservare sui relay (24 ore): arrivano anche a chi ora è
+    /// Impostazioni del gruppo da conservare sui relay (48 ore): arrivano anche a chi ora è
     /// offline, compreso chi è stato rimosso.
     pub(super) fn group_send_info_stored(&mut self) {
         if self.is_group_admin() {
@@ -1225,7 +1228,7 @@ impl Ctrl {
     }
 
     /// Lascia sui relay la propria scheda (una sola per dispositivo, la più recente, che scade
-    /// dopo 24 ore): chi apre l'app quando questo dispositivo è spento la trova lo stesso.
+    /// dopo 48 ore): chi apre l'app quando questo dispositivo è spento la trova lo stesso.
     /// Subito a ogni cambio di stato (fine sessione compresa: i totali di fine giornata restano
     /// giusti anche per chi apre l'app dopo), ogni 2 minuti in pista o ai box, ogni 10 da fermi.
     pub(super) fn group_store_card(&mut self, now: i64) {
@@ -1706,7 +1709,7 @@ impl Ctrl {
     }
 
     /// Avvisa un membro (o tutti, con `to` vuoto) di venire a studiare. Arriva subito a chi è
-    /// collegato; gli altri lo ricevono quando aprono l'app (entro 24 ore).
+    /// collegato; gli altri lo ricevono quando aprono l'app (entro 48 ore).
     pub(super) fn group_ping(&mut self, to: &str) {
         let now = Self::now_secs();
         let key = if to.is_empty() { "*".to_string() } else { to.to_string() };
@@ -2028,6 +2031,7 @@ impl Ctrl {
         if self.study_state != State::Idle || c.state == State::Idle {
             c.color = here.color;
             c.skin = here.skin.clone();
+            c.abiti = here.abiti.clone();
         }
         c.photo = here.photo;
         if self.study_state != State::Idle {
@@ -2139,14 +2143,8 @@ impl Ctrl {
             self.circuit_shown = Some(ci);
             st.set_track_cmd(ss(&circuit.commands));
             st.set_track_aspect(circuit.aspect as f32);
-            st.set_pad_x(circuit.paddock.0 as f32);
-            st.set_pad_y(circuit.paddock.1 as f32);
         }
         st.set_track_scale(prep_core::group::circuit_scale(all.len()) as f32);
-        // paddock: un box per membro, quindi cresce con il gruppo (piccolo all'inizio)
-        const SLOT: f64 = 0.075;
-        let pad_w = (SLOT * all.len().max(2) as f64 + 0.05).min(0.95);
-        st.set_pad_w(pad_w as f32);
         let mut lane_i = 0usize;
         let mut cars: Vec<CarVM> = Vec::new();
         // (nome, posizione, velocità, io, in gara): per «X m davanti» in concentrazione
@@ -2162,19 +2160,11 @@ impl Ctrl {
             .map(|(id, s, _, _)| (id.clone(), s.pit_since))
             .collect();
         self.crews.retain(|k, _| pitting.contains(k));
-        for (slot, (id, s, on, _)) in all.iter().enumerate() {
+        for (id, s, on, _) in all.iter() {
             let me = *id == me_id;
             let racing = *on && s.state == State::Studying;
             let pit = *on && s.state == State::Pause;
             let parked = !racing && !pit;
-            let (px, py) = if parked {
-                // ognuno nel proprio box (stesso posto ogni volta)
-                let (cx, cy) = circuit.paddock;
-                let x = cx + SLOT * (slot as f64 - (all.len() as f64 - 1.0) / 2.0);
-                (x as f32, (cy + 0.02) as f32)
-            } else {
-                (0.0, 0.0)
-            };
             // corsie: la propria al centro, le altre alternate ai lati
             let side = 1.0;
             let lane = if pit {
@@ -2240,7 +2230,8 @@ impl Ctrl {
                 zap: s.short_until > now,
                 id: ss(id),
                 skin: ss(&s.skin),
-                spr: self.map_sprites(&s.skin, s.color),
+                abiti: ss(&s.abiti),
+                spr: self.map_sprites(&s.skin, s.color, abiti_v(&s.abiti)),
                 crew,
                 f: f as f32,
                 v: v as f32,
@@ -2255,8 +2246,6 @@ impl Ctrl {
                 parked,
                 offline: !*on,
                 lane: lane as f32,
-                px,
-                py,
                 fx: if racing { s.fx as i32 } else { 0 },
                 others: 0,
                 plan: if racing { s.plan } else { 0.0 },
@@ -2356,11 +2345,6 @@ impl Ctrl {
                 }
             }
         }
-        if let Some(me) = cars.iter().find(|c| c.me) {
-            st.set_cam_side(me.side);
-            st.set_cam_stack(me.stack);
-            st.set_cam_run(me.run);
-        }
         // «Mostra nel circuito»: la telecamera segue la monoposto di un altro finché è in pista e
         // la sua scheda resta aperta. Con «Segui» da un dispositivo che non sta studiando: il
         // primo in pista. La telecamera usa la stessa velocità della macchina (niente scatti tra
@@ -2381,9 +2365,6 @@ impl Ctrl {
             }
             st.set_cam_f(c.f);
             st.set_cam_speed(c.v.max(0.0));
-            st.set_cam_side(c.side);
-            st.set_cam_stack(c.stack);
-            st.set_cam_run(c.run);
         }
         // etichetta sul circuito: chi stai seguendo (con la ✕ per smettere)
         let (fname, fcolor) = self
@@ -2617,7 +2598,8 @@ impl Ctrl {
                 }));
             }
         }
-        let thumbs: Vec<slint::Image> = order.iter().map(|(_, s)| self.skin_thumb(&s.skin, s.color)).collect();
+        let thumbs: Vec<slint::Image> =
+            order.iter().map(|(_, s)| self.skin_thumb(&s.skin, s.color, abiti_v(&s.abiti))).collect();
         let ranking: Vec<RankVM> = order
             .iter()
             .zip(photos)
@@ -3900,12 +3882,14 @@ const NOTIFY_SIDE: usize = 96;
 
 impl Ctrl {
     /// Il proprio mezzo di lato per la barra della notifica (Android): `NOTIFY_FRAMES` immagini in
-    /// `notifica/mezzo-<k>.png`, rifatte solo quando cambiano skin o colore. Dà la chiave di
-    /// skin e colore, così la notifica sa quando rileggerle.
+    /// `notifica/mezzo-<k>.png`, rifatte solo quando cambiano skin, colore o abiti. Dà la
+    /// chiave di skin, colore e abiti, così la notifica sa quando rileggerle.
     fn notify_car(&mut self) -> String {
-        let skin = prep_px::draw::skin_id(&self.store.settings().car_skin).to_string();
+        let set = self.store.settings();
+        let skin = prep_px::draw::skin_id(&set.car_skin).to_string();
+        let v = abiti_v(&set.car_abiti);
         let c = self.my_color() & 0xff_ffff;
-        let key = format!("{skin}-{c:06x}");
+        let key = format!("{skin}-{c:06x}-{v:x}");
         if !cfg!(target_os = "android") || self.notify_car == key {
             return key;
         }
@@ -3915,7 +3899,7 @@ impl Ctrl {
         // ritagliati attorno al mezzo: la barra lo disegna alto sempre uguale, quindi il vuoto
         // sopra e sotto lo farebbe piccolo
         let (w, h, fr) =
-            prep_px::models::ritaglia(&prep_px::models::di_lato(&skin, c, NOTIFY_FRAMES, NOTIFY_SIDE), NOTIFY_SIDE);
+            prep_px::models::ritaglia(&prep_px::models::di_lato(&skin, c, v, NOTIFY_FRAMES, NOTIFY_SIDE), NOTIFY_SIDE);
         ok &= fr.len() == NOTIFY_FRAMES;
         for (k, f) in fr.iter().enumerate() {
             let png = png_argb(f, w, h);
@@ -4070,7 +4054,7 @@ mod tests {
 
     #[test]
     fn mezzo_della_notifica_in_png() {
-        let (w, h, fr) = prep_px::models::ritaglia(&prep_px::models::di_lato("mono", 0x2b8fd6, 1, 96), 96);
+        let (w, h, fr) = prep_px::models::ritaglia(&prep_px::models::di_lato("mono", 0x2b8fd6, 0, 1, 96), 96);
         let f = &fr[0];
         let png = png_argb(f, w, h);
         let im = image::load_from_memory(&png).unwrap().to_rgba8();

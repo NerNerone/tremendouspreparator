@@ -41,6 +41,7 @@ pub const SETTINGS_KEYS: &[&str] = &[
     "username",
     "car_color",
     "car_skin",
+    "car_abiti",
     "theme_color",
     "theme_mode",
     "reduce_motion",
@@ -468,14 +469,13 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    /// la vista a pixel e i suoi segnali restano sul dispositivo (prove, avvisi, ripiego)
+    /// il segnale di ripiego della gara a pixel resta sul dispositivo; la vecchia scelta «vista
+    /// classica» (`px_view`) nelle impostazioni salvate si ignora: la gara è sempre a pixel
     #[test]
-    fn vista_pixel_solo_sul_dispositivo() {
-        for k in ["px_view", "px_beta_seen", "px_guard"] {
-            assert!(!SETTINGS_KEYS.contains(&k), "{k}");
-        }
-        let s: crate::store::Settings = serde_json::from_str("{}").unwrap();
-        assert_eq!((s.px_view, s.px_beta_seen, s.px_guard), (0, false, false));
+    fn ripiego_pixel_solo_sul_dispositivo() {
+        assert!(!SETTINGS_KEYS.contains(&"px_guard"));
+        let s: crate::store::Settings = serde_json::from_str(r#"{"px_view":2,"px_beta_seen":true}"#).unwrap();
+        assert!(!s.px_guard);
     }
 
     fn tmp(name: &str) -> PathBuf {

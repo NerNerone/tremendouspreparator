@@ -1,6 +1,6 @@
-//! Il circuito della Squadra visto dall'alto a pixel (vista d'insieme con la vista a pixel
-//! accesa): il terreno, alberi e case dell'ambiente del giorno sotto la strada di RaceView, e i
-//! mezzi a pixel in 16 direzioni. La mappa si ridisegna solo quando cambia il riquadro (RaceView
+//! Il circuito della Squadra visto dall'alto a pixel (vista d'insieme): il
+//! terreno, alberi e case dell'ambiente del giorno, e i mezzi a pixel in 16 direzioni. La mappa si
+//! ridisegna solo quando cambia il riquadro (CircuitView
 //! lo dice con `px-map-ping`), il circuito, il gruppo o la luce del giorno.
 
 use super::*;
@@ -39,7 +39,7 @@ pub(super) struct MapState {
     /// scala dei mezzi (pixel per unità) e luce, per gli sprite
     car_s: f64,
     sky: Option<Sky>,
-    sprites: HashMap<(String, u32), ModelRc<Image>>,
+    sprites: HashMap<(String, u32, u64), ModelRc<Image>>,
 }
 
 fn image_of(sp: &Sprite) -> Image {
@@ -55,13 +55,13 @@ fn image_of(sp: &Sprite) -> Image {
 }
 
 impl Ctrl {
-    /// RaceView mostra il circuito: altezza in pixel logici (vista d'insieme) e riquadro visibile
+    /// CircuitView mostra il circuito: altezza in pixel logici (vista d'insieme) e riquadro visibile
     /// in altezze del circuito (u0, v0)–(u1, v1).
     pub(super) fn map_ping(&mut self, th: f32, u0: f32, v0: f32, u1: f32, v1: f32) {
         let ui = self.ui();
         let st = ui.global::<AppState>();
         let Some(ci) = self.circuit_shown else { return };
-        if !st.get_px_on() || th < 10.0 || u1 <= u0 || v1 <= v0 {
+        if th < 10.0 || u1 <= u0 || v1 <= v0 {
             return;
         }
         let env = super::pixel::env_of(ci);
@@ -112,22 +112,19 @@ impl Ctrl {
     }
 
     /// Le 16 viste dall'alto di un mezzo (vuote finché la mappa non c'è).
-    pub(super) fn map_sprites(&mut self, skin: &str, color: u32) -> ModelRc<Image> {
+    pub(super) fn map_sprites(&mut self, skin: &str, color: u32, v: u64) -> ModelRc<Image> {
         let Some(sky) = self.map.sky else { return ModelRc::default() };
-        if !self.ui().global::<AppState>().get_px_on() {
-            return ModelRc::default();
-        }
         let skin = prep_px::draw::skin_id(skin);
         let c = color & 0xff_ffff;
         let s = self.map.car_s;
         self.map
             .sprites
-            .entry((skin.to_string(), c))
+            .entry((skin.to_string(), c, v))
             .or_insert_with(|| {
                 let v: Vec<Image> = (0..DIRS)
                     .map(|k| {
                         let a = k as f64 * std::f64::consts::TAU / DIRS as f64;
-                        car_sprite(skin, c, a, s, sky).map(|sp| image_of(&sp)).unwrap_or_default()
+                        car_sprite(skin, c, v, a, s, sky).map(|sp| image_of(&sp)).unwrap_or_default()
                     })
                     .collect();
                 ModelRc::new(VecModel::from(v))
