@@ -1008,6 +1008,23 @@ pub(crate) fn demo_px_intro() {
     with_ctrl(|c| c.px_intro_req = true);
 }
 
+/// Modalità dimostrativa: la domanda della ripartenza dopo due giorni fermi (tre pulsanti).
+#[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn demo_restart_ask() {
+    with_ctrl(|c| {
+        c.open_dialog(
+            Dialog::Restart,
+            "Sei stato fermo 2 giorni",
+            "Ricalibro il piano fino all'appello? Rifaccio i giorni da oggi con i tuoi minuti, \
+             lasciando i giorni di simulazione e di riposo; se il tempo non basta tolgo prima gli \
+             argomenti che pesano meno e quelli già sopra il 70%. Oppure sposto le domande saltate \
+             sui prossimi giorni, dove c'è posto.",
+            "Ricalibra",
+        );
+        c.ui().global::<AppState>().set_dialog_alt(ss("Sposta e basta"));
+    });
+}
+
 /// Modalità dimostrativa: vetrina degli effetti delle monoposto.
 #[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn demo_fx(stage: u8) {
@@ -1131,6 +1148,13 @@ pub(crate) fn on_resumed() {
             c.apply_reduce_motion();
         })
     });
+}
+
+/// L'app va in sottofondo (Android): da qui può essere chiusa senza preavviso, quindi il segnale
+/// di ripiego della vista a pixel si spegne (vedi `Ctrl::px_guard_clear`).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn on_paused() {
+    let _ = slint::invoke_from_event_loop(|| with_ctrl(|c| c.px_guard_clear()));
 }
 
 /// Evento di rete consegnato sul thread dell'interfaccia (vedi `net`).

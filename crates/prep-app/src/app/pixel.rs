@@ -240,6 +240,18 @@ impl Ctrl {
         self.px_timer.stop();
         // via sprite e quadro: la memoria torna libera finché non si riapre
         self.px = None;
+        self.px_guard_clear();
+    }
+
+    /// Il segnale di ripiego vale solo mentre si disegnano i primi quadri: chiusa la vista (o
+    /// l'app in sottofondo, dove Android può chiuderla quando vuole) non c'è stato nessun crash.
+    /// Prima restava acceso e al riavvio la vista a pixel si spegneva da sola.
+    pub(super) fn px_guard_clear(&mut self) {
+        let mut s = self.store.settings();
+        if s.px_guard {
+            s.px_guard = false;
+            let _ = self.store.save_settings(&s);
+        }
     }
 
     fn px_should_run(&self) -> bool {
@@ -270,7 +282,9 @@ impl Ctrl {
         let t_start = Instant::now();
         let ui = self.ui();
         let st = ui.global::<AppState>();
-        let reduce = ui.global::<crate::Motion>().get_reduce();
+        // solo «Riduci animazioni» scelto nell'app: quello di sistema lo spegne anche il
+        // risparmio energetico, e la gara restava un quadro fermo senza andature
+        let reduce = self.store.settings().reduce_motion == 1;
         let env = env_of(self.circuit_shown.unwrap_or(0));
         let sky = sky_now();
         let fresh = self.px.as_ref().is_none_or(|p| p.env != env || p.sky != sky);

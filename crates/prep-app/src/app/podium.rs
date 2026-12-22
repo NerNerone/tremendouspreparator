@@ -253,7 +253,11 @@ impl Ctrl {
                 Kind::Week => Some(PodShow::Toast {
                     kicker: format!("LA TUA SETTIMANA · {}", span(from, to).to_uppercase()),
                     title: format!("{} di studio", hmin(p.secs)),
-                    sub: format!("{days} giorni su 7 · {} punti", group::fmt_pts(p.pts)),
+                    sub: format!(
+                        "{days} {} su 7 · {} punti",
+                        if days == 1 { "giorno" } else { "giorni" },
+                        group::fmt_pts(p.pts)
+                    ),
                     color: color_of(p.status.color),
                     open: false,
                 }),

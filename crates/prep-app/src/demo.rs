@@ -211,6 +211,8 @@ pub fn maybe_run(ui: &AppWindow) {
                 "gcircuit" => st.invoke_group_set_circuit(arg.parse().unwrap_or(-1)),
                 "fxdemo" => crate::app::demo_fx(arg.parse().unwrap_or(1)),
                 "pxintro" => crate::app::demo_px_intro(),
+                // la domanda con tre pulsanti dopo due giorni fermi
+                "restartask" => crate::app::demo_restart_ask(),
                 // segui un altro in pista (follow:demo-A) e vista Segui/Circuito (overview:0|1)
                 "follow" => st.invoke_car_follow(arg.into()),
                 "overview" => {

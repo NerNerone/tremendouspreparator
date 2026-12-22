@@ -1015,7 +1015,7 @@ export component AppWindow inherits Window {
                     wrap: word-wrap;
                 }
 
-                HorizontalLayout {
+                if AppState.dialog-alt == "": HorizontalLayout {
                     alignment: end;
                     spacing: 8px;
                     M3Button {
@@ -1026,19 +1026,49 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    if AppState.dialog-alt != "": M3Button {
-                        kind: 3;
-                        text: AppState.dialog-alt;
-                        clicked => {
-                            AppState.dialog-alt-clicked();
-                        }
-                    }
-
                     M3Button {
                         kind: 3;
                         text: AppState.dialog-confirm;
                         clicked => {
                             AppState.dialog-ok();
+                        }
+                    }
+                }
+                // tre scelte non stanno su una riga senza tagliare le parole: una sotto l'altra,
+                // allineate a destra come i pulsanti impilati di Material 3, la principale in cima
+                if AppState.dialog-alt != "": VerticalLayout {
+                    alignment: start;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        alignment: end;
+                        M3Button {
+                            kind: 3;
+                            text: AppState.dialog-confirm;
+                            clicked => {
+                                AppState.dialog-ok();
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        alignment: end;
+                        M3Button {
+                            kind: 3;
+                            text: AppState.dialog-alt;
+                            clicked => {
+                                AppState.dialog-alt-clicked();
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        alignment: end;
+                        M3Button {
+                            kind: 3;
+                            text: "Annulla";
+                            clicked => {
+                                AppState.dialog-cancel();
+                            }
                         }
                     }
                 }

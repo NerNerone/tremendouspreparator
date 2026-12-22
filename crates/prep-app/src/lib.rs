@@ -427,6 +427,10 @@ fn android_main(android_app: slint::android::AndroidApp) {
         if matches!(e, PollEvent::Main(MainEvent::Resume { .. })) {
             crate::app::on_resumed();
         }
+        // in sottofondo Android può chiudere l'app quando vuole: non è un crash della vista a pixel
+        if matches!(e, PollEvent::Main(MainEvent::Pause)) {
+            crate::app::on_paused();
+        }
     })
     .expect("init backend Android");
     if let Err(e) = run(dir) {

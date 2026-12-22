@@ -80,6 +80,10 @@ pub struct Segui {
     ultimo: f64,
 }
 
+/// Secondi al massimo che si va avanti da soli dopo l'ultimo dato: senza dati nuovi (app in
+/// sottofondo, rete ferma) il mezzo si ferma lì invece di correre via.
+const AVANTI: f64 = 8.0;
+
 /// Scarto (giri) oltre il quale si salta invece di recuperare.
 const SALTO: f64 = 0.05;
 /// In quanti secondi si recupera lo scarto.
@@ -88,7 +92,8 @@ const RECUPERO: f64 = 0.4;
 impl Segui {
     /// `dato`: quando sono stati calcolati `f` e `v`; `t`: adesso (secondi).
     pub fn new(f: f64, v: f64, dato: f64, t: f64) -> Segui {
-        let x = f + v * (t - dato).clamp(0.0, 5.0);
+        let dato = dato.min(t).max(t - AVANTI);
+        let x = f + v * (t - dato);
         Segui { f, v, t: dato, x, ultimo: t }
     }
 
@@ -96,12 +101,13 @@ impl Segui {
     /// `dato`; `t` adesso (secondi).
     pub fn passo(&mut self, f: f64, v: f64, dato: f64, t: f64) -> f64 {
         if f != self.f || v != self.v {
-            (self.f, self.v, self.t) = (f, v, dato.min(t).max(t - 5.0));
+            (self.f, self.v, self.t) = (f, v, dato.min(t).max(t - AVANTI));
         }
         let dt = (t - self.ultimo).clamp(0.0, 0.5);
         self.ultimo = t;
-        let meta = self.f + self.v * (t - self.t);
-        let x = self.x + self.v * dt;
+        let meta = self.f + self.v * (t - self.t).min(AVANTI);
+        // oltre `AVANTI` senza dati non si va più avanti da soli
+        let x = if t - self.t < AVANTI { self.x + self.v * dt } else { self.x };
         let err = meta - x;
         self.x = if err.abs() > SALTO || !x.is_finite() {
             meta
@@ -267,5 +273,22 @@ mod tests {
         // aperta la vista con un dato di mezzo secondo fa: parte già dove deve essere
         let mut s = Segui::new(5.0, v, 1.5, 2.0);
         assert!((s.passo(5.0, v, 1.5, 2.0) - (5.0 + v * 0.5)).abs() < 1e-12);
+    }
+
+    /// Vista riaperta dopo minuti in sottofondo, col dato vecchio: il mezzo non scappa avanti di
+    /// minuti (prima finiva fuori di 300 s di strada) e senza dati nuovi si ferma dopo `AVANTI`.
+    #[test]
+    fn segui_con_dato_vecchio_non_scappa() {
+        let v = 0.01;
+        let mut s = Segui::new(5.0, v, -300.0, 0.0);
+        let x = s.passo(5.0, v, -300.0, 0.0);
+        assert!(x <= 5.0 + v * AVANTI + 1e-9, "{x}");
+        let mut y = x;
+        for k in 1..=600 {
+            y = s.passo(5.0, v, -300.0, k as f64 / 30.0);
+        }
+        assert!(y <= 5.0 + v * AVANTI + 1e-9, "{y}");
+        // arriva il dato nuovo: si riparte da lì
+        assert!((s.passo(5.3, v, 20.0, 20.0) - 5.3).abs() < 1e-9);
     }
 }
