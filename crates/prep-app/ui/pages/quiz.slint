@@ -1063,7 +1063,7 @@ component Dash inherits Rectangle {
     in property <int> status;
     property <bool> big: root.width >= 12px;
     // sbagliata: spezzata a metà, con uno stacco più stretto di quello tra una domanda e l'altra
-    property <length> half: floor((root.width - 3px) / 2 / 1px) * 1px;
+    property <length> half: floor((root.width - 2px) / 2 / 1px) * 1px;
     if root.status == 0: Rectangle {
         background: #7DD99A;
     }
@@ -1073,8 +1073,8 @@ component Dash inherits Rectangle {
         background: #FF9A92;
     }
     if root.status == 1 && root.big: Rectangle {
-        x: parent.width - self.width;
-        width: root.half;
+        x: root.half + 2px;
+        width: parent.width - self.x;
         background: #FF9A92;
     }
     if root.status == 2: Rectangle {
@@ -1098,7 +1098,7 @@ component Road inherits Rectangle {
     property <int> rows: max(1, min(4, ceil(root.n * 9px / max(1px, root.lw))));
     property <int> cols: max(1, ceil(root.n / root.rows));
     property <length> cell: root.lw / root.cols;
-    property <length> gap: min(5px, max(1px, root.cell * 0.16));
+    property <length> gap: min(10px, max(1px, root.cell * 0.16));
     property <length> dash-h: root.rows == 1 ? 8px : 5px;
     property <length> pitch: root.dash-h + 3px;
     property <length> lanes: root.rows * root.pitch - 3px;
