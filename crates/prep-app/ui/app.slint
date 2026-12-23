@@ -31,8 +31,8 @@ export component AppWindow inherits Window {
     default-font-size: 14px;
 
     // schermi larghi (desktop, browser): il contenuto sta in una colonna centrata, come su un
-    // telefono; le griglie degli strumenti (tavola periodica) hanno più spazio
-    property <length> column-max: AppState.page == 12 && AppState.tl-kind == 0 ? 1240px : 720px;
+    // telefono; le griglie degli strumenti (tavola periodica) e la fine del quiz, su due colonne, hanno più spazio
+    property <length> column-max: AppState.page == 12 && AppState.tl-kind == 0 ? 1240px : AppState.page == 4 && root.width >= 840px ? 1160px : 720px;
     property <length> side: max(0px, (root.width - root.column-max) / 2);
     // schede con la barra; su schermo largo anche il lettore e gli strumenti, così dalla barra
     // laterale si apre un'altra scheda accanto. Il foglio della concentrazione sta sopra a tutto

@@ -1253,15 +1253,21 @@ impl Ctrl {
         if multi {
             let ok = subjects.iter().filter(|r| r.passed).count();
             st.set_r_big(ss(ok.to_string()));
-            st.set_r_big_sub(ss(format!("materie superate su {}", subjects.len())));
+            let what = if ok == 1 { "materia superata" } else { "materie superate" };
+            st.set_r_big_sub(ss(format!("{what} su {}", subjects.len())));
+            st.set_r_of(ss(format!("su {}", subjects.len())));
             st.set_r_frac(ok as f32 / subjects.len() as f32);
         } else if exam && sc.max > 0.0 {
             st.set_r_big(ss(it1(sc.points)));
-            st.set_r_big_sub(ss(format!("punti su {}", it1(sc.max).trim_end_matches(",0"))));
+            let max = it1(sc.max);
+            let max = max.trim_end_matches(",0");
+            st.set_r_big_sub(ss(format!("punti su {max}")));
+            st.set_r_of(ss(format!("punti\nsu {max}")));
             st.set_r_frac((sc.points / sc.max).clamp(0.0, 1.0) as f32);
         } else {
             st.set_r_big(ss(sc.correct.to_string()));
             st.set_r_big_sub(ss(format!("giuste su {total}")));
+            st.set_r_of(ss(format!("su {total}")));
             st.set_r_frac(if total > 0 { sc.correct as f32 / total as f32 } else { 0.0 });
         }
         st.set_r_subjects(model(if multi { subjects } else { Vec::new() }));
@@ -1358,10 +1364,26 @@ impl Ctrl {
                 }
             })
             .collect();
+        let marks: Vec<i32> = items.iter().map(|i| i.status).collect();
+        if let Some(m) = sync_model(st.get_r_marks(), marks) {
+            st.set_r_marks(m);
+        }
         // prima quelle da rivedere, poi le giuste
         let (good, bad): (Vec<_>, Vec<_>) = items.into_iter().partition(|i| i.status == 0);
-        st.set_r_items(model(bad));
-        st.set_r_good(model(good));
+        // stesso numero di righe (bandierina): sul posto, così la domanda aperta resta aperta
+        let put = |cur: ModelRc<ResultItemVM>, v: Vec<ResultItemVM>| {
+            if cur.row_count() == v.len() {
+                sync_model(cur, v)
+            } else {
+                Some(model(v))
+            }
+        };
+        if let Some(m) = put(st.get_r_items(), bad) {
+            st.set_r_items(m);
+        }
+        if let Some(m) = put(st.get_r_good(), good) {
+            st.set_r_good(m);
+        }
         st.set_r_sync(ss(sync::status_line(&self.store)));
     }
 

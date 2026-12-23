@@ -5,6 +5,7 @@ l'aggiornamento che lo porta.
 
 ## 23 dicembre 2026
 
+- Fine quiz tutta nuova: risultato, punti e mezzo in una scena sola. Ogni domanda è un trattino della strada: toccalo per rivederla. Gli errori sono subito sotto.
 - Gara: motore grafico rifinito. Mezzi, nomi e cartelli non si coprono più, le ruote restano a terra e la visuale è ferma e dritta.
 - «Crea con l'AI»: la risposta giusta non si riconosce più dalla lunghezza (l'app controlla e avvisa) e l'AI ti spiega quali domande verificare e come.
 - Con la concentrazione attiva «Corri», «Continua» e «Conferma» non finiscono più sotto la barra in basso.

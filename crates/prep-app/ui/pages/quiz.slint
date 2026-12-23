@@ -832,6 +832,17 @@ component ResultTile inherits Rectangle {
     in property <bool> first;
     in property <bool> last;
     property <bool> expanded: false;
+    // toccato il suo trattino sulla strada: si apre e dice dov'è
+    in property <int> jump;
+    callback reached(length);
+    Timer {
+        interval: 60ms;
+        running: root.jump == root.item.n;
+        triggered => {
+            root.expanded = true;
+            root.reached(root.absolute-position.y);
+        }
+    }
     border-top-left-radius: root.first ? 24px : 6px;
     border-top-right-radius: root.first ? 24px : 6px;
     border-bottom-left-radius: root.last ? 24px : 6px;
@@ -877,7 +888,7 @@ component ResultTile inherits Rectangle {
                     font-weight: 500;
                     wrap: word-wrap;
                     overflow: elide;
-                    height: root.expanded ? self.preferred-height : min(self.preferred-height, 40px);
+                    height: root.expanded ? self.preferred-height : min(self.preferred-height, 56px);
                 }
                 if root.item.status == 1 && root.item.given-short != "": AnswerLine {
                     good: false;
@@ -1044,118 +1055,620 @@ component NoteLine inherits HorizontalLayout {
     }
 }
 
-// punti del quiz: il proprio mezzo attraversa la strada in 2 secondi, solo qui (mai durante le
-// domande) e mai di notte o con le animazioni ridotte
-component PointsStrip inherits Rectangle {
-    property <bool> go: !Motion.reduce && AppState.r-run-frames.length > 1;
-    // 0 → 1 in due secondi
-    property <float> k: 0;
-    property <duration> t0;
-    init => {
-        root.t0 = animation-tick();
-        root.k = root.go ? 0 : 1;
+// riquadro in cima ai risultati: anello, punti e la strada. Ogni domanda è un trattino della
+// carreggiata; il proprio mezzo la attraversa in 2 secondi e li accende (solo qui, mai durante le
+// domande; di notte, a sessione aperta o con le animazioni ridotte sono già accesi)
+component Dash inherits Rectangle {
+    // 0 giusta, 1 sbagliata, 2 senza risposta: si distinguono anche dalla forma
+    in property <int> status;
+    property <bool> big: root.width >= 12px;
+    // sbagliata: spezzata a metà, con uno stacco più stretto di quello tra una domanda e l'altra
+    property <length> half: floor((root.width - 3px) / 2 / 1px) * 1px;
+    if root.status == 0: Rectangle {
+        background: #7DD99A;
     }
-    Timer {
-        interval: 33ms;
-        running: root.go && root.k < 1;
-        triggered => {
-            root.k = min(1, (animation-tick() - root.t0) / 2s);
-        }
+    if root.status == 1: Rectangle {
+        x: 0px;
+        width: root.big ? root.half : ceil(parent.width / 2 / 1px) * 1px;
+        background: #FF9A92;
     }
+    if root.status == 1 && root.big: Rectangle {
+        x: parent.width - self.width;
+        width: root.half;
+        background: #FF9A92;
+    }
+    if root.status == 2: Rectangle {
+        height: root.big ? parent.height : 2px;
+        border-width: root.big ? 2px : 0px;
+        border-color: #CAC4D0;
+        background: root.big ? transparent : #CAC4D0;
+    }
+}
+
+component Road inherits Rectangle {
+    // quanto ha corso il mezzo (0..1)
+    in property <float> k;
+    callback pick(int);
+    property <bool> car: AppState.r-run-frames.length > 0;
     property <int> nf: max(1, AppState.r-run-frames.length - 1);
-    // di notte, o con la sessione già aperta, solo la scritta
-    property <bool> road: AppState.r-run-frames.length > 0;
-    height: root.road ? 104px : 58px;
-    border-radius: 24px;
-    clip: true;
-    background: M3.primary-container;
-    if root.road: Rectangle {
-        y: parent.height - 34px;
-        height: 34px;
+    property <int> n: AppState.r-marks.length;
+    // carreggiata: 10 px di margine e, a destra, la linea del traguardo
+    property <length> lw: root.width - 26px;
+    // sotto i 9 px a trattino la strada prende un'altra corsia, fino a 4 (poi si stringono)
+    property <int> rows: max(1, min(4, ceil(root.n * 9px / max(1px, root.lw))));
+    property <int> cols: max(1, ceil(root.n / root.rows));
+    property <length> cell: root.lw / root.cols;
+    property <length> gap: min(5px, max(1px, root.cell * 0.16));
+    property <length> dash-h: root.rows == 1 ? 8px : 5px;
+    property <length> pitch: root.dash-h + 3px;
+    property <length> lanes: root.rows * root.pitch - 3px;
+    property <length> asphalt: root.lanes + 26px;
+    // il mezzo arriva da sinistra frenando e si ferma prima del traguardo
+    property <float> e: 1 - (1 - root.k) * (1 - root.k);
+    property <length> car-x: round((-120px + (root.width - 16px) * root.e) / 1px) * 1px;
+    height: root.asphalt + 40px;
+    for i in ceil(root.width / 400px): Path {
+        x: i * 400px;
+        y: root.height - root.asphalt - 36px;
+        width: 400px;
+        height: 36px;
+        viewbox-width: 400;
+        viewbox-height: 36;
+        fill: M3.primary.with-alpha(0.16);
+        commands: "M0 36V22H24V18H44V14H72V18H88V22H120V14H140V10H156V6H192V10H212V16H224V24H260V20H288V16H308V12H332V16H352V22H400V36Z";
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: root.asphalt;
         background: #3b3e44;
-        for i in 14: Rectangle {
-            x: i * 36px + 8px;
-            y: 17px;
-            width: 18px;
+        Rectangle {
+            y: 0px;
             height: 2px;
-            background: #dfe1e5;
+            background: #7d8088;
+        }
+        // trattini ancora spenti
+        for m[i] in AppState.r-marks: Rectangle {
+            x: 10px + mod(i, root.cols) * root.cell;
+            y: 17px + floor(i / root.cols) * root.pitch;
+            width: root.cell - root.gap;
+            height: root.dash-h;
+            background: #96989d;
+        }
+        // quelli accesi stanno in una fascia che si allarga con il mezzo: a ogni quadro cambia
+        // solo la sua larghezza, non i trattini
+        Rectangle {
+            x: 10px;
+            y: 17px;
+            width: root.k >= 1 ? root.lw : max(0px, min(root.lw, root.car-x + 80px));
+            height: root.lanes;
+            clip: true;
+            background: #3b3e44;
+            for m[i] in AppState.r-marks: Dash {
+                x: mod(i, root.cols) * root.cell;
+                y: floor(i / root.cols) * root.pitch;
+                width: root.cell - root.gap;
+                height: root.dash-h;
+                status: m;
+            }
+        }
+        TouchArea {
+            accessible-role: button;
+            accessible-label: "Domande del quiz: toccane una per aprirla";
+            clicked => {
+                root.pick(min(root.n - 1, min(root.cols - 1, max(0, floor((self.mouse-x - 10px) / root.cell)))
+                    + root.cols * max(0, min(root.rows - 1, floor((self.mouse-y - 17px + 1.5px) / root.pitch)))));
+            }
         }
     }
-    if root.road: Image {
-        // arriva da sinistra rallentando e si ferma a destra
-        property <float> e: 1 - (1 - root.k) * (1 - root.k);
+    // traguardo a scacchi
+    Rectangle {
+        x: parent.width - 8px;
+        y: root.height - root.asphalt - 46px;
+        width: 8px;
+        height: 48px;
+        background: white;
+        for r in 12: Rectangle {
+            x: mod(r, 2) * 4px;
+            y: r * 4px;
+            width: 4px;
+            height: 4px;
+            background: #222222;
+        }
+    }
+    if root.car: Image {
         source: AppState.r-run-frames[root.k >= 1 ? AppState.r-run-frames.length - 1 : mod(floor(root.k * 2000 / 90), root.nf)];
         image-rendering: pixelated;
         image-fit: contain;
         vertical-alignment: bottom;
         width: 120px;
         height: 58px;
-        x: -120px + (root.width - 16px) * self.e;
-        y: parent.height - self.height - 10px;
+        x: root.car-x;
+        y: parent.height - root.lanes - self.height - 11px;
     }
-    VerticalLayout {
-        x: 16px;
-        y: 10px;
-        width: parent.width - 32px;
-        height: self.preferred-height;
-        Text {
-            text: AppState.r-pts;
-            font-size: 16px;
-            font-weight: 800;
-            color: M3.on-primary-container;
+}
+
+// quante giuste, sbagliate, senza risposta; tempo medio
+component Count inherits VerticalLayout {
+    in property <image> icon;
+    in property <color> tint: M3.on-primary-container;
+    in property <string> value;
+    in property <string> label;
+    HorizontalLayout {
+        spacing: 3px;
+        alignment: start;
+        VIcon {
+            source: root.icon;
+            tint: root.tint;
+            size: 16px;
         }
         Text {
-            text: AppState.r-pts-sub;
-            font-size: 13px;
+            text: root.value;
+            font-size: 17px;
+            font-weight: 700;
             color: M3.on-primary-container;
+        }
+    }
+    Text {
+        text: root.label;
+        font-size: 12px;
+        color: M3.on-primary-container;
+    }
+}
+
+component RunScene inherits Rectangle {
+    in property <float> k;
+    // schermi bassi: anello più piccolo
+    in property <bool> low;
+    callback pick(int);
+    property <length> ring: root.low ? 84px : 104px;
+    property <bool> multi: AppState.r-subjects.length > 1;
+    border-radius: 28px;
+    clip: true;
+    background: M3.primary-container;
+    height: sl.preferred-height;
+    sl := VerticalLayout {
+        HorizontalLayout {
+            padding: 14px;
+            padding-bottom: 0px;
+            spacing: 14px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: root.ring;
+                    height: root.ring;
+                    RingProgress {
+                        width: parent.width;
+                        height: parent.height;
+                        thickness: root.low ? 9px : 11px;
+                        value: AppState.r-frac;
+                        // con più materie l'esito è scritto in ciascuna
+                        fill: AppState.r-is-exam && !root.multi && !AppState.r-passed ? M3.error : M3.success;
+                        track: M3.surface-container-highest;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Text {
+                            text: AppState.r-big;
+                            font-size: root.ring * (AppState.r-big == "" ? 0.36 : big-w.preferred-width > 38px ? 0.26 : 0.34);
+                            font-weight: 700;
+                            color: M3.on-primary-container;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: AppState.r-of;
+                            font-size: 12px;
+                            color: M3.on-primary-container;
+                            horizontal-alignment: center;
+                        }
+                    }
+                    // larghezza del numero a 30 px: «93,5» va più piccolo di «6»
+                    big-w := Text {
+                        text: AppState.r-big;
+                        font-size: 30px;
+                        font-weight: 700;
+                        visible: false;
+                    }
+                }
+            }
+            VerticalLayout {
+                width: root.width - root.ring - 42px;
+                alignment: center;
+                spacing: 3px;
+                if root.multi || (AppState.r-pts == "" && !AppState.r-is-exam && AppState.r-star == 0): Text {
+                    text: AppState.r-big + " " + AppState.r-big-sub;
+                    font-size: 14px;
+                    font-weight: 700;
+                    color: M3.on-primary-container;
+                    wrap: word-wrap;
+                }
+                if AppState.r-is-exam && !root.multi: Text {
+                    text: AppState.r-passed ? "Prova superata" : "Sotto la soglia";
+                    font-size: 14px;
+                    font-weight: 700;
+                    color: AppState.r-passed ? M3.success : M3.error;
+                    wrap: word-wrap;
+                }
+                if AppState.r-pts != "": Text {
+                    text: AppState.r-pts;
+                    font-size: 17px;
+                    font-weight: 700;
+                    color: M3.on-primary-container;
+                    wrap: word-wrap;
+                }
+                if AppState.r-pts-sub != "": Text {
+                    text: AppState.r-pts-sub;
+                    font-size: 13px;
+                    color: M3.on-primary-container;
+                    wrap: word-wrap;
+                }
+                // una stella nuova sulla mappa a tappe
+                if AppState.r-star > 0: HorizontalLayout {
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 1px;
+                        for i in 3: VIcon {
+                            source: i < AppState.r-star ? Icons.star : Icons.star-outline;
+                            tint: M3.star;
+                            size: 18px;
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: AppState.r-star == 1 ? "Prima stella" : AppState.r-star == 2 ? "Seconda stella" : "Terza stella";
+                        font-size: 13px;
+                        font-weight: 500;
+                        color: M3.on-primary-container;
+                        vertical-alignment: center;
+                    }
+                }
+                // l'argomento della stella, se il titolo dice altro
+                if AppState.r-star > 0 && AppState.r-star-name != AppState.r-title: Text {
+                    text: AppState.r-star-name;
+                    font-size: 13px;
+                    color: M3.on-primary-container;
+                    overflow: elide;
+                }
+            }
+        }
+        Road {
+            k: root.k;
+            pick(i) => {
+                root.pick(i);
+            }
+        }
+        HorizontalLayout {
+            padding: 14px;
+            padding-top: 8px;
+            padding-bottom: 12px;
+            alignment: space-between;
+            Count {
+                icon: Icons.check;
+                tint: M3.success;
+                value: AppState.r-right;
+                label: AppState.r-right == 1 ? "giusta" : "giuste";
+            }
+            Count {
+                icon: Icons.close;
+                tint: M3.error;
+                value: AppState.r-wrong;
+                label: AppState.r-wrong == 1 ? "sbagliata" : "sbagliate";
+            }
+            Count {
+                icon: Icons.remove;
+                value: AppState.r-skipped;
+                // nell'allenamento le senza risposta sono solo le «Non lo so»
+                label: !AppState.r-is-exam ? "non lo so" : AppState.r-skipped == 1 ? "saltata" : "saltate";
+            }
+            Count {
+                icon: Icons.timer;
+                value: AppState.r-avg;
+                label: "a domanda";
+            }
         }
     }
 }
 
-// riquadro dei risultati: numero grande e didascalia, su un fondo tonale
-component StatBox inherits Rectangle {
-    in property <string> value;
-    in property <string> label;
-    in property <color> bg;
-    in property <color> fg;
-    horizontal-stretch: 1;
-    height: 64px;
-    border-radius: 20px;
-    background: root.bg;
-    VerticalLayout {
-        alignment: center;
-        Text {
-            text: root.value;
-            font-size: 24px;
-            font-weight: 900;
-            color: root.fg;
-            horizontal-alignment: center;
+// com'è andata, in righe grigie: perché, ritmo, spiegazioni saltate, termini, piano, serie. Si
+// vede la prima, le altre toccando
+component NotesCard inherits Rectangle {
+    in-out property <bool> open;
+    property <[{icon: image, text: string}]> notes: [
+        { icon: Icons.lightbulb, text: AppState.r-why },
+        { icon: Icons.timer, text: AppState.r-rush },
+        { icon: Icons.book, text: AppState.r-skip-read },
+        { icon: Icons.bookmark-added, text: AppState.r-terms },
+        { icon: Icons.calendar-month, text: AppState.goals-confirmed ? "Piano di oggi: " + AppState.goals-status : "" },
+        {
+            icon: Icons.today,
+            text: !(AppState.nd-on[1] && AppState.streak-days > 0) ? "" : (AppState.streak-days == 1 ? "1 giorno" : AppState.streak-days + " giorni di fila")
+                + (AppState.streak-missed || !AppState.streak-today ? (AppState.streak-left == 1 ? ": manca 1 risposta" : ": mancano " + AppState.streak-left + " risposte") + (AppState.streak-missed ? " per recuperare ieri" : " per oggi") : ": oggi è fatta"),
+        },
+    ];
+    property <int> first: root.notes[0].text != "" ? 0 : root.notes[1].text != "" ? 1 : root.notes[2].text != "" ? 2 : root.notes[3].text != "" ? 3 : root.notes[4].text != "" ? 4 : 5;
+    out property <int> count: (root.notes[0].text != "" ? 1 : 0) + (root.notes[1].text != "" ? 1 : 0) + (root.notes[2].text != "" ? 1 : 0) + (root.notes[3].text != "" ? 1 : 0) + (root.notes[4].text != "" ? 1 : 0) + (root.notes[5].text != "" ? 1 : 0);
+    border-radius: 24px;
+    background: nta.pressed ? M3.surface-container-high : M3.surface-container;
+    height: max(48px, nol.preferred-height);
+    nta := TouchArea {
+        enabled: root.count > 1;
+        accessible-role: button;
+        accessible-label: root.open ? "Meno note" : "Tutte le note";
+        clicked => {
+            root.open = !root.open;
         }
-        Text {
-            text: root.label;
-            font-size: 12px;
-            color: root.fg;
-            horizontal-alignment: center;
+    }
+    nol := VerticalLayout {
+        padding: 14px;
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 4px;
+        alignment: center;
+        for nt[i] in root.notes: VerticalLayout {
+            if nt.text != "" && (root.open || i == root.first): HorizontalLayout {
+                padding-top: 10px;
+                spacing: 8px;
+                NoteLine {
+                    width: root.width - 32px - (i == root.first && root.count > 1 ? 60px : 0px);
+                    icon: nt.icon;
+                    text: nt.text;
+                }
+                if i == root.first && root.count > 1: Text {
+                    width: 52px;
+                    text: root.open ? "Meno" : root.count == 2 ? "un'altra" : "altre " + (root.count - 1);
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: M3.primary;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
         }
     }
 }
 
 component ResultList inherits VerticalLayout {
-    in property <string> title;
     in property <[ResultItemVM]> items;
-    spacing: 8px;
-    Text {
-        text: root.title;
-        font-size: 15px;
-        font-weight: 800;
-        color: M3.primary;
-    }
-    VerticalLayout {
-        spacing: 3px;
-        for it[i] in root.items: ResultTile {
+    // quante se ne vedono
+    in property <int> limit: 100000;
+    in property <int> jump;
+    callback reached(length);
+    for it[i] in root.items: VerticalLayout {
+        padding-top: i > 0 && i < root.limit ? 3px : 0px;
+        if i < root.limit: ResultTile {
             item: it;
             first: i == 0;
-            last: i == root.items.length - 1;
+            last: i == min(root.limit, root.items.length) - 1;
+            jump: root.jump;
+            reached(y) => {
+                root.reached(y);
+            }
+        }
+    }
+}
+
+// «Da rivedere», con «Rifai queste N» accanto, e le giuste chiuse in una riga
+component ReviewBlock inherits VerticalLayout {
+    in-out property <bool> all;
+    in-out property <bool> good;
+    in property <int> jump;
+    callback reached(length);
+    spacing: 12px;
+    HorizontalLayout {
+        spacing: 10px;
+        min-height: 40px;
+        Text {
+            horizontal-stretch: 1;
+            text: AppState.r-items.length > 0 ? "Da rivedere · " + AppState.r-items.length : "Niente da rivedere";
+            font-size: 15px;
+            font-weight: 800;
+            color: M3.primary;
+            vertical-alignment: center;
+        }
+        // senza altre domande sta nel piede
+        if AppState.r-drill-n > 0 && AppState.r-more != "": M3Button {
+            small: true;
+            min-height: 40px;
+            text: AppState.r-drill-n == 1 ? "Rifai questa" : "Rifai queste " + AppState.r-drill-n;
+            has-icon: true;
+            icon: Icons.history;
+            clicked => {
+                AppState.results-drill();
+            }
+        }
+    }
+    if AppState.r-items.length > 0: ResultList {
+        items: AppState.r-items;
+        // le prime tre; una sola in più non vale un pulsante
+        limit: root.all || AppState.r-items.length <= 4 ? 100000 : 3;
+        jump: root.jump;
+        reached(y) => {
+            root.reached(y);
+        }
+    }
+    if !root.all && AppState.r-items.length > 4: M3Button {
+        kind: 1;
+        small: true;
+        min-height: 40px;
+        text: "Mostra le altre " + (AppState.r-items.length - 3);
+        clicked => {
+            root.all = true;
+        }
+    }
+    if AppState.r-good.length > 0: Rectangle {
+        height: 60px;
+        border-radius: 24px;
+        background: gta.pressed ? M3.surface-container-high : M3.surface-container;
+        gta := TouchArea {
+            accessible-role: button;
+            accessible-label: root.good ? "Chiudi le giuste" : "Mostra le giuste";
+            clicked => {
+                root.good = !root.good;
+            }
+        }
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 36px;
+                    height: 36px;
+                    border-radius: 12px;
+                    background: M3.success-container;
+                    Icon {
+                        width: 20px;
+                        height: 20px;
+                        source: Icons.check;
+                        tint: M3.success;
+                    }
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: AppState.r-good.length == 1 ? "1 giusta" : AppState.r-good.length + " giuste";
+                font-size: 15px;
+                font-weight: 500;
+                color: M3.on-surface;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    width: 18px;
+                    height: 18px;
+                    source: Icons.chevron;
+                    tint: M3.on-surface-variant;
+                    transform-rotation: root.good ? -90deg : 90deg;
+                }
+            }
+        }
+    }
+    if root.good && AppState.r-good.length > 0: ResultList {
+        items: AppState.r-good;
+        jump: root.jump;
+        reached(y) => {
+            root.reached(y);
+        }
+    }
+}
+
+// in fondo: promemoria, ripasso di sempre, parere, sincronizzazione
+component ResultsTail inherits VerticalLayout {
+    spacing: 12px;
+    // finché l'app non sa a che ora si studia
+    if AppState.nd-ask: Rectangle {
+        border-radius: 24px;
+        background: M3.surface-container;
+        height: ask.preferred-height;
+        ask := VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+            Text {
+                text: "Quando ti ricordo di studiare?";
+                font-size: Type.title;
+                font-weight: 700;
+                color: M3.on-surface;
+                wrap: word-wrap;
+            }
+            for row in [0, 2]: HorizontalLayout {
+                spacing: 8px;
+                for l[i] in (row == 0 ? ["Dopo colazione", "Dopo pranzo"] : ["Dopo cena", "Mai"]): M3Button {
+                    horizontal-stretch: 1;
+                    text: l;
+                    kind: 1;
+                    small: true;
+                    clicked => {
+                        AppState.nd-ask-pick(row + i);
+                    }
+                }
+            }
+        }
+    }
+    // il ripasso di sempre, non solo di questo quiz
+    if AppState.flagged-count + AppState.wrong-count > 0: GRow {
+        icon: Icons.history;
+        title: "Ripasso generale";
+        sub: "Insicure e sbagliate di sempre";
+        trail: 1;
+        clicked => {
+            AppState.start-review("");
+        }
+    }
+    // feedback (solo con GitHub acceso: finisce nel repository)
+    if AppState.sync-configured: Card {
+        VerticalLayout {
+            padding: 16px;
+            spacing: 8px;
+            Text {
+                text: AppState.r-feedback-sent ? "Grazie, feedback inviato!" : "Ti è piaciuto?";
+                font-size: Type.title;
+                font-weight: 700;
+                color: M3.on-surface;
+            }
+            if !AppState.r-feedback-sent: StarRating {
+                value <=> AppState.r-rating;
+            }
+            if !AppState.r-feedback-sent: TextEdit {
+                text <=> AppState.r-feedback;
+                placeholder-text: "Proposte o errori";
+                wrap: word-wrap;
+                min-height: 96px;
+            }
+            if !AppState.r-feedback-sent: HorizontalLayout {
+                alignment: end;
+                M3Button {
+                    text: "Invia feedback";
+                    kind: 1;
+                    has-icon: true;
+                    icon: Icons.feedback;
+                    enabled: AppState.r-rating > 0 || AppState.r-feedback != "";
+                    clicked => {
+                        AppState.send-session-feedback();
+                    }
+                }
+            }
+        }
+    }
+    if AppState.r-sync != "" && AppState.sync-configured: Text {
+        text: AppState.r-sync;
+        font-size: 12px;
+        color: M3.on-surface-variant;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+// obiettivo in corso, nel piede: il nome solo se non è già nel titolo
+component GoalLine inherits VerticalLayout {
+    spacing: 8px;
+    HorizontalLayout {
+        spacing: 10px;
+        padding-left: 4px;
+        padding-right: 4px;
+        Text {
+            text: AppState.r-more-goal == AppState.r-title ? "Obiettivo" : AppState.r-more-goal;
+            font-size: 13px;
+            font-weight: 700;
+            color: M3.on-surface;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        Text {
+            text: AppState.r-more-done + " su " + AppState.r-more-target;
+            font-size: 13px;
+            color: M3.on-surface-variant;
+        }
+    }
+    Rectangle {
+        height: 6px;
+        border-radius: 3px;
+        background: M3.surface-container-highest;
+        Rectangle {
+            x: 0px;
+            width: parent.width * min(1, AppState.r-more-done / AppState.r-more-target);
+            border-radius: 3px;
+            background: M3.primary;
         }
     }
 }
@@ -1231,10 +1744,50 @@ component StarMoment inherits Rectangle {
 }
 
 export component ResultsPage inherits Page {
+    // due colonne: a sinistra com'è andata, a destra le domande
+    property <bool> wide: root.width >= 840px;
+    property <bool> low: root.height <= 640px;
+    // corsa del mezzo, da 0 a 1 in due secondi: comincia dopo la stella a tutta pagina
+    property <float> k: 0;
+    property <duration> t0;
+    property <bool> go: !Motion.reduce && AppState.r-run-frames.length > 1;
+    property <float> shown: root.go ? root.k : 1;
+    Timer {
+        interval: 33ms;
+        running: root.go && root.k < 1 && AppState.r-star-step == 0;
+        triggered => {
+            if (root.t0 == 0ms) {
+                root.t0 = animation-tick();
+            }
+            root.k = min(1, (animation-tick() - root.t0) / 2s);
+        }
+    }
+    // che cosa è aperto (vale anche passando da una a due colonne)
+    property <bool> notes-open;
+    property <bool> all;
+    property <bool> good;
+    property <int> jump;
+    property <bool> has-notes: AppState.r-why != "" || AppState.r-rush != "" || AppState.r-skip-read != "" || AppState.r-terms != "" || AppState.goals-confirmed || (AppState.nd-on[1] && AppState.streak-days > 0);
+    // mentre il mezzo corre note ed elenco restano fermi: si disegnano una volta come immagine.
+    // Non a elenco aperto: con cento domande l'immagine sarebbe troppo alta
+    property <bool> running: root.shown < 1 && !root.all && !root.good;
+    // toccato un trattino: la domanda si apre e la pagina scorre fin lì
+    function pick(i: int) {
+        if (AppState.r-marks[i] == 0) {
+            root.good = true;
+        } else {
+            root.all = true;
+        }
+        root.jump = i + 1;
+    }
+    function reached(y: length) {
+        sc.content-y = min(0px, max(sc.visible-height - sc.content-height, sc.content-y - (y - sc.absolute-position.y - 12px)));
+        root.jump = 0;
+    }
     VerticalLayout {
         HorizontalLayout {
             padding-left: 4px;
-            padding-right: 52px;
+            padding-right: 12px;
             height: 60px;
             VerticalLayout {
                 alignment: center;
@@ -1246,355 +1799,166 @@ export component ResultsPage inherits Page {
                     }
                 }
             }
-            Text {
+            VerticalLayout {
                 horizontal-stretch: 1;
-                text: AppState.r-title;
-                font-size: 17px;
-                font-weight: 800;
-                color: M3.on-surface;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                overflow: elide;
+                alignment: center;
+                // al massimo due righe
+                Text {
+                    height: min(self.preferred-height, 44px);
+                    text: AppState.r-title;
+                    font-size: 17px;
+                    font-weight: 800;
+                    color: M3.on-surface;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
             }
         }
 
-        Scroller {
+        sc := Scroller {
             vertical-stretch: 1;
             align: start;
             pad: 16px;
             pad-top: 0px;
             gap: 12px;
-            // anello con il risultato al centro
-            HorizontalLayout {
-                alignment: center;
-                Rectangle {
-                    width: 160px;
-                    height: 160px;
-                    RingProgress {
-                        width: parent.width;
-                        height: parent.height;
-                        thickness: 14px;
-                        value: AppState.r-frac;
-                        fill: AppState.r-is-exam && !AppState.r-passed ? M3.error : M3.success;
-                        // traccia neutra: con 0 giuste l'anello non sembra pieno
-                        track: M3.surface-container-highest;
-                    }
-                    VerticalLayout {
-                        alignment: center;
-                        Text {
-                            text: AppState.r-big;
-                            font-size: 52px;
-                            font-weight: 900;
-                            color: M3.on-surface;
-                            horizontal-alignment: center;
-                        }
-                        Text {
-                            text: AppState.r-big-sub;
-                            font-size: 13px;
-                            color: M3.on-surface-variant;
-                            horizontal-alignment: center;
-                        }
+            if !root.wide: VerticalLayout {
+                spacing: 12px;
+                RunScene {
+                    k: root.shown;
+                    low: root.low;
+                    pick(i) => {
+                        root.pick(i);
                     }
                 }
-            }
-            // una stella nuova sulla mappa a tappe
-            if AppState.r-star > 0: Rectangle {
-                height: 48px;
-                border-radius: 24px;
-                background: M3.surface-container;
-                HorizontalLayout {
-                    padding-left: 16px;
-                    padding-right: 16px;
-                    spacing: 10px;
-                    HorizontalLayout {
-                        spacing: 1px;
-                        for i in 3: VerticalLayout {
-                            alignment: center;
-                            Icon {
-                                width: 18px;
-                                height: 18px;
-                                source: i < AppState.r-star ? Icons.star : Icons.star-outline;
-                                tint: i < AppState.r-star ? M3.star : M3.outline;
-                            }
-                        }
-                    }
-                    Text {
-                        horizontal-stretch: 1;
-                        text: AppState.r-star-name;
-                        font-size: 14px;
-                        color: M3.on-surface;
-                        vertical-alignment: center;
-                        overflow: elide;
+                // una riga per materia: ognuna con i suoi punti e la sua soglia, mai sommate
+                for r in AppState.r-subjects: SubjectScore {
+                    r: r;
+                }
+                if root.has-notes: NotesCard {
+                    cache-rendering-hint: root.running;
+                    open <=> root.notes-open;
+                }
+                ReviewBlock {
+                    cache-rendering-hint: root.running;
+                    all <=> root.all;
+                    good <=> root.good;
+                    jump: root.jump;
+                    reached(y) => {
+                        root.reached(y);
                     }
                 }
+                ResultsTail { }
             }
-            // con più materie l'esito è scritto in ciascuna
-            if AppState.r-is-exam && AppState.r-subjects.length < 2: Text {
-                text: AppState.r-passed ? "Prova superata" : "Sotto la soglia";
-                horizontal-alignment: center;
-                font-weight: 700;
-                color: AppState.r-passed ? M3.success : M3.error;
-            }
-            // una riga per materia: ognuna con i suoi punti e la sua soglia, mai sommate
-            for r in AppState.r-subjects: SubjectScore {
-                r: r;
-            }
-            HorizontalLayout {
-                spacing: 6px;
-                StatBox {
-                    value: AppState.r-right;
-                    label: AppState.r-right == 1 ? "giusta" : "giuste";
-                    bg: M3.success-container;
-                    fg: M3.on-success-container;
-                }
-                StatBox {
-                    value: AppState.r-wrong;
-                    label: AppState.r-wrong == 1 ? "sbagliata" : "sbagliate";
-                    bg: M3.error-container;
-                    fg: M3.on-error-container;
-                }
-                StatBox {
-                    value: AppState.r-skipped;
-                    // nell'allenamento le senza risposta sono solo le «Non lo so»
-                    label: !AppState.r-is-exam ? "non lo so" : AppState.r-skipped == 1 ? "saltata" : "saltate";
-                    bg: M3.surface-container-high;
-                    fg: M3.on-surface;
-                }
-                StatBox {
-                    value: AppState.r-avg;
-                    label: "a domanda";
-                    bg: M3.primary-container;
-                    fg: M3.on-primary-container;
-                }
-            }
-            if AppState.r-pts != "": PointsStrip { }
-
-            // com'è andata, in righe grigie: perché, ritmo, spiegazioni saltate, termini, piano, serie
-            if AppState.r-why != "" || AppState.r-rush != "" || AppState.r-skip-read != "" || AppState.r-terms != "" || AppState.goals-confirmed || (AppState.nd-on[1] && AppState.streak-days > 0): Rectangle {
-                border-radius: 24px;
-                background: M3.surface-container;
-                height: nol.preferred-height;
-                nol := VerticalLayout {
-                    padding: 14px;
-                    padding-left: 16px;
-                    spacing: 10px;
-                    if AppState.r-why != "": NoteLine {
-                        icon: Icons.lightbulb;
-                        text: AppState.r-why;
-                    }
-                    if AppState.r-rush != "": NoteLine {
-                        icon: Icons.timer;
-                        text: AppState.r-rush;
-                    }
-                    if AppState.r-skip-read != "": NoteLine {
-                        icon: Icons.book;
-                        text: AppState.r-skip-read;
-                    }
-                    if AppState.r-terms != "": NoteLine {
-                        icon: Icons.bookmark-added;
-                        text: AppState.r-terms;
-                    }
-                    if AppState.goals-confirmed: NoteLine {
-                        icon: Icons.calendar-month;
-                        text: "Piano di oggi: " + AppState.goals-status;
-                    }
-                    if AppState.nd-on[1] && AppState.streak-days > 0: NoteLine {
-                        icon: Icons.today;
-                        text: (AppState.streak-days == 1 ? "1 giorno" : AppState.streak-days + " giorni di fila")
-                            + (AppState.streak-missed || !AppState.streak-today ? (AppState.streak-left == 1 ? ": manca 1 risposta" : ": mancano " + AppState.streak-left + " risposte") + (AppState.streak-missed ? " per recuperare ieri" : " per oggi") : ": oggi è fatta");
-                    }
-                }
-            }
-
-            // finché l'app non sa a che ora si studia
-            if AppState.nd-ask: Rectangle {
-                border-radius: 24px;
-                background: M3.surface-container;
-                height: ask.preferred-height;
-                ask := VerticalLayout {
-                    padding: 16px;
-                    spacing: 12px;
-                    Text {
-                        text: "Quando ti ricordo di studiare?";
-                        font-size: Type.title;
-                        font-weight: 700;
-                        color: M3.on-surface;
-                        wrap: word-wrap;
-                    }
-                    for row in [0, 2]: HorizontalLayout {
-                        spacing: 8px;
-                        for l[i] in (row == 0 ? ["Dopo colazione", "Dopo pranzo"] : ["Dopo cena", "Mai"]): M3Button {
-                            horizontal-stretch: 1;
-                            text: l;
-                            kind: 1;
-                            small: true;
-                            clicked => {
-                                AppState.nd-ask-pick(row + i);
-                            }
-                        }
-                    }
-                }
-            }
-
-            if AppState.r-items.length > 0: ResultList {
-                title: "Da rivedere";
-                items: AppState.r-items;
-            }
-            if AppState.r-good.length > 0: ResultList {
-                title: "Giuste";
-                items: AppState.r-good;
-            }
-            // il ripasso di sempre, non solo di questo quiz
-            if AppState.flagged-count + AppState.wrong-count > 0: GRow {
-                icon: Icons.history;
-                title: "Ripasso generale";
-                sub: "Insicure e sbagliate di sempre";
-                trail: 1;
-                clicked => {
-                    AppState.start-review("");
-                }
-            }
-
-            // feedback (solo con GitHub acceso: finisce nel repository)
-            if AppState.sync-configured: Card {
+            if root.wide: HorizontalLayout {
+                spacing: 24px;
                 VerticalLayout {
-                    padding: 16px;
-                    spacing: 8px;
-                    Text {
-                        text: AppState.r-feedback-sent ? "Grazie, feedback inviato!" : "Ti è piaciuto?";
-                        font-size: Type.title;
-                        font-weight: 700;
-                        color: M3.on-surface;
+                    width: (root.width - 56px) / 2;
+                    alignment: start;
+                    spacing: 12px;
+                    RunScene {
+                        k: root.shown;
+                        low: root.low;
+                        pick(i) => {
+                            root.pick(i);
+                        }
                     }
-                    if !AppState.r-feedback-sent: StarRating {
-                        value <=> AppState.r-rating;
+                    for r in AppState.r-subjects: SubjectScore {
+                        r: r;
                     }
-                    if !AppState.r-feedback-sent: TextEdit {
-                        text <=> AppState.r-feedback;
-                        placeholder-text: "Proposte o errori";
-                        wrap: word-wrap;
-                        min-height: 96px;
+                    if root.has-notes: NotesCard {
+                        cache-rendering-hint: root.running;
+                        open <=> root.notes-open;
                     }
-                    if !AppState.r-feedback-sent: HorizontalLayout {
-                        alignment: end;
-                        M3Button {
-                            text: "Invia feedback";
-                            kind: 1;
-                            has-icon: true;
-                            icon: Icons.feedback;
-                            enabled: AppState.r-rating > 0 || AppState.r-feedback != "";
-                            clicked => {
-                                AppState.send-session-feedback();
-                            }
+                    ResultsTail { }
+                }
+                VerticalLayout {
+                    width: (root.width - 56px) / 2;
+                    alignment: start;
+                    ReviewBlock {
+                        cache-rendering-hint: root.running;
+                        all <=> root.all;
+                        good <=> root.good;
+                        jump: root.jump;
+                        reached(y) => {
+                            root.reached(y);
                         }
                     }
                 }
-            }
-            if AppState.r-sync != "" && AppState.sync-configured: Text {
-                text: AppState.r-sync;
-                font-size: 12px;
-                color: M3.on-surface-variant;
-                horizontal-alignment: center;
             }
         }
 
-        // si va avanti da qui: prima gli errori, poi «Ancora 5»; «Basta così» c'è sempre
-        VerticalLayout {
+        // si va avanti da qui: «Basta così» c'è sempre; senza altre domande «Rifai queste»
+        HorizontalLayout {
             // solo l'altezza che serve: la barra dell'obiettivo, che da sola conta come elastica,
             // toglieva spazio al riepilogo e gonfiava i pulsanti
             vertical-stretch: 0;
             padding: 14px;
             padding-top: 8px;
-            spacing: 8px;
-            property <bool> drill: AppState.r-drill-n > 0;
-            property <bool> more: AppState.r-more != "";
-            if AppState.r-more-target > 0: HorizontalLayout {
-                spacing: 10px;
-                padding-left: 4px;
-                padding-right: 4px;
-                Text {
-                    text: AppState.r-more-goal;
-                    font-size: 13px;
-                    font-weight: 700;
-                    color: M3.on-surface;
-                    horizontal-stretch: 1;
-                    overflow: elide;
-                }
-                Text {
-                    text: AppState.r-more-done + " su " + AppState.r-more-target;
-                    font-size: 13px;
-                    color: M3.on-surface-variant;
-                }
+            spacing: 32px;
+            if root.wide && AppState.r-more-target > 0: VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                GoalLine { }
             }
-            if AppState.r-more-target > 0: Rectangle {
-                height: 6px;
-                border-radius: 3px;
-                background: M3.surface-container-highest;
-                Rectangle {
-                    x: 0px;
-                    width: parent.width * AppState.r-more-done / AppState.r-more-target;
-                    border-radius: 3px;
-                    background: M3.primary;
-                }
+            if root.wide && AppState.r-more-target <= 0: Rectangle {
+                horizontal-stretch: 1;
             }
-            if drill && more: M3Button {
-                text: AppState.r-drill-n == 1 ? "Rivedi l'errore" : "Rivedi i " + AppState.r-drill-n + " errori";
-                has-icon: true;
-                icon: Icons.history;
-                clicked => {
-                    AppState.results-drill();
-                }
-            }
-            if more: HorizontalLayout {
-                spacing: 10px;
-                M3Button {
-                    text: "Basta così";
-                    kind: 1;
-                    compact: true;
-                    horizontal-stretch: 2;
-                    min-width: 0px;
-                    preferred-width: 0px;
-                    clicked => {
-                        AppState.results-close();
+            VerticalLayout {
+                horizontal-stretch: root.wide ? 0 : 1;
+                width: root.wide ? 440px : root.width - 28px;
+                spacing: 8px;
+                property <bool> drill: AppState.r-drill-n > 0;
+                if !root.wide && AppState.r-more-target > 0: GoalLine { }
+                if AppState.r-more != "": HorizontalLayout {
+                    spacing: 10px;
+                    M3Button {
+                        text: "Basta così";
+                        kind: 1;
+                        compact: true;
+                        horizontal-stretch: 2;
+                        min-width: 0px;
+                        preferred-width: 0px;
+                        clicked => {
+                            AppState.results-close();
+                        }
+                    }
+                    M3Button {
+                        text: AppState.r-more;
+                        compact: true;
+                        horizontal-stretch: 3;
+                        min-width: 0px;
+                        preferred-width: 0px;
+                        clicked => {
+                            AppState.results-more();
+                        }
                     }
                 }
-                M3Button {
-                    text: AppState.r-more;
-                    kind: drill ? 1 : 0;
-                    compact: true;
-                    horizontal-stretch: 3;
-                    min-width: 0px;
-                    preferred-width: 0px;
-                    clicked => {
-                        AppState.results-more();
+                if AppState.r-more == "": HorizontalLayout {
+                    spacing: 10px;
+                    M3Button {
+                        text: "Fatto";
+                        kind: drill ? 1 : 0;
+                        has-icon: true;
+                        icon: Icons.check;
+                        compact: true;
+                        horizontal-stretch: 2;
+                        min-width: 0px;
+                        preferred-width: 0px;
+                        clicked => {
+                            AppState.results-close();
+                        }
                     }
-                }
-            }
-            if !more: HorizontalLayout {
-                spacing: 10px;
-                M3Button {
-                    text: "Fatto";
-                    kind: drill ? 1 : 0;
-                    has-icon: true;
-                    icon: Icons.check;
-                    compact: true;
-                    horizontal-stretch: 2;
-                    min-width: 0px;
-                    preferred-width: 0px;
-                    clicked => {
-                        AppState.results-close();
-                    }
-                }
-                if drill: M3Button {
-                    text: AppState.r-drill-n == 1 ? "Rifai questa" : "Rifai queste " + AppState.r-drill-n;
-                    has-icon: true;
-                    icon: Icons.history;
-                    compact: true;
-                    horizontal-stretch: 3;
-                    min-width: 0px;
-                    preferred-width: 0px;
-                    clicked => {
-                        AppState.results-drill();
+                    if drill: M3Button {
+                        text: AppState.r-drill-n == 1 ? "Rifai questa" : "Rifai queste " + AppState.r-drill-n;
+                        has-icon: true;
+                        icon: Icons.history;
+                        compact: true;
+                        horizontal-stretch: 3;
+                        min-width: 0px;
+                        preferred-width: 0px;
+                        clicked => {
+                            AppState.results-drill();
+                        }
                     }
                 }
             }
