@@ -164,6 +164,27 @@ mod tests {
         Auto { s, corsia, lungo: 66.0, largo: 30.0 }
     }
 
+    /// La gara dà le posizioni in f32, una volta al secondo: anche dopo 2000 giri in un giorno il
+    /// mezzo va a velocità costante, senza tremare.
+    #[test]
+    fn dopo_ore_di_gara_non_trema() {
+        for giri in [0.0f64, 200.0, 2000.0] {
+            let v = 3.5 / 60.0;
+            let mut s = Segui::new(giri, v, 0.0, 0.0);
+            let mut x = giri;
+            for k in 1..1800 {
+                let t = k as f64 / 30.0;
+                let dato = t.floor();
+                let nx = s.passo((giri + v * dato) as f32 as f64, v as f32 as f64, dato, t);
+                if k > 60 {
+                    let r = (nx - x) / (v / 30.0);
+                    assert!((r - 1.0).abs() < 0.03, "dopo {giri} giri: {r}");
+                }
+                x = nx;
+            }
+        }
+    }
+
     #[test]
     fn soli_non_si_spostano() {
         assert_eq!(arretra(&[a(500.0, 0)], L, 23.0), vec![0.0]);

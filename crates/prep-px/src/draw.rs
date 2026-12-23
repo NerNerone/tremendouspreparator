@@ -16,6 +16,10 @@ const STEP: f64 = 7.5 * PI / 180.0;
 const LODS: [f64; 13] = [1.25, 1.0, 0.84, 0.7, 0.58, 0.48, 0.4, 0.33, 0.27, 0.22, 0.18, 0.15, 0.12];
 const LODS2: [f64; 18] =
     [2.6, 2.3, 2.0, 1.75, 1.5, 1.25, 1.0, 0.84, 0.7, 0.58, 0.48, 0.4, 0.33, 0.27, 0.22, 0.18, 0.15, 0.12];
+/// Da questa scala in su un mezzo è vicino: il suo sprite non aspetta mai.
+const VICINO: f64 = 0.5;
+/// Oltre questa fatica in un quadro (somma dei quadrati delle scale) le case aspettano.
+const FATICA: f64 = 0.5;
 const NERO: u32 = 0xff00_0000;
 
 fn near(t: &[f64], s: f64) -> f64 {
@@ -72,17 +76,24 @@ struct Ent<T> {
 }
 
 /// Sprite e alberi già disegnati, limitati in memoria (`max_bytes`: oltre, via i meno usati).
-/// Per quadro disegna al più `budget` sprite nuovi; oltre, riusa la variante pronta più vicina dello
-/// stesso modello (angolo, elevazione, scala o fotogramma). Un modello mai visto si disegna sempre.
+/// Per quadro disegna al più `budget` sprite nuovi, prima i mezzi e poi gli oggetti (vedi
+/// [`draw_all`]); oltre, riusa la variante pronta più vicina dello stesso modello (angolo,
+/// elevazione, scala o fotogramma), riportata alla misura giusta. Un modello mai visto si disegna
+/// sempre.
 pub struct Cache {
     spr: HashMap<SKey, Ent<Sprite>>,
     /// le varianti pronte di ogni modello (stesso id, colore, variante, cielo)
     fam: HashMap<(&'static str, u32, u64, u8), Vec<SKey>>,
+    /// varianti riportate a un'altra misura (da quale), finché servono
+    adatti: HashMap<SKey, (SKey, Ent<Sprite>)>,
     gens: HashMap<(Gen, i64, u32, u8, u32), Ent<Img>>,
     sb: usize,
+    ab: usize,
     gb: usize,
     tick: u64,
     misses: usize,
+    /// quanto si è disegnato in questo quadro: la somma dei quadrati delle scale
+    fatica: f64,
     pub budget: usize,
     pub max_bytes: usize,
     /// sprite disegnati da capo nell'ultimo quadro
@@ -102,7 +113,45 @@ fn lod_i(bits: u64) -> i32 {
 /// Quanto una variante pronta è lontana da quella voluta.
 fn dist(a: &SKey, k: &SKey) -> i32 {
     let daz = (a.az - k.az).rem_euclid(48);
-    daz.min(48 - daz) * 2 + (a.e - k.e).abs() * 3 + (lod_i(a.s) - lod_i(k.s)).abs() * 4 + (a.f != k.f) as i32
+    // la posa conta quanto un passo e mezzo d'angolo: chi si accontenta continua a muoversi
+    daz.min(48 - daz) * 2 + (a.e - k.e).abs() * 3 + (lod_i(a.s) - lod_i(k.s)).abs() * 4 + (a.f != k.f) as i32 * 3
+}
+
+/// Lo sprite portato alla scala giusta (`k` volte), a pixel interi.
+fn misura(s: &Sprite, k: f64) -> Sprite {
+    let l = |v: usize| (round(v as f64 * k) as usize).max(1);
+    let (w, h) = (l(s.w), l(s.h));
+    let da = |v: usize, n: usize, m: usize| (((v as f64 + 0.5) * m as f64 / n as f64) as usize).min(m - 1);
+    let col: Vec<usize> = (0..w).map(|x| da(x, w, s.w)).collect();
+    let (mut px, mut up) = (Vec::with_capacity(w * h), Vec::with_capacity(w * h));
+    for y in 0..h {
+        let r = da(y, h, s.h) * s.w;
+        let (a, b) = (&s.px[r..r + s.w], &s.up[r..r + s.w]);
+        px.extend(col.iter().map(|&i| a[i]));
+        up.extend(col.iter().map(|&i| b[i]));
+    }
+    Sprite { w, h, ox: round(s.ox as f64 * k) as i32, oy: round(s.oy as f64 * k) as i32, px, up }
+}
+
+/// Lo sprite senza il vuoto attorno: il riquadro di `render` è fatto di sfere, larghe attorno a una
+/// casa, e in memoria ne starebbero molte meno.
+fn stretto(s: Sprite) -> Sprite {
+    let (mut x0, mut x1, mut y0, mut y1) = (s.w, 0, s.h, 0);
+    for (y, r) in s.px.chunks_exact(s.w.max(1)).enumerate() {
+        let Some(a) = r.iter().position(|p| *p != 0) else { continue };
+        let b = r.iter().rposition(|p| *p != 0).unwrap_or(a);
+        (x0, x1, y0, y1) = (x0.min(a), x1.max(b + 1), y0.min(y), y + 1);
+    }
+    if x0 >= x1 {
+        return s;
+    }
+    let (w, h) = (x1 - x0, y1 - y0);
+    let (mut px, mut up) = (Vec::with_capacity(w * h), Vec::with_capacity(w * h));
+    for y in y0..y1 {
+        px.extend_from_slice(&s.px[y * s.w + x0..y * s.w + x1]);
+        up.extend_from_slice(&s.up[y * s.w + x0..y * s.w + x1]);
+    }
+    Sprite { w, h, ox: s.ox - x0 as i32, oy: s.oy - y0 as i32, px, up }
 }
 
 fn sbytes(s: &Sprite) -> usize {
@@ -114,11 +163,14 @@ impl Cache {
         Cache {
             spr: HashMap::new(),
             fam: HashMap::new(),
+            adatti: HashMap::new(),
             gens: HashMap::new(),
             sb: 0,
+            ab: 0,
             gb: 0,
             tick: 0,
             misses: 0,
+            fatica: 0.0,
             budget,
             max_bytes: max_bytes.max(4096),
             rendered: 0,
@@ -136,23 +188,32 @@ impl Cache {
     }
     /// Memoria occupata (stima).
     pub fn bytes(&self) -> usize {
-        self.sb + self.gb
+        self.sb + self.ab + self.gb
     }
 
     /// Da chiamare all'inizio di ogni quadro.
     pub fn begin_frame(&mut self) {
         self.tick += 1;
         self.misses = 0;
+        self.fatica = 0.0;
         self.rendered = 0;
         let m = self.max_bytes;
-        if trim(&mut self.spr, &mut self.sb, m - m / 4) {
+        // agli alberi e alle varianti adattate al più un quarto ciascuno; gli sprite hanno il resto
+        trim(&mut self.gens, &mut self.gb, m / 4);
+        let prima = self.tick - 1;
+        self.adatti.retain(|_, (_, e)| e.used >= prima);
+        self.ab = self.adatti.values().map(|(_, e)| e.bytes).sum();
+        if self.ab > m / 4 {
+            self.adatti.clear();
+            self.ab = 0;
+        }
+        if trim(&mut self.spr, &mut self.sb, m - self.gb - self.ab) {
             let spr = &self.spr;
             self.fam.retain(|_, v| {
                 v.retain(|k| spr.contains_key(k));
                 !v.is_empty()
             });
         }
-        trim(&mut self.gens, &mut self.gb, m / 4);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -166,30 +227,56 @@ impl Cache {
         s: f64,
         sky: Sky,
         v: u64,
+        // da disegnare comunque, anche a lavoro finito: chi sta sotto gli occhi
+        subito: bool,
     ) -> Option<Rc<Sprite>> {
         let k = SKey { id, c, f, az: az.0, e: e.0, s: s.to_bits(), sky: sky_n(sky), v };
-        let tick = self.tick;
+        // le pose di chi è vicino tornano a ogni giro dell'andatura: restano un secondo in più delle
+        // case, che passano e non tornano
+        let tick = self.tick + if subito { 30 } else { 0 };
         if let Some(en) = self.spr.get_mut(&k) {
-            en.used = tick;
+            en.used = en.used.max(tick);
             return Some(en.v.clone());
         }
         let fk = (id, c, v, k.sky);
-        if self.misses >= self.budget {
+        if self.misses >= self.budget && !subito {
             if let Some(best) = self.fam.get(&fk).and_then(|vs| vs.iter().min_by_key(|x| dist(x, &k))) {
                 let en = self.spr.get_mut(best).expect("famiglia allineata");
-                en.used = tick;
-                return Some(en.v.clone());
+                en.used = en.used.max(tick);
+                if best.s == k.s {
+                    return Some(en.v.clone());
+                }
+                if let Some((_, a)) = self.adatti.get_mut(&k).filter(|(da, _)| da == best) {
+                    a.used = tick;
+                    return Some(a.v.clone());
+                }
+                let v = Rc::new(misura(&en.v, s / f64::from_bits(best.s)));
+                let bytes = sbytes(&v);
+                self.ab += bytes;
+                self.adatti.insert(k, (*best, Ent { v: v.clone(), used: tick, bytes }));
+                return Some(v);
             }
         }
         let m = model(id)?;
         self.misses += 1;
+        self.fatica += s * s;
         self.rendered += 1;
-        let sp = Rc::new(render(&m(c, f, v), az.1, e.1, s, sky));
+        let sp = Rc::new(stretto(render(&m(c, f, v), az.1, e.1, s, sky)));
         let bytes = sbytes(&sp);
         self.sb += bytes;
         self.spr.insert(k, Ent { v: sp.clone(), used: tick, bytes });
         self.fam.entry(fk).or_default().push(k);
         Some(sp)
+    }
+
+    /// Quanto si vede male l'oggetto `k` con quello che c'è già, grande `s`: niente se è pronto (o
+    /// se è mai visto: si disegna comunque). E se ingrandito così sarebbe tutto a quadrettoni.
+    fn manca(&self, k: &SKey, s: f64) -> Option<(f64, bool)> {
+        if self.spr.contains_key(k) {
+            return None;
+        }
+        let x = self.fam.get(&(k.id, k.c, k.v, k.sky))?.iter().min_by_key(|x| dist(x, k))?;
+        Some((dist(x, k) as f64 * s, lod_i(x.s) - lod_i(k.s) >= 3))
     }
 
     fn gen(&mut self, g: Gen, hp: i64, pal: &GenPal, u: u32, sky: Sky, var: u32) -> Rc<Img> {
@@ -475,9 +562,47 @@ pub fn sgombra(w: &World, items: &mut Vec<Item>, x: f64, y: f64, h: f64, a: f64,
     });
 }
 
+/// Prepara gli sprite del quadro nell'ordine in cui contano, finché basta il lavoro (`budget`): i
+/// mezzi dal più vicino, i loro echi, poi gli oggetti che ora si vedono peggio. Disegnando dal più
+/// lontano, una fila di case lo finirebbe tutto prima di arrivare ai mezzi.
+fn prepara(w: &World, c: &Camera, cache: &mut Cache, items: &[Item], t: f64) {
+    for it in items.iter().rev() {
+        if let What::Skin(s) | What::Veste(s, _) = &it.what {
+            if !s.o.hide {
+                skin_sprite(w, c, cache, s, t, true);
+            }
+        }
+    }
+    for it in items.iter().rev() {
+        if let What::Eco(s, _) = &it.what {
+            skin_sprite(w, c, cache, s, t, false);
+        }
+    }
+    let mut case: Vec<((f64, bool), u32, Proj)> = vec![];
+    for it in items.iter() {
+        let What::Prop(i, p) = it.what else { continue };
+        let Some(v) = solido(w, c, i, &p) else { continue };
+        let k = SKey { id: v.0, c: v.1, f: 0, az: v.2 .0, e: v.3 .0, s: v.4.to_bits(), sky: sky_n(w.sky), v: v.5 };
+        case.extend(cache.manca(&k, v.4).map(|m| (m, i, p)));
+    }
+    case.sort_by(|a, b| b.0 .1.cmp(&a.0 .1).then(b.0 .0.total_cmp(&a.0 .0)));
+    // una casa vicina costa come dieci lontane: conta anche la grandezza
+    for ((_, brutto), i, p) in &case {
+        if cache.misses >= cache.budget || (cache.fatica >= FATICA && !brutto && cache.budget < usize::MAX) {
+            break;
+        }
+        solid_sprite(w, c, cache, *i, p);
+    }
+    // il lavoro è già diviso: disegnando si usa quello che c'è
+    if cache.budget < usize::MAX {
+        cache.misses = cache.misses.max(cache.budget);
+    }
+}
+
 /// Disegna tutto, dal più lontano. Restituisce le skin disegnate.
 pub fn draw_all(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, items: &mut [Item], t: f64) -> Vec<Drawn> {
     items.sort_by(|a, b| b.d.total_cmp(&a.d));
+    prepara(w, c, cache, items, t);
     let mut out: Vec<Drawn> = vec![];
     for it in items.iter() {
         match &it.what {
@@ -487,9 +612,9 @@ pub fn draw_all(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, items:
                     out.push(d);
                 }
             }
-            What::Eco(s, col) => draw_eco(fr, w, c, cache, s, *col),
+            What::Eco(s, col) => draw_eco(fr, w, c, cache, s, *col, t),
             What::Veste(s, v) => {
-                if let Some((spr, sx, sy)) = dove(w, c, cache, s) {
+                if let Some((spr, sx, sy)) = dove(w, c, cache, s, t) {
                     v.disegna(fr, &spr, sx, sy);
                 }
             }
@@ -516,18 +641,34 @@ pub fn edges(fr: &mut Frame) {
     fr.rect_a(0, h - 1, w, 1, NERO, 0.3);
 }
 
-/// Lo sprite della skin e il suo angolo in alto a sinistra, senza disegnarlo.
-fn dove(w: &World, c: &Camera, cache: &mut Cache, it: &SkinIt) -> Option<(Rc<Sprite>, i64, i64)> {
+/// Come si vede la skin: fotogramma, azimut, elevazione, scala.
+fn come(c: &Camera, it: &SkinIt, t: f64) -> (u32, (i32, f64), (i32, f64), f64) {
     let (o, p) = (&it.o, it.p);
-    let s = o.s.unwrap_or_else(|| lod(p.s));
+    let s = o.s.unwrap_or(if o.big { lod2(p.s) } else { lod(p.s) });
     let (az, eq) = vista(c, it.x, it.y, it.z, it.hd + o.yaw);
-    let spr = cache.sprite(o.skin, o.c, o.fr.unwrap_or(0), az, eq, s, w.sky, o.v)?;
-    let (sx, sy) = (round(p.x - spr.ox as f64) as i64, round(p.y - spr.oy as f64) as i64);
+    (o.fr.unwrap_or_else(|| fotogramma(o.skin, t, o.i)), az, eq, s)
+}
+
+/// Lo sprite della skin. Con `mezzo` chi è vicino ha sempre il suo, esatto: posa, lato e misura
+/// sbagliati lì si vedono subito. Gli altri si adattano se il lavoro del quadro è finito.
+fn skin_sprite(w: &World, c: &Camera, cache: &mut Cache, it: &SkinIt, t: f64, mezzo: bool) -> Option<Rc<Sprite>> {
+    let o = &it.o;
+    let (f, az, eq, s) = come(c, it, t);
+    let subito = mezzo && s >= VICINO;
+    cache
+        .sprite(o.skin, o.c, f, az, eq, s, w.sky, o.v, subito)
+        .or_else(|| cache.sprite("mono", o.c, f, az, eq, s, w.sky, o.v, subito))
+}
+
+/// Lo sprite della skin e il suo angolo in alto a sinistra, senza disegnarlo.
+fn dove(w: &World, c: &Camera, cache: &mut Cache, it: &SkinIt, t: f64) -> Option<(Rc<Sprite>, i64, i64)> {
+    let spr = skin_sprite(w, c, cache, it, t, false)?;
+    let (sx, sy) = (round(it.p.x - spr.ox as f64) as i64, round(it.p.y - spr.oy as f64) as i64);
     Some((spr, sx, sy))
 }
 
-fn draw_eco(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, it: &SkinIt, col: [u32; 2]) {
-    let Some((spr, sx, sy)) = dove(w, c, cache, it) else { return };
+fn draw_eco(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, it: &SkinIt, col: [u32; 2], t: f64) {
+    let Some((spr, sx, sy)) = dove(w, c, cache, it, t) else { return };
     let pieno = |x: i64, y: i64| {
         x >= 0 && y >= 0 && x < spr.w as i64 && y < spr.h as i64 && spr.px[y as usize * spr.w + x as usize] != 0
     };
@@ -560,12 +701,8 @@ fn draw_skin(
         return None;
     }
     let (p, g) = (it.p, it.g);
-    let s = o.s.unwrap_or(if o.big { lod2(p.s) } else { lod(p.s) });
-    let (az, eq) = vista(c, it.x, it.y, it.z, it.hd + o.yaw);
-    let f = o.fr.unwrap_or_else(|| fotogramma(o.skin, t, o.i));
-    let spr = cache
-        .sprite(o.skin, o.c, f, az, eq, s, w.sky, o.v)
-        .or_else(|| cache.sprite("mono", o.c, f, az, eq, s, w.sky, o.v))?;
+    let (_, az, eq, s) = come(c, it, t);
+    let spr = skin_sprite(w, c, cache, it, t, true)?;
     let sh = (1.0 - (it.z - o.gz) / 120.0).max(0.25) * o.gsc;
     let (rx, ry) = (20.0 * s * sh, (4.5 * s * sh).max(1.0));
     match o.gon {
@@ -608,14 +745,10 @@ fn board(fr: &mut Frame, sky: Sky, x: f64, y: f64, txt: &[&str], bg: u32, sc: i6
     }
 }
 
-/// Lo sprite di un modello solido (casa, lampione, …) e il pixel del suo angolo in alto a sinistra.
-pub(crate) fn solid_sprite(
-    w: &World,
-    c: &Camera,
-    cache: &mut Cache,
-    i: u32,
-    p: &Proj,
-) -> Option<(Rc<Sprite>, i64, i64)> {
+/// Come si vede l'oggetto solido `i`: modello, colore, azimut, elevazione, scala, variante. Niente
+/// se non è un solido o se è troppo lontano.
+#[allow(clippy::type_complexity)]
+fn solido(w: &World, c: &Camera, i: u32, p: &Proj) -> Option<(&'static str, u32, (i32, f64), (i32, f64), f64, u64)> {
     let o = &w.props[i as usize];
     let Kind::Solid { id, c: col, v, rot } = &o.k else { return None };
     let s = lod(p.s);
@@ -624,8 +757,19 @@ pub(crate) fn solid_sprite(
     }
     let az = qa(c.cam_az(o.x, o.y) - o.h - rot);
     let eq = qe(c.spr_e(o.x, o.y, 0.0));
-    let v = (v & 255) | if w.night { 256 } else { 0 };
-    let spr = cache.sprite(id, *col, 0, az, eq, s, w.sky, v)?;
+    Some((id, *col, az, eq, s, (v & 255) | if w.night { 256 } else { 0 }))
+}
+
+/// Lo sprite di un modello solido (casa, lampione, …) e il pixel del suo angolo in alto a sinistra.
+pub(crate) fn solid_sprite(
+    w: &World,
+    c: &Camera,
+    cache: &mut Cache,
+    i: u32,
+    p: &Proj,
+) -> Option<(Rc<Sprite>, i64, i64)> {
+    let (id, col, az, eq, s, v) = solido(w, c, i, p)?;
+    let spr = cache.sprite(id, col, 0, az, eq, s, w.sky, v, false)?;
     let (x, y) = (round(p.x - spr.ox as f64) as i64, round(p.y - spr.oy as f64) as i64);
     Some((spr, x, y))
 }
@@ -723,5 +867,208 @@ fn draw_prop(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, i: u32, p
                 board(fr, sky, p.x, top.y + 2.0, txt, bg, if p.s > 1.1 { 2 } else { 1 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod risparmio {
+    //! Il quadro dell'app, con la cache dell'app: chi riceve lo sprite sbagliato quando il lavoro
+    //! del quadro è finito.
+    use super::*;
+    use crate::fx::{self, FxCar};
+    use crate::models::SKINS;
+    use crate::scene::{AZ0, EL0};
+    use crate::track::Env;
+
+    #[derive(Default, Debug)]
+    struct Conti {
+        visti: usize,
+        /// di scala diversa da quella voluta (o ridimensionati)
+        scala: usize,
+        /// di posa diversa, e da quanti quadri di fila al peggio
+        posa: usize,
+        fila: usize,
+        /// girati di almeno 15 gradi in più o in meno
+        girati: usize,
+        /// il più storto, in passi da 7,5 gradi
+        storto: i32,
+    }
+
+    struct Prova {
+        env: Env,
+        molt: f64,
+        secondi: usize,
+        mezzi: usize,
+        /// il mezzo di ieri corre staccato dal proprio
+        ieri: bool,
+        /// prima si segue un altro, col proprio lontano
+        cambio: bool,
+    }
+
+    /// (proprio, altri vicini, sprite nuovi a quadro, massimo nuovi in un quadro dopo il primo secondo)
+    fn corri(p: &Prova) -> (Conti, Conti, f64, usize) {
+        let (w, h) = (190usize, 120usize);
+        let wd = World::new(p.env, Sky::Day);
+        let mut ca = Cache::default();
+        let mut fr = Frame::new(w, h);
+        let mut conti = [Conti::default(), Conti::default()];
+        let mut fila = vec![0usize; p.mezzi];
+        let (mut nuovi, mut mas) = (0, 0);
+        let q = p.secondi * 30;
+        for j in 0..q {
+            let t = 7.0 + j as f64 / 30.0;
+            let s = 300.0 + wd.t.l * p.molt / 60.0 * t;
+            // nel primo terzo si segue un altro, più avanti
+            let altro = p.cambio && j < q / 3;
+            let cs = s + if altro { 260.0 } else { 0.0 };
+            let (me, look) = (wd.t.at(cs), wd.t.at(cs + 60.0));
+            let f = (w as f64 * 0.95).min(h as f64 * 1.5);
+            let cam = Camera::new(me.x, me.y, 14.0, look.h, f * 1.02, f, w, h, AZ0, EL0, 34.0, None);
+            ca.begin_frame();
+            let (mut it, mut fxc) = (vec![], vec![]);
+            prop_items(&wd, &cam, &mut it, t);
+            for i in 0..p.mezzi {
+                let on = if i > 0 { (t * 0.13 + i as f64).sin() * 14.0 } else { 0.0 };
+                let ds = [0.0, 30.0, -35.0, 60.0, -20.0, 95.0][i % 6] + on + (i / 6) as f64 * 40.0;
+                let a = wd.t.pt(s + ds, [0.0, -1.0, 1.0][i % 3] * wd.t.hw * 0.55);
+                let skin = SKINS[(i * 7 + 14) % SKINS.len()];
+                let (c, sc, i, tag) =
+                    (0xe53935 ^ (i as u32 * 0x1d3b57), (i == 0 && !altro).then_some(1.0), i as u32, i as u32 + 1);
+                it.extend(skin_item(
+                    &cam,
+                    a.x,
+                    a.y,
+                    0.0,
+                    a.h,
+                    SkinOpt { skin, c, i, s: sc, big: true, tag, ..Default::default() },
+                ));
+                let tutti = fx::RITMO | fx::FOCUS | fx::TYRES | fx::PLAN | fx::GOLD | fx::DRAFT;
+                fxc.push(FxCar {
+                    tag,
+                    skin,
+                    i,
+                    s: sc,
+                    big: true,
+                    x: a.x,
+                    y: a.y,
+                    h: a.h,
+                    pos: s + ds,
+                    c,
+                    fx: tutti,
+                    level: 1.0,
+                    plan: 0.5,
+                    seed: i,
+                    ..Default::default()
+                });
+            }
+            if p.ieri {
+                let a = wd.t.pt(s + 330.0 + (t * 0.1).sin() * 200.0, wd.t.hw * 0.55);
+                it.extend(skin_item(
+                    &cam,
+                    a.x,
+                    a.y,
+                    0.0,
+                    a.h,
+                    SkinOpt { skin: SKINS[14], c: 0xe53935, a: 0.45, ..Default::default() },
+                ));
+            }
+            fx::items(&cam, &fxc, t, &mut it);
+            let dr = draw_all(&mut fr, &wd, &cam, &mut ca, &mut it, t);
+            nuovi += ca.rendered;
+            if j >= 30 {
+                mas = mas.max(ca.rendered);
+            }
+            for d in dr.iter().filter(|d| d.tag > 0) {
+                let i = d.tag as usize - 1;
+                // solo chi è nel quadro e da vicino, passato il primo secondo
+                if altro || j < 30 || d.x < 0.0 || d.x > w as f64 || d.y < 0.0 || d.y > h as f64 || d.s < 0.5 {
+                    continue;
+                }
+                let n = &mut conti[(i > 0) as usize];
+                n.visti += 1;
+                let Some(k) = ca.spr.iter().find(|(_, e)| Rc::ptr_eq(&e.v, &d.spr)).map(|(k, _)| *k) else {
+                    n.scala += 1;
+                    continue;
+                };
+                n.scala += (k.s != d.s.to_bits()) as usize;
+                let g = (k.az - qa(d.az).0).rem_euclid(48);
+                let g = g.min(48 - g);
+                n.girati += (g >= 2) as usize;
+                n.storto = n.storto.max(g);
+                if k.f == fotogramma(SKINS[(i * 7 + 14) % SKINS.len()], t, i as u32) {
+                    fila[i] = 0;
+                } else {
+                    n.posa += 1;
+                    fila[i] += 1;
+                    n.fila = n.fila.max(fila[i]);
+                }
+            }
+        }
+        let [a, b] = conti;
+        (a, b, nuovi as f64 / q as f64, mas)
+    }
+
+    /// Riusata per un'altra distanza, una variante prende la misura giusta e resta appoggiata.
+    #[test]
+    fn chi_si_accontenta_ha_la_misura_giusta() {
+        for skin in ["mono", "mucca", "ufo"] {
+            let mut ca = Cache::new(0, 12 << 20);
+            let giusto = Cache::exact().sprite(skin, 1, 0, (0, 0.0), (4, 0.28), 1.0, Sky::Day, 0, true).unwrap();
+            // c'è solo il mezzo lontano, disegnato prima
+            ca.sprite(skin, 1, 0, (0, 0.0), (4, 0.28), 0.48, Sky::Day, 0, false).unwrap();
+            let v = ca.sprite(skin, 1, 0, (0, 0.0), (4, 0.28), 1.0, Sky::Day, 0, false).unwrap();
+            // (a meno di un pixel per lato di quello piccolo, che qui ne vale due)
+            for (a, b) in [(v.w, giusto.w), (v.h, giusto.h), (v.oy as usize, giusto.oy as usize)] {
+                assert!(a.abs_diff(b) <= 5, "{skin}: {a} invece di {b}");
+            }
+            // la seconda volta è già pronta
+            assert!(Rc::ptr_eq(&v, &ca.sprite(skin, 1, 0, (0, 0.0), (4, 0.28), 1.0, Sky::Day, 0, false).unwrap()));
+        }
+    }
+
+    /// Chi passa fra la cinepresa e il mezzo seguito cresce come deve, finché si vede.
+    #[test]
+    fn chi_passa_davanti_ha_la_sua_grandezza() {
+        let mut peggio = [0.0f64; 2];
+        for (w, h) in [(190usize, 120usize), (150, 300), (320, 143)] {
+            let wd = World::new(Env::Autostrada, Sky::Day);
+            let a = wd.t.at(900.0);
+            let f = (w as f64 * 0.95).min(h as f64 * 1.5);
+            let cam = Camera::new(a.x, a.y, 14.0, a.h, f * 1.02, f, w, h, AZ0, EL0, 34.0, None);
+            for ds in -300..300 {
+                for d in [-1.0, 0.0, 1.0] {
+                    let q = wd.t.pt(900.0 + ds as f64, d * wd.t.hw * 0.55);
+                    let Some(p) = cam.proj(q.x, q.y, 0.0) else { continue };
+                    if p.x > 0.0 && p.x < w as f64 && p.y > 0.0 && p.y < h as f64 && p.s >= 0.5 {
+                        for (k, s) in [lod(p.s), lod2(p.s)].into_iter().enumerate() {
+                            peggio[k] = peggio[k].max((p.s / s - 1.0).abs());
+                        }
+                    }
+                }
+            }
+        }
+        println!("errore al peggio: {:.0}% con lod, {:.0}% con lod2", peggio[0] * 100.0, peggio[1] * 100.0);
+        assert!(peggio[0] > 0.5 && peggio[1] < 0.13, "{peggio:?}");
+    }
+
+    /// Tutti gli ambienti, i moltiplicatori e le compagnie: il proprio mezzo e quelli vicini hanno
+    /// sempre la loro scala, il loro angolo e la loro posa.
+    #[test]
+    fn i_mezzi_vicini_sono_sempre_giusti() {
+        let mut male = vec![];
+        for env in Env::ALL {
+            // il centro è il più pesante: solo case, ognuna diversa
+            let tutte = [(6, 4.5, true, true), (12, 3.5, true, false), (3, 3.5, false, true), (1, 1.0, true, false)];
+            for &(mezzi, molt, ieri, cambio) in &tutte[..if env == Env::Centro { 4 } else { 2 }] {
+                let (io, altri, nuovi, mas) = corri(&Prova { env, molt, secondi: 12, mezzi, ieri, cambio });
+                println!("{} {mezzi} x{molt}: {nuovi:.1} nuovi, al più {mas} | {io:?} | {altri:?}", env.name());
+                assert!(io.visti > 200);
+                assert!(nuovi < 9.0, "{} {mezzi}: {nuovi} sprite nuovi a quadro", env.name());
+                if [&io, &altri].iter().any(|c| c.scala + c.posa + c.girati > 0) {
+                    male.push(format!("{} {mezzi}", env.name()));
+                }
+            }
+        }
+        assert!(male.is_empty(), "{male:?}");
     }
 }

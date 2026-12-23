@@ -243,7 +243,7 @@ mod tests {
                 // da un lato, dall'altro, di fronte e di spalle; vicino e lontano
                 for (az, a) in [(1, -0.96f64), (2, 0.96), (3, 0.1), (4, 2.2), (5, -2.2)] {
                     for s in [1.0f64, 0.5, 0.27] {
-                        let spr = ca.sprite(skin, 0x2b8fd6, f, (az, a), (1, 0.26), s, Sky::Day, 0).unwrap();
+                        let spr = ca.sprite(skin, 0x2b8fd6, f, (az, a), (1, 0.26), s, Sky::Day, 0, true).unwrap();
                         let t = 2.0 + f as f64 * 0.13;
                         for (alto, st) in [(8.0, 1), (18.0, 3)] {
                             let (alto, passo, piega) = ((alto * s).max(2.5), (7.5 * s).max(3.0), a.sin() * 1.15);

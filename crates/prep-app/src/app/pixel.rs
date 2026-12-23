@@ -559,6 +559,7 @@ impl Ctrl {
             // la propria a grandezza fissa solo quando la cinepresa segue lei: seguendo un
             // altro va in prospettiva come tutti (prima restava enorme anche lontana)
             let s = (c.me && segui_me).then_some(1.0);
+            // chi passa vicino alla cinepresa cresce fin dove serve (`big`): prima si fermava a 1,25
             if let Some(b) = p.soste.get(&id) {
                 let (da, via) = b.tempi(now);
                 let q = tr.pt(b.strada, box_d(&c));
@@ -567,6 +568,7 @@ impl Ctrl {
                     i: i as u32,
                     v,
                     s,
+                    big: true,
                     x: q.x,
                     y: q.y,
                     h: q.h,
@@ -583,6 +585,7 @@ impl Ctrl {
                 fr: m.and_then(|m| m.fr),
                 i: i as u32,
                 s,
+                big: true,
                 shade: if c.zap { fx::zap_shade(t, i as u32) } else { 0.0 },
                 tag,
                 ..Default::default()
@@ -605,6 +608,7 @@ impl Ctrl {
                     v: m.map_or(v, |m| m.v),
                     fr: m.and_then(|m| m.fr),
                     s,
+                    big: true,
                     x: a.x,
                     y: a.y,
                     h: a.h,
@@ -633,6 +637,7 @@ impl Ctrl {
                 v: abiti_v(&c.abiti),
                 // da fermo non muove le gambe né le ruote
                 fr: (v <= 0.0).then_some(0),
+                big: true,
                 a: 0.45,
                 tag,
                 ..Default::default()
