@@ -130,7 +130,7 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
    ripasso, non esercizi di attenzione. Una simulazione con più materie si giudica materia per
    materia (`scores`, o la sezione Simulazioni del report): mai il totale. Negli item `secs` è il
    tempo fino alla risposta e `read_secs` quello passato poi a leggere la correzione: errori con
-   `read_secs` di pochi secondi vogliono dire spiegazione saltata, segnalalo. Il campo `why`, se
+   `read_secs` di pochi secondi o `skip_read: true` vogliono dire spiegazione saltata, segnalalo. Il campo `why`, se
    c'è, è il tipo di errore scelto da chi studia (`distrazione`, `lacuna`, `calcolo`, `tranello`;
    sezione «Tipi di errore» del report): parti da lì e controllalo sul testo. `typo: true` è un
    completamento giusto solo dopo l'avviso di refuso (all'esame sarebbe sbagliato): se sono tanti,

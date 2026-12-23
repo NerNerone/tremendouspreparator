@@ -33,7 +33,9 @@ Ogni pacchetto contenuti descrive **un esame**. L'app tiene un archivio separato
   all'esame un'unità ha, per esempio, più completamenti che crocette. Non tocca la stima della
   preparazione, che resta sui `cfu`.
 - `exam` (facoltativo): regole della simulazione d'esame, per materia. Senza (o con `questions` 0)
-  l'app non propone simulazioni, solo allenamento.
+  l'app propone simulazioni da 20 domande in 30 minuti, senza soglia di superamento. Chi studia può
+  comunque scegliere a mano domande per tipo e minuti (Simulazioni › Domande e tempo), solo per le
+  proprie simulazioni; `pass` vale in proporzione se le domande sono di più o di meno.
 - `exam.source_priority` (facoltativo): fonti da preferire al **primo giro** su un argomento, con
   un peso `w` da 0 a 1 (più alto = prima):
   `"source_priority": [ { "tag": "e26a1", "w": 1.0 }, { "tag": "adhoc", "w": 0.9 }, { "tag": "tb", "w": 0.8 }, { "tag": "ed", "w": 0.4 } ]`.
@@ -139,6 +141,11 @@ studia). `units` vale per le crocette e, se `fill` manca, anche per i completame
 (facoltativo) è il peso delle unità per i completamenti quando è diverso. Lo stesso formato si usa
 nelle impostazioni (`sim_weights`).
 
+`minutes` (solo simulazioni, facoltativo): minuti dati per tutta la prova, somma delle materie; 0 =
+senza limite. Assente nelle sessioni di prima. Domande e minuti possono essere diversi da quelli di
+`exam`: la soglia è `pass` in proporzione alle domande della materia nella prova (`passed` assente se
+il pacchetto non ha una soglia).
+
 `scores` (solo simulazioni con più materie, facoltativo): punteggio di ogni materia, stesso formato di
 `score`, con `passed` sulla soglia d'esame applicata alla materia. Le materie non si sommano: `score`
 resta il conteggio di tutte le risposte e il suo `passed` è vero solo se passano tutte. Nelle
@@ -183,6 +190,10 @@ consegna). Nelle sessioni scritte prima di `read_secs` la lettura è compresa in
 studio di un giorno è `secs + read_secs` di domande (ripetizioni comprese) e flashcard, al massimo 10 minuti l'una, più il
 tempo nel lettore dei libri: quest'ultimo resta sul dispositivo (`letture.json` nella cartella
 dell'esame, fuori da `progress/`) e non si sincronizza.
+`skip_read: true` su un item (allenamento, ripasso e ripetizione, facoltativo): dopo un errore si è
+premuto «Avanti» prima della fine del conto alla rovescia (3–5 secondi, secondo la lunghezza della
+spiegazione) e non si è tornati a leggere la spiegazione almeno per quel tempo. La risposta conta come
+sempre. `prep report` ne scrive il totale in fondo a «Tipi di errore».
 `why` (allenamento e ripasso, facoltativo, solo su risposte sbagliate): tipo di errore scelto da chi
 studia dopo la correzione, `distrazione` · `lacuna` (non lo sapeva) · `calcolo` · `tranello`.
 Una `lacuna`, come «Non lo so», mette la domanda in testa al ripasso; gli altri tipi contano come
