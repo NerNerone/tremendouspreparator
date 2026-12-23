@@ -5,7 +5,7 @@
 import { M3, Icons, Type, Motion } from "../theme.slint";
 import { AppState, GoalVM, GpBookVM } from "../state.slint";
 import { Page, Icon, IconButton, M3Button, M3Switch, RingProgress, LinearProgress, Scroller, SubjectIcon, OutlinedField, SheetDrag } from "../components.slint";
-import { PlWeek, PlMonth, PlDaySheet, PlTimeSheet } from "plan.slint";
+import { PlWeek, PlDaySheet, PlTimeSheet } from "plan.slint";
 
 // una riga della lista: simbolo della materia, nome, dettaglio, avanzamento e un comando
 component GoalRow inherits Rectangle {
@@ -224,6 +224,16 @@ export component GoalsPage inherits Page {
             VerticalLayout {
                 alignment: center;
                 IconButton {
+                    icon: Icons.calendar-month;
+                    tint: M3.on-surface;
+                    clicked => {
+                        AppState.cal-open();
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
                     icon: AppState.goals-view > 0 ? Icons.tune : AppState.goals-confirmed ? Icons.edit : Icons.info;
                     tint: M3.on-surface;
                     filled: AppState.goals-view == 0 && root.info-open;
@@ -241,7 +251,7 @@ export component GoalsPage inherits Page {
             }
         }
 
-        // Oggi · Settimana · Mese
+        // Oggi · Settimana
         HorizontalLayout {
             padding-left: 16px;
             padding-right: 16px;
@@ -253,7 +263,7 @@ export component GoalsPage inherits Page {
                 border-color: M3.outline;
                 clip: true;
                 HorizontalLayout {
-                    for v[i] in ["Oggi", "Settimana", "Mese"]: Rectangle {
+                    for v[i] in ["Oggi", "Settimana"]: Rectangle {
                         horizontal-stretch: 1;
                         background: AppState.goals-view == i ? M3.secondary-container : vta.pressed ? M3.surface-container : transparent;
                         HorizontalLayout {
@@ -290,17 +300,6 @@ export component GoalsPage inherits Page {
             pad-top: 0px;
             gap: 10px;
             PlWeek { }
-            Rectangle {
-                height: 24px;
-            }
-        }
-        if AppState.goals-view == 2: Scroller {
-            vertical-stretch: 1;
-            align: start;
-            pad: 16px;
-            pad-top: 0px;
-            gap: 10px;
-            PlMonth { }
             Rectangle {
                 height: 24px;
             }

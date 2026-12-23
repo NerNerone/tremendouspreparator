@@ -3,7 +3,7 @@
 
 use super::goals::MESI_IT;
 use super::*;
-use crate::{AgCallVM, AgCellVM, AgExamVM};
+use crate::{AgCallVM, AgCellVM, AgExamVM, CalExamVM};
 use chrono::Datelike;
 use prep_core::agenda::{self, Agenda, Call, Exam, Kind};
 use slint::Color;
@@ -22,6 +22,10 @@ pub(super) struct Draft {
     now: Exam,
     /// appello che si sta scrivendo: chiave (nuova o già presente) e dati
     call: Option<(String, Call)>,
+    /// solo l'appello, dal calendario: si salva subito
+    quick: bool,
+    /// i giorni toccati sono la scadenza dell'iscrizione
+    enroll: bool,
     /// mese mostrato (il primo giorno)
     month: NaiveDate,
 }
@@ -30,7 +34,7 @@ fn hex(s: &str) -> Option<u32> {
     u32::from_str_radix(s.strip_prefix('#')?, 16).ok().filter(|_| s.len() == 7)
 }
 
-fn rgb(c: u32) -> Color {
+pub(super) fn rgb(c: u32) -> Color {
     Color::from_rgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
 
@@ -77,6 +81,28 @@ impl Ctrl {
         if self.agenda != before {
             let _ = self.agenda.save(&self.store.base);
         }
+        self.agenda_dates();
+    }
+
+    /// Gli appelli dell'esame aperto sono quelli dell'agenda (spostati o aggiunti a mano compresi):
+    /// piano, simulazioni e conto dei giorni li leggono dal contenuto.
+    fn agenda_dates(&mut self) {
+        let Some(e) = self.agenda.exams.get(&self.ag_active()) else { return };
+        let label = |c: &Call| match (&c.label, c.kind.label()) {
+            (l, _) if !l.is_empty() => l.clone(),
+            (_, "") => "appello".to_string(),
+            (_, k) => k.to_lowercase(),
+        };
+        let dated = |(_, c): (&str, &Call)| c.day().map(|_| (label(c), c.date.clone()));
+        let dates: Vec<prep_core::model::ExamDate> = e
+            .calls()
+            .into_iter()
+            .filter_map(dated)
+            .map(|(label, date)| prep_core::model::ExamDate { label, date })
+            .collect();
+        if let Some(s) = self.content.syllabus.as_mut().filter(|s| !s.is_empty()) {
+            s.exam.dates = dates;
+        }
     }
 
     /// Il primo colore che nessun esame usa ancora.
@@ -89,9 +115,8 @@ impl Ctrl {
     /// Appelli scritti in un pacchetto installato (etichetta, giorno), anche se non è quello
     /// aperto. `None`: il file non si legge, e gli appelli che ci sono non si toccano.
     fn pack_dates(&self, id: &str) -> Option<Vec<(String, String)>> {
-        if id == self.exams.active {
-            let d = &self.content.syllabus.as_ref()?.exam.dates;
-            return Some(d.iter().map(|d| (d.label.clone(), d.date.clone())).collect());
+        if id == self.exams.active && self.content.syllabus.as_ref().is_some_and(|s| !s.is_empty()) {
+            return Some(self.pack_dates.clone());
         }
         let p = prep_core::exams::dir(&self.store.base, id).join("mirror").join("content").join("syllabus.json");
         let v: serde_json::Value = serde_json::from_str(&vfs::read_to_string(&p).ok()?).ok()?;
@@ -100,14 +125,14 @@ impl Ctrl {
     }
 
     /// Esami da mostrare qui: quelli col solo nome e quelli dei pacchetti installati.
-    fn ag_listed(&self) -> Vec<(&str, &Exam)> {
+    pub(super) fn ag_listed(&self) -> Vec<(&str, &Exam)> {
         let here = |p: &str| p.is_empty() || self.exams.get(p).is_some();
         let mut v = self.agenda.exams();
         v.retain(|(k, e)| here(&e.pack) && (e.pack.is_empty() || self.agenda.by_pack(&e.pack) == Some(k)));
         v
     }
 
-    fn ag_color(&self, id: &str) -> u32 {
+    pub(super) fn ag_color(&self, id: &str) -> u32 {
         self.agenda.exams.get(id).and_then(|e| hex(&e.color)).unwrap_or(COLORS[0])
     }
 
@@ -222,14 +247,22 @@ impl Ctrl {
         }
     }
 
-    /// Salva, avvisa gli altri propri dispositivi e aggiorna le pagine.
-    fn agenda_changed(&mut self) {
+    /// Salva e avvisa gli altri propri dispositivi.
+    pub(super) fn agenda_saved(&mut self) {
         let _ = self.agenda.save(&self.store.base);
-        self.ag_hide_names();
         if self.p2p.as_ref().is_some_and(|p| p.started) {
             self.with_engine(Sess::Sync, |e, c| e.reannounce(c));
         }
+    }
+
+    /// Come [`Ctrl::agenda_saved`], e aggiorna le pagine.
+    fn agenda_changed(&mut self) {
+        self.agenda_saved();
+        self.ag_hide_names();
+        self.agenda_dates();
         self.refresh_agenda();
+        self.refresh_goals();
+        self.cal_changed();
         self.refresh_now();
         self.refresh_group();
     }
@@ -242,6 +275,7 @@ impl Ctrl {
             self.ag_hide_names();
             self.refresh_agenda();
             self.refresh_now();
+            self.cal_changed();
         }
     }
 
@@ -349,7 +383,8 @@ impl Ctrl {
         }
         let name = now.name.clone();
         let orig = Exam { color: now.color.clone(), ..orig };
-        self.ag_draft = Some(Draft { id: id.to_string(), orig, now, call: None, month: first(today) });
+        let month = first(today);
+        self.ag_draft = Some(Draft { id: id.to_string(), orig, now, call: None, quick: false, enroll: false, month });
         let ui = self.ui();
         let st = ui.global::<AppState>();
         st.set_exam_menu(false);
@@ -357,6 +392,64 @@ impl Ctrl {
         st.set_ag_open(true);
         st.set_sheet_open(true);
         self.refresh_ag_sheet();
+    }
+
+    /// Un appello dal calendario: nuovo (`call` vuoto, nel giorno `on`) o uno da cambiare, senza
+    /// passare dal foglio dell'esame. Con `exam` vuoto si parte da quello aperto.
+    pub(super) fn ag_quick(&mut self, exam: &str, call: &str, on: Option<NaiveDate>) {
+        let ids: Vec<String> = self.ag_quick_exams().into_iter().map(|e| e.0).collect();
+        let (exam, active) = (exam.to_string(), self.subject());
+        let Some(id) = [exam, active].into_iter().find(|x| ids.contains(x)).or_else(|| ids.first().cloned()) else {
+            return self.ag_open("");
+        };
+        self.ag_open(&id);
+        self.ag_call(call);
+        if let Some(d) = self.ag_draft.as_mut() {
+            d.quick = true;
+            if let (Some((_, c)), Some(on)) = (d.call.as_mut(), on) {
+                c.date = key(on);
+                d.month = first(on);
+            }
+        }
+        self.refresh_ag_sheet();
+    }
+
+    /// Esami ancora da dare: (voce, nome).
+    fn ag_quick_exams(&self) -> Vec<(String, String)> {
+        let open = |e: &&(&str, &Exam)| e.1.passed.is_empty();
+        self.ag_listed().iter().filter(open).map(|(k, e)| (k.to_string(), e.name.clone())).collect()
+    }
+
+    /// L'appello nuovo è di un altro esame: quello che si è già scritto resta.
+    pub(super) fn ag_quick_exam(&mut self, id: &str) {
+        self.ag_keep_time();
+        let Some(call) = self.ag_draft.take().and_then(|d| d.call) else { return };
+        self.ag_open(id);
+        if let Some(d) = self.ag_draft.as_mut() {
+            d.month = call.1.day().map_or(d.month, first);
+            (d.quick, d.call) = (true, Some(call));
+        }
+        self.refresh_ag_sheet();
+    }
+
+    /// 0 = si sceglie il giorno dell'appello, 1 = la scadenza dell'iscrizione.
+    pub(super) fn ag_field(&mut self, i: i32) {
+        self.ag_keep_time();
+        if let Some(d) = self.ag_draft.as_mut() {
+            d.enroll = i == 1;
+            let c = d.call.as_ref().map(|c| &c.1);
+            let at = c.and_then(|c| if i == 1 { agenda::day(&c.enroll) } else { None }.or(c.day()));
+            d.month = at.map_or(d.month, first);
+        }
+        self.refresh_ag_sheet();
+    }
+
+    /// L'ora scritta nel campo passa nell'appello («9», «9.30», «14:30»).
+    fn ag_keep_time(&mut self) {
+        let text = self.ui().global::<AppState>().get_ag_time();
+        if let Some((_, c)) = self.ag_draft.as_mut().and_then(|d| d.call.as_mut()) {
+            c.time = agenda::clock(&text);
+        }
     }
 
     pub(super) fn ag_close(&mut self) {
@@ -409,6 +502,18 @@ impl Ctrl {
             return;
         };
         st.set_ag_call_new(!d.now.calls.contains_key(id));
+        st.set_ag_quick(d.quick);
+        let exams = self.ag_quick_exams().into_iter().map(|(k, name)| CalExamVM {
+            color: rgb(self.ag_color(&k)),
+            on: k == d.id,
+            id: ss(k),
+            name: ss(name),
+        });
+        st.set_ag_quick_exams(model(exams.collect()));
+        st.set_ag_field(i32::from(d.enroll));
+        st.set_ag_day_text(ss(c.day().map(|x| long_day(x, today)).unwrap_or_default()));
+        st.set_ag_enroll(ss(agenda::day(&c.enroll).map(|x| long_day(x, today)).unwrap_or_default()));
+        st.set_ag_time(ss(&c.time));
         st.set_ag_call_ok(c.day().is_some());
         st.set_ag_kind(match c.kind {
             Kind::Unset => 0,
@@ -426,7 +531,7 @@ impl Ctrl {
                 inside: x.month() == d.month.month(),
                 today: x == today,
                 past: x < today,
-                sel: c.day() == Some(x),
+                sel: if d.enroll { agenda::day(&c.enroll) } else { c.day() } == Some(x),
             })
             .collect();
         st.set_ag_cells(model(cells));
@@ -453,6 +558,7 @@ impl Ctrl {
         if let Some(d) = self.ag_draft.as_mut() {
             let c = d.now.calls.get(id).cloned().unwrap_or_default();
             d.month = first(c.day().unwrap_or(today));
+            d.enroll = false;
             let id = if id.is_empty() { p2p::random_id() } else { id.to_string() };
             d.call = Some((id, c));
         }
@@ -460,6 +566,7 @@ impl Ctrl {
     }
 
     pub(super) fn ag_month(&mut self, by: i32) {
+        self.ag_keep_time();
         if let Some(d) = self.ag_draft.as_mut() {
             let m = d.month.year() * 12 + d.month.month0() as i32 + by.signum();
             d.month = NaiveDate::from_ymd_opt(m.div_euclid(12), m.rem_euclid(12) as u32 + 1, 1).unwrap_or(d.month);
@@ -468,15 +575,19 @@ impl Ctrl {
     }
 
     pub(super) fn ag_pick(&mut self, day: &str) {
-        if let Some((_, c)) = self.ag_draft.as_mut().and_then(|d| d.call.as_mut()) {
-            if agenda::day(day).is_some() {
-                c.date = day.to_string();
+        self.ag_keep_time();
+        if let Some(d) = self.ag_draft.as_mut().filter(|_| agenda::day(day).is_some()) {
+            if let Some((_, c)) = d.call.as_mut() {
+                let field = if d.enroll { &mut c.enroll } else { &mut c.date };
+                // un secondo tocco sulla scadenza la toglie
+                *field = if d.enroll && *field == day { String::new() } else { day.to_string() };
             }
         }
         self.refresh_ag_sheet();
     }
 
     pub(super) fn ag_kind(&mut self, k: i32) {
+        self.ag_keep_time();
         if let Some((_, c)) = self.ag_draft.as_mut().and_then(|d| d.call.as_mut()) {
             let k = [Kind::Unset, Kind::Written, Kind::Oral, Kind::Partial][k.clamp(0, 3) as usize];
             c.kind = if c.kind == k { Kind::Unset } else { k };
@@ -486,6 +597,8 @@ impl Ctrl {
 
     /// Fine dell'appello: 0 annulla, 1 lo tiene, 2 lo toglie.
     pub(super) fn ag_call_end(&mut self, what: i32) {
+        self.ag_keep_time();
+        let quick = self.ag_draft.as_ref().is_some_and(|d| d.quick);
         if let Some(d) = self.ag_draft.as_mut() {
             if let Some((id, mut c)) = d.call.take() {
                 if what == 1 {
@@ -497,6 +610,12 @@ impl Ctrl {
                     }
                 }
             }
+        }
+        // dal calendario: finito qui
+        match what {
+            0 if quick => return self.ag_close(),
+            _ if quick => return self.ag_save(false),
+            _ => {}
         }
         self.refresh_ag_sheet();
     }
@@ -522,6 +641,7 @@ impl Ctrl {
             self.toast("Scrivi il nome dell'esame");
             return;
         }
+        self.ag_keep_time();
         let Some(mut d) = self.ag_draft.take() else { return };
         // l'appello che si stava scrivendo, se ha un giorno, vale anche senza «Aggiungi»
         if let Some((id, c)) = d.call.take().filter(|(_, c)| c.day().is_some()) {

@@ -205,10 +205,11 @@ impl Ctrl {
     pub(super) fn my_prof(&self) -> prep_core::group::Prof {
         use prep_core::session::SessionKind;
         let today = Local::now().date_naive();
-        let mut p = prep_core::group::Prof {
-            exam: self.exams.get(&self.exams.active).map(|e| e.name.clone()).unwrap_or_default(),
-            ..Default::default()
-        };
+        // materia nascosta ai compagni: il nome dell'esame non parte
+        let shown =
+            self.agenda.by_pack(&self.exams.active).and_then(|id| self.agenda.exams.get(id)).is_none_or(|e| e.show);
+        let name = self.exams.get(&self.exams.active).map(|e| e.name.clone()).filter(|_| shown);
+        let mut p = prep_core::group::Prof { exam: name.unwrap_or_default(), ..Default::default() };
         p.week = prep_core::together::week_key(today);
         for s in &self.sessions {
             let on = s.started_at.with_timezone(&Local).date_naive();

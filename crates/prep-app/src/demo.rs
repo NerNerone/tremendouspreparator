@@ -332,6 +332,18 @@ pub fn maybe_run(ui: &AppWindow) {
                         }
                     }
                 }
+                "cal" => st.invoke_cal_open(),
+                "calpick" => st.invoke_cal_day(arg.into()),
+                "calmonth" => st.invoke_cal_month_by(arg.parse().unwrap_or(1)),
+                "caladd" => st.invoke_cal_add(),
+                "calmove" => st.invoke_cal_move_open(arg.into()),
+                "calto" => st.invoke_cal_mv_to(arg.into()),
+                "calgo" => st.invoke_cal_mv_end(arg == "1"),
+                "calkeep" => st.invoke_cal_keep(),
+                "caltime" => st.invoke_cal_time(),
+                "calmin" => st.invoke_cal_min(arg.parse().unwrap_or(0), 30),
+                "agfield" => st.invoke_ag_field_set(arg.parse().unwrap_or(1)),
+                "agtime" => st.set_ag_time(arg.into()),
                 "agnew" => st.invoke_ag_edit("".into()),
                 "agname" => st.set_ag_name(arg.into()),
                 "agcolor" => st.invoke_ag_color_pick(arg.parse().unwrap_or(0)),

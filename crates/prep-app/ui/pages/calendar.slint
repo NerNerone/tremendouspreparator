@@ -1,0 +1,615 @@
+// Calendario di tutti gli esami: appelli e studio di ogni giorno in un mese, il giorno toccato
+// sotto. I fogli «Alleggerisci» (sposta, dividi, lascia così) e «Quanto tempo hai?».
+import { M3, Icons } from "../theme.slint";
+import { AppState, CalCellVM, CalRowVM } from "../state.slint";
+import { Page, Scroller, VIcon, IconButton, M3Button, M3Switch } from "../components.slint";
+import { AgDot, AgSheetBox } from "agenda.slint";
+
+// troppe ore in un giorno
+global Warn {
+    out property <color> bg: M3.dark ? #5C3F00 : #FFDDB5;
+    out property <color> on: M3.dark ? #FFDDB5 : #7A4400;
+}
+
+component Cell inherits Rectangle {
+    in property <CalCellVM> c;
+    border-radius: 10px;
+    background: !root.c.inside ? transparent : root.c.call != "" ? root.c.call-color : root.c.over != "" ? Warn.bg : ta.pressed ? M3.surface-container-highest : M3.surface-container;
+    border-width: root.c.sel ? 2px : root.c.today ? 1px : 0px;
+    border-color: root.c.sel ? M3.on-surface : M3.primary;
+    opacity: root.c.past && !root.c.sel ? 0.6 : 1;
+    accessible-role: button;
+    accessible-label: root.c.day + (root.c.call != "" ? " appello " + root.c.call : "");
+    if root.c.inside: Text {
+        x: 6px;
+        y: 4px;
+        text: root.c.day;
+        font-size: 13px;
+        font-weight: root.c.today ? 900 : 600;
+        color: root.c.call != "" ? #ffffff : root.c.today ? M3.primary : M3.on-surface;
+    }
+    if root.c.over != "" && root.c.call == "": Text {
+        x: 6px;
+        y: 20px;
+        width: parent.width - 8px;
+        text: root.c.over;
+        font-size: 11px;
+        font-weight: 800;
+        color: Warn.on;
+        overflow: elide;
+    }
+    if root.c.call != "": VIcon {
+        x: parent.width - 20px;
+        y: 5px;
+        height: 14px;
+        source: Icons.flag;
+        tint: #ffffff;
+        size: 14px;
+    }
+    if root.c.call != "": Text {
+        x: 5px;
+        y: parent.height - self.height - 5px;
+        width: parent.width - 8px;
+        text: root.c.call;
+        font-size: 11px;
+        font-weight: 800;
+        color: #ffffff;
+        overflow: elide;
+    }
+    if root.c.call == "": Rectangle {
+        for b[j] in root.c.bars: Rectangle {
+            x: 6px;
+            y: parent.height - 7px - (root.c.bars.length - 1 - j) * 6px - self.height / 2;
+            width: (parent.width - 12px) * b.frac;
+            height: 4px;
+            border-radius: 2px;
+            background: M3.dark ? b.color.brighter(45%) : b.color;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.c.inside;
+        clicked => {
+            AppState.cal-day(root.c.key);
+        }
+    }
+}
+
+component Row inherits Rectangle {
+    in property <CalRowVM> r;
+    property <bool> live: root.r.kind == 1 || root.r.kind == 3;
+    min-height: max(48px, rl.preferred-height);
+    border-radius: 14px;
+    background: rta.pressed ? M3.surface-container-highest : transparent;
+    rta := TouchArea {
+        enabled: root.live;
+        clicked => {
+            if (root.r.kind == 1) {
+                AppState.cal-call(root.r.exam, root.r.call);
+            } else {
+                AppState.cal-move-open(root.r.exam);
+            }
+        }
+    }
+    rl := HorizontalLayout {
+        spacing: 14px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        VerticalLayout {
+            alignment: center;
+            width: 18px;
+            if root.r.kind != 2: AgDot {
+                c: root.r.color;
+            }
+            if root.r.kind == 2: VIcon {
+                source: Icons.bell;
+                tint: M3.on-surface;
+                size: 18px;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.r.title;
+                font-size: 15px;
+                font-weight: root.r.kind == 2 ? 500 : 600;
+                color: M3.on-surface;
+                wrap: word-wrap;
+            }
+            if root.r.sub != "": Text {
+                text: root.r.sub;
+                font-size: 13px;
+                color: M3.on-surface-variant;
+                wrap: word-wrap;
+            }
+        }
+        if root.r.time != "": Text {
+            text: root.r.time;
+            font-size: 14px;
+            font-weight: 700;
+            color: M3.on-surface;
+            vertical-alignment: center;
+        }
+        if root.live: VIcon {
+            source: Icons.chevron;
+            tint: M3.on-surface-variant;
+            size: 18px;
+        }
+    }
+}
+
+export component CalendarPage inherits Page {
+    VerticalLayout {
+        HorizontalLayout {
+            height: 64px;
+            padding-left: 4px;
+            padding-right: 8px;
+            spacing: 4px;
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.back;
+                    tint: M3.on-surface;
+                    clicked => {
+                        AppState.back();
+                    }
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: "Calendario";
+                font-size: 28px;
+                font-weight: 900;
+                color: M3.on-surface;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.tune;
+                    tint: M3.on-surface;
+                    clicked => {
+                        AppState.cal-time();
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.add;
+                    tint: M3.on-surface;
+                    clicked => {
+                        AppState.cal-add();
+                    }
+                }
+            }
+        }
+        Scroller {
+            vertical-stretch: 1;
+            pad: 16px;
+            pad-top: 0px;
+            gap: 12px;
+            HorizontalLayout {
+                height: 48px;
+                IconButton {
+                    icon: Icons.chevron-left;
+                    clicked => {
+                        AppState.cal-month-by(-1);
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: AppState.cal-title;
+                    font-size: 17px;
+                    font-weight: 700;
+                    color: M3.on-surface;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                IconButton {
+                    icon: Icons.chevron;
+                    clicked => {
+                        AppState.cal-month-by(1);
+                    }
+                }
+            }
+            cal := Rectangle {
+                property <length> gap: 4px;
+                property <length> cw: (self.width - 6 * self.gap) / 7;
+                property <length> ch: min(max(self.cw * 1.12, 50px), 76px);
+                height: 22px + ceil(AppState.cal-cells.length / 7) * (self.ch + self.gap);
+                for l[k] in ["L", "M", "M", "G", "V", "S", "D"]: Text {
+                    x: k * (cal.cw + cal.gap);
+                    y: 0px;
+                    width: cal.cw;
+                    text: l;
+                    font-size: 12px;
+                    color: M3.on-surface-variant;
+                    horizontal-alignment: center;
+                }
+                for c[k] in AppState.cal-cells: Cell {
+                    c: c;
+                    x: mod(k, 7) * (cal.cw + cal.gap);
+                    y: 22px + floor(k / 7) * (cal.ch + cal.gap);
+                    width: cal.cw;
+                    height: cal.ch;
+                }
+            }
+            if AppState.cal-legend.length > 0: HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+                for e in AppState.cal-legend: HorizontalLayout {
+                    spacing: 6px;
+                    max-width: max(48px, (root.width - 32px) / AppState.cal-legend.length - 16px);
+                    VerticalLayout {
+                        alignment: center;
+                        AgDot {
+                            c: e.color;
+                        }
+                    }
+                    Text {
+                        text: e.name;
+                        font-size: 13px;
+                        color: M3.on-surface-variant;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+            Rectangle {
+                border-radius: 24px;
+                background: M3.surface-container;
+                height: dl.preferred-height;
+                dl := VerticalLayout {
+                    padding: 16px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: AppState.cal-d-title;
+                            font-size: 19px;
+                            font-weight: 800;
+                            color: M3.on-surface;
+                        }
+                        Text {
+                            text: AppState.cal-d-sub;
+                            font-size: 13px;
+                            color: M3.on-surface-variant;
+                            vertical-alignment: center;
+                        }
+                    }
+                    for r in AppState.cal-rows: Row {
+                        r: r;
+                    }
+                    if AppState.cal-rows.length == 0: Text {
+                        text: "Giorno libero";
+                        font-size: 15px;
+                        color: M3.on-surface-variant;
+                    }
+                    if AppState.cal-d-over != "": Rectangle {
+                        border-radius: 18px;
+                        background: Warn.bg;
+                        height: 64px;
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 8px;
+                            spacing: 8px;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: AppState.cal-d-over;
+                                font-size: 15px;
+                                font-weight: 700;
+                                color: Warn.on;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: ll.preferred-width;
+                                    height: 48px;
+                                    border-radius: 24px;
+                                    background: lta.pressed ? Warn.on.with-alpha(0.8) : Warn.on;
+                                    accessible-role: button;
+                                    accessible-label: "Alleggerisci";
+                                    ll := HorizontalLayout {
+                                        padding-left: 20px;
+                                        padding-right: 20px;
+                                        Text {
+                                            text: "Alleggerisci";
+                                            font-size: 14px;
+                                            font-weight: 700;
+                                            color: M3.dark ? #462B00 : #ffffff;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    lta := TouchArea {
+                                        clicked => {
+                                            AppState.cal-move-open("");
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            for n in AppState.cal-notes: Rectangle {
+                height: max(44px, nl.preferred-height);
+                border-radius: 14px;
+                background: nta.pressed ? M3.surface-container : transparent;
+                nl := HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 12px;
+                    VIcon {
+                        source: Icons.flag;
+                        tint: n.alert ? M3.error : M3.on-surface-variant;
+                        size: 18px;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: n.text;
+                        font-size: 14px;
+                        font-weight: n.alert ? 700 : 400;
+                        color: n.alert ? M3.error : M3.on-surface;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    if n.exam != "": VIcon {
+                        source: Icons.chevron;
+                        tint: M3.on-surface-variant;
+                        size: 18px;
+                    }
+                }
+                nta := TouchArea {
+                    enabled: n.exam != "";
+                    clicked => {
+                        AppState.ag-edit(n.exam);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// sposta un argomento in un altro giorno, tutto o metà
+export component CalMoveSheet inherits AgSheetBox {
+    title: AppState.cal-d-title;
+    shown: AppState.cal-mv-open;
+    function end() {
+        AppState.cal-mv-open = false;
+        AppState.sheet-open = false;
+    }
+    close => {
+        root.end();
+    }
+    if AppState.cal-d-over != "": Text {
+        text: AppState.cal-d-over;
+        font-size: 15px;
+        font-weight: 700;
+        color: M3.dark ? #FFDDB5 : #8B5000;
+    }
+    VerticalLayout {
+        spacing: 3px;
+        for e[i] in AppState.cal-mv-items: Rectangle {
+            min-height: max(56px, il.preferred-height);
+            border-top-left-radius: i == 0 ? 20px : 6px;
+            border-top-right-radius: i == 0 ? 20px : 6px;
+            border-bottom-left-radius: i == AppState.cal-mv-items.length - 1 ? 20px : 6px;
+            border-bottom-right-radius: i == AppState.cal-mv-items.length - 1 ? 20px : 6px;
+            background: e.on ? M3.primary-container : ita.pressed ? M3.surface-container-highest : M3.surface-container;
+            il := HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                spacing: 14px;
+                VerticalLayout {
+                    alignment: center;
+                    AgDot {
+                        c: e.color;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: e.name;
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: e.on ? M3.on-primary-container : M3.on-surface;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: e.time;
+                    font-size: 14px;
+                    color: e.on ? M3.on-primary-container : M3.on-surface-variant;
+                    vertical-alignment: center;
+                }
+                if e.on: VIcon {
+                    source: Icons.check;
+                    tint: M3.on-primary-container;
+                    size: 20px;
+                }
+            }
+            ita := TouchArea {
+                clicked => {
+                    AppState.cal-mv-pick(i);
+                }
+            }
+        }
+    }
+    // dove: scorre di lato
+    Flickable {
+        height: 60px;
+        content-width: days.preferred-width;
+        content-height: self.height;
+        days := HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            for d in AppState.cal-mv-days: Rectangle {
+                width: max(76px, dtl.preferred-width);
+                border-radius: 16px;
+                background: d.on ? M3.primary : dta.pressed ? M3.surface-container-highest : M3.surface-container;
+                dtl := VerticalLayout {
+                    alignment: center;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    Text {
+                        text: d.label;
+                        font-size: 14px;
+                        font-weight: 700;
+                        color: d.on ? M3.on-primary : M3.on-surface;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: d.sub;
+                        font-size: 12px;
+                        color: d.on ? M3.on-primary : M3.on-surface-variant;
+                        horizontal-alignment: center;
+                    }
+                }
+                dta := TouchArea {
+                    clicked => {
+                        AppState.cal-mv-to(d.key);
+                    }
+                }
+            }
+        }
+    }
+    if AppState.cal-mv-check != "": HorizontalLayout {
+        spacing: 8px;
+        VIcon {
+            source: AppState.cal-mv-ok ? Icons.check : Icons.info;
+            tint: AppState.cal-mv-ok ? M3.success : M3.dark ? #FFDDB5 : #8B5000;
+            size: 20px;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: AppState.cal-mv-check;
+            font-size: 14px;
+            font-weight: 700;
+            color: AppState.cal-mv-ok ? M3.success : M3.dark ? #FFDDB5 : #8B5000;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    M3Button {
+        text: AppState.cal-mv-go;
+        enabled: AppState.cal-mv-can;
+        clicked => {
+            AppState.cal-mv-end(false);
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        if AppState.cal-mv-half: M3Button {
+            horizontal-stretch: 1;
+            text: "Spostane metà";
+            kind: 1;
+            enabled: AppState.cal-mv-can;
+            clicked => {
+                AppState.cal-mv-end(true);
+            }
+        }
+        if AppState.cal-d-over != "": M3Button {
+            horizontal-stretch: 1;
+            text: "Lascia così";
+            kind: 2;
+            clicked => {
+                AppState.cal-keep();
+            }
+        }
+    }
+}
+
+// ore libere per giorno della settimana: una cifra per tutti gli esami
+export component CalTimeSheet inherits AgSheetBox {
+    title: "Quanto tempo hai?";
+    shown: AppState.cal-tm-open;
+    close => {
+        AppState.cal-tm-open = false;
+        AppState.sheet-open = false;
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        Text {
+            horizontal-stretch: 1;
+            text: "Dal tuo cronometro";
+            font-size: 15px;
+            color: M3.on-surface;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+        VerticalLayout {
+            alignment: center;
+            M3Switch {
+                checked: AppState.cal-tm-auto;
+                toggled(v) => {
+                    AppState.cal-auto(v);
+                }
+            }
+        }
+    }
+    VerticalLayout {
+        spacing: 3px;
+        for m[i] in AppState.cal-tm-rows: Rectangle {
+            height: 52px;
+            border-top-left-radius: i == 0 ? 20px : 6px;
+            border-top-right-radius: i == 0 ? 20px : 6px;
+            border-bottom-left-radius: i == 6 ? 20px : 6px;
+            border-bottom-right-radius: i == 6 ? 20px : 6px;
+            background: M3.surface-container;
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 6px;
+                spacing: 8px;
+                Text {
+                    width: 40px;
+                    text: m.label;
+                    font-size: 15px;
+                    font-weight: 700;
+                    color: M3.on-surface;
+                    vertical-alignment: center;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: m.usual;
+                    font-size: 12.5px;
+                    color: M3.on-surface-variant;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.remove;
+                        clicked => {
+                            AppState.cal-min(i, -30);
+                        }
+                    }
+                }
+                Text {
+                    min-width: 64px;
+                    text: m.value;
+                    font-size: 14px;
+                    font-weight: 800;
+                    color: M3.on-surface;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.add;
+                        clicked => {
+                            AppState.cal-min(i, 30);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

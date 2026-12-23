@@ -6,7 +6,7 @@
 //! piano di oggi diventa gli obiettivi di oggi.
 
 use super::*;
-use crate::{PlBarVM, PlCellVM, PlChipVM, PlDayVM, PlItemVM, PlMileVM, PlMinVM};
+use crate::{PlChipVM, PlDayVM, PlItemVM, PlMileVM, PlMinVM};
 use chrono::{Datelike, Duration};
 use prep_core::schedule::{self, Inputs, PlanItem, Schedule};
 
@@ -68,6 +68,30 @@ impl Ctrl {
         }
     }
 
+    /// Ridistribuisce i giorni saltati dove c'è posto: nelle ore di ogni giorno, tolte quelle già
+    /// prese dagli altri esami, e mai in un giorno lasciato così com'è dal calendario.
+    fn roll(&self, s: &mut Schedule, today: NaiveDate) -> schedule::RollReport {
+        let usual = schedule::usual_minutes(&self.history, today);
+        let caps = schedule::on_week(schedule::effective_minutes(&s.plan_minutes, &usual));
+        let secs = self.secs_q();
+        let mut alone = s.clone();
+        let rep = alone.roll_missed_report(&self.content, &self.history, today, &caps, secs);
+        // gli altri esami si leggono solo se c'è davvero qualcosa da spostare
+        if rep.moved + rep.cut == 0 || self.exams.exams.len() < 2 {
+            *s = alone;
+            return rep;
+        }
+        let busy = self.busy_elsewhere();
+        let left = |d: NaiveDate| {
+            if self.agenda.accepted.contains_key(&schedule::day_key(d)) {
+                return 0;
+            }
+            let free = self.agenda.free_on(d, None).unwrap_or_else(|| caps(d));
+            free.saturating_sub(busy.get(&d).copied().unwrap_or(0))
+        };
+        s.roll_missed_report(&self.content, &self.history, today, &left, secs)
+    }
+
     /// Il piano mostrato: la proposta in attesa, altrimenti quello applicato.
     fn shown_plan(&self) -> Option<&Schedule> {
         self.sched_prop.as_ref().or(self.sched.as_ref())
@@ -81,13 +105,11 @@ impl Ctrl {
         let today = Local::now().date_naive();
         // dopo almeno 2 giorni saltati si chiede come ripartire; altrimenti si sposta in silenzio
         if !self.plan_ask_restart() {
-            if let Some(s) = self.sched.as_mut().filter(|s| s.auto) {
-                let usual = schedule::usual_minutes(&self.history, today);
-                let caps = schedule::effective_minutes(&s.plan_minutes, &usual);
-                let secs = if self.progress.avg_secs > 5.0 { self.progress.avg_secs.min(240.0) } else { 90.0 };
-                if s.roll_missed(&self.content, &self.history, today, &caps, secs) {
+            if let Some(mut s) = self.sched.clone().filter(|s| s.auto) {
+                if self.roll(&mut s, today).moved > 0 {
                     let _ = s.record(&self.store, &self.content, "app");
                 }
+                self.sched = Some(s);
             }
         }
         if self.sched.is_none() && self.sched_prop.is_none() {
@@ -96,12 +118,17 @@ impl Ctrl {
         self.plan_sync_today();
     }
 
+    /// Minuti a settimana scelti: quelli appena toccati, o le ore libere di tutti gli esami.
+    fn plan_week(&self) -> Option<[u32; 7]> {
+        self.plan_minutes.or(self.free_week())
+    }
+
     /// Nuova proposta (variante `variant`) con i minuti e i giorni di simulazione scelti.
     pub(super) fn plan_propose(&mut self, variant: u32) {
         let today = Local::now().date_naive();
         let (minutes, sim_days) = match &self.sched {
-            Some(s) => (self.plan_minutes.unwrap_or(s.week_minutes), self.plan_sim.unwrap_or(s.sim_days)),
-            None => (self.plan_minutes.unwrap_or([0; 7]), self.plan_sim.unwrap_or(3)),
+            Some(s) => (self.plan_week().unwrap_or(s.week_minutes), self.plan_sim.unwrap_or(s.sim_days)),
+            None => (self.plan_week().unwrap_or([0; 7]), self.plan_sim.unwrap_or(3)),
         };
         let inp = Inputs {
             content: &self.content,
@@ -170,7 +197,7 @@ impl Ctrl {
     }
 
     /// Obiettivi di oggi dal piano in vigore (una versione nuova; le vecchie restano).
-    fn plan_sync_today_force(&mut self) {
+    pub(super) fn plan_sync_today_force(&mut self) {
         let today = Local::now().date_naive();
         let Some(mut g) = self.sched.as_ref().and_then(|s| prep_core::plan::Goals::from_plan(s, &self.content, today))
         else {
@@ -221,10 +248,7 @@ impl Ctrl {
             (n, rep, "app (ripartenza)")
         } else {
             let mut n = s;
-            let usual = schedule::usual_minutes(&self.history, today);
-            let caps = schedule::effective_minutes(&n.plan_minutes, &usual);
-            let secs = if self.progress.avg_secs > 5.0 { self.progress.avg_secs.min(240.0) } else { 90.0 };
-            let rep = n.roll_missed_report(&self.content, &self.history, today, &caps, secs);
+            let rep = self.roll(&mut n, today);
             (n, rep, "app")
         };
         if let Err(e) = next.record(&self.store, &self.content, by) {
@@ -262,6 +286,7 @@ impl Ctrl {
             self.sched = None;
         }
         self.plan_synced = None;
+        self.cal_changed();
     }
 
     /// Salva le modifiche fatte a mano al piano (una versione per sessione di modifica).
@@ -288,11 +313,7 @@ impl Ctrl {
     }
 
     pub(super) fn plan_shift(&mut self, d: i32) {
-        if self.ui().global::<AppState>().get_goals_view() == 2 {
-            self.sched_month_off = (self.sched_month_off + d).clamp(-1, 3);
-        } else {
-            self.sched_week_off = (self.sched_week_off + d).clamp(-1, 12);
-        }
+        self.sched_week_off = (self.sched_week_off + d).clamp(-1, 12);
         self.refresh_plan();
     }
 
@@ -382,7 +403,7 @@ impl Ctrl {
     }
 
     pub(super) fn plan_min(&mut self, i: i32, delta: i32) {
-        let base = self.plan_minutes.or(self.sched.as_ref().map(|s| s.week_minutes)).unwrap_or([0; 7]);
+        let base = self.plan_week().or(self.sched.as_ref().map(|s| s.week_minutes)).unwrap_or([0; 7]);
         let today = Local::now().date_naive();
         let usual = schedule::usual_minutes(&self.history, today);
         let eff = schedule::effective_minutes(&base, &usual);
@@ -396,6 +417,13 @@ impl Ctrl {
             }
         }
         self.plan_minutes = Some(m);
+        // le ore libere sono una cifra sola per tutti gli esami
+        let free = std::array::from_fn(|k| match m[k] {
+            0 => eff[k],
+            5 => 0,
+            x => x,
+        });
+        self.free_set(free, false);
         self.refresh_plan();
     }
 
@@ -578,74 +606,6 @@ impl Ctrl {
         if let Some(m) = sync_model(st.get_pl_days(), rows) {
             st.set_pl_days(m);
         }
-        // mese
-        let first = {
-            let mut y = today.year();
-            let mut m = today.month() as i32 + self.sched_month_off;
-            while m > 12 {
-                m -= 12;
-                y += 1;
-            }
-            while m < 1 {
-                m += 12;
-                y -= 1;
-            }
-            NaiveDate::from_ymd_opt(y, m as u32, 1).unwrap_or(today)
-        };
-        let next_first = (first + Duration::days(32)).with_day(1).unwrap_or(first);
-        let grid0 = first - Duration::days(first.weekday().num_days_from_monday() as i64);
-        let weeks = ((next_first - grid0).num_days() + 6) / 7;
-        let mut month_min = 0u32;
-        let maxq = (0..weeks * 7)
-            .filter_map(|k| shown.as_ref().map(|s| s.planned(grid0 + Duration::days(k))))
-            .max()
-            .unwrap_or(0)
-            .max(1);
-        let mut cells: Vec<PlCellVM> = Vec::new();
-        for k in 0..weeks * 7 {
-            let d = grid0 + Duration::days(k);
-            let inside = d >= first && d < next_first;
-            let p = shown.as_ref().and_then(|s| s.day(d)).cloned().unwrap_or_default();
-            if inside {
-                month_min += minutes_of(&p);
-            }
-            let mut by: Vec<(i32, u32)> = Vec::new();
-            for i in &p.topics {
-                let sn = self.subject_n(&i.topic);
-                match by.iter_mut().find(|x| x.0 == sn) {
-                    Some(x) => x.1 += i.questions,
-                    None => by.push((sn, i.questions)),
-                }
-            }
-            if p.sim {
-                by.push((-2, maxq));
-            }
-            let bars: Vec<PlBarVM> = by
-                .iter()
-                .take(3)
-                .map(|(sn, q)| PlBarVM { sn: *sn, frac: (*q as f32 / maxq as f32).clamp(0.15, 1.0) })
-                .collect();
-            let done = d < today && {
-                let tq: u32 = p.topics.iter().map(|i| i.questions).sum();
-                let dm = prep_core::plan::done_on(&self.content, &self.history, d);
-                tq > 0 && p.topics.iter().all(|i| dm.get(&i.topic).copied().unwrap_or(0) >= i.questions)
-            };
-            cells.push(PlCellVM {
-                key: ss(schedule::day_key(d)),
-                day: ss(if inside { d.day().to_string() } else { String::new() }),
-                bars: model(if inside { bars } else { vec![] }),
-                inside,
-                today: d == today,
-                exam: inside && exams.iter().any(|(_, e)| *e == d),
-                past: d < today,
-                done: inside && done,
-            });
-        }
-        st.set_pl_month_title(ss(format!("{} {}", capitalize_it(MONTHS[first.month0() as usize]), first.year())));
-        st.set_pl_month_sub(ss(if month_min > 0 { format!("{} previste", hm(month_min)) } else { String::new() }));
-        if let Some(m) = sync_model(st.get_pl_cells(), cells) {
-            st.set_pl_cells(m);
-        }
         // traguardi
         let miles: Vec<PlMileVM> = shown
             .as_ref()
@@ -755,7 +715,7 @@ impl Ctrl {
             st.set_pl_move_keys(model(keys));
         }
         // il tuo tempo
-        let base = self.plan_minutes.or(self.sched.as_ref().map(|s| s.week_minutes)).unwrap_or([0; 7]);
+        let base = self.plan_week().or(self.sched.as_ref().map(|s| s.week_minutes)).unwrap_or([0; 7]);
         // «auto»: i minuti su cui il piano è stato calcolato (quelli che servono)
         let eff = shown
             .as_ref()
@@ -780,11 +740,6 @@ impl Ctrl {
         }
         st.set_pl_auto(self.plan_auto.or(self.sched.as_ref().map(|s| s.auto)).unwrap_or(true));
         st.set_pl_sim_days(self.plan_sim.or(self.sched.as_ref().map(|s| s.sim_days)).unwrap_or(3) as i32);
-        st.set_pl_can_prev(if st.get_goals_view() == 2 { self.sched_month_off > -1 } else { self.sched_week_off > -1 });
+        st.set_pl_can_prev(self.sched_week_off > -1);
     }
-}
-
-fn capitalize_it(s: &str) -> String {
-    let mut c = s.chars();
-    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }

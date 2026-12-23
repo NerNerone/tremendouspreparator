@@ -197,6 +197,9 @@ impl Exam {
 /// Ore libere (minuti) per giorno della settimana, da lunedì: una cifra per tutti gli esami.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Free {
+    /// «Automatico»: si torna alla media del cronometro
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub auto: bool,
     pub minutes: [u32; 7],
     pub at: i64,
 }
@@ -218,6 +221,16 @@ pub struct Agenda {
     /// giorno → minuti accettati
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub accepted: BTreeMap<String, Accepted>,
+}
+
+/// Ora scritta a mano, "HH:MM": «9», «9.30», «14:30». Vuota se non è un'ora.
+pub fn clock(s: &str) -> String {
+    let mut p = s.trim().split([':', '.', ',', ' ']);
+    let num = |x: Option<&str>| x.map_or(Some(0), |x| x.parse::<u32>().ok());
+    match (num(p.next()), num(p.next()), p.next()) {
+        (Some(h), Some(m), None) if h < 24 && m < 60 && !s.trim().is_empty() => format!("{h:02}:{m:02}"),
+        _ => String::new(),
+    }
 }
 
 pub fn day(s: &str) -> Option<NaiveDate> {
@@ -419,7 +432,7 @@ impl Agenda {
     /// Minuti liberi in un giorno: quelli scelti, se no `usual` (la media del cronometro).
     pub fn free_on(&self, d: NaiveDate, usual: Option<[u32; 7]>) -> Option<u32> {
         let i = d.weekday().num_days_from_monday() as usize;
-        self.free.as_ref().map(|f| f.minutes[i]).or(usual.map(|u| u[i]))
+        self.free.as_ref().filter(|f| !f.auto).map(|f| f.minutes[i]).or(usual.map(|u| u[i]))
     }
 
     /// Minuti di troppo in un giorno con `planned` minuti previsti: 0 se ci stanno, se sono meno di
@@ -585,13 +598,20 @@ mod tests {
     }
 
     #[test]
+    fn written_hours() {
+        let t = |s: &str| clock(s);
+        assert_eq!((t("9"), t("9.30"), t(" 14:30 ")), ("09:00".into(), "09:30".into(), "14:30".into()));
+        assert_eq!((t(""), t("25"), t("ore nove"), t("9:75")), Default::default());
+    }
+
+    #[test]
     fn warns_only_when_the_hours_do_not_fit() {
         let mut a = Agenda::default();
         let day = d("2027-01-15"); // venerdì
                                    // ore libere non note: nessun avviso
         assert_eq!(a.over(day, 900, None), 0);
         assert_eq!(a.over(day, 300, Some([240; 7])), 60);
-        a.free = Some(Free { minutes: [60, 60, 60, 60, 240, 0, 0], at: T });
+        a.free = Some(Free { minutes: [60, 60, 60, 60, 240, 0, 0], at: T, auto: false });
         assert_eq!(a.over(day, 240, None), 0);
         assert_eq!(a.over(day, 254, None), 0);
         assert_eq!(a.over(day, 300, Some([600; 7])), 60);

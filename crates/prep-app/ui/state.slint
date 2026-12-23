@@ -28,17 +28,6 @@ export struct PlBarVM {
     frac: float,
 }
 
-export struct PlCellVM {
-    key: string,
-    day: string,
-    bars: [PlBarVM],
-    inside: bool,
-    today: bool,
-    exam: bool,
-    past: bool,
-    done: bool,
-}
-
 export struct PlMileVM {
     text: string,
     value: string,
@@ -142,6 +131,15 @@ export struct TopicVM {
     // tappa della mappa: stelle prese (0–3) e la riga sotto il nome
     stars: int,
     stage: string,
+    // «da lucidare»
+    polish: bool,
+}
+
+// punto della strada della mappa a tappe e direzione del mezzo (0–15)
+export struct RibbonAt {
+    x: float,
+    y: float,
+    dir: int,
 }
 
 export struct OptionVM {
@@ -326,6 +324,65 @@ export struct AgCellVM {
     today: bool,
     past: bool,
     sel: bool,
+}
+
+// calendario di tutti gli esami
+export struct CalExamVM {
+    id: string,
+    name: string,
+    color: color,
+    on: bool,
+}
+
+export struct CalBarVM {
+    color: color,
+    frac: float,
+}
+
+export struct CalCellVM {
+    key: string,
+    day: int,
+    inside: bool,
+    today: bool,
+    past: bool,
+    sel: bool,
+    // «+1 h» oltre le ore libere
+    over: string,
+    bars: [CalBarVM],
+    // esame con l'appello quel giorno
+    call: string,
+    call-color: color,
+}
+
+// riga del giorno toccato: 0 studio, 1 appello, 2 iscrizione, 3 studio che si può spostare
+export struct CalRowVM {
+    kind: int,
+    exam: string,
+    call: string,
+    color: color,
+    title: string,
+    sub: string,
+    time: string,
+}
+
+export struct CalNoteVM {
+    exam: string,
+    text: string,
+    alert: bool,
+}
+
+export struct CalItemVM {
+    color: color,
+    name: string,
+    time: string,
+    on: bool,
+}
+
+export struct CalDayVM {
+    key: string,
+    label: string,
+    sub: string,
+    on: bool,
 }
 
 export struct ExamVM {
@@ -776,7 +833,20 @@ export global AppState {
     in property <bool> unit-map: true;
     callback unit-map-set(bool);
     in property <int> map-next;
-    in property <image> map-car;
+    // il proprio mezzo dall'alto (16 direzioni), l'arco d'arrivo, la coppa e se è vinta
+    in property <[image]> map-cars;
+    in property <image> map-arch;
+    in property <image> map-cup;
+    in property <bool> map-won;
+    // com'era la mappa l'ultima volta che si è vista: tappa consigliata e stelle
+    in property <int> map-from;
+    in property <[int]> map-seen;
+    callback map-shown();
+    // tratto di strada da (x0, y0) a (x1, y1): tipo (0 puntini, 1 tratteggio, 2–3 intero), da, a
+    pure callback ribbon(float, float, float, float, int, float, float) -> string;
+    pure callback ribbon-at(float, float, float, float, float) -> RibbonAt;
+    // biscotto: lobi, raggio interno ed esterno, gradi
+    pure callback scallop(int, float, float, float) -> string;
     callback map-finale();
     // dopo un quiz: «Ancora 5: chiudi Moli» (vuoto: non si propone) e avanzamento dell'obiettivo
     in property <string> r-more;
@@ -840,6 +910,10 @@ export global AppState {
     in property <string> goals-sub;
     in property <string> goals-ring;
     in property <float> goals-frac;
+    // quanto del piano di oggi è fatto, contando le domande (la fiammella di «Oggi»)
+    in property <float> plan-frac;
+    // app in primo piano (falso in sottofondo: le animazioni piccole si fermano)
+    in property <bool> foreground: true;
     in property <[string]> goals-chips;
     in property <string> goals-dock-title;
     in property <string> goals-dock-sub;
@@ -913,6 +987,16 @@ export global AppState {
     in property <int> ag-kind;
     in property <string> ag-month;
     in property <[AgCellVM]> ag-cells;
+    // appello dal calendario: si sceglie anche l'esame e si salva subito
+    in property <bool> ag-quick;
+    in property <[CalExamVM]> ag-quick-exams;
+    // 0 = i giorni toccati sono quello dell'appello, 1 = la scadenza dell'iscrizione
+    in property <int> ag-field;
+    in property <string> ag-day-text;
+    in property <string> ag-enroll;
+    in-out property <string> ag-time;
+    callback ag-quick-exam(string);
+    callback ag-field-set(int);
     callback ag-edit(string);
     callback ag-close();
     callback ag-save(bool);
@@ -1892,6 +1976,39 @@ export global AppState {
     // Obiettivi: vista (0 oggi, 1 settimana, 2 mese) e piano giorno per giorno
     in-out property <int> goals-view: 0;
     callback goals-set-view(int);
+    // calendario di tutti gli esami
+    in property <string> cal-title;
+    in property <[CalCellVM]> cal-cells;
+    in property <[CalExamVM]> cal-legend;
+    in property <string> cal-d-title;
+    in property <string> cal-d-sub;
+    in property <string> cal-d-over;
+    in property <[CalRowVM]> cal-rows;
+    in property <[CalNoteVM]> cal-notes;
+    in-out property <bool> cal-mv-open;
+    in property <[CalItemVM]> cal-mv-items;
+    in property <[CalDayVM]> cal-mv-days;
+    in property <string> cal-mv-check;
+    in property <bool> cal-mv-ok;
+    in property <string> cal-mv-go;
+    in property <bool> cal-mv-can;
+    in property <bool> cal-mv-half;
+    in-out property <bool> cal-tm-open;
+    in property <[PlMinVM]> cal-tm-rows;
+    in property <bool> cal-tm-auto;
+    callback cal-open();
+    callback cal-month-by(int);
+    callback cal-day(string);
+    callback cal-add();
+    callback cal-call(string, string);
+    callback cal-move-open(string);
+    callback cal-mv-pick(int);
+    callback cal-mv-to(string);
+    callback cal-mv-end(bool);
+    callback cal-keep();
+    callback cal-time();
+    callback cal-min(int, int);
+    callback cal-auto(bool);
     in property <bool> pl-has;
     in property <bool> pl-prop;
     in property <string> pl-prop-kicker;
@@ -1900,9 +2017,6 @@ export global AppState {
     in property <string> pl-week-title;
     in property <string> pl-week-sub;
     in property <[PlDayVM]> pl-days;
-    in property <string> pl-month-title;
-    in property <string> pl-month-sub;
-    in property <[PlCellVM]> pl-cells;
     in property <string> pl-miles-title;
     in property <[PlMileVM]> pl-miles;
     in property <bool> pl-can-prev;

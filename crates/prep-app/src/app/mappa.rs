@@ -54,6 +54,16 @@ fn image_of(sp: &Sprite) -> Image {
     Image::from_rgba8(buf)
 }
 
+/// Pixel dei mezzi e dell'arco sulla mappa a tappe, sempre in luce.
+pub(super) fn stage_look(skin: &str, color: u32, v: u64) -> (Vec<Image>, Image, Image) {
+    let one = |id: &str, a: f64, s: f64, v: u64| {
+        car_sprite(id, color, v, a, s, Sky::Day).map(|sp| image_of(&sp)).unwrap_or_default()
+    };
+    let skin = prep_px::draw::skin_id(skin);
+    let cars = (0..DIRS).map(|k| one(skin, k as f64 * std::f64::consts::TAU / DIRS as f64, 0.62, v)).collect();
+    (cars, one("arco", 0.0, 0.4, 0), one("coppa", 0.0, 0.6, 0))
+}
+
 impl Ctrl {
     /// CircuitView mostra il circuito: altezza in pixel logici (vista d'insieme) e riquadro visibile
     /// in altezze del circuito (u0, v0)–(u1, v1).

@@ -5,12 +5,19 @@ l'aggiornamento che lo porta.
 
 ## 23 dicembre 2026
 
+- Mappa a tappe ridisegnata: ogni stella cambia la strada davanti alla tappa, da puntini a tratteggio, poi riga intera e riga d'oro. Il tuo mezzo aspetta alla prossima tappa e, quando la superi, corre a quella dopo. In basso vedi cosa manca e «Corri».
+- Fiammella viva in «Oggi»: cresce coi giorni di fila, il cuore si riempie col piano di oggi e diventa arancione quando la giornata conta. Se la premi si piega sotto il dito.
+- Calendario di tutti gli esami: l'icona in alto in Oggi apre il mese con gli appelli e lo studio di ogni giorno, un colore per esame. Prende il posto della vista «Mese» del piano.
+- Un giorno con troppe ore si vede subito: «Alleggerisci» sposta un argomento, o metà, in un giorno con più posto. «Lascia così» toglie l'avviso.
+- Appelli dal calendario: tocca «+» e scegli esame, giorno, ora e scadenza dell'iscrizione. Il piano segue la data nuova.
+- «Quanto tempo hai?»: le ore libere della settimana sono una cifra sola per tutti gli esami. Se non le scegli le ricava dal tuo cronometro.
 - Serie di giorni: in Oggi vedi da quanti giorni di fila studi e quante risposte mancano. Bastano 5 risposte o 25 minuti in pista. Un giorno saltato si recupera con 10 risposte il giorno buono dopo, due volte al mese.
 - «Quanto vuoi essere spinto», in Impostazioni: Tranquillo, Normale o Agganciami, che è quello di partenza. Ogni voce si accende e si spegne da sola.
 - Giorni di riposo: domenica e sabato, o quelli che scegli tu. Niente avvisi e la serie non si rompe.
 - Avvisi di studio: al posto dei quattro promemoria uno al giorno, due in Agganciami, all'ora in cui studi di solito o a quella che scegli. Un tocco apre subito 5 domande, le carte o gli errori. Dalle 23 alle 7:30 silenzio.
 - Date d'esame: un avviso la vigilia e uno tre giorni prima che chiudano le iscrizioni.
 - Mappa a tappe: ogni unità è una strada, una tappa per argomento e il gran finale in cima. Una stella se l'hai coperto, due all'80%, la terza se lo sai ancora dopo una settimana. Nessuna tappa è chiusa e l'elenco di prima è a un tocco.
+- Materia nascosta: nel tuo profilo i compagni non vedono più il nome dell'esame.
 - Mezzo di ieri: quando scendi in pista corri anche contro di te a quest'ora di ieri, semitrasparente, e vedi di quanti giri sei avanti.
 - A fine quiz «Ancora 5» prende quello che serve di più e «Basta così» chiude davvero.
 - Giro della sera: dalle 21 «Studia ora» propone 10 cose già viste, a schermo scuro e senza punti in vista.

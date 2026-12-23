@@ -250,13 +250,13 @@ impl Schedule {
 
     /// Giorni saltati (prima di `today`, dopo l'ultima ridistribuzione): le domande non fatte
     /// passano ai giorni dopo, a partire da oggi, dove c'è posto (al più `CHUNK` per argomento al
-    /// giorno). Non toglie né cambia gli argomenti già nei giorni futuri. `true` se ha spostato.
+    /// giorno; `caps` = minuti per l'esame in quel giorno). Non toglie né cambia gli argomenti già nei giorni futuri. `true` se ha spostato.
     pub fn roll_missed(
         &mut self,
         content: &Content,
         h: &History,
         today: NaiveDate,
-        caps: &[u32; 7],
+        caps: &dyn Fn(NaiveDate) -> u32,
         secs: f64,
     ) -> bool {
         self.roll_missed_report(content, h, today, caps, secs).moved > 0
@@ -269,7 +269,7 @@ impl Schedule {
         content: &Content,
         h: &History,
         today: NaiveDate,
-        caps: &[u32; 7],
+        caps: &dyn Fn(NaiveDate) -> u32,
         secs: f64,
     ) -> RollReport {
         let mut rep = RollReport::default();
@@ -303,7 +303,7 @@ impl Schedule {
         let mut d = today;
         for (topic, mut q, why) in left {
             while q > 0 && d <= last {
-                let cap = minutes_to_questions(caps[d.weekday().num_days_from_monday() as usize], secs);
+                let cap = minutes_to_questions(caps(d), secs);
                 let p = self.days.entry(day_key(d)).or_default();
                 if p.sim || p.rest {
                     d += Duration::days(1);
@@ -416,6 +416,11 @@ pub fn usual_minutes(h: &History, today: NaiveDate) -> [u32; 7] {
         *o = ((mins / 5.0).round() * 5.0) as u32;
     }
     out
+}
+
+/// Minuti di un giorno, da quelli per giorno della settimana.
+pub fn on_week(m: [u32; 7]) -> impl Fn(NaiveDate) -> u32 {
+    move |d| m[d.weekday().num_days_from_monday() as usize]
 }
 
 /// Minuti da usare per giorno: quelli impostati, altrimenti lo storico, altrimenti 90.
@@ -871,7 +876,7 @@ mod tests {
         // «Sposta e basta»: come prima, con il conto
         let missed: u32 = (1..=7).map(|g| old.planned(d(12, g)) - old.day(d(12, g)).unwrap().review).sum();
         let mut moved = old.clone();
-        let r = moved.roll_missed_report(&c, &h, today, &[60; 7], 200.0);
+        let r = moved.roll_missed_report(&c, &h, today, &on_week([60; 7]), 200.0);
         // piano già pieno: quasi niente trova posto (è il caso per cui serve «Ricalibra»)
         assert_eq!(r.moved + r.cut, missed);
         assert!(r.cut > 0);
@@ -912,12 +917,12 @@ mod tests {
             },
         );
         s.days.insert("2026-12-04".into(), PlanDay::default());
-        assert!(s.roll_missed(&c, &h, today, &[60; 7], 60.0));
+        assert!(s.roll_missed(&c, &h, today, &on_week([60; 7]), 60.0));
         let d3 = &s.days["2026-12-03"];
         assert!(d3.topics.iter().any(|i| i.topic == "bio-u1-t1" && i.questions == 10));
         assert!(d3.topics.iter().any(|i| i.topic == "chi-u1-t1" && i.questions == 20));
         assert_eq!(s.rolled_until, "2026-12-02");
         // una seconda volta non sposta di nuovo
-        assert!(!s.roll_missed(&c, &h, today, &[60; 7], 60.0));
+        assert!(!s.roll_missed(&c, &h, today, &on_week([60; 7]), 60.0));
     }
 }

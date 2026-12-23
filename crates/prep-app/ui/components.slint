@@ -3,6 +3,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { M3, Icons, Type, Shape, Motion } from "theme.slint";
 import { AppState, SubjectVM, QzOptVM } from "state.slint";
+import { Fiamma } from "fiamma.slint";
 
 export component Icon inherits Image {
     in property <color> tint: M3.on-surface;
@@ -709,6 +710,10 @@ export component NavItem inherits Rectangle {
     in property <int> badge: 0;
     // schermo largo: questa scheda è aperta accanto (bordo invece del fondo pieno)
     in property <bool> beside;
+    // «Oggi»: al posto dell'icona la fiammella che segue piano e serie
+    in property <bool> flame;
+    // il fondo su cui sta la barra (colore pieno: disegna il margine della fiammella)
+    in property <color> bar-color: M3.surface-container;
     callback clicked;
     // tenuta premuta o clic destro (schermo largo: «Apri accanto»)
     callback menu;
@@ -730,7 +735,7 @@ export component NavItem inherits Rectangle {
                 alignment: center;
                 Rectangle {
                     width: 56px;
-                    Rectangle {
+                    pill := Rectangle {
                         width: root.active || root.beside ? 56px : ta.pressed ? 40px : 0px;
                         x: (parent.width - self.width) / 2;
                         border-radius: 16px;
@@ -743,7 +748,34 @@ export component NavItem inherits Rectangle {
                         }
                     }
 
-                    Icon {
+                    if root.flame: Fiamma {
+                        plan: AppState.plan-frac;
+                        days: AppState.streak-days;
+                        today: AppState.streak-today;
+                        missed: AppState.streak-missed;
+                        recover: 1 - AppState.streak-left / max(1, AppState.streak-need);
+                        rest: AppState.nd-rest[AppState.week-today];
+                        evening: AppState.now-evening;
+                        streak-on: AppState.nd-level > 0 && AppState.nd-on[1];
+                        active: root.active;
+                        running: AppState.foreground;
+                        reduce: Motion.reduce;
+                        pressed: ta.pressed;
+                        press-x: clamp((ta.pressed-x - ta.width / 2) / 28px, -1, 1);
+                        ink: root.active ? M3.on-secondary-container : M3.on-surface-variant;
+                        // colore pieno come il fondo: con la pillola velata si mescola
+                        under: root.active ? M3.secondary-container : pill.width > 20px && !root.beside ? M3.on-surface.mix(root.bar-color, 0.08) : root.bar-color;
+                        cool: M3.primary;
+                        warm: M3.flame;
+                        transform-scale-x: root.active ? 108% : 100%;
+                        transform-scale-y: root.active ? 108% : 100%;
+                        animate transform-scale-x, transform-scale-y {
+                            duration: Motion.fast-spatial;
+                            easing: cubic-bezier(0.42, 1.67, 0.21, 0.9);
+                        }
+                    }
+
+                    if !root.flame: Icon {
                         source: root.icon;
                         tint: root.active ? M3.on-secondary-container : M3.on-surface-variant;
                         transform-scale-x: root.active ? 108% : 100%;

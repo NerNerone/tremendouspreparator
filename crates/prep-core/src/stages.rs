@@ -21,6 +21,8 @@ pub struct Stage {
     pub third_from: Option<NaiveDate>,
     /// domande da rivedere: con due o tre stelle, ma scesi sotto l'80%
     pub polish: u32,
+    /// domande ancora da vedere per la prima stella
+    pub first_in: u32,
 }
 
 /// Le risposte di un argomento: di ogni domanda o carta il peso e la storia.
@@ -70,6 +72,11 @@ pub fn stage(content: &Content, h: &History, topic: &str) -> Stage {
                 s.stars = 3;
             }
         }
+    }
+    if s.stars == 0 {
+        let bank: f64 = banks.iter().map(|b| b.0).sum();
+        let seen: f64 = banks.iter().filter(|b| !b.1.is_empty()).map(|b| b.0).sum();
+        s.first_in = (COVERAGE_TARGET.min(bank) - seen).max(0.0).ceil() as u32;
     }
     if s.stars == 2 {
         s.third_from = second.map(|d| d + Duration::days(AGAIN));
@@ -129,6 +136,8 @@ pub fn line(s: &Stage, today: NaiveDate, questions: usize) -> String {
         }
         Stage { third_from: Some(_), .. } => "Terza stella: è ora".into(),
         Stage { stars: 3, .. } => "Te lo ricordi ancora".into(),
+        Stage { stars: 0, first_in: 1, .. } => "Prima stella: ancora 1 domanda".into(),
+        Stage { stars: 0, first_in: n, .. } if *n > 0 => format!("Prima stella: ancora {n} domande"),
         Stage { stars: 0, .. } => String::new(),
         _ => "Seconda stella: 80% giuste".into(),
     }
@@ -167,7 +176,9 @@ mod tests {
     #[test]
     fn three_stars() {
         assert_eq!(stars(&[]).stars, 0);
-        assert_eq!(stars(&[(0, &[1.0, 1.0])]).stars, 0, "due domande su sei: non è coperto");
+        let s = stars(&[(0, &[1.0, 1.0])]);
+        assert_eq!((s.stars, s.first_in), (0, 4), "due domande su sei: non è coperto");
+        assert_eq!(line(&s, NaiveDate::default(), 6), "Prima stella: ancora 4 domande");
         assert_eq!(stars(&[(0, &[1.0, 0.0, 0.0, 1.0, 0.0, 0.0])]).stars, 1);
         let s = stars(&[(0, ALL)]);
         assert!(s.stars == 2 && s.third_from.is_some());
@@ -199,7 +210,7 @@ mod tests {
     #[test]
     fn next_stage_and_lines() {
         let today = NaiveDate::from_ymd_opt(2026, 12, 23).unwrap();
-        let two = |d: i64| Stage { stars: 2, third_from: Some(today + Duration::days(d)), polish: 0 };
+        let two = |d: i64| Stage { stars: 2, third_from: Some(today + Duration::days(d)), polish: 0, first_in: 0 };
         let done = Stage { stars: 3, ..Default::default() };
         assert_eq!(next(&[done, two(2), Stage::default()], today), Some(2));
         assert_eq!(next(&[done, two(2), two(0)], today), Some(2));

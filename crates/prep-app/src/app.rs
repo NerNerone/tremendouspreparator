@@ -34,6 +34,7 @@ use web_time::Instant;
 /// Versione delle note legali: aumentandola l'app le richiede di nuovo.
 mod agenda;
 mod books;
+mod calendar;
 mod cards;
 mod contents;
 mod contest;
@@ -126,6 +127,7 @@ const P_CREATOR: i32 = 16;
 const P_SIMLOG: i32 = 17;
 const P_TU: i32 = 18;
 const P_LOCKER: i32 = 19;
+const P_CAL: i32 = 20;
 
 /// Pagina principale di ciascuna destinazione della barra (Traguardo: Oggi, Studia, Squadra, Tu).
 fn tab_page(tab: i32) -> i32 {
@@ -482,7 +484,10 @@ pub struct Ctrl {
     sched_prop: Option<prep_core::schedule::Schedule>,
     sched_variant: u32,
     sched_week_off: i32,
-    sched_month_off: i32,
+    /// calendario di tutti gli esami
+    cal: calendar::Cal,
+    /// appelli scritti nel pacchetto aperto (quelli in uso vengono dall'agenda)
+    pack_dates: Vec<(String, String)>,
     sched_day: Option<NaiveDate>,
     sched_dirty: bool,
     plan_minutes: Option<[u32; 7]>,
@@ -551,6 +556,10 @@ pub struct Ctrl {
     cars_model: Rc<VecModel<CarVM>>,
     /// il circuito dall'alto a pixel (vista d'insieme)
     map: mappa::MapState,
+    /// mappa a tappe: unità → tappa consigliata e stelle viste l'ultima volta (in questa sessione)
+    map_seen: std::collections::HashMap<String, (i32, Vec<i32>)>,
+    /// mezzo già disegnato per la mappa a tappe (modello, colore, abiti)
+    map_look: Option<(String, u32, String)>,
     /// squadra dei box di ogni sosta in corso: (membro, inizio sosta) → meccanici
     crews: BTreeMap<(String, i64), ModelRc<CrewVM>>,
     /// pagina da cui è partito il quiz (o il mazzo di flashcard) in corso: ci si torna alla fine
@@ -1244,6 +1253,7 @@ pub(crate) fn on_bt_event(kind: i32, text: String, data: Vec<u8>) {
 pub(crate) fn on_resumed() {
     let _ = slint::invoke_from_event_loop(|| {
         with_ctrl(|c| {
+            c.ui().global::<AppState>().set_foreground(true);
             c.relays_wake();
             c.read_hidden = false;
             c.read_last = None;
@@ -1260,7 +1270,12 @@ pub(crate) fn on_resumed() {
 /// di ripiego della vista a pixel si spegne (vedi `Ctrl::px_guard_clear`).
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub(crate) fn on_paused() {
-    let _ = slint::invoke_from_event_loop(|| with_ctrl(|c| c.px_guard_clear()));
+    let _ = slint::invoke_from_event_loop(|| {
+        with_ctrl(|c| {
+            c.ui().global::<AppState>().set_foreground(false);
+            c.px_guard_clear()
+        })
+    });
 }
 
 /// Evento di rete consegnato sul thread dell'interfaccia (vedi `net`).
@@ -1328,6 +1343,10 @@ impl Ctrl {
         }
         // completamenti contestati: le risposte accettate valgono come quelle del pacchetto
         self.store.accepted().apply_to_content(&mut self.content);
+        // gli appelli in uso sono quelli dell'agenda; da parte restano quelli del pacchetto
+        let dates = &self.content.syllabus().exam.dates;
+        self.pack_dates = dates.iter().map(|d| (d.label.clone(), d.date.clone())).collect();
+        self.agenda_packs();
     }
 
     fn reload_progress(&mut self) {
@@ -1589,6 +1608,10 @@ impl Ctrl {
                 self.locker_close();
                 true
             }
+            P_CAL => {
+                self.cal_close();
+                true
+            }
             P_PDFTOOLS => {
                 // si torna da dove si era venuti (guida o contenuti)
                 self.set_page(self.pdf_return);
@@ -1653,6 +1676,10 @@ impl Ctrl {
             st.set_sheet_open(page == P_GOALS && st.get_pl_day_open());
         } else if st.get_focus_dock_open() {
             st.set_focus_dock_open(false);
+            st.set_sheet_open(false);
+        } else if st.get_cal_mv_open() || st.get_cal_tm_open() {
+            st.set_cal_mv_open(false);
+            st.set_cal_tm_open(false);
             st.set_sheet_open(false);
         } else if st.get_ag_call_open() && st.get_ag_open() {
             self.ag_call_end(0);
@@ -1921,7 +1948,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         sched_prop: None,
         sched_variant: 0,
         sched_week_off: 0,
-        sched_month_off: 0,
+        cal: Default::default(),
+        pack_dates: Vec::new(),
         sched_day: None,
         sched_dirty: false,
         plan_minutes: None,
@@ -1962,6 +1990,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         race_view: None,
         cars_model: Rc::new(VecModel::default()),
         map: Default::default(),
+        map_seen: Default::default(),
+        map_look: None,
         crews: BTreeMap::new(),
         session_return: None,
         sim_src_draft: None,
@@ -2200,6 +2230,15 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
             c.refresh_study();
         })
     });
+    st.on_map_shown(|| with_ctrl(|c| c.map_shown()));
+    st.on_ribbon(|x0, y0, x1, y1, kind, from, to| {
+        ss(prep_px::nastro::path([x0, y0, x1, y1].map(f64::from), kind, from as f64, to as f64))
+    });
+    st.on_ribbon_at(|x0, y0, x1, y1, t| {
+        let (x, y, dir) = prep_px::nastro::at([x0, y0, x1, y1].map(f64::from), t as f64);
+        crate::RibbonAt { x: x as f32, y: y as f32, dir: dir as i32 }
+    });
+    st.on_scallop(|k, r0, r1, turn| ss(prep_px::nastro::scallop(k, r0 as f64, r1 as f64, turn as f64)));
     st.on_unit_map_set(|on| with_ctrl(|c| c.unit_map_set(on)));
     st.on_map_finale(|| with_ctrl(|c| c.map_finale()));
     st.on_open_unit(|u| {
@@ -2587,6 +2626,21 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_ag_pick(|k| with_ctrl(|c| c.ag_pick(&k)));
     st.on_ag_kind_set(|k| with_ctrl(|c| c.ag_kind(k)));
     st.on_ag_link(|p| with_ctrl(|c| c.ag_link(&p)));
+    st.on_ag_quick_exam(|id| with_ctrl(|c| c.ag_quick_exam(&id)));
+    st.on_ag_field_set(|i| with_ctrl(|c| c.ag_field(i)));
+    st.on_cal_open(|| with_ctrl(|c| c.cal_open()));
+    st.on_cal_month_by(|d| with_ctrl(|c| c.cal_month(d)));
+    st.on_cal_day(|k| with_ctrl(|c| c.cal_pick(&k)));
+    st.on_cal_add(|| with_ctrl(|c| c.cal_add()));
+    st.on_cal_call(|e, id| with_ctrl(|c| c.ag_quick(&e, &id, None)));
+    st.on_cal_move_open(|e| with_ctrl(|c| c.cal_move_open(&e)));
+    st.on_cal_mv_pick(|i| with_ctrl(|c| c.cal_move_pick(i)));
+    st.on_cal_mv_to(|k| with_ctrl(|c| c.cal_move_to(&k)));
+    st.on_cal_mv_end(|half| with_ctrl(|c| c.cal_move_go(half)));
+    st.on_cal_keep(|| with_ctrl(|c| c.cal_keep()));
+    st.on_cal_time(|| with_ctrl(|c| c.cal_time_open()));
+    st.on_cal_min(|i, d| with_ctrl(|c| c.cal_min(i, d)));
+    st.on_cal_auto(|on| with_ctrl(|c| c.cal_auto(on)));
     st.on_ag_play(|id| with_ctrl(|c| c.subject_play(&id)));
     st.on_ag_choose(|id, whole| with_ctrl(|c| c.set_subject(&id, whole)));
     st.on_open_simlog(|| with_ctrl(|c| c.open_simlog()));

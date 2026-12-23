@@ -4,7 +4,7 @@
 // «Il tuo tempo». Le modifiche le fa anche l'AI che cura il repository (vale la versione più
 // recente del piano).
 import { M3, Icons, Type, Motion } from "../theme.slint";
-import { AppState, PlChipVM, PlDayVM, PlCellVM, PlItemVM } from "../state.slint";
+import { AppState, PlChipVM, PlDayVM, PlItemVM } from "../state.slint";
 import { Icon, IconButton, M3Button, M3Switch, SubjectIcon, SheetDrag } from "../components.slint";
 
 export global PlColor {
@@ -250,114 +250,8 @@ export component PlWeek inherits VerticalLayout {
         d: d;
         first: i == 0;
         last: i == AppState.pl-days.length - 1;
-    }
-}
-
-export component PlMonth inherits VerticalLayout {
-    spacing: 10px;
-    if AppState.pl-prop: PlProposal { }
-    PlNav {
-        title: AppState.pl-month-title;
-        sub: AppState.pl-month-sub;
-    }
-    cal := Rectangle {
-        property <length> gap: 4px;
-        property <length> cw: (self.width - 6 * self.gap) / 7;
-        property <length> ch: max(self.cw * 1.05, 44px);
-        height: 18px + ceil(AppState.pl-cells.length / 7) * (self.ch + self.gap);
-        for l[k] in ["L", "M", "M", "G", "V", "S", "D"]: Text {
-            x: k * (cal.cw + cal.gap);
-            y: 0px;
-            width: cal.cw;
-            text: l;
-            font-size: 11px;
-            color: M3.on-surface-variant;
-            horizontal-alignment: center;
-        }
-        for c[k] in AppState.pl-cells: Rectangle {
-            x: mod(k, 7) * (cal.cw + cal.gap);
-            y: 18px + floor(k / 7) * (cal.ch + cal.gap);
-            width: cal.cw;
-            height: cal.ch;
-            border-radius: 10px;
-            background: !c.inside ? transparent : c.exam ? (M3.dark ? #4A3B12 : #FFF2CC) : M3.surface-container;
-            border-width: c.today ? 2px : 0px;
-            border-color: M3.primary;
-            opacity: c.past && !c.today ? 0.7 : 1;
-            Text {
-                x: 5px;
-                y: 3px;
-                text: c.day;
-                font-size: 12px;
-                font-weight: c.today ? 800 : 600;
-                color: c.today ? M3.primary : M3.on-surface;
-            }
-            if c.done: Text {
-                x: parent.width - self.width - 4px;
-                y: 3px;
-                text: "✓";
-                font-size: 11px;
-                font-weight: 900;
-                color: M3.success;
-            }
-            if c.exam: Text {
-                x: 5px;
-                y: 18px;
-                text: "appello";
-                font-size: 9px;
-                font-weight: 800;
-                color: M3.dark ? #FFB870 : #8B5000;
-            }
-            for b[j] in c.bars: Rectangle {
-                x: 5px;
-                y: parent.height - 6px - (c.bars.length - j) * 5px;
-                width: (parent.width - 10px) * b.frac;
-                height: 3px;
-                border-radius: 1.5px;
-                background: PlColor.of(b.sn);
-            }
-            TouchArea {
-                enabled: c.inside;
-                clicked => {
-                    AppState.pl-open-day(c.key);
-                }
-            }
-        }
-    }
-    // legenda (con tante materie i nomi si accorciano invece di uscire dallo schermo)
-    HorizontalLayout {
-        spacing: 12px;
-        alignment: center;
-        for s[i] in AppState.subjects: HorizontalLayout {
-            spacing: 4px;
-            max-width: max(40px, (root.width - 100px) / max(1, AppState.subjects.length) - 12px);
-            Rectangle {
-                width: 10px;
-                height: 3px;
-                y: (parent.height - self.height) / 2;
-                background: PlColor.of(i);
-            }
-            Text {
-                text: s.short;
-                overflow: elide;
-                font-size: 11px;
-                color: M3.on-surface-variant;
-            }
-        }
-        HorizontalLayout {
-            spacing: 4px;
-            Rectangle {
-                width: 10px;
-                height: 3px;
-                y: (parent.height - self.height) / 2;
-                background: PlColor.of(-2);
-            }
-            Text {
-                text: "Simulazioni";
-                font-size: 11px;
-                color: M3.on-surface-variant;
-            }
-        }
+    }    if AppState.pl-miles.length > 0: Rectangle {
+        height: 11px;
     }
     if AppState.pl-miles.length > 0: Rectangle {
         border-radius: 24px;

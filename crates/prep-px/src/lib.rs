@@ -11,6 +11,7 @@ pub mod intro;
 pub mod js;
 pub mod mappa;
 pub mod models;
+pub mod nastro;
 pub mod regia;
 pub mod scene;
 pub mod sol;

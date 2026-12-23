@@ -5,6 +5,7 @@ pub mod agenda;
 pub mod answer;
 pub mod autorun;
 pub mod backup;
+pub mod calendar;
 pub mod content;
 pub mod contents;
 pub mod contest;

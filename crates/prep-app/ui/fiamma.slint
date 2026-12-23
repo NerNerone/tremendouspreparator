@@ -1,0 +1,277 @@
+// La fiammella viva della scheda «Oggi» («Cuore», riempimento «Fiamma»).
+// Contorno = serie di giorni, cuore = piano di oggi, colore e seconda lingua = oggi conta già.
+// Il cuore è la stessa sagoma del contorno, più piccola e appoggiata al fondo. Il margine è un
+// tratto largo del colore di sotto lungo il contorno: rifila il cuore ed è uguale ovunque, senza
+// maschere né ritagli.
+// Non dipende da AppState, M3 o Motion: riceve tutto da fuori (il collegamento è in rapporto.md).
+// Non ha una TouchArea: la pressione arriva da quella di NavItem.
+//
+// Consumo: da ferma non chiede fotogrammi. Un guizzo è un Timer a 40 ms (25 al secondo) che dura
+// 1,5 s; tra un guizzo e l'altro la pausa si allunga, e dopo 14 guizzi senza novità si ferma.
+// animation-tick() è letto solo nei 700 ms dopo il rilascio o quando cambia qualcosa.
+export component Fiamma inherits Rectangle {
+    // ---- andamento
+    /// piano di oggi, 0..1
+    in property <float> plan;
+    /// giorni di fila (con ieri da recuperare non conta: decide `recover`)
+    in property <int> days;
+    /// oggi conta già per la serie
+    in property <bool> today;
+    /// ieri saltato ma recuperabile
+    in property <bool> missed;
+    /// quanto del recupero è fatto, 0..1
+    in property <float> recover;
+    /// oggi è giorno di riposo
+    in property <bool> rest;
+    /// giro della sera
+    in property <bool> evening;
+    /// falso in «Tranquillo» o con la serie spenta: segue solo il piano
+    in property <bool> streak-on: true;
+
+    // ---- aspetto e pressione
+    /// scheda selezionata: solo così guizza da sola
+    in property <bool> active: true;
+    /// app in primo piano
+    in property <bool> running: true;
+    /// animazioni ridotte
+    in property <bool> reduce;
+    in property <bool> pressed;
+    /// punto del dito, da -1 (sinistra) a 1 (destra): la punta si piega dall'altra parte
+    in property <float> press-x;
+    /// contorno: lo stesso colore delle altre icone
+    in property <color> ink: #121921;
+    /// quello che c'è sotto (pillola o barra), colore pieno: disegna il margine tra cuore e contorno.
+    /// Deve essere uguale al fondo vero, perché il tratto esce anche di 0,9 px fuori dal contorno
+    in property <color> under: #DEE5ED;
+    in property <color> cool: #135BB9;
+    in property <color> warm: #B84A00;
+
+    width: 24px;
+    height: 24px;
+
+    // ---- stato -> bersagli
+    property <bool> full: root.plan >= 0.999;
+    property <bool> lit: root.streak-on ? root.today : root.full;
+    property <bool> resting: root.rest && !root.today;
+    property <bool> calm: root.resting || root.evening;
+    property <float> amp: root.reduce ? 0 : (1.2 + 0.8 * clamp(root.plan, 0, 1)) * (root.resting ? 0.5 : root.evening ? 0.6 : root.full ? 0.7 : 1);
+    property <float> size-to: !root.streak-on ? 0.75 : root.missed ? 0.12 + 0.4 * clamp(root.recover, 0, 1) : 1 - exp(-max(0, root.days) / 6);
+
+    property <float> g: root.size-to;
+    property <float> p: clamp(root.plan, 0, 1);
+    property <float> t2: root.lit || !root.streak-on ? 1 : 0.6;
+    property <float> low: root.resting ? 1 : 0;
+    property <float> sq: root.pressed && !root.reduce ? 1 : 0;
+    property <color> heart: root.lit ? root.warm : root.cool;
+    // la seconda fiamma, più chiara
+    property <color> glow: root.heart.mix(#FFFFFF, 0.58);
+    // in fondo al piano il contorno prende il colore del cuore
+    property <color> line: root.heart.mix(root.ink, root.ramp(root.p, 0.94, 1));
+    // il margine si chiude tra 92 e 98%
+    property <float> gap: 0.9 * (1 - root.ramp(root.p, 0.92, 0.98));
+    pure function ramp(v: float, a: float, b: float) -> float {
+        let t = clamp((v - a) / (b - a), 0, 1);
+        return t * t * (3 - 2 * t);
+    }
+    animate g, t2, low {
+        duration: root.reduce ? 0ms : 650ms;
+        easing: cubic-bezier(0.42, 1.67, 0.21, 0.9);
+    }
+    animate p {
+        duration: root.reduce ? 0ms : 500ms;
+        easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+    }
+    animate sq {
+        duration: root.pressed ? 160ms : 350ms;
+        easing: cubic-bezier(0.42, 1.67, 0.21, 0.9);
+    }
+    animate heart { duration: root.reduce ? 0ms : 200ms; }
+
+    // ---- guizzi: pochi fotogrammi, poi ferma in una posa diversa
+    property <[float]> poses: [0, 0.7, -0.5, 0.35, -0.8, 0.55];
+    property <int> k;
+    // guizzi dall'ultima novità
+    property <int> n;
+    property <bool> going;
+    property <float> u;
+    property <bool> alive: root.active && root.running && !root.reduce;
+    function wake() {
+        root.n = 0;
+    }
+    changed alive => {
+        root.going = false;
+        root.u = 0;
+        root.wake();
+    }
+    // pausa
+    Timer {
+        // la prima dopo una novità è corta: la fiamma risponde subito
+        interval: root.n == 0 ? 700ms : min(8000ms, 2200ms + root.n * 500ms) * (root.calm ? 1.6 : 1);
+        running: root.alive && !root.going && root.n < 14;
+        triggered => {
+            root.u = 0;
+            root.going = true;
+        }
+    }
+    // guizzo
+    Timer {
+        interval: 40ms;
+        running: root.alive && root.going;
+        triggered => {
+            root.u += 40 / (root.calm ? 2300 : 1500);
+            if (root.u >= 1) {
+                root.going = false;
+                root.u = 0;
+                root.k = Math.mod(root.k + 1, 6);
+                root.n += 1;
+            }
+        }
+    }
+
+    // ---- scatto verso l'alto con una scintilla: al rilascio e quando qualcosa si compie
+    property <duration> f0;
+    property <bool> flaring;
+    property <float> f-amp: 0.24;
+    function flare(a: float) {
+        root.wake();
+        if (!root.reduce && root.running) {
+            root.f-amp = a;
+            root.f0 = animation-tick();
+            root.flaring = true;
+        }
+    }
+    Timer {
+        interval: 720ms;
+        running: root.flaring;
+        triggered => {
+            root.flaring = false;
+        }
+    }
+    property <float> f: root.flaring ? clamp((animation-tick() - root.f0) / 700ms, 0, 1) : 1;
+    property <float> st: root.f < 1 ? root.f-amp * sin(root.f * 504deg) * exp(-3.5 * root.f) : 0;
+    changed pressed => {
+        if (!root.pressed) {
+            root.flare(0.24);
+        }
+    }
+    changed full => {
+        if (root.full) {
+            root.flare(0.26);
+        }
+    }
+    changed lit => {
+        if (root.lit) {
+            root.flare(0.2);
+        }
+    }
+    // la serie fa un salto in su (ieri recuperato); se il recupero scade non succede niente
+    property <float> size-old;
+    init => {
+        root.size-old = root.size-to;
+    }
+    changed size-to => {
+        if (root.size-to > root.size-old + 0.2) {
+            root.flare(0.2);
+        }
+        root.size-old = root.size-to;
+    }
+    changed plan => {
+        root.wake();
+    }
+
+    // ---- misure del momento, in 24esimi
+    property <float> env: root.going ? sin(root.u * 180deg) : 0;
+    property <float> soft: root.u * root.u * (3 - 2 * root.u);
+    property <float> pose: root.poses[root.k] * (1 - root.soft) + root.poses[Math.mod(root.k + 1, 6)] * root.soft;
+    property <float> swing: 1.15 * root.env * (Math.mod(root.k, 2) == 1 ? -1 : 1);
+    property <float> lean: root.sway(0deg) - root.press-x * 1.7 * root.sq;
+    property <float> lag: root.sway(52deg) - root.press-x * 2.2 * root.sq;
+    property <float> base: 19.6 + 2.2 * root.g;
+    property <float> h: (13 + 6.2 * root.g) * (1 - 0.18 * root.sq) * (1 + root.st) * (1 - 0.12 * root.low) + 0.7 * root.amp * root.env * (0.6 + 0.4 * sin(root.u * 1080deg));
+    property <float> w: (4.9 + 2.1 * root.g + (0.3 + 0.5 * root.g) * root.t2) * (1 + 0.1 * root.sq - 0.5 * root.st);
+    // cuore: si muove quasi col contorno, con un filo di ritardo che sparisce a piano finito
+    property <float> push: (1 - root.p) * root.press-x * root.sq * 1.3;
+    property <float> ih: root.h * (0.43 + 0.57 * root.p);
+    property <float> iw: root.w * (0.55 + 0.45 * root.ramp(root.p, 0, 0.85));
+    property <float> ia: (1 - root.p) * 1.1 * root.sway(80deg) + root.p * root.lean - root.push;
+    property <float> il: (1 - root.p) * 1.1 * root.sway(126deg) + root.p * root.lag - root.push;
+    property <float> ch: root.ih * (0.15 + 0.37 * root.ramp(root.p, 0.25, 0.65));
+    property <float> cw: min(root.iw * (0.4 + 0.2 * root.p), root.ch / 1.35);
+    pure function sway(late: angle) -> float {
+        return root.amp * (root.pose + root.swing * sin(root.u * 720deg - late));
+    }
+
+    pure function r(v: float) -> string {
+        return "" + round(v * 100 * (root.width / 24px)) / 100 + " ";
+    }
+    // una goccia di fuoco: cx, base, altezza, mezza larghezza, piega della punta e della seconda
+    // lingua, seconda lingua (0 niente, 1 intera). I numeri sparsi sono il lato destro liscio
+    // tagliato in tre pezzi, così la seconda lingua può crescere senza spigoli.
+    pure function forma(cx: float, b: float, h: float, w: float, a: float, l: float, t: float) -> string {
+        let top = b - h;
+        let d = h - w;
+        let side = b - w;
+        let s = 1 - t;
+        let e = cx + w;
+        let tx = cx + (0.14 - 0.29 * t) * w + a;
+        let m = l * 0.7;
+        return "M " + root.r(cx) + root.r(b)
+            + "C " + root.r(cx - 0.55 * w) + root.r(b) + root.r(cx - w) + root.r(b - 0.45 * w) + root.r(cx - w) + root.r(side)
+            + "C " + root.r(cx - w) + root.r(side - 0.5 * d) + root.r(tx - (0.46 - 0.12 * t) * w) + root.r(top + (0.4 - 0.1 * t) * d) + root.r(tx) + root.r(top)
+            + "C " + root.r(s * (tx - 0.036 * w) + t * (tx + 0.04 * w)) + root.r(s * (top + 0.15 * d) + t * (top + 0.12 * h))
+            + root.r(s * (0.91 * tx + 0.09 * e - 0.0504 * w) + t * (cx + 0.06 * w + a * 0.4)) + root.r(s * (0.91 * top + 0.09 * side + 0.1722 * d) + t * (top + 0.27 * h))
+            + root.r(s * (0.784 * tx + 0.216 * e - 0.0529 * w) + t * (cx + 0.2 * w + a * 0.3)) + root.r(s * (0.784 * top + 0.216 * side + 0.1411 * d) + t * (top + 0.29 * h))
+            + "C " + root.r(s * (0.7 * tx + 0.3 * e - 0.0546 * w) + t * (cx + 0.4 * w + a * 0.3)) + root.r(s * (0.7 * top + 0.3 * side + 0.1204 * d) + t * (top + 0.3 * h))
+            + root.r(s * (0.6 * tx + 0.4 * e - 0.051 * w) + t * (cx + 0.5 * w + m)) + root.r(s * (0.6 * top + 0.4 * side + 0.076 * d) + t * (top + 0.24 * h))
+            + root.r(s * (0.5 * tx + 0.5 * e - 0.045 * w) + t * (cx + 0.54 * w + m)) + root.r(s * (0.5 * top + 0.5 * side + 0.03 * d) + t * (top + 0.16 * h))
+            + "C " + root.r(s * (0.25 * tx + 0.75 * e - 0.03 * w) + t * (cx + 0.84 * w + m * 0.4)) + root.r(s * (0.25 * top + 0.75 * side - 0.085 * d) + t * (top + 0.29 * h))
+            + root.r(e) + root.r(s * (side - 0.21 * d) + t * (top + 0.42 * h)) + root.r(e) + root.r(side)
+            + "C " + root.r(e) + root.r(b - 0.45 * w) + root.r(cx + 0.55 * w) + root.r(b) + root.r(cx) + root.r(b) + "Z";
+    }
+
+    // ---- quattro strati: cuore, seconda fiamma, margine, contorno
+    // coordinate del tracciato = pixel logici (fit preserve, come WavyProgress)
+    property <string> outline: root.forma(12, root.base, root.h, root.w, root.lean, root.lag, root.t2);
+    Path {
+        width: 100%;
+        height: 100%;
+        fit: ImageFit.preserve;
+        fill: root.heart;
+        commands: root.forma(12, root.base, root.ih, root.iw, root.ia, root.il, root.t2);
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        fit: ImageFit.preserve;
+        fill: root.glow;
+        commands: root.forma(12, root.base, root.ch, root.cw, 0.8 * root.sway(120deg) - root.push, 0.8 * root.sway(172deg) - root.push, root.t2);
+    }
+    if root.gap > 0.01: Path {
+        width: 100%;
+        height: 100%;
+        fit: ImageFit.preserve;
+        stroke: root.under;
+        stroke-width: (1.6px + 2px * root.gap) * (root.width / 24px);
+        stroke-line-join: round;
+        commands: root.outline;
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        fit: ImageFit.preserve;
+        stroke: root.line;
+        stroke-width: 1.6px * (root.width / 24px);
+        stroke-line-join: round;
+        commands: root.outline;
+    }
+    // scintilla: sale dalla punta e svanisce
+    if root.flaring: Rectangle {
+        property <length> d: 2.7 * (1 - root.f) * (root.width / 24);
+        x: (12 + root.lean + 1.6 * sin(root.f * 286deg)) * (root.width / 24) - self.d / 2;
+        y: (root.base - root.h - 0.6 - 5.2 * root.f) * (root.width / 24) - self.d / 2;
+        width: self.d;
+        height: self.d;
+        border-radius: self.d / 2;
+        background: root.heart;
+    }
+}

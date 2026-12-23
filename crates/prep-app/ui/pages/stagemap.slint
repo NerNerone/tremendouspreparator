@@ -1,0 +1,606 @@
+// Mappa a tappe, «Il nastro»: l'unità è una strada che parte dal basso e finisce sotto l'arco. Ogni
+// tratto cambia con le stelle della tappa da cui parte; niente è chiuso. Le curve le calcola Rust
+// (`prep_px::nastro`).
+import { M3, Icons, Motion } from "../theme.slint";
+import { AppState, RibbonAt, TopicVM } from "../state.slint";
+import { Icon, VIcon, IconButton, M3Button, Scroller } from "../components.slint";
+
+component Stars inherits HorizontalLayout {
+    in property <int> stars;
+    in property <length> size: 16px;
+    in property <color> off: M3.outline;
+    spacing: 1px;
+    alignment: start;
+    for i in 3: Icon {
+        width: root.size;
+        height: root.size;
+        source: i < root.stars ? Icons.star : Icons.star-outline;
+        tint: i < root.stars ? M3.star : root.off;
+    }
+}
+
+// un tratto di strada, da una tappa a quella dopo: 0 stelle puntini, 1 tratteggio, 2 riga, 3 riga d'oro
+component Lane inherits Rectangle {
+    in property <int> grade;
+    in property <float> x0;
+    in property <float> y0;
+    in property <float> x1;
+    in property <float> to: 1;
+    in property <color> tone;
+    Path {
+        width: 100%;
+        height: 100%;
+        fit: ImageFit.preserve;
+        stroke: root.grade > 0 ? root.tone : M3.surface-container-highest;
+        stroke-width: 40px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        commands: AppState.ribbon(root.x0, root.y0, root.x1, 0, 2, 0, root.to);
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        fit: ImageFit.preserve;
+        stroke: root.grade == 0 ? M3.outline : root.grade == 3 ? #F2B84B : M3.surface;
+        stroke-width: root.grade > 1 ? 4px : 3px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        commands: AppState.ribbon(root.x0, root.y0, root.x1, 0, root.grade, 0, root.to);
+    }
+}
+
+// il cerchio della tappa: più stelle, più smerlato; oro con tutte e tre
+component Disc inherits Rectangle {
+    in property <string> n;
+    in property <int> stars;
+    in property <bool> next;
+    in property <float> pulse;
+    in property <color> tone;
+    callback clicked;
+    width: 48px;
+    height: 48px;
+    accessible-role: button;
+    if root.next: Rectangle {
+        width: 60px * (1 + 0.1 * root.pulse);
+        height: self.width;
+        border-radius: self.width / 2;
+        background: M3.primary;
+        border-width: 2px;
+        border-color: M3.surface;
+    }
+    Path {
+        width: 42px;
+        height: 42px;
+        fit: ImageFit.preserve;
+        fill: root.stars == 3 ? #F2B84B : root.stars > 0 ? root.tone : M3.surface;
+        stroke: root.stars == 3 ? #FFFFFF : root.stars > 0 ? M3.surface : M3.outline-variant;
+        stroke-width: 2.5px;
+        commands: AppState.scallop(root.stars == 3 ? 12 : root.stars == 2 ? 8 : 0, root.stars == 3 ? 18.5 : root.stars == 2 ? 17.5 : 21, 21, 0);
+        transform-scale-x: ta.pressed ? 90% : 100%;
+        transform-scale-y: self.transform-scale-x;
+        animate transform-scale-x {
+            duration: Motion.fast-spatial;
+        }
+    }
+    Text {
+        text: root.n;
+        font-size: 19px;
+        font-weight: 900;
+        color: root.stars == 3 ? #2A1800 : root.stars > 0 ? M3.surface : M3.on-surface;
+    }
+    ta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// nome e stelle accanto alla tappa
+component Tag inherits Rectangle {
+    in property <TopicVM> t;
+    in property <bool> next;
+    in property <bool> sel;
+    in property <length> room;
+    callback clicked;
+    width: min(root.room, max(name.preferred-width, info.preferred-width) + 24px);
+    height: name.height + info.preferred-height + 16px;
+    border-radius: root.sel ? 20px : 14px;
+    background: root.next ? M3.primary-container : M3.surface;
+    border-width: root.sel ? 3px : 0px;
+    border-color: M3.primary;
+    drop-shadow-blur: 3px;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-color: #00000050;
+    animate border-radius {
+        duration: Motion.fast-spatial;
+    }
+    name := Text {
+        x: 12px;
+        y: 7px;
+        width: root.width - 24px;
+        // due righe al massimo: il nome intero è nella scheda
+        height: min(self.preferred-height, 34px);
+        text: root.t.name;
+        font-size: 13px;
+        font-weight: 700;
+        color: root.next ? M3.on-primary-container : M3.on-surface;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+    info := HorizontalLayout {
+        x: 12px;
+        y: name.y + name.height + 2px;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        spacing: 8px;
+        Stars {
+            stars: root.t.stars;
+            off: root.next ? M3.on-primary-container.with-alpha(0.6) : M3.outline;
+        }
+        if root.t.polish: Text {
+            text: "da lucidare";
+            font-size: 12px;
+            color: root.next ? M3.on-primary-container : M3.on-surface-variant;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component RunButton inherits M3Button {
+    in property <int> sel;
+    height: 56px;
+    text: "Corri";
+    has-icon: true;
+    icon: Icons.play;
+    enabled: root.sel >= AppState.topics.length || AppState.topics[root.sel].questions > 0;
+    clicked => {
+        if (root.sel >= AppState.topics.length) {
+            AppState.map-finale();
+        } else {
+            AppState.start-practice("topic", AppState.topics[root.sel].id);
+        }
+    }
+}
+
+// la tappa scelta: cosa manca e «Corri»
+component StageCard inherits VerticalLayout {
+    in property <int> sel;
+    in property <bool> wide;
+    property <int> n: AppState.topics.length;
+    property <bool> fin: root.sel >= root.n;
+    property <TopicVM> t: AppState.topics[min(root.sel, root.n - 1)];
+    property <color> fg: root.wide ? M3.on-primary-container : M3.on-surface;
+    property <color> fg2: root.wide ? M3.on-primary-container : M3.on-surface-variant;
+    padding: root.wide ? 18px : 16px;
+    spacing: 14px;
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: (root.fin ? "Mini simulazione" : "Tappa " + (root.sel + 1)) + (root.sel == AppState.map-next ? " · Prossima" : "");
+                font-size: 12px;
+                font-weight: 500;
+                color: root.fg2;
+            }
+            Text {
+                text: root.fin ? "Gran finale" : root.t.name;
+                font-size: root.wide ? 20px : 17px;
+                font-weight: 800;
+                color: root.fg;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                padding-top: 2px;
+                spacing: 6px;
+                if !root.fin: VerticalLayout {
+                    alignment: center;
+                    Stars {
+                        size: 18px;
+                        stars: root.t.stars;
+                        off: root.wide ? M3.on-primary-container.with-alpha(0.6) : M3.outline;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: !root.fin ? root.t.stage : AppState.map-won ? "Coppa vinta" : "10 domande al ritmo dell'esame";
+                    font-size: 13px;
+                    color: root.fg2;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if !root.wide: VerticalLayout {
+            alignment: center;
+            RunButton {
+                sel: root.sel;
+            }
+        }
+    }
+    if root.wide: RunButton {
+        sel: root.sel;
+    }
+}
+
+export component StageMap inherits Rectangle {
+    in property <color> tone;
+    property <int> n: AppState.topics.length;
+    property <int> sel: AppState.map-next;
+    property <bool> wide: root.width >= 840px;
+    // le novità (stelle prese, tappa dopo) si vedono appena la pagina è ferma
+    property <bool> go: false;
+    property <float> fill: root.go ? 1 : 0;
+    animate fill {
+        duration: Motion.reduce ? 0ms : 1100ms;
+        easing: ease-in-out;
+    }
+    property <float> car: root.rest(root.go ? AppState.map-next : AppState.map-from);
+    animate car {
+        duration: Motion.reduce ? 0ms : 1500ms;
+        easing: ease-in-out;
+    }
+    property <float> beat: root.go && !Motion.reduce ? 4 : 0;
+    animate beat {
+        duration: 9600ms;
+    }
+    // il mezzo aspetta poco dopo la sua tappa; alla fine, sotto l'arco
+    pure function rest(i: int) -> float {
+        return i >= root.n ? root.n - 0.12 : i + 0.26;
+    }
+    Timer {
+        interval: 400ms;
+        running: !root.go;
+        triggered => {
+            root.go = true;
+            AppState.map-shown();
+        }
+    }
+    // due colonne: toccando un'altra unità la pagina resta, la mappa riparte dalla sua tappa
+    property <string> uid: root.n > 0 ? AppState.topics[0].id : "";
+    changed uid => {
+        root.sel = AppState.map-next;
+        root.go = false;
+        fl.content-y = max(min(0px, box.seen - box.full), min(0px, box.seen * 0.56 - box.py(AppState.map-next)));
+    }
+    background: M3.surface;
+
+    VerticalLayout {
+        y: 0px;
+        height: 60px;
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 4px;
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.back;
+                    tint: M3.on-surface;
+                    clicked => {
+                        AppState.back();
+                    }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text {
+                    text: AppState.unit.name;
+                    font-size: 18px;
+                    font-weight: 800;
+                    color: M3.on-surface;
+                    overflow: elide;
+                }
+                Text {
+                    text: AppState.unit.stars + (AppState.unit.stars == 1 ? " stella su " : " stelle su ") + root.n * 3 + (AppState.map-won ? " · Coppa" : "");
+                    font-size: 13px;
+                    color: M3.on-surface-variant;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.toc;
+                    tint: M3.on-surface;
+                    clicked => {
+                        AppState.unit-map-set(false);
+                    }
+                }
+            }
+        }
+    }
+    box := Rectangle {
+        x: root.wide ? 16px : 0px;
+        y: 60px;
+        width: root.width - (root.wide ? 384px : 0px);
+        // la scheda sale un po' sopra la mappa
+        height: root.height - 60px - (root.wide ? 16px : dock.height - 24px);
+        border-radius: root.wide ? 28px : 0px;
+        border-top-left-radius: 28px;
+        border-top-right-radius: 28px;
+        background: M3.surface-container;
+        clip: true;
+        // misure della strada
+        property <length> seen: self.height - (root.wide ? 0px : 24px);
+        property <length> top: 226px;
+        property <length> foot: root.wide ? 80px : 112px;
+        property <length> step: max(root.n < 3 ? 132px : 148px, min(196px, (self.seen - self.top - self.foot) / max(1, root.n - 0.35)));
+        property <length> full: max(self.seen, self.top + self.foot + (root.n - 1) * self.step + self.step * 0.65 + 30px);
+        pure function px(i: int) -> length {
+            return i >= root.n ? self.width / 2 : self.width / 2 + (mod(i, 2) == 0 ? -1 : 1) * min(self.width * 0.262, 165px) * (mod(i, 7) == 0 ? 1 : mod(i, 7) == 1 ? 0.93 : mod(i, 7) == 2 ? 0.8 : mod(i, 7) == 3 ? 1 : mod(i, 7) == 4 ? 0.86 : mod(i, 7) == 5 ? 0.97 : 0.76);
+        }
+        pure function py(i: int) -> length {
+            return i >= root.n ? self.top : self.full - self.foot - i * self.step;
+        }
+        fl := Flickable {
+            width: 100%;
+            height: 100%;
+            content-width: self.width;
+            content-height: box.full + (root.wide ? 0px : 24px);
+            init => {
+                // si apre sulla prossima tappa
+                self.content-y = max(min(0px, box.seen - box.full), min(0px, box.seen * 0.56 - box.py(AppState.map-next)));
+            }
+            // forme morbide sullo sfondo
+            for i in ceil(box.full / 230px): Path {
+                property <float> r: (3.2 + mod(i * 7, 3)) * 21;
+                x: mod(i, 2) == 1 ? box.width * 0.74 : -box.width * 0.1;
+                y: i * 230px - 30px;
+                width: self.r * 2px;
+                height: self.r * 2px;
+                fit: ImageFit.preserve;
+                fill: (mod(i, 3) == 1 ? M3.secondary-container : M3.surface-container-high).with-alpha(0.75);
+                commands: AppState.scallop(mod(i, 3) == 0 ? 8 : mod(i, 3) == 1 ? 4 : 6, self.r * 0.78, self.r, i * 13);
+            }
+            // la strada, dall'arco in giù; in fondo il pezzo da cui si arriva
+            for k in root.n: Rectangle {
+                property <int> i: root.n - 1 - k;
+                property <int> now: AppState.topics[self.i].stars;
+                property <int> was: self.i < AppState.map-seen.length ? AppState.map-seen[self.i] : self.now;
+                property <length> tall: box.py(self.i) - box.py(self.i + 1);
+                x: 0px;
+                y: box.py(self.i + 1);
+                width: box.width;
+                height: self.tall;
+                if self.was != self.now && root.fill < 1: Lane {
+                    grade: parent.was;
+                    x0: box.px(parent.i) / 1px;
+                    y0: parent.tall / 1px;
+                    x1: box.px(parent.i + 1) / 1px;
+                    tone: root.tone;
+                }
+                if self.was == self.now || root.fill > 0: Lane {
+                    grade: parent.now;
+                    x0: box.px(parent.i) / 1px;
+                    y0: parent.tall / 1px;
+                    x1: box.px(parent.i + 1) / 1px;
+                    to: parent.was == parent.now ? 1 : root.fill;
+                    tone: root.tone;
+                }
+            }
+            Lane {
+                x: 0px;
+                y: box.py(0);
+                width: box.width;
+                height: box.foot + 40px;
+                grade: 1;
+                x0: box.width / 2px;
+                y0: self.height / 1px;
+                x1: box.px(0) / 1px;
+                tone: root.tone;
+            }
+            for t[i] in AppState.topics: Disc {
+                x: box.px(i) - self.width / 2;
+                y: box.py(i) - self.height / 2;
+                n: i + 1;
+                stars: t.stars;
+                next: i == AppState.map-next;
+                pulse: self.next ? sin(root.beat * 180deg).abs() : 0;
+                tone: root.tone;
+                accessible-label: "Tappa " + (i + 1) + ", " + t.name + ", " + t.stars + " stelle su 3" + (self.next ? ", consigliata" : "");
+                clicked => {
+                    root.sel = i;
+                }
+            }
+            for t[i] in AppState.topics: Tag {
+                property <bool> left: mod(i, 2) == 0;
+                x: self.left ? box.px(i) + 46px : box.px(i) - 46px - self.width;
+                y: box.py(i) - self.height / 2;
+                room: min(230px, (self.left ? box.width - box.px(i) : box.px(i)) - 56px);
+                t: t;
+                next: i == AppState.map-next;
+                sel: i == root.sel;
+                clicked => {
+                    root.sel = i;
+                }
+            }
+            // arrivo: l'arco e, con tutte le stelle, la coppa
+            if AppState.map-won: Image {
+                width: self.source.width * 2px;
+                height: self.source.height * 2px;
+                x: (box.width - self.width) / 2;
+                y: box.top - 32px - self.height / 2;
+                image-rendering: pixelated;
+                source: AppState.map-cup;
+            }
+            Image {
+                width: self.source.width * 2px;
+                height: self.source.height * 2px;
+                x: (box.width - self.width) / 2;
+                y: box.top + 4px - self.height / 2;
+                image-rendering: pixelated;
+                source: AppState.map-arch;
+            }
+            Rectangle {
+                x: (box.width - self.width) / 2;
+                y: 18px;
+                width: gl.preferred-width;
+                height: 40px;
+                border-radius: root.sel == root.n ? 20px : 14px;
+                background: AppState.map-next == root.n ? M3.primary-container : M3.surface;
+                border-width: root.sel == root.n ? 3px : 0px;
+                border-color: M3.primary;
+                drop-shadow-blur: 3px;
+                drop-shadow-offset-y: 1px;
+                drop-shadow-color: #00000050;
+                gl := HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 8px;
+                    VIcon {
+                        source: Icons.flag;
+                        tint: AppState.map-next == root.n ? M3.on-primary-container : M3.on-surface;
+                        size: 18px;
+                    }
+                    Text {
+                        text: "Gran finale";
+                        font-size: 13px;
+                        font-weight: 700;
+                        color: AppState.map-next == root.n ? M3.on-primary-container : M3.on-surface;
+                        vertical-alignment: center;
+                    }
+                }
+                TouchArea {
+                    // anche l'arco porta al gran finale
+                    height: 200px;
+                    clicked => {
+                        root.sel = root.n;
+                    }
+                }
+            }
+            // il proprio mezzo, dall'alto
+            Image {
+                property <int> i: min(floor(root.car), root.n - 1);
+                property <length> y0: box.py(self.i + 1);
+                property <RibbonAt> p: AppState.ribbon-at(box.px(self.i) / 1px, (box.py(self.i) - self.y0) / 1px, box.px(self.i + 1) / 1px, 0, root.car - self.i);
+                width: self.source.width * 2px;
+                height: self.source.height * 2px;
+                x: self.p.x * 1px - self.width / 2;
+                y: self.y0 + self.p.y * 1px - self.height / 2;
+                image-rendering: pixelated;
+                source: AppState.map-cars[self.p.dir];
+            }
+        }
+        // la prossima tappa è fuori vista
+        pill := Rectangle {
+            property <length> at: box.py(AppState.map-next) + fl.content-y;
+            property <bool> up: self.at < 10px;
+            visible: self.up || self.at > box.seen - 30px;
+            y: box.seen - 52px;
+            width: bl.preferred-width;
+            height: 40px;
+            border-radius: 20px;
+            background: M3.primary-container;
+            drop-shadow-blur: 6px;
+            drop-shadow-offset-y: 2px;
+            drop-shadow-color: #00000050;
+            bl := HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 16px;
+                spacing: 8px;
+                Text {
+                    text: (pill.up ? "↑  " : "↓  ") + (AppState.map-next >= root.n ? "Gran finale" : "Tappa " + (AppState.map-next + 1));
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: M3.on-primary-container;
+                    vertical-alignment: center;
+                }
+            }
+            TouchArea {
+                clicked => {
+                    root.sel = AppState.map-next;
+                    fl.content-y = max(min(0px, box.seen - box.full), min(0px, box.seen * 0.56 - box.py(AppState.map-next)));
+                }
+            }
+        }
+    }
+    dock := Rectangle {
+        visible: !root.wide;
+        x: 0px;
+        y: root.height - self.height;
+        width: root.width;
+        height: max(112px, card.preferred-height);
+        border-top-left-radius: 24px;
+        border-top-right-radius: 24px;
+        background: M3.surface;
+        drop-shadow-blur: 8px;
+        drop-shadow-offset-y: -2px;
+        drop-shadow-color: #00000030;
+        TouchArea { }
+        card := StageCard {
+            sel: root.sel;
+        }
+    }
+    if root.wide: VerticalLayout {
+        x: root.width - 352px;
+        y: 60px;
+        width: 336px;
+        height: root.height - 76px;
+        spacing: 10px;
+        Rectangle {
+            border-radius: 28px;
+            background: M3.primary-container;
+            StageCard {
+                sel: root.sel;
+                wide: true;
+            }
+        }
+        Scroller {
+            vertical-stretch: 1;
+            pad: 0px;
+            gap: 3px;
+            for t[i] in AppState.topics: Rectangle {
+                height: max(56px, wl.preferred-height);
+                border-radius: i == root.sel ? 18px : 6px;
+                border-top-left-radius: i == 0 ? 22px : self.border-radius;
+                border-top-right-radius: i == 0 ? 22px : self.border-radius;
+                background: i == root.sel ? M3.primary-container : wt.pressed ? M3.surface-container-highest : M3.surface-container;
+                wl := HorizontalLayout {
+                    padding: 10px;
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 12px;
+                    Text {
+                        width: 24px;
+                        text: i + 1;
+                        font-size: 15px;
+                        font-weight: 900;
+                        color: i == root.sel ? M3.on-primary-container : M3.on-surface;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: t.name;
+                        font-size: 14px;
+                        font-weight: 700;
+                        color: i == root.sel ? M3.on-primary-container : M3.on-surface;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Stars {
+                            stars: t.stars;
+                            off: i == root.sel ? M3.on-primary-container.with-alpha(0.6) : M3.outline;
+                        }
+                    }
+                }
+                wt := TouchArea {
+                    clicked => {
+                        root.sel = i;
+                        fl.content-y = max(min(0px, box.seen - box.full), min(0px, box.seen * 0.56 - box.py(i)));
+                    }
+                }
+            }
+        }
+    }
+}

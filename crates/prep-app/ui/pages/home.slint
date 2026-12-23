@@ -1114,7 +1114,7 @@ export component HomePage inherits Page {
                                 color: M3.on-primary-container;
                                 vertical-alignment: center;
                                 overflow: elide;
-                                max-width: root.width - 120px;
+                                max-width: root.width - 168px;
                             }
                             Rectangle {
                                 width: 14px;
@@ -1135,6 +1135,17 @@ export component HomePage inherits Page {
                                 AppState.exam-menu = !AppState.exam-menu;
                             }
                         }
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.calendar-month;
+                    tint: M3.on-primary-container;
+                    enabled: root.t < 0.4;
+                    clicked => {
+                        AppState.cal-open();
                     }
                 }
             }

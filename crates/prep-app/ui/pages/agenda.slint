@@ -106,7 +106,7 @@ export component AgSubjects inherits Card {
 }
 
 // fondo scuro e foglio dal basso, col contenuto che scorre se non ci sta
-component AgSheetBox inherits Rectangle {
+export component AgSheetBox inherits Rectangle {
     in property <string> title;
     in property <bool> shown;
     callback close();
@@ -453,7 +453,73 @@ export component AgSheet inherits AgSheetBox {
     }
     if AppState.ag-call-open: VerticalLayout {
         spacing: 14px;
+        // dal calendario: di quale esame è
+        if AppState.ag-quick && AppState.ag-call-new: Flickable {
+            height: 40px;
+            content-width: qe.preferred-width;
+            content-height: self.height;
+            qe := HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                for e in AppState.ag-quick-exams: Chip {
+                    text: e.name;
+                    selected: e.on;
+                    clicked => {
+                        AppState.ag-quick-exam(e.id);
+                    }
+                }
+                Chip {
+                    text: "Nuovo esame";
+                    has-icon: true;
+                    icon: Icons.add;
+                    clicked => {
+                        AppState.ag-edit("");
+                    }
+                }
+            }
+        }
+        // i giorni della griglia vanno nel campo acceso
+        HorizontalLayout {
+            spacing: 8px;
+            for f[i] in [{ l: "Giorno", v: AppState.ag-day-text }, { l: "Iscriviti entro", v: AppState.ag-enroll }]: Rectangle {
+                horizontal-stretch: 1;
+                preferred-width: 0px;
+                height: 56px;
+                border-radius: 14px;
+                border-width: AppState.ag-field == i ? 2px : 1px;
+                border-color: AppState.ag-field == i ? M3.primary : M3.outline-variant;
+                VerticalLayout {
+                    alignment: center;
+                    padding-left: 12px;
+                    padding-right: 8px;
+                    Text {
+                        text: f.l;
+                        font-size: 12px;
+                        color: AppState.ag-field == i ? M3.primary : M3.on-surface-variant;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: f.v != "" ? f.v : "—";
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: M3.on-surface;
+                        overflow: elide;
+                    }
+                }
+                TouchArea {
+                    clicked => {
+                        AppState.ag-field-set(i);
+                    }
+                }
+            }
+        }
         AgMonth { }
+        OutlinedField {
+            label: "Ora";
+            placeholder: "Es. 9:30";
+            pencil: false;
+            text <=> AppState.ag-time;
+        }
         HorizontalLayout {
             spacing: 8px;
             alignment: start;
@@ -476,7 +542,7 @@ export component AgSheet inherits AgSheetBox {
             }
             M3Button {
                 horizontal-stretch: 1;
-                text: AppState.ag-call-ok ? "Fatto" : "Non so ancora il giorno";
+                text: !AppState.ag-call-ok ? "Senza data" : AppState.ag-quick ? "Salva" : "Fatto";
                 clicked => {
                     AppState.ag-call-end(1);
                 }

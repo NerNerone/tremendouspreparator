@@ -203,6 +203,8 @@ impl Ctrl {
                 })
                 .collect();
             let left: u32 = items.iter().map(|g| (g.target - g.done).max(0) as u32).sum();
+            let all: i32 = items.iter().map(|g| g.target).sum();
+            st.set_plan_frac(if all > 0 { 1.0 - left as f32 / all as f32 } else { 0.0 });
             self.plan_frac = if items.is_empty() {
                 0.0
             } else {
@@ -319,6 +321,7 @@ impl Ctrl {
         st.set_goals_kicker(ss("PROPOSTA DI OGGI"));
         st.set_goals_ring(ss(hm(p.minutes)));
         st.set_goals_frac(0.0);
+        st.set_plan_frac(0.0);
         st.set_goals_title(ss(format!("{} argomenti", items.len())));
         st.set_goals_sub(ss(format!("~{} domande e {} flashcard", p.questions, p.cards_due)));
         st.set_goals_chips(model(self.goals_chips()));
@@ -1386,6 +1389,7 @@ impl Ctrl {
                     id: ss(&t.id),
                     stars: stage.stars as i32,
                     stage: ss(prep_core::stages::line(stage, today, t.questions as usize)),
+                    polish: stage.polish > 0,
                     name: ss(&t.name),
                     mastery: t.mastery as f32,
                     detail: ss(detail),
@@ -1434,15 +1438,35 @@ impl Ctrl {
             })
             .collect();
         st.set_topics(model(topics));
-        st.set_map_next(prep_core::stages::next(&stages, today).unwrap_or(stages.len()) as i32);
+        let next = prep_core::stages::next(&stages, today).unwrap_or(stages.len()) as i32;
+        // la mappa parte da com'era l'ultima volta: le stelle nuove si vedono arrivare
+        let stars: Vec<i32> = stages.iter().map(|s| s.stars as i32).collect();
+        let seen = self.map_seen.entry(self.unit_id.clone()).or_insert_with(|| (next, stars.clone()));
+        st.set_map_from(seen.0);
+        st.set_map_seen(model(seen.1.clone()));
+        st.set_map_next(next);
+        st.set_map_won(prep_core::stages::cup(&stages).is_some());
         let s = self.store.settings();
         st.set_unit_map(!s.unit_list);
         if !s.unit_list {
             let me = self.my_color() & 0xff_ffff;
-            st.set_map_car(
-                super::group::side_frames(&s.car_skin, me, &s.car_abiti).into_iter().next().unwrap_or_default(),
-            );
+            let key = (s.car_skin.clone(), me, s.car_abiti.clone());
+            if self.map_look.as_ref() != Some(&key) {
+                let (cars, arch, cup) = super::mappa::stage_look(&s.car_skin, me, super::locker::abiti_v(&s.car_abiti));
+                st.set_map_cars(model(cars));
+                st.set_map_arch(arch);
+                st.set_map_cup(cup);
+                self.map_look = Some(key);
+            }
         }
+    }
+
+    /// La mappa a tappe ha mostrato le novità: la prossima volta parte da qui.
+    pub(super) fn map_shown(&mut self) {
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        let stars = st.get_topics().iter().map(|t| t.stars).collect();
+        self.map_seen.insert(self.unit_id.clone(), (st.get_map_next(), stars));
     }
 
     pub(super) fn unit_map_set(&mut self, on: bool) {
