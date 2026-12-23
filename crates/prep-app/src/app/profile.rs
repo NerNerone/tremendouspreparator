@@ -20,8 +20,15 @@ const TILT: f64 = 0.006;
 const VOLO: f64 = 0.38;
 /// Fotogrammi del saluto.
 const SALUTO: u32 = 30;
-/// Oltre questi millisecondi, mentre tutto si muove si disegna a metà risoluzione.
-const LENTO: f64 = 24.0;
+/// Se un quadro intero costa più di questi millisecondi, mentre tutto si muove si disegna a metà
+/// risoluzione, come la gara; si torna all'intera solo sotto il secondo valore.
+const LENTO: (f64, f64) = (14.0, 9.0);
+/// Quanto costa un quadro intero rispetto a uno a metà (misurato).
+const META: f64 = 3.0;
+/// Fra un quadro e l'altro, mentre il dito gira.
+const QUADRO: Duration = Duration::from_millis(16);
+/// Dopo l'ultimo movimento del dito, quando si torna alla posa a piena risoluzione.
+const FERMO: Duration = Duration::from_millis(150);
 
 /// Il palco del profilo aperto.
 pub(super) struct Posa {
@@ -41,6 +48,12 @@ pub(super) struct Posa {
     saluto: u32,
     /// media dei millisecondi di un quadro da ridisegnare per intero
     ms: f64,
+    meta: bool,
+    /// ultimo movimento del dito, e se il quadro che lo mostra è già in arrivo
+    girato: Option<Instant>,
+    in_arrivo: bool,
+    /// quando è cominciato l'ultimo quadro
+    quadro: Instant,
 }
 
 impl Posa {
@@ -197,6 +210,10 @@ impl Ctrl {
                         inizio: Instant::now(),
                         saluto: 6,
                         ms: 0.0,
+                        meta: false,
+                        girato: None,
+                        in_arrivo: false,
+                        quadro: Instant::now(),
                     });
                     st.set_pf_run(false);
                 }
@@ -211,12 +228,33 @@ impl Ctrl {
         }
     }
 
+    /// Il dito gira la cinepresa. Gli eventi arrivano molto più fitti dei quadri: qui si segna solo
+    /// dove guardare, e si disegna una volta per tutti quelli arrivati nel frattempo.
     pub(super) fn posa_turn(&mut self, dx: f32, dy: f32) {
-        if let Some(p) = &mut self.posa {
-            p.az -= dx as f64 * TURN;
-            p.el = (p.el + dy as f64 * TILT).clamp(EL.0, EL.1);
+        let Some(p) = &mut self.posa else { return };
+        p.az -= dx as f64 * TURN;
+        p.el = (p.el + dy as f64 * TILT).clamp(EL.0, EL.1);
+        p.girato = Some(Instant::now());
+        if !std::mem::replace(&mut p.in_arrivo, true) {
+            slint::Timer::single_shot(QUADRO.saturating_sub(p.quadro.elapsed()), || {
+                with_ctrl(|c| {
+                    if c.posa.as_mut().is_some_and(|p| std::mem::take(&mut p.in_arrivo)) {
+                        c.posa_draw(true);
+                    }
+                })
+            });
         }
-        self.posa_draw(true);
+    }
+
+    /// Il respiro della posa e la corsa; mentre il dito gira ci pensa [`Ctrl::posa_turn`].
+    pub(super) fn posa_tick(&mut self) {
+        let si = |p: &Posa| {
+            let gira = p.girato.is_some_and(|t| t.elapsed() < FERMO);
+            !p.in_arrivo && (!gira || p.corre || p.da.is_some_and(|d| d.1.elapsed().as_secs_f64() < VOLO))
+        };
+        if self.posa.as_ref().is_some_and(si) {
+            self.posa_draw(false);
+        }
     }
 
     /// Un tocco sul pilota o sul mezzo ci avvicina; un altro torna indietro. Chi è collegato saluta.
@@ -262,7 +300,8 @@ impl Ctrl {
         p.mira = Some(mira);
         let f = if fermo { 0 } else { p.f() };
         let muove = gira || p.corre || vola;
-        let k = if muove && p.ms > LENTO { 0.5 } else { 1.0 };
+        p.meta = p.ms > if p.meta { LENTO.1 } else { LENTO.0 };
+        let k = if muove && p.meta { 0.5 } else { 1.0 };
         let q = Quadro {
             w,
             h,
@@ -277,9 +316,11 @@ impl Ctrl {
             vivo: p.vivo && !fermo,
         };
         let t = Instant::now();
+        p.quadro = t;
         p.palco.disegna(&p.chi, &q);
-        if muove && k == 1.0 {
-            let ms = t.elapsed().as_secs_f64() * 1000.0;
+        // da fermi lo sfondo si riusa: conta solo il primo quadro
+        if muove || p.ms == 0.0 {
+            let ms = t.elapsed().as_secs_f64() * 1000.0 * if k < 1.0 { META } else { 1.0 };
             p.ms = if p.ms == 0.0 { ms } else { p.ms * 0.8 + ms * 0.2 };
         }
         let c = st.get_pf_bg();
@@ -296,6 +337,10 @@ impl Ctrl {
         st.set_pf_img(Image::from_rgba8(buf));
         // in posa bastano sei quadri al secondo; il saluto ne vuole di più
         st.set_pf_ms(if vola || p.corre || q.saluta { 42 } else { 166 });
+        // con le animazioni ridotte niente tornerebbe a piena risoluzione da solo
+        if gira && fermo && k < 1.0 {
+            slint::Timer::single_shot(FERMO + QUADRO, || with_ctrl(|c| c.posa_tick()));
+        }
     }
 }
 

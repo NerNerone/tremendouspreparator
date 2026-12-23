@@ -4,6 +4,7 @@
 use crate::js::{hash, modp, round, to_i32};
 use crate::sol::{Sky, EM};
 use crate::track::{props, track, Env, Prop, PropGrid, Track};
+use std::f64::consts::{FRAC_1_SQRT_2, SQRT_2};
 
 /// Colore del mondo illuminato da un lampione (di notte): «~» nei mockup.
 pub const LT: u32 = 1 << 25;
@@ -550,8 +551,8 @@ impl Camera {
 
 /// Lo sfondo nel buffer (pixel `abgr`): cielo, stelle e luna o sole, orizzonte, pavimento.
 pub fn background(w_: &World, buf: &mut [u32], c: &Camera, t: f64) {
-    let (w, h, f, cx, cy, yh) = (c.w, c.h, c.f, c.cx, c.cy, c.yh);
-    let (F, R, U, cam) = (c.f3, c.r3, c.u3, c.cam);
+    let (w, h, f, cx, yh) = (c.w, c.h, c.f, c.cx, c.yh);
+    let F = c.f3;
     if buf.len() < w * h || w == 0 || h == 0 {
         return;
     }
@@ -626,11 +627,37 @@ pub fn background(w_: &World, buf: &mut [u32], c: &Camera, t: f64) {
             }
         }
     }
+    let y0 = yh.clamp(0, h as i64) as usize;
+    let giu = &mut buf[y0 * w..h * w];
+    // un quadro grande (il palco del profilo) si divide fra i processori; il web ne ha uno solo
+    let n = if cfg!(target_arch = "wasm32") || giu.len() < 40_000 {
+        1
+    } else {
+        std::thread::available_parallelism().map_or(1, |n| n.get()).min(4)
+    };
+    if n == 1 {
+        return suolo(w_, giu, c, y0, t);
+    }
+    let righe = (h - y0).div_ceil(n);
+    std::thread::scope(|s| {
+        for (i, fascia) in giu.chunks_mut(righe * w).enumerate() {
+            s.spawn(move || suolo(w_, fascia, c, y0 + i * righe, t));
+        }
+    });
+}
+
+/// Le righe del pavimento da `y0` in giù, quante ne stanno in `buf`.
+fn suolo(w_: &World, buf: &mut [u32], c: &Camera, y0: usize, t: f64) {
+    let (w, f, cx, cy) = (c.w, c.f, c.cx, c.cy);
+    let (F, R, U, cam) = (c.f3, c.r3, c.u3, c.cam);
     let tr = &w_.t;
     let mut last = (u32::MAX, 0u32);
-    for y in yh.max(0) as usize..h {
-        let yv = cy - y as f64 - 0.5;
-        for x in 0..w {
+    // la grana (e per quali `fp` vale) e la sua casella: quasi sempre quelle del pixel accanto
+    let (mut q, mut vale) = (1.0, (1.0, 0.0));
+    let mut casella = (f64::NAN, f64::NAN, 0.0, 0.0);
+    for (r, riga) in buf.chunks_mut(w).enumerate() {
+        let yv = cy - (y0 + r) as f64 - 0.5;
+        for (x, px) in riga.iter_mut().enumerate() {
             let xv = x as f64 + 0.5 - cx;
             let dx = F[0] * f + R[0] * xv + U[0] * yv;
             let dy = F[1] * f + R[1] * xv + U[1] * yv;
@@ -643,13 +670,20 @@ pub fn background(w_: &World, buf: &mut [u32], c: &Camera, t: f64) {
             let fp = tt * dl / f * (dl / -dz).min(4.0) * 0.6;
             let X = cam[0] + dx * tt;
             let Y = cam[1] + dy * tt;
-            let q = 2f64.powf(round(fp.log2())).max(1.0);
-            let nz = h2((X / q).floor(), (Y / q).floor());
-            let col = floor(w_.env, tr, tr.query(X, Y), X, Y, fp, nz, w_.night, t);
-            if col != last.0 {
-                last = (col, ti(col));
+            if !(fp > vale.0 && fp < vale.1) {
+                q = 2f64.powf(round(fp.log2())).max(1.0);
+                // da q/√2 a q·√2, un filo più stretto
+                vale = (if q > 1.0 { q * (FRAC_1_SQRT_2 + 1e-6) } else { 0.0 }, q * (SQRT_2 - 1e-6));
             }
-            buf[y * w + x] = last.1;
+            let (gx, gy) = ((X / q).floor(), (Y / q).floor());
+            if (gx, gy, q) != (casella.0, casella.1, casella.2) {
+                casella = (gx, gy, q, h2(gx, gy));
+            }
+            let col = floor(w_.env, tr, tr.query(X, Y), X, Y, fp, casella.3, w_.night, t);
+            if col != last.0 {
+                last = (col, tint(col, w_.sky));
+            }
+            *px = last.1;
         }
     }
 }

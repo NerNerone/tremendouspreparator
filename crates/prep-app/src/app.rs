@@ -2664,7 +2664,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.set_ocr_available(cfg!(not(target_arch = "wasm32")));
     st.on_open_profile(|id| with_ctrl(|c| c.profile_open(&id)));
     st.on_pf_size(|| with_ctrl(|c| c.posa_draw(false)));
-    st.on_pf_tick(|| with_ctrl(|c| c.posa_draw(false)));
+    st.on_pf_tick(|| with_ctrl(|c| c.posa_tick()));
     st.on_pf_turn(|dx, dy| with_ctrl(|c| c.posa_turn(dx, dy)));
     st.on_pf_tap(|x, y| with_ctrl(|c| c.posa_tap(x, y)));
     st.on_pf_mode(|corre| with_ctrl(|c| c.posa_mode(corre)));
