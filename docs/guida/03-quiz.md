@@ -64,6 +64,7 @@ Chi risponde può scrivere `19,6`, `1.96e1`, `19,6 m/s`, anche `3x10^-4` o `3·1
 - Come all'esame: circa 2 domande a risposta multipla per ogni completamento.
 - Una domanda, un concetto. Niente «tutte le precedenti» o «nessuna delle precedenti».
 - Opzioni sbagliate plausibili: errori tipici (unità sbagliata, formula scambiata, segno), non risposte assurde.
+- Opzioni di lunghezza e dettaglio simili: se la giusta è quasi sempre la più lunga (o la più corta) si indovina senza sapere. *Controllo dei contenuti* e «Crea con l'AI» lo segnalano da 10 domande in su.
 - Spiegazione sempre presente: il passaggio chiave, non solo la risposta.
 
 ## 3.6 Figure

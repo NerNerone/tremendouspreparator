@@ -91,12 +91,21 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
 3. **Quiz** — `content/questions/<materia>-<fonte>.json`, un capitolo alla volta. Proporzione
    come all'esame (da `exam.mcq` e `exam.fill`, di solito ~2 risposte multiple ogni
    completamento). Risposta multipla: il numero di opzioni di `exam.options`, tutte plausibili,
-   una sola corretta. Completamento: risposta breve e non ambigua con le varianti in `answers`,
+   una sola corretta e **di lunghezza e dettaglio simili**: la giusta non deve essere quasi sempre
+   la più lunga o la più corta (per caso succede in 1 domanda su 5; `check` avvisa sopra il 35%).
+   Completamento: risposta breve e non ambigua con le varianti in `answers`,
    oppure `numeric` con tolleranza. **Spiegazione sempre**; `source` (da dove viene) e `ref`
    (sezione e pagina del libro) per il riquadro «Se vuoi approfondire». `group` è il nome breve
    della fonte (filtro «Fonti»): uguale in tutte le domande dello stesso materiale. Una figura solo se la
    domanda non si capisce senza: `figure` = un SVG in `content/figure/` (o una figura di un
    libro in `books/`), `figure_alt` = didascalia (guida 3.6).
+   **Un argomento alla volta, poi fermati e parla con l'utente**: finito un argomento non passare
+   al successivo. Spiega in parole semplici cosa chiedono le domande e cosa del materiale resta
+   fuori; indica le 2-3 da controllare per prime (id e perché: calcolo, eccezione, distinzione
+   sottile), dove verificarle nel testo e come rifare il conto o il ragionamento; di' quante volte
+   la giusta è la più lunga e la più corta. Chiedi quali non convincono, correggile e solo dopo il
+   suo sì vai avanti (se l'utente ti dice di procedere senza fermarti, metti le stesse
+   spiegazioni alla fine).
 4. **Flashcard** — `content/flashcards/<materia>-<fonte>.json`: una carta per definizione,
    formula, legge o eccezione da ricordare; retro breve. Figure facoltative: `figure` sul
    fronte, `back_figure` sul retro.
