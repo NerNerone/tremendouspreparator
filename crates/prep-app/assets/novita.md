@@ -3,6 +3,15 @@
 Le novità più recenti in alto. Ogni punto compare una volta sola, alla prima apertura dopo
 l'aggiornamento che lo porta.
 
+## 23 dicembre 2026
+
+- Quiz, dopo un errore: il conto alla rovescia su «Avanti» resta, ma con un tocco vai avanti subito. Le spiegazioni saltate restano segnate e si contano a fine quiz; se torni indietro a leggerle, non contano più.
+- Quiz, domanda precedente: la freccia accanto ad «Avanti» riporta alle domande di prima. Rivedi la correzione, o rispondi a quelle saltate.
+- Simulazioni, «Domande e tempo»: scegli quante domande a risposta multipla, quante da completare e quanti minuti. Di base valgono quelli dell'esame; la soglia per passare segue il numero di domande. Funziona anche con i pacchetti senza regole d'esame.
+- Simulazioni, più materie insieme: tocca quelle che vuoi, anche solo due su tre, e vengono una dopo l'altra. Non c'è più il pulsante «Tutte»: sono accese tutte finché non ne togli una.
+- «Simulazione d'esame» dal pulsante + usa le stesse scelte della pagina Simulazioni: domande, tempo, fonti e peso delle unità.
+- A fine quiz «Serie salva» compare solo se oggi hai studiato con il cronometro.
+
 ## 22 dicembre 2026
 
 - Squadra, gara: la vista a pixel è l'unica, senza più «beta». La vista classica e il suo interruttore nelle Opzioni non ci sono più; chi l'aveva scelta ora vede la gara a pixel.

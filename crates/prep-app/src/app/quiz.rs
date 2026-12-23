@@ -25,6 +25,9 @@ impl SavedQuiz {
     }
 }
 
+/// Due tocchi più vicini di così sono uno solo.
+const DOUBLE_TAP: Duration = Duration::from_millis(400);
+
 /// «1 risposta confermata», «3 risposte confermate».
 fn risposte(n: usize, una: &str, tante: &str) -> String {
     if n == 1 {
@@ -71,6 +74,8 @@ impl Ctrl {
             why: q.why.clone(),
             typo: q.typo.clone(),
             term: q.term.clone(),
+            hurried: q.hurried.clone(),
+            minutes: q.minutes,
             instant: q.instant,
         };
         if let Ok(j) = serde_json::to_string(&saved) {
@@ -127,6 +132,7 @@ impl Ctrl {
         let mut checked = Vec::new();
         let mut secs = Vec::new();
         let mut read_secs = Vec::new();
+        let mut hurried = Vec::new();
         let exam_mode = sq.kind == SessionKind::Exam && !sq.instant;
         let mut dontknow = Vec::new();
         let mut why = Vec::new();
@@ -157,6 +163,7 @@ impl Ctrl {
                 why.push(sq.why.get(k).cloned().flatten());
                 typo.push(sq.typo.get(k).copied().unwrap_or(false));
                 term.push(sq.term.get(k).copied().unwrap_or(false));
+                hurried.push(sq.hurried.get(k).copied().unwrap_or(false));
             }
         }
         if questions.is_empty() {
@@ -200,6 +207,8 @@ impl Ctrl {
             pace,
             banner: None,
             next_at: None,
+            hurried,
+            minutes: sq.minutes,
             typo_warn: vec![None; dontknow.len()],
             dontknow,
             why,
@@ -308,15 +317,12 @@ impl Ctrl {
         }
     }
 
-    /// Simulazione dalla pagina «Simulazioni»: una materia, o tutte una dopo l'altra (`sid`
-    /// vuoto) con il tempo di tutte; `timed` falso = senza limite di tempo.
+    /// Simulazione dalla pagina «Simulazioni»: una materia, più materie o tutte (`sid`
+    /// vuoto) una dopo l'altra, con il tempo di tutte; `timed` falso = senza limite di tempo.
     pub(super) fn start_sim(&mut self, sid: &str, timed: bool) {
-        let rules = self.content.syllabus().exam.clone();
-        let subjects: Vec<String> = if sid.is_empty() {
-            self.content.syllabus().subjects.iter().map(|s| s.id.clone()).collect()
-        } else {
-            vec![sid.to_string()]
-        };
+        // domande e minuti del pacchetto o scelti a mano (simshape.rs)
+        let rules = self.sim_rules();
+        let subjects = self.sim_subjects(sid);
         let mut ids: Vec<String> = Vec::new();
         let mut short = false;
         let mut weights = BTreeMap::new();
@@ -336,13 +342,9 @@ impl Ctrl {
                 rules.questions * subjects.len()
             ));
         }
-        let title = if sid.is_empty() {
-            "Simulazione completa".to_string()
-        } else {
-            self.content.subject(sid).map(|s| s.name.clone()).unwrap_or_default()
-        };
+        let title = if sid.is_empty() { "Simulazione completa".to_string() } else { self.subject_names(&subjects) };
         self.exam_minutes = Some(if timed { rules.minutes as u64 * subjects.len().max(1) as u64 } else { 0 });
-        let subject = (!sid.is_empty()).then(|| sid.to_string());
+        let subject = (!sid.is_empty() && subjects.len() == 1).then(|| subjects[0].clone());
         self.next_weights = weights;
         self.start_quiz(SessionKind::Exam, ids, title, subject, None);
         self.exam_minutes = None;
@@ -425,6 +427,8 @@ impl Ctrl {
             pace: Default::default(),
             banner: None,
             next_at: None,
+            hurried: vec![false; n],
+            minutes: (kind == SessionKind::Exam).then_some(minutes as u32),
             dontknow: vec![false; n],
             why: vec![None; n],
             instant: kind == SessionKind::Exam && self.store.settings().sim_instant,
@@ -457,7 +461,9 @@ impl Ctrl {
         let ui = self.ui();
         let st = ui.global::<AppState>();
         st.set_time_left(ss(format!("{:02}:{:02}", left / 60, left % 60)));
-        st.set_time_warning(left < 300);
+        // ultimi 5 minuti; nelle prove corte l'ultimo quinto
+        let total = q.minutes.map_or(u64::MAX, |m| m as u64 * 60);
+        st.set_time_warning(left < (total / 5).min(300));
         if left == 0 {
             self.tick.stop();
             self.close_dialog();
@@ -479,7 +485,8 @@ impl Ctrl {
         st.set_q_slow(secs > pace);
     }
 
-    /// Secondi che mancano prima che «Avanti» si attivi dopo un errore (0 = attivo).
+    /// Conto alla rovescia su «Avanti» dopo un errore (0 = finito); premerlo prima salta la
+    /// spiegazione.
     fn update_next_wait(&mut self) {
         let Some(q) = &mut self.quiz else { return };
         let left = q.next_at.map(|t| t.saturating_duration_since(Instant::now()).as_secs_f64().ceil() as i32);
@@ -637,7 +644,8 @@ impl Ctrl {
         })));
         st.set_q_typo_fixed(answered && q.typo[i] && correct);
         st.set_q_rush(ss(match &q.banner {
-            Some((t, until)) if i <= *until => t.as_str(),
+            // (non sulle domande di prima, se si torna indietro)
+            Some((t, until)) if (until.saturating_sub(1)..=*until).contains(&i) => t.as_str(),
             _ => "",
         }));
         let answered_count = q.given.iter().filter(|g| !g.is_none()).count();
@@ -814,16 +822,16 @@ impl Ctrl {
         if k >= q.questions.len() {
             return;
         }
-        q.account_time();
+        q.leave();
         q.idx = k;
-        q.next_at = None;
         self.render_question();
     }
 
     pub(super) fn next(&mut self) {
         let Some(q) = &self.quiz else { return };
-        // dopo un errore si legge la spiegazione: «Avanti» aspetta qualche secondo
-        if q.next_at.is_some_and(|t| t > Instant::now()) {
+        // durante l'attesa dopo un errore «Avanti» funziona (e segna la spiegazione saltata); non
+        // subito dopo la conferma, dove il secondo di due tocchi finirebbe su «Avanti»
+        if q.next_at.is_some() && q.shown_at.elapsed() < DOUBLE_TAP {
             return;
         }
         let (i, n, exam) = (q.idx, q.questions.len(), q.is_exam());
@@ -879,7 +887,7 @@ impl Ctrl {
         let Some(mut q) = self.quiz.take() else {
             return;
         };
-        q.account_time();
+        q.leave();
         self.result_perm = q.questions.iter().map(|x| x.id.clone()).zip(q.perm.iter().cloned()).collect();
         let rules = self.content.syllabus().exam.clone();
         // simulazione (anche con la correzione a ogni domanda): si registrano tutte le domande
@@ -892,7 +900,11 @@ impl Ctrl {
                 (q.secs[k], is_correct(x, &q.given[k]), prep_core::pace::threshold(x))
             })
             .collect();
-        self.rush_line = prep_core::pace::summary(&answers);
+        let skipped = (0..q.questions.len()).filter(|&k| q.skipped_read(k)).count();
+        self.rush_line = [prep_core::pace::summary(&answers), prep_core::pace::skipped_line(skipped)]
+            .into_iter()
+            .flatten()
+            .reduce(|a, b| format!("{a}\n{b}"));
         let mut items = Vec::new();
         for (k, question) in q.questions.iter().enumerate() {
             if !sim && !q.checked[k] {
@@ -917,6 +929,7 @@ impl Ctrl {
                 dontknow: q.dontknow[k],
                 typo: q.typo[k] && is_correct(question, &q.given[k]),
                 term: q.term.get(k).copied().unwrap_or(false),
+                skip_read: q.skipped_read(k),
             });
         }
         if items.is_empty() {
@@ -939,6 +952,7 @@ impl Ctrl {
             score: None,
             weights: q.weights.clone(),
             scores: Default::default(),
+            minutes: q.minutes,
         };
         // simulazione con più materie: la soglia vale per ciascuna, non per il totale
         session.rescore(&self.content, &rules, false);
@@ -1251,6 +1265,7 @@ impl Ctrl {
                     contested: false,
                     typo: false,
                     term: false,
+                    skip_read: false,
                 }
             })
             .collect();
@@ -1272,6 +1287,7 @@ impl Ctrl {
             score: None,
             weights: Default::default(),
             scores: Default::default(),
+            minutes: None,
         };
         let msg = s.commit_message(None);
         if let Err(e) = self.store.record_session(&s, &msg) {

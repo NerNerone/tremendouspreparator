@@ -227,10 +227,10 @@ export component TuPage inherits Page {
             }
         }
 
-        // registro delle simulazioni (solo se il pacchetto prevede una prova o ce n'è già una) e tempi
+        // registro delle simulazioni (solo se ci sono domande o ce n'è già una) e tempi
         VerticalLayout {
             spacing: 3px;
-            property <bool> sim: AppState.exam-rules != "" || AppState.sim-count > 0;
+            property <bool> sim: AppState.sim-ready || AppState.sim-count > 0;
             if self.sim: GRow {
                 last: false;
                 icon: Icons.history;

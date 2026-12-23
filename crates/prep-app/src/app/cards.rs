@@ -233,6 +233,7 @@ impl Ctrl {
             why: None,
             typo: false,
             term: false,
+            skip_read: false,
         });
         if g == 0 {
             let n = r.requeued.entry(id.clone()).or_insert(0);
@@ -277,6 +278,7 @@ impl Ctrl {
             score: None,
             weights: Default::default(),
             scores: Default::default(),
+            minutes: None,
         };
         let sname = r.subject.as_deref().and_then(|x| self.content.subject(x)).map(|x| x.name.clone());
         let msg = s.commit_message(sname.as_deref());

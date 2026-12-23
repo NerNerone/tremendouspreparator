@@ -2,7 +2,7 @@
 
 use super::*;
 
-const MESI_IT: [&str; 12] = [
+pub(super) const MESI_IT: [&str; 12] = [
     "gennaio",
     "febbraio",
     "marzo",
@@ -979,6 +979,7 @@ impl Ctrl {
                 d -= chrono::Duration::days(1);
             }
             st.set_streak_days(streak);
+            st.set_streak_today(log.day(today) > 0);
         }
         st.set_hero_time(ss(if self.progress.total_secs > 0 {
             format!("{} studiate", hm(self.progress.total_secs))
@@ -1163,7 +1164,7 @@ impl Ctrl {
             let t =
                 |kind: i32, id: &str, label: &str| ToolVM { kind, id: ss(id), label: ss(label), sub: ss(""), tk: 0 };
             let mut tools = vec![t(0, "", "Quiz"), t(1, "", "Flashcard")];
-            if self.content.syllabus().exam.questions > 0 || !officials.is_empty() {
+            if !self.content.questions.is_empty() {
                 tools.push(t(2, "", "Simulazione"));
             }
             let mut extra = self.subject_tools(subject);
@@ -1186,56 +1187,10 @@ impl Ctrl {
             st.set_study_extra(model(extra));
         }
         st.set_official_tests(model(officials));
-        // pagina «Simulazioni»: titolo della prova e prove ufficiali intere
+        // pagina «Simulazioni»: materie, prove ufficiali e titolo della prova
         {
-            use chrono::Datelike;
-            let rules = &self.content.syllabus().exam;
-            let today = Local::now().date_naive();
-            let next = rules
-                .dates
-                .iter()
-                .filter_map(|d| NaiveDate::parse_from_str(&d.date, "%Y-%m-%d").ok())
-                .find(|d| *d >= today);
-            let per = if subjects.len() > 1 { " a materia" } else { "" };
-            st.set_sim_hero(ss(match next {
-                Some(d) => {
-                    format!("{} domande{per}, come il {} {}", rules.questions, d.day(), MESI_IT[d.month0() as usize])
-                }
-                None => format!("{} domande{per}, come all'esame", rules.questions),
-            }));
-            st.set_sim_timed_label(ss(format!(
-                "Tempo come all'esame ({} min{})",
-                rules.minutes,
-                if subjects.len() > 1 { " a materia" } else { "" }
-            )));
-            let all: Vec<QzOptVM> = self
-                .content
-                .syllabus()
-                .official
-                .iter()
-                .filter_map(|t| {
-                    let mut n = 0;
-                    let mut parts = 0;
-                    for s in subjects {
-                        let prefix = format!("{}-{}-", s.id, t.tag);
-                        let k = self.content.questions.iter().filter(|q| q.id.starts_with(&prefix)).count();
-                        n += k;
-                        parts += usize::from(k > 0);
-                    }
-                    (n > 0).then(|| QzOptVM {
-                        id: ss(&t.tag),
-                        name: ss(&t.label),
-                        group: ss(if parts > 1 {
-                            format!("{n} domande vere · {parts} × {} min", rules.minutes)
-                        } else {
-                            format!("{n} domande vere · {} min", rules.minutes)
-                        }),
-                        count: n as i32,
-                        ..Default::default()
-                    })
-                })
-                .collect();
-            st.set_sim_officials(model(all));
+            st.set_sim_ready(!self.content.questions.is_empty());
+            self.refresh_sim_hero();
         }
         let Some(sp) = self.progress.subjects.iter().find(|s| s.id == cur) else {
             return;

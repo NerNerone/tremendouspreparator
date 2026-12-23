@@ -737,6 +737,11 @@ fn main() {
                     .join(" · ");
                 println!("\nRefusi corretti (giuste solo dopo l'avviso, all'esame sbagliate): {total} — {list}");
             }
+            // «Avanti» premuto prima della fine dell'attesa dopo un errore (campo `skip_read`)
+            let hurried = sessions.iter().flat_map(|s| s.items.iter()).filter(|i| i.skip_read).count();
+            if let Some(l) = prep_core::pace::skipped_line(hurried) {
+                println!("\n{l}.");
+            }
             println!("\n## Spiegazioni scritte sulle flashcard (ultime 30)\n");
             let mut notes: Vec<(&Session, &prep_core::session::Item)> = sessions
                 .iter()

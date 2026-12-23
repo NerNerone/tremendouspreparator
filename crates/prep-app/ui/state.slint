@@ -687,6 +687,8 @@ export global AppState {
     in-out property <int> week-sel: -1;
     in property <string> week-total;
     in property <int> streak-days;
+    // oggi si è già studiato (altrimenti la serie è ferma a ieri)
+    in property <bool> streak-today;
     in property <string> home-race-title;
     in property <string> home-race-sub;
     in property <string> overall-label;
@@ -849,7 +851,7 @@ export global AppState {
     in property <string> q-ref;
     in property <string> q-elapsed;
     in property <bool> q-slow;
-    // «Stai andando veloce…» (allenamento e ripasso) e secondi prima che «Avanti» si attivi
+    // «Stai andando veloce…» (allenamento e ripasso) e conto alla rovescia su «Avanti» (premerlo prima salta la spiegazione)
     in property <string> q-rush;
     in property <int> q-next-wait;
     // Impostazioni › Studio › Allenamento
@@ -1473,8 +1475,13 @@ export global AppState {
     callback start-practice(string, string);
     callback start-exam(string);
     callback start-official(string, string);
-    // simulazione dalla pagina «Simulazioni»: materia ("" = tutte), con il tempo dell'esame
+    // simulazione dalla pagina «Simulazioni»: materie ("" = tutte, «bio,fis»), con il tempo
     callback start-sim(string, bool);
+    // materie da mettere nella prova: quante si vogliono, almeno una
+    in property <[QzOptVM]> sim-subs;
+    in property <int> sim-cols: 3;
+    in property <string> sim-sid;
+    callback sim-toggle-subject(int);
     in property <string> sim-hero;
     in property <string> sim-timed-label;
     in property <[QzOptVM]> sim-officials;
@@ -1493,9 +1500,9 @@ export global AppState {
     in property <string> sim-src-rb;
     callback sim-src-show(string);
     callback sim-src-close(bool);
-    // peso delle unità nelle simulazioni: riga della card (indice 0 = «Tutte») e foglio
-    in property <[string]> sw-labels;
-    in property <[string]> sw-subs;
+    // peso delle unità nelle simulazioni: riga della card (materie scelte) e foglio
+    in property <string> sw-label;
+    in property <string> sw-sub;
     in-out property <bool> sw-open;
     in property <string> sw-title-sub;
     in property <[SwSubVM]> sw-subjects;
@@ -1508,6 +1515,29 @@ export global AppState {
     in property <bool> sw-tabs;
     in property <int> sw-kind;
     in property <[string]> sw-kind-labels;
+    // «Domande e tempo» delle simulazioni: riga della card e foglio
+    in property <bool> sim-ready;
+    in property <string> sh-label;
+    in property <string> sh-sub;
+    in-out property <bool> sh-open;
+    in property <int> sh-mcq;
+    in property <string> sh-mcq-sub;
+    in property <bool> sh-mcq-short;
+    in property <int> sh-fill;
+    in property <string> sh-fill-sub;
+    in property <bool> sh-fill-short;
+    in property <int> sh-minutes;
+    in property <string> sh-minutes-sub;
+    // 0 come il pacchetto, 1 solo risposta multipla, 2 solo da completare, −1 altro
+    in property <int> sh-preset: -1;
+    in property <bool> sh-package;
+    in property <bool> sh-per;
+    in property <string> sh-total;
+    in property <bool> sh-ok;
+    callback sh-show(string);
+    callback sh-set(int, int);
+    callback sh-set-preset(int);
+    callback sh-close(bool);
     callback sim-w-show(string);
     callback sim-w-subject(string);
     callback sim-w-mode(int);

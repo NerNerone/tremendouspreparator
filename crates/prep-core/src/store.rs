@@ -173,6 +173,12 @@ pub struct Settings {
     /// caso se il pacchetto non lo indica)
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub sim_weights: std::collections::BTreeMap<String, crate::simweights::Weights>,
+    /// simulazioni: materie lasciate fuori (vuoto = tutte dentro)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sim_off_subjects: Vec<String>,
+    /// simulazioni: domande e minuti scelti a mano, per esame (niente voce = quelli del pacchetto)
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub sim_shape: std::collections::BTreeMap<String, crate::simshape::Shape>,
 }
 
 fn d_times() -> Vec<String> {
@@ -262,6 +268,8 @@ impl Default for Settings {
             sim_unseen_first: true,
             sim_fill_others: true,
             sim_weights: Default::default(),
+            sim_off_subjects: vec![],
+            sim_shape: Default::default(),
         }
     }
 }

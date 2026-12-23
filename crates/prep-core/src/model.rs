@@ -77,6 +77,29 @@ pub struct ExamRules {
     pub source_priority: Vec<SourcePriority>,
 }
 
+impl ExamRules {
+    /// Soglia per una prova di `n` domande: quella dell'esame, in proporzione se la prova è più
+    /// corta o più lunga. `None` se il pacchetto non ha una soglia.
+    pub fn pass_for(&self, n: usize) -> Option<f64> {
+        if self.pass <= 0.0 {
+            None
+        } else if self.questions == 0 || n == self.questions {
+            Some(self.pass)
+        } else {
+            Some(self.pass * n as f64 / self.questions as f64)
+        }
+    }
+
+    /// Punti di una risposta giusta: 1 se il pacchetto non lo dice.
+    pub fn right(&self) -> f64 {
+        if self.correct > 0.0 {
+            self.correct
+        } else {
+            1.0
+        }
+    }
+}
+
 /// Peso di una fonte per il primo giro (vedi [`ExamRules::source_priority`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SourcePriority {

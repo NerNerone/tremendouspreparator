@@ -77,6 +77,10 @@ pub struct Item {
     /// risposta, allenamento e ripasso)
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub term: bool,
+    /// dopo un errore si è passati oltre prima della fine dell'attesa per leggere la spiegazione,
+    /// senza tornarci a leggerla (allenamento e ripasso)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skip_read: bool,
 }
 
 /// Tipi di errore di `Item::why`, con il nome mostrato: distrazione, lacuna (non lo sapevo),
@@ -153,6 +157,9 @@ pub struct Session {
     /// vero solo se tutte le materie passano. Vedi [`Session::by_subject`].
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub scores: std::collections::BTreeMap<String, Score>,
+    /// simulazioni: minuti dati per tutta la prova (0 = senza limite)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minutes: Option<u32>,
 }
 
 /// Una materia di una simulazione: punteggio (con `passed` sulla soglia della materia) e
@@ -193,8 +200,8 @@ impl Session {
                 if items.is_empty() {
                     return None;
                 }
-                let mut score = score_items(&items, rules.correct, rules.wrong, rules.omitted);
-                score.passed = Some(score.points >= rules.pass);
+                let mut score = score_items(&items, rules.right(), rules.wrong, rules.omitted);
+                score.passed = passes(score.points, rules.pass_for(items.len()));
                 let secs = items.iter().map(|i| i.secs + i.read_secs).sum();
                 Some(SubjectScore { subject: sid, score, secs })
             })
@@ -206,7 +213,7 @@ impl Session {
     pub fn exam_passed(&self, content: &crate::content::Content, rules: &crate::model::ExamRules) -> Option<bool> {
         let v = self.by_subject(content, rules);
         if v.len() > 1 {
-            Some(v.iter().all(|s| s.score.passed == Some(true)))
+            all_passed(v.iter().map(|s| s.score.passed))
         } else {
             self.score.as_ref().and_then(|s| s.passed)
         }
@@ -215,16 +222,16 @@ impl Session {
     /// Punteggio ricalcolato dalle risposte (fine prova, contestazioni): totale, materie e
     /// superamento. `keep_pass` tiene `passed` anche fuori dalle simulazioni (se c'era).
     pub fn rescore(&mut self, content: &crate::content::Content, rules: &crate::model::ExamRules, keep_pass: bool) {
-        let mut sc = score_items(&self.items, rules.correct, rules.wrong, rules.omitted);
+        let mut sc = score_items(&self.items, rules.right(), rules.wrong, rules.omitted);
         let v = self.by_subject(content, rules);
         self.scores =
             if v.len() > 1 { v.into_iter().map(|s| (s.subject, s.score)).collect() } else { Default::default() };
         if self.kind == SessionKind::Exam {
-            sc.passed = Some(if self.scores.is_empty() {
-                sc.points >= rules.pass
+            sc.passed = if self.scores.is_empty() {
+                passes(sc.points, rules.pass_for(self.items.len()))
             } else {
-                self.scores.values().all(|s| s.passed == Some(true))
-            });
+                all_passed(self.scores.values().map(|s| s.passed))
+            };
         } else if keep_pass {
             sc.passed = Some(sc.points >= rules.pass);
         }
@@ -278,8 +285,8 @@ impl Session {
                 if s.passed == Some(true) { "superata" } else { "non superata" }
             ),
             (SessionKind::Exam, Some(s)) => format!(
-                "simulazione {who}: {:.1}/31 ({} ok, {} err, {} omesse, {} insicure)",
-                s.points, s.correct, s.wrong, s.omitted, s.unsure
+                "simulazione {who}: {:.1}/{:.0} ({} ok, {} err, {} omesse, {} insicure)",
+                s.points, s.max, s.correct, s.wrong, s.omitted, s.unsure
             ),
             (SessionKind::Practice | SessionKind::Review | SessionKind::Drill, Some(s)) => format!(
                 "{} {who}: {}/{} corrette, {} insicure",
@@ -308,6 +315,17 @@ impl Session {
             _ => format!("sessione {}", self.id),
         }
     }
+}
+
+/// Sopra la soglia (con un margine per gli arrotondamenti della soglia in proporzione); `None` se
+/// l'esame non ha una soglia.
+fn passes(points: f64, pass: Option<f64>) -> Option<bool> {
+    pass.map(|p| points + 1e-9 >= p)
+}
+
+/// Tutte le materie superate; `None` se non c'è una soglia.
+fn all_passed(v: impl Iterator<Item = Option<bool>>) -> Option<bool> {
+    v.into_iter().try_fold(true, |a, p| p.map(|p| a && p))
 }
 
 /// Calcola il punteggio con le regole d'esame (+1 / -0.1 / 0).

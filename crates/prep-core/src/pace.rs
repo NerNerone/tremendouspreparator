@@ -52,6 +52,15 @@ pub fn wait_after_wrong(explanation_chars: usize) -> f64 {
     (3.0 + explanation_chars as f64 / 150.0).min(5.0)
 }
 
+/// Riga del riepilogo per le spiegazioni saltate dopo un errore (vedi `Item::skip_read`).
+pub fn skipped_line(n: usize) -> Option<String> {
+    match n {
+        0 => None,
+        1 => Some("1 spiegazione saltata dopo un errore".into()),
+        _ => Some(format!("{n} spiegazioni saltate dopo un errore")),
+    }
+}
+
 /// Finestra mobile delle risposte di un quiz e decisione del banner.
 #[derive(Debug, Clone, Default)]
 pub struct Pace {
@@ -184,6 +193,9 @@ mod tests {
 
     #[test]
     fn wait_and_summary() {
+        assert_eq!(skipped_line(0), None);
+        assert!(skipped_line(1).unwrap().starts_with("1 spiegazione saltata"));
+        assert!(skipped_line(4).unwrap().starts_with("4 spiegazioni saltate"));
         assert_eq!(wait_after_wrong(0), 3.0);
         assert_eq!(wait_after_wrong(150), 4.0);
         assert_eq!(wait_after_wrong(2000), 5.0);

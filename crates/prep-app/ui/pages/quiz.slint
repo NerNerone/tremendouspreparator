@@ -36,6 +36,13 @@ export component QuizPage inherits Page {
     property <length> scroll-goal;
     property <bool> scrolling;
     property <int> settle;
+    // un'altra domanda si vede dall'inizio (se è già corretta, scorre alla spiegazione)
+    property <int> shown-index: AppState.q-index;
+    changed shown-index => {
+        qsv.content-y = 0px;
+        root.settle = 0;
+        root.scrolling = AppState.q-answered && AppState.quiz-mode != 1;
+    }
     changed answered-now => {
         if (answered-now && AppState.quiz-mode != 1) {
             root.settle = 0;
@@ -599,7 +606,8 @@ export component QuizPage inherits Page {
                 horizontal-stretch: 1;
             }
 
-            if AppState.quiz-mode == 1: IconButton {
+            // alla domanda di prima: nei quiz si rivede la correzione, o si risponde se era saltata
+            if AppState.quiz-mode == 1 || AppState.q-index > 0: IconButton {
                 icon: Icons.chevron-left;
                 enabled: AppState.q-index > 0;
                 clicked => {
@@ -630,9 +638,10 @@ export component QuizPage inherits Page {
                 }
             }
             if AppState.quiz-mode != 1 && AppState.q-answered: M3Button {
-                // dopo un errore si attiva dopo qualche secondo: prima si legge la spiegazione
+                // dopo un errore c'è il conto alla rovescia: prima si legge la spiegazione, ma un
+                // tocco passa oltre lo stesso (e nel registro resta che è stata saltata)
                 text: (AppState.q-index + 1 < AppState.q-total ? "Avanti" : "Fine") + (AppState.q-next-wait > 0 ? " (" + AppState.q-next-wait + ")" : "");
-                enabled: AppState.q-next-wait <= 0;
+                kind: AppState.q-next-wait > 0 ? 1 : 0;
                 has-icon: true;
                 icon: Icons.chevron;
                 clicked => {
@@ -938,6 +947,7 @@ export component ResultsPage inherits Page {
                     Text {
                         horizontal-stretch: 1;
                         text: AppState.r-rush;
+                        vertical-alignment: center;
                         font-size: 14px;
                         color: M3.on-warn-container;
                         wrap: word-wrap;
@@ -978,7 +988,7 @@ export component ResultsPage inherits Page {
                     }
                     Text {
                         horizontal-stretch: 1;
-                        text: "Serie salva: " + AppState.streak-days + (AppState.streak-days == 1 ? " giorno" : " giorni") + "." + (AppState.home-race-sub != "" ? " " + AppState.home-race-sub + " in classifica." : "");
+                        text: (AppState.streak-today ? "Serie salva: " : "Studia oggi per non perdere la serie: ") + AppState.streak-days + (AppState.streak-days == 1 ? " giorno" : " giorni") + "." + (AppState.home-race-sub != "" ? " " + AppState.home-race-sub + " in classifica." : "");
                         font-size: 14px;
                         color: M3.on-surface;
                         wrap: word-wrap;

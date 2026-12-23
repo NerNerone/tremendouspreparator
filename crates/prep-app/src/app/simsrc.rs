@@ -38,7 +38,7 @@ impl Ctrl {
     }
 
     /// Fonti spente in vigore: quelle scelte, o quelle del preset «Eserciziari».
-    fn sim_off_now(&self) -> Vec<String> {
+    pub(super) fn sim_off_now(&self) -> Vec<String> {
         match self.store.settings().sim_off_sources {
             Some(v) => v,
             // di base «Eserciziari»: prove ufficiali da parte e niente domande scritte dall'AI
@@ -50,7 +50,7 @@ impl Ctrl {
     pub(super) fn sim_pick(&self, subject: &str) -> (Vec<String>, Option<prep_core::simweights::Weights>) {
         let set = self.store.settings();
         let off = self.sim_off_now();
-        let rules = self.content.syllabus().exam.clone();
+        let rules = self.sim_rules();
         let allowed = |q: &Question| !off.contains(&q.source_group());
         let seen = |id: &str| self.history.questions.contains_key(id);
         let weights = self
@@ -67,12 +67,12 @@ impl Ctrl {
         (select::exam_from(&self.content, subject, &rules, &pick), weights)
     }
 
-    /// Materie della simulazione: una, o tutte se `sid` è vuoto.
-    fn sim_subjects(&self, sid: &str) -> Vec<String> {
+    /// Materie della simulazione: tutte se `sid` è vuoto, altrimenti quelle elencate («bio,fis»).
+    pub(super) fn sim_subjects(&self, sid: &str) -> Vec<String> {
         if sid.is_empty() {
             self.content.syllabus().subjects.iter().map(|s| s.id.clone()).collect()
         } else {
-            vec![sid.to_string()]
+            sid.split(',').map(String::from).collect()
         }
     }
 
@@ -211,7 +211,7 @@ impl Ctrl {
         let is = |p: i32| groups.iter().all(|(g, official, ai)| preset_off(p, *official, *ai) == d.off.contains(g));
         let preset = [P_ALL, P_BOOKS, P_OFFICIAL].into_iter().find(|p| is(*p)).unwrap_or(-1);
         // bastano?
-        let rules = self.content.syllabus().exam.clone();
+        let rules = self.sim_rules();
         let mut short: Vec<String> = Vec::new();
         let mut stale: Vec<String> = Vec::new();
         for s in &subjects {

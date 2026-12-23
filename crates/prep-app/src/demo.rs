@@ -259,6 +259,14 @@ pub fn maybe_run(ui: &AppWindow) {
                 // fonti delle simulazioni: simsrc[:materia], simsrcpreset:i, simsrctoggle:gruppo
                 "simsrc" => st.invoke_sim_src_show(arg.into()),
                 // peso delle unità: simw:materia, simwmode:n, simwstep:unità,±1, simwsub:materia, simwclose:1
+                "simsub" => st.invoke_sim_toggle_subject(arg.parse().unwrap_or(0)),
+                "simshape" => st.invoke_sh_show(arg.into()),
+                "simshapeset" => {
+                    let (k, v) = arg.split_once(',').unwrap_or((arg, "0"));
+                    st.invoke_sh_set(k.parse().unwrap_or(0), v.parse().unwrap_or(0));
+                }
+                "simshapepreset" => st.invoke_sh_set_preset(arg.parse().unwrap_or(0)),
+                "simshapeclose" => st.invoke_sh_close(arg == "1"),
                 "simw" => st.invoke_sim_w_show(arg.into()),
                 "simwmode" => st.invoke_sim_w_mode(arg.parse().unwrap_or(0)),
                 "simwsub" => st.invoke_sim_w_subject(arg.into()),
@@ -450,6 +458,7 @@ pub fn maybe_run(ui: &AppWindow) {
                 "why" => st.invoke_set_why(arg.parse().unwrap_or(0)),
                 "dontknow" => st.invoke_dont_know(),
                 "next" => st.invoke_next(),
+                "prev" => st.invoke_prev(),
                 "skip" => st.invoke_skip(),
                 "finish" => st.invoke_finish(),
                 "ok" => st.invoke_dialog_ok(),

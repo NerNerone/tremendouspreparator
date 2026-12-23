@@ -58,6 +58,8 @@ pub const SETTINGS_KEYS: &[&str] = &[
     "sim_instant",
     "sim_unseen_first",
     "sim_fill_others",
+    "sim_shape",
+    "sim_off_subjects",
     "p2p_auto",
     "direct_only",
 ];

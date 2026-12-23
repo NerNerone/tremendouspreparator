@@ -361,7 +361,7 @@ export component StudyPage inherits Page {
                     }
 
                     // registro delle simulazioni (media, andamento, da rivedere)
-                    if AppState.exam-rules != "" || AppState.sim-count > 0: ListRow {
+                    if AppState.sim-ready || AppState.sim-count > 0: ListRow {
                         title: "Registro simulazioni";
                         subtitle: AppState.sim-count > 0 ? AppState.sim-count + " fatte · media " + AppState.sim-avg : AppState.exam-rules;
                         clicked => {

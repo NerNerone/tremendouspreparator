@@ -1,6 +1,6 @@
 import { M3, Icons, Type } from "../theme.slint";
 import { AppState, SimRowVM, SimSrcVM, SwRowVM } from "../state.slint";
-import { Page, Icon, M3Button, Scroller, Card, BigHeader, GroupLabel, GRow, M3Switch, SheetDrag } from "../components.slint";
+import { VIcon, Page, Icon, M3Button, Scroller, Card, BigHeader, GroupLabel, GRow, M3Switch, SheetDrag } from "../components.slint";
 
 // una riga del registro: data, punteggio con barra, esito; si tocca per rivederla
 export component SimRow inherits Rectangle {
@@ -158,13 +158,121 @@ export component SrcRow inherits Rectangle {
     }
 }
 
+// riga del foglio «Domande e tempo»: − numero +, il numero si può anche scrivere
+component NumRow inherits Rectangle {
+    in property <string> label;
+    in property <string> sub;
+    in property <bool> warn;
+    in property <int> value;
+    in property <int> step: 1;
+    in property <bool> first;
+    in property <bool> last;
+    callback set(int);
+    background: M3.surface-container;
+    border-top-left-radius: root.first ? 18px : 6px;
+    border-top-right-radius: root.first ? 18px : 6px;
+    border-bottom-left-radius: root.last ? 18px : 6px;
+    border-bottom-right-radius: root.last ? 18px : 6px;
+    min-height: 64px;
+    // il testo segue il valore, ma non mentre lo si sta scrivendo (campo vuoto = 0)
+    changed value => {
+        if (ni.text.to-float() != root.value) {
+            ni.text = root.value;
+        }
+    }
+    HorizontalLayout {
+        padding: 10px;
+        padding-left: 14px;
+        spacing: 8px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: root.label;
+                font-size: 15px;
+                font-weight: 600;
+                color: M3.on-surface;
+                overflow: elide;
+            }
+            if root.sub != "": Text {
+                text: root.sub;
+                font-size: 12px;
+                font-weight: root.warn ? 700 : 400;
+                color: root.warn ? M3.warn : M3.on-surface-variant;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 148px;
+                height: 44px;
+                border-radius: 22px;
+                background: M3.surface;
+                HorizontalLayout {
+                    Rectangle {
+                        width: 44px;
+                        Text {
+                            text: "−";
+                            font-size: 20px;
+                            font-weight: 700;
+                            color: M3.primary;
+                        }
+                        TouchArea {
+                            clicked => {
+                                // al multiplo prima
+                                root.set(max(0, (ceil(root.value / root.step) - 1) * root.step));
+                            }
+                        }
+                    }
+                    ni := TextInput {
+                        horizontal-stretch: 1;
+                        text: root.value;
+                        input-type: number;
+                        single-line: true;
+                        font-size: 17px;
+                        font-weight: 800;
+                        color: M3.on-surface;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        edited => {
+                            root.set(self.text.to-float());
+                        }
+                        accepted => {
+                            self.clear-focus();
+                        }
+                        changed has-focus => {
+                            if (self.has-focus) {
+                                self.select-all();
+                            } else {
+                                self.text = root.value;
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: 44px;
+                        Text {
+                            text: "+";
+                            font-size: 20px;
+                            font-weight: 700;
+                            color: M3.primary;
+                        }
+                        TouchArea {
+                            clicked => {
+                                root.set((floor(root.value / root.step) + 1) * root.step);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Traguardo: «Simulazioni». Nuova prova (materia, tempo, concentrazione), prove ufficiali e
 // registro con media, andamento e l'elenco da rivedere.
 export component SimLogPage inherits Page {
-    // 0 = tutte le materie, poi una per materia
-    property <int> sel: 0;
     property <bool> timed: true;
-    property <string> sid: sel == 0 || AppState.subjects.length == 0 ? "" : AppState.subjects[sel - 1].id;
     VerticalLayout {
         BigHeader {
             title: "Simulazioni";
@@ -201,49 +309,100 @@ export component SimLogPage inherits Page {
                         color: M3.on-primary-container;
                         wrap: word-wrap;
                     }
-                    // materia: tutte (una dopo l'altra) o una sola
-                    if AppState.subjects.length > 1: HorizontalLayout {
-                        spacing: 3px;
-                        for lab[i] in ["Tutte e " + AppState.subjects.length]: Rectangle {
-                            horizontal-stretch: 1;
+                    // materie: quante se ne vogliono (una dopo l'altra), larghe uguali
+                    if AppState.sim-subs.length > 1: grid := Rectangle {
+                        property <length> cell: (self.width - (AppState.sim-cols - 1) * 6px) / AppState.sim-cols;
+                        height: ceil(AppState.sim-subs.length / AppState.sim-cols) * 46px - 6px;
+                        for su[i] in AppState.sim-subs: Rectangle {
+                            x: mod(i, AppState.sim-cols) * (grid.cell + 6px);
+                            y: floor(i / AppState.sim-cols) * 46px;
+                            width: grid.cell;
                             height: 40px;
-                            border-top-left-radius: 20px;
-                            border-bottom-left-radius: 20px;
-                            border-top-right-radius: root.sel == 0 ? 20px : 6px;
-                            border-bottom-right-radius: root.sel == 0 ? 20px : 6px;
-                            background: root.sel == 0 ? M3.primary : M3.surface.with-alpha(0.6);
-                            Text {
-                                text: lab;
-                                font-size: 13px;
-                                font-weight: 800;
-                                color: root.sel == 0 ? M3.on-primary : M3.on-surface;
+                            border-radius: su.sel ? 20px : 12px;
+                            background: su.sel ? M3.primary : M3.surface.with-alpha(0.6);
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 4px;
+                                if su.sel: VIcon {
+                                    source: Icons.check;
+                                    size: 16px;
+                                    tint: M3.on-primary;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    text: su.name;
+                                    font-size: 14px;
+                                    font-weight: su.sel ? 800 : 500;
+                                    color: su.sel ? M3.on-primary : M3.on-surface;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
                             }
                             TouchArea {
                                 clicked => {
-                                    root.sel = 0;
+                                    AppState.sim-toggle-subject(i);
                                 }
                             }
                         }
-                        for su[i] in AppState.subjects: Rectangle {
-                            horizontal-stretch: 1;
-                            height: 40px;
-                            property <bool> on: root.sel == i + 1;
-                            property <bool> end: i == AppState.subjects.length - 1;
-                            border-top-left-radius: self.on ? 20px : 6px;
-                            border-bottom-left-radius: self.on ? 20px : 6px;
-                            border-top-right-radius: self.on || self.end ? 20px : 6px;
-                            border-bottom-right-radius: self.on || self.end ? 20px : 6px;
-                            background: self.on ? M3.primary : M3.surface.with-alpha(0.6);
-                            Text {
-                                text: su.short != "" ? su.short : su.name;
-                                font-size: 13px;
-                                font-weight: on ? 800 : 500;
-                                color: on ? M3.on-primary : M3.on-surface;
-                                overflow: elide;
+                    }
+                    // domande e tempo: quante, di che tipo e in quanti minuti (dal pacchetto o a mano)
+                    Rectangle {
+                        border-radius: 16px;
+                        background: sha.pressed ? M3.surface.with-alpha(0.85) : M3.surface.with-alpha(0.6);
+                        min-height: shl.preferred-height;
+                        sha := TouchArea {
+                            clicked => {
+                                AppState.sh-show(AppState.sim-sid);
                             }
-                            TouchArea {
-                                clicked => {
-                                    root.sel = i + 1;
+                        }
+                        shl := HorizontalLayout {
+                            padding: 10px;
+                            padding-left: 12px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 32px;
+                                    height: 32px;
+                                    border-radius: 10px;
+                                    background: M3.primary;
+                                    Icon {
+                                        x: 7px;
+                                        y: 7px;
+                                        width: 18px;
+                                        height: 18px;
+                                        source: Icons.timer;
+                                        tint: M3.on-primary;
+                                    }
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Text {
+                                    text: AppState.sh-label;
+                                    font-size: 14px;
+                                    font-weight: 700;
+                                    color: M3.on-surface;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: AppState.sh-sub;
+                                    font-size: 12px;
+                                    color: M3.on-surface-variant;
+                                    overflow: elide;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Icon {
+                                    width: 18px;
+                                    height: 18px;
+                                    source: Icons.chevron;
+                                    tint: M3.on-surface-variant;
                                 }
                             }
                         }
@@ -255,7 +414,7 @@ export component SimLogPage inherits Page {
                         min-height: srl.preferred-height;
                         sra := TouchArea {
                             clicked => {
-                                AppState.sim-src-show(root.sid);
+                                AppState.sim-src-show(AppState.sim-sid);
                             }
                         }
                         srl := HorizontalLayout {
@@ -314,7 +473,7 @@ export component SimLogPage inherits Page {
                         min-height: swl.preferred-height;
                         swa := TouchArea {
                             clicked => {
-                                AppState.sim-w-show(root.sid);
+                                AppState.sim-w-show(AppState.sim-sid);
                             }
                         }
                         swl := HorizontalLayout {
@@ -342,14 +501,14 @@ export component SimLogPage inherits Page {
                                 horizontal-stretch: 1;
                                 alignment: center;
                                 Text {
-                                    text: AppState.sw-labels.length > root.sel ? AppState.sw-labels[root.sel] : "Peso delle unità";
+                                    text: AppState.sw-label;
                                     font-size: 14px;
                                     font-weight: 700;
                                     color: M3.on-surface;
                                     overflow: elide;
                                 }
                                 Text {
-                                    text: AppState.sw-subs.length > root.sel ? AppState.sw-subs[root.sel] : "";
+                                    text: AppState.sw-sub;
                                     font-size: 12px;
                                     color: M3.on-surface-variant;
                                     overflow: elide;
@@ -384,7 +543,7 @@ export component SimLogPage inherits Page {
                     HorizontalLayout {
                         spacing: 12px;
                         Text {
-                            text: AppState.sim-instant ? "Correggi a ogni domanda" : "Correggi a ogni domanda";
+                            text: "Correggi a ogni domanda";
                             font-size: 14px;
                             color: M3.on-primary-container;
                             wrap: word-wrap;
@@ -405,7 +564,7 @@ export component SimLogPage inherits Page {
                             has-icon: true;
                             icon: Icons.play;
                             clicked => {
-                                AppState.start-sim(root.sid, root.timed);
+                                AppState.start-sim(AppState.sim-sid, root.timed);
                             }
                         }
                     }
@@ -425,10 +584,10 @@ export component SimLogPage inherits Page {
                     tone: M3.success-container;
                     on-tone: M3.on-success-container;
                     title: t.name;
-                    sub: root.sel == 0 ? t.group : "solo " + AppState.subjects[root.sel - 1].name;
+                    sub: t.group;
                     trail: 1;
                     clicked => {
-                        AppState.start-official(root.sid, t.id);
+                        AppState.start-official(AppState.sim-sid, t.id);
                     }
                 }
             }
@@ -808,6 +967,140 @@ export component SimLogPage inherits Page {
                 width: parent.width - 112px;
                 dismiss => {
                     AppState.sim-w-close(false);
+                }
+            }
+        }
+    }
+
+    // «Domande e tempo»: come il pacchetto o a mano
+    if AppState.sh-open: Rectangle {
+        background: M3.scrim.with-alpha(0.5);
+        TouchArea {
+            clicked => {
+                AppState.sh-close(false);
+            }
+        }
+        Rectangle {
+            width: min(parent.width, 640px);
+            x: (parent.width - self.width) / 2;
+            height: min(parent.height - 40px, nsh.preferred-height);
+            y: parent.height - self.height + nsd.offset;
+            border-top-left-radius: 28px;
+            border-top-right-radius: 28px;
+            background: M3.surface-container-low;
+            TouchArea { }
+            Flickable {
+                content-height: nsh.preferred-height;
+                nsh := VerticalLayout {
+                    width: parent.width;
+                    padding: 16px;
+                    padding-top: 10px;
+                    spacing: 10px;
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 32px;
+                            height: 4px;
+                            border-radius: 2px;
+                            background: M3.outline;
+                        }
+                    }
+                    Text {
+                        text: AppState.sh-per ? "Domande e tempo, a materia" : "Domande e tempo";
+                        font-size: 20px;
+                        font-weight: 800;
+                        color: M3.on-surface;
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        for lab[i] in [AppState.sh-package ? "Come l'esame" : "Di base", "Solo multipla", "Solo completamento"]: Rectangle {
+                            property <bool> on: AppState.sh-preset == i;
+                            height: 36px;
+                            width: npl.preferred-width + 20px;
+                            border-radius: 8px;
+                            border-width: self.on ? 0px : 1px;
+                            border-color: M3.outline;
+                            background: self.on ? M3.secondary-container : transparent;
+                            npl := Text {
+                                text: lab;
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: on ? M3.on-secondary-container : M3.on-surface;
+                            }
+                            TouchArea {
+                                clicked => {
+                                    AppState.sh-set-preset(i);
+                                }
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: 3px;
+                        NumRow {
+                            first: true;
+                            label: "Risposta multipla";
+                            sub: AppState.sh-mcq-sub;
+                            warn: AppState.sh-mcq-short;
+                            value: AppState.sh-mcq;
+                            set(v) => {
+                                AppState.sh-set(0, v);
+                            }
+                        }
+                        NumRow {
+                            label: "Da completare";
+                            sub: AppState.sh-fill-sub;
+                            warn: AppState.sh-fill-short;
+                            value: AppState.sh-fill;
+                            set(v) => {
+                                AppState.sh-set(1, v);
+                            }
+                        }
+                        NumRow {
+                            last: true;
+                            label: "Minuti";
+                            sub: AppState.sh-minutes-sub;
+                            value: AppState.sh-minutes;
+                            step: 5;
+                            set(v) => {
+                                AppState.sh-set(2, v);
+                            }
+                        }
+                    }
+                    Text {
+                        text: AppState.sh-total;
+                        font-size: 13px;
+                        color: M3.on-surface-variant;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        padding-top: 4px;
+                        spacing: 8px;
+                        M3Button {
+                            horizontal-stretch: 1;
+                            text: "Annulla";
+                            kind: 1;
+                            clicked => {
+                                AppState.sh-close(false);
+                            }
+                        }
+                        M3Button {
+                            horizontal-stretch: 1;
+                            text: "Salva";
+                            enabled: AppState.sh-ok;
+                            clicked => {
+                                AppState.sh-close(true);
+                            }
+                        }
+                    }
+                }
+            }
+            // trascinato giù dall'alto si chiude
+            nsd := SheetDrag {
+                x: 56px;
+                width: parent.width - 112px;
+                dismiss => {
+                    AppState.sh-close(false);
                 }
             }
         }

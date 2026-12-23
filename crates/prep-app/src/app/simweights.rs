@@ -33,49 +33,50 @@ fn mode_word(m: Mode) -> &'static str {
 }
 
 impl Ctrl {
-    /// Riga della card per «Tutte» e per ogni materia e, se aperto, il foglio.
+    /// Riga della card per le materie scelte e, se aperto, il foglio.
     pub(super) fn refresh_sim_w(&mut self) {
         let set = self.store.settings();
         let subs = self.content.syllabus().subjects.clone();
-        let mut labels = vec![];
-        let mut subs_txt = vec![];
-        // «Tutte»: una parola per materia
-        let all: Vec<Mode> = subs.iter().map(|s| current(&set, s).mode).collect();
-        if all.iter().all(|m| *m == all[0]) && !all.is_empty() {
-            labels.push(ss(format!("Peso delle unità: {}", mode_word(all[0]))));
-            subs_txt.push(ss("in tutte le materie"));
-        } else {
-            labels.push(ss("Peso delle unità: per materia"));
-            subs_txt.push(ss(subs
-                .iter()
-                .zip(&all)
-                .map(|(s, m)| format!("{} {}", if s.short.is_empty() { &s.name } else { &s.short }, mode_word(*m)))
-                .collect::<Vec<_>>()
-                .join(" · ")));
-        }
-        for s in &subs {
-            let w = current(&set, s);
-            labels.push(ss(format!("Peso delle unità: {}", mode_word(w.mode))));
-            subs_txt.push(ss(match w.mode {
-                Mode::Pacchetto => format!("{} unità · secondo i CFU", s.units.len()),
-                Mode::Caso => {
-                    format!("da {} a {}, nuovo a ogni prova", sw::RANDOM_MIN, sw::RANDOM_MAX)
-                }
-                Mode::Mano if w.split() => format!(
-                    "crocette {} · completamenti {}",
-                    list(s, &sw::manual(s, &w.units, QKind::Mcq)),
-                    list(s, &sw::manual(s, &w.fill, QKind::Fill))
-                ),
-                Mode::Mano => list(s, &sw::manual(s, &w.units, QKind::Mcq)),
-            }));
-        }
+        // solo le materie scelte nella card
+        let on = self.sim_selected();
+        let sel: Vec<_> = subs.iter().filter(|s| on.contains(&s.id)).collect();
+        let modes: Vec<Mode> = sel.iter().map(|s| current(&set, s).mode).collect();
+        let (label, sub_txt) = match sel.as_slice() {
+            [] => (String::new(), String::new()),
+            [s] => {
+                let w = current(&set, s);
+                let txt = match w.mode {
+                    Mode::Pacchetto => format!("{} unità · secondo i CFU", s.units.len()),
+                    Mode::Caso => format!("da {} a {}, nuovo a ogni prova", sw::RANDOM_MIN, sw::RANDOM_MAX),
+                    Mode::Mano if w.split() => format!(
+                        "crocette {} · completamenti {}",
+                        list(s, &sw::manual(s, &w.units, QKind::Mcq)),
+                        list(s, &sw::manual(s, &w.fill, QKind::Fill))
+                    ),
+                    Mode::Mano => list(s, &sw::manual(s, &w.units, QKind::Mcq)),
+                };
+                (mode_word(w.mode).to_string(), txt)
+            }
+            _ if modes.iter().all(|m| *m == modes[0]) => {
+                (mode_word(modes[0]).to_string(), "in ogni materia".to_string())
+            }
+            // una parola per materia
+            _ => (
+                "per materia".to_string(),
+                sel.iter()
+                    .zip(&modes)
+                    .map(|(s, m)| format!("{} {}", if s.short.is_empty() { &s.name } else { &s.short }, mode_word(*m)))
+                    .collect::<Vec<_>>()
+                    .join(" · "),
+            ),
+        };
         let ui = self.ui();
         let st = ui.global::<AppState>();
-        st.set_sw_labels(model(labels));
-        st.set_sw_subs(model(subs_txt));
+        st.set_sw_label(ss(format!("Peso delle unità: {label}")));
+        st.set_sw_sub(ss(sub_txt));
         let Some((sid, drafts)) = self.sim_w.clone() else { return };
         let Some(sub) = self.content.subject(&sid).cloned() else { return };
-        let rules = self.content.syllabus().exam.clone();
+        let rules = self.sim_rules();
         let w = drafts.get(&sid).cloned().unwrap_or_else(|| current(&set, &sub));
         let pkg = sw::package_has(&sub);
         // pesi che si vedono: a caso, in media tutti uguali
@@ -180,10 +181,11 @@ impl Ctrl {
         st.set_sw_rows(model(rows));
     }
 
-    /// Apre il foglio sulla materia `sid` (vuota: la prima).
+    /// Apre il foglio sulla prima delle materie `sid` (vuoto: tutte).
     pub(super) fn sim_w_show(&mut self, sid: &str) {
         let subs = &self.content.syllabus().subjects;
-        let Some(first) = subs.iter().find(|s| s.id == sid).or(subs.first()) else { return };
+        let id = sid.split(',').next().unwrap_or_default();
+        let Some(first) = subs.iter().find(|s| s.id == id).or(subs.first()) else { return };
         let set = self.store.settings();
         let drafts: BTreeMap<String, Weights> = subs.iter().map(|s| (s.id.clone(), current(&set, s))).collect();
         self.sim_w = Some((first.id.clone(), drafts));

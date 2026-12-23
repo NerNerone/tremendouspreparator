@@ -168,6 +168,7 @@ mod tests {
             dontknow: false,
             typo: false,
             term: false,
+            skip_read: false,
             read_secs: 0,
             why: None,
             contested: false,
@@ -192,6 +193,7 @@ mod tests {
             score: Some(sc),
             weights: Default::default(),
             scores: Default::default(),
+            minutes: None,
         }
     }
 

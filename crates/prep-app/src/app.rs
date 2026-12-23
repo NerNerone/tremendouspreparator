@@ -59,6 +59,7 @@ mod quiz_setup;
 mod relaysync;
 mod report;
 mod simlog;
+mod simshape;
 mod simsrc;
 mod simweights;
 mod tools;
@@ -224,8 +225,12 @@ struct Quiz {
     pace: prep_core::pace::Pace,
     /// banner e domanda fino alla quale resta (quella dopo l'avviso compresa)
     banner: Option<(String, usize)>,
-    /// dopo un errore «Avanti» si attiva da qui
+    /// dopo un errore: fine dell'attesa per leggere la spiegazione («Avanti» prima la salta)
     next_at: Option<Instant>,
+    /// passati oltre durante l'attesa (nel registro solo se poi non la si legge tornando indietro)
+    hurried: Vec<bool>,
+    /// simulazioni: minuti dati per tutta la prova (0 = senza limite)
+    minutes: Option<u32>,
     /// «Non lo so»: lacuna dichiarata, nessuna risposta data
     dontknow: Vec<bool>,
     /// dopo un errore: perché (uno di `prep_core::session::WHY`), facoltativo
@@ -278,6 +283,20 @@ impl Quiz {
             self.secs[i] += dt;
         }
     }
+    /// Si lascia la domanda (avanti, indietro, fine): conta il tempo e, se l'attesa dopo un errore
+    /// non era finita, segna la spiegazione come saltata.
+    fn leave(&mut self) {
+        self.account_time();
+        let now = Instant::now();
+        if self.next_at.take().is_some_and(|t| t > now) {
+            self.hurried[self.idx] = true;
+        }
+    }
+    /// Spiegazione saltata davvero: passati oltre prima del tempo e mai letta abbastanza dopo.
+    fn skipped_read(&self, i: usize) -> bool {
+        let need = prep_core::pace::wait_after_wrong(self.questions[i].explanation.chars().count());
+        self.hurried[i] && self.read_secs[i] < need
+    }
 }
 
 /// Quiz/simulazione in corso salvato su disco: permette pausa e ripresa (anche dopo
@@ -312,6 +331,10 @@ struct SavedQuiz {
     typo: Vec<bool>,
     #[serde(default)]
     term: Vec<bool>,
+    #[serde(default)]
+    hurried: Vec<bool>,
+    #[serde(default)]
+    minutes: Option<u32>,
     #[serde(default)]
     instant: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -506,6 +529,8 @@ pub struct Ctrl {
     session_return: Option<i32>,
     /// foglio «Fonti della simulazione»: bozza e materia (vuota = tutte)
     sim_src_draft: Option<simsrc::SimSrcDraft>,
+    /// foglio «Domande e tempo»: materia scelta ("" = tutte) e bozza
+    sim_shape: Option<(String, prep_core::simshape::Shape)>,
     /// foglio dei file aperto (esporta, backup, ripristino) e generazione del calcolo della dimensione
     fsheet: Option<filesheet::FileSheet>,
     fs_gen: u64,
@@ -1403,6 +1428,10 @@ impl Ctrl {
             self.sim_w_close(false);
             return true;
         }
+        if st.get_sh_open() {
+            self.sim_shape_close(false);
+            return true;
+        }
         // il menu di gestione della Squadra (⋮) si chiude
         if st.get_grp_manage() && st.get_page() == P_GROUP {
             st.set_grp_manage(false);
@@ -1859,6 +1888,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         crews: BTreeMap::new(),
         session_return: None,
         sim_src_draft: None,
+        sim_shape: None,
         fsheet: None,
         fs_gen: 0,
         sim_src_sid: String::new(),
@@ -2143,23 +2173,15 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     });
     st.on_start_exam(|sid| {
         with_ctrl(|c| {
-            let rules = c.content.syllabus().exam.clone();
-            let ids = select::exam(&c.content, &sid, &rules);
-            let name = c.content.subject(&sid).map(|s| s.name.clone()).unwrap_or_default();
-            if ids.len() < rules.questions {
-                c.toast(format!("Poche domande: simulazione da {} invece di {}", ids.len(), rules.questions));
-            }
-            c.start_quiz(SessionKind::Exam, ids, name, Some(sid.to_string()), None);
+            // le stesse scelte della pagina «Simulazioni»: fonti, pesi, domande e tempo
+            c.start_sim(&sid, true);
         })
     });
     st.on_start_official(|sid, tag| {
         with_ctrl(|c| {
-            // materia vuota: la prova intera, una materia dopo l'altra, con il tempo di tutte
-            let subjects: Vec<String> = if sid.is_empty() {
-                c.content.syllabus().subjects.iter().map(|s| s.id.clone()).collect()
-            } else {
-                vec![sid.to_string()]
-            };
+            // più materie (vuoto: tutte): una dopo l'altra, con il tempo di tutte
+            let subjects = c.sim_subjects(&sid);
+            let one = !sid.is_empty() && subjects.len() == 1;
             let mut ids: Vec<String> = Vec::new();
             let mut parts = 0u64;
             for s in &subjects {
@@ -2170,7 +2192,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
                 parts += u64::from(!v.is_empty());
                 ids.extend(v);
             }
-            if sid.is_empty() {
+            if !one {
                 c.exam_minutes = Some(c.content.syllabus().exam.minutes as u64 * parts.max(1));
             }
             let name = c.content.subject(&sid).map(|s| s.name.clone()).unwrap_or_default();
@@ -2182,14 +2204,19 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
                 .find(|t| t.tag == tag.as_str())
                 .map(|t| t.label.clone())
                 .unwrap_or_else(|| tag.to_string());
-            let title = if sid.is_empty() { label } else { format!("{name} · {label}") };
-            let subject = (!sid.is_empty()).then(|| sid.to_string());
+            let title = if one { format!("{name} · {label}") } else { label };
+            let subject = one.then(|| sid.to_string());
             c.start_quiz(SessionKind::Exam, ids, title, subject, None);
         })
     });
     st.on_start_sim(|sid, timed| with_ctrl(|c| c.start_sim(&sid, timed)));
     st.on_sim_src_show(|sid| with_ctrl(|c| c.sim_src_show(&sid)));
     st.on_sim_src_close(|apply| with_ctrl(|c| c.sim_src_close(apply)));
+    st.on_sim_toggle_subject(|i| with_ctrl(|c| c.sim_toggle_subject(i.max(0) as usize)));
+    st.on_sh_show(|sid| with_ctrl(|c| c.sim_shape_show(&sid)));
+    st.on_sh_set(|kind, v| with_ctrl(|c| c.sim_shape_set(kind, v)));
+    st.on_sh_set_preset(|p| with_ctrl(|c| c.sim_shape_preset(p)));
+    st.on_sh_close(|save| with_ctrl(|c| c.sim_shape_close(save)));
     st.on_sim_w_show(|sid| with_ctrl(|c| c.sim_w_show(&sid)));
     st.on_sim_w_subject(|sid| with_ctrl(|c| c.sim_w_subject(&sid)));
     st.on_sim_w_mode(|m| with_ctrl(|c| c.sim_w_mode(m)));

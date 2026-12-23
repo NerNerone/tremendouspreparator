@@ -6,6 +6,15 @@ use super::*;
 /// Barre dell'andamento: le ultime N simulazioni.
 const BARS: usize = 20;
 
+/// « su 45 min»; vuoto se la prova era senza limite.
+fn of_minutes(m: u32) -> String {
+    if m == 0 {
+        String::new()
+    } else {
+        format!(" su {m} min")
+    }
+}
+
 impl Ctrl {
     /// Simulazioni dell'esame in uso, dalla più recente.
     fn exam_sessions(&self) -> Vec<&Session> {
@@ -27,7 +36,14 @@ impl Ctrl {
                 }
             }
         }
-        subject.unwrap_or_else(|| "Tutte le materie".into())
+        subject.unwrap_or_else(|| {
+            let v: Vec<String> = s.by_subject(&self.content, &syl.exam).into_iter().map(|x| x.subject).collect();
+            if v.is_empty() || v.len() >= syl.subjects.len() {
+                "Tutte le materie".into()
+            } else {
+                self.subject_names(&v)
+            }
+        })
     }
 
     /// Simulazione con più materie: una riga per materia, con i suoi punti, la sua soglia e il
@@ -38,6 +54,7 @@ impl Ctrl {
         if v.len() < 2 {
             return Vec::new();
         }
+        let total = self.content.syllabus().subjects.len();
         let at = s.ended_at.with_timezone(&Local);
         v.iter()
             .map(|x| {
@@ -47,19 +64,24 @@ impl Ctrl {
                 SimRowVM {
                     id: ss(&s.id),
                     date: ss(at.format("%d/%m/%Y · %H:%M").to_string()),
-                    title: ss(format!("{name} · prova completa")),
+                    title: ss(if v.len() < total {
+                        format!("{name} · prova di {} materie", v.len())
+                    } else {
+                        format!("{name} · prova completa")
+                    }),
                     points: ss(format!("{} / {}", it1(sc.points), it1(sc.max))),
                     frac: (sc.points / sc.max.max(1.0)).clamp(0.0, 1.0) as f32,
                     has_pass: true,
                     passed: sc.passed == Some(true),
                     sources: ss(""),
                     detail: ss(format!(
-                        "{} corrette · {} errate · {} omesse · {} su {} min",
+                        "{} corrette · {} errate · {} omesse · {}{}",
                         sc.correct,
                         sc.wrong,
                         sc.omitted,
                         hm(x.secs as f64),
-                        rules.minutes
+                        // le materie hanno lo stesso tempo; prima di `minutes` era quello d'esame
+                        of_minutes(s.minutes.map_or(rules.minutes, |m| m / v.len().max(1) as u32))
                     )),
                 }
             })
@@ -105,11 +127,12 @@ impl Ctrl {
                 passed: sc.passed == Some(true),
                 sources: ss(self.sim_sources_of(s)),
                 detail: ss(format!(
-                    "{} corrette · {} errate · {} omesse · {}{}",
+                    "{} corrette · {} errate · {} omesse · {}{}{}",
                     sc.correct,
                     sc.wrong,
                     sc.omitted,
                     hm((s.ended_at - s.started_at).num_seconds().max(0) as f64),
+                    of_minutes(s.minutes.unwrap_or(0)),
                     sim_weights_note(s)
                 )),
             });
@@ -167,7 +190,9 @@ impl Ctrl {
         st.set_sim_details(ss(details));
         st.set_sim_rows(model(rows));
         st.set_sim_bars(model(bars));
-        st.set_sim_pass_frac(if same_max { pass_frac } else { 0.0 });
+        // la soglia è in proporzione alle domande: la riga vale per prove di ogni lunghezza
+        st.set_sim_pass_frac(pass_frac);
+        self.refresh_sim_shape();
         self.refresh_sim_src();
         self.refresh_sim_w();
     }

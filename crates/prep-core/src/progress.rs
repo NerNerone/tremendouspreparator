@@ -609,6 +609,7 @@ mod tests {
                     dontknow: false,
                     typo: false,
                     term: false,
+                    skip_read: false,
                     read_secs: 0,
                     why: None,
                     contested: false,
@@ -617,6 +618,7 @@ mod tests {
             score: None,
             weights: Default::default(),
             scores: Default::default(),
+            minutes: None,
         }
     }
 
@@ -673,6 +675,7 @@ mod tests {
             dontknow: false,
             typo: false,
             term: false,
+            skip_read: false,
             read_secs: 0,
             why: None,
             contested: false,
@@ -763,6 +766,7 @@ mod tests {
             dontknow: false,
             typo: false,
             term: false,
+            skip_read: false,
             read_secs: 0,
             why: None,
             contested: false,
