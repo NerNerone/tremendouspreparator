@@ -13,9 +13,17 @@ use crate::sol::{render, Sky, Sprite, EM, PI};
 use crate::track::{Gen, Kind};
 
 const STEP: f64 = 7.5 * PI / 180.0;
+/// Le scale delle case e degli altri oggetti fermi.
 const LODS: [f64; 13] = [1.25, 1.0, 0.84, 0.7, 0.58, 0.48, 0.4, 0.33, 0.27, 0.22, 0.18, 0.15, 0.12];
-const LODS2: [f64; 18] =
-    [2.6, 2.3, 2.0, 1.75, 1.5, 1.25, 1.0, 0.84, 0.7, 0.58, 0.48, 0.4, 0.33, 0.27, 0.22, 0.18, 0.15, 0.12];
+/// Le scale dei mezzi: gradini dell'8-12%, così chi si avvicina cresce senza scatti.
+pub(crate) const PASSI: [f64; 22] = [
+    1.25, 1.12, 1.0, 0.92, 0.84, 0.77, 0.7, 0.64, 0.58, 0.53, 0.48, 0.44, 0.4, 0.36, 0.33, 0.3, 0.27, 0.22, 0.18, 0.15,
+    0.12, 0.1,
+];
+const LODS2: [f64; 32] = [
+    2.6, 2.45, 2.3, 2.15, 2.0, 1.87, 1.75, 1.62, 1.5, 1.37, 1.25, 1.12, 1.0, 0.92, 0.84, 0.77, 0.7, 0.64, 0.58, 0.53,
+    0.48, 0.44, 0.4, 0.36, 0.33, 0.3, 0.27, 0.22, 0.18, 0.15, 0.12, 0.1,
+];
 /// Da questa scala in su un mezzo è vicino: il suo sprite non aspetta mai.
 const VICINO: f64 = 0.5;
 /// Oltre questa fatica in un quadro (somma dei quadrati delle scale) le case aspettano.
@@ -33,7 +41,7 @@ fn near(t: &[f64], s: f64) -> f64 {
 }
 /// Scala di dettaglio più vicina (gli sprite esistono solo a queste scale).
 pub fn lod(s: f64) -> f64 {
-    near(&LODS, s)
+    near(&PASSI, s)
 }
 /// Come [`lod`], ma anche più grande (podio, primi piani).
 pub fn lod2(s: f64) -> f64 {
@@ -386,6 +394,8 @@ struct SkinIt {
 #[derive(Clone, Debug)]
 enum What {
     Prop(u32, Proj),
+    /// un pezzo di portale: palo destro, trave col cartello, palo sinistro
+    Portale(u32, u8),
     Skin(Box<SkinIt>),
     /// l'eco di una skin: solo la sagoma, bordo e righe nei due colori
     Eco(Box<SkinIt>, [u32; 2]),
@@ -529,9 +539,20 @@ pub fn prop_items(w_: &World, c: &Camera, items: &mut Vec<Item>, t: f64) {
                     continue;
                 }
                 match o.k {
-                    Kind::Gen { .. } if p.s > 1.05 => continue,
-                    Kind::Solid { .. } if o.d < 0.0 && p.s > 1.15 => continue,
+                    Kind::Gen { .. } if p.s > 1.05 * c.misura => continue,
+                    Kind::Solid { .. } if o.d < 0.0 && p.s > 1.15 * c.misura => continue,
                     _ => {}
+                }
+                if let Kind::Gantry { .. } = o.k {
+                    // i pali ai due lati della strada: chi passa in mezzo sta fra l'uno e l'altro
+                    let d = |lato: f64| {
+                        let q = w_.t.pt(o.s, lato * (w_.t.hw + 8.0));
+                        c.proj(q.x, q.y, 0.0).map_or(p.d, |p| p.d)
+                    };
+                    for (k, d) in [(0, d(-1.0)), (1, p.d), (2, d(1.0))] {
+                        items.push(Item { d, what: What::Portale(i, k) });
+                    }
+                    continue;
                 }
                 items.push(Item { d: p.d, what: What::Prop(i, p) });
             }
@@ -607,6 +628,7 @@ pub fn draw_all(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, items:
     for it in items.iter() {
         match &it.what {
             What::Prop(i, p) => draw_prop(fr, w, c, cache, *i, p),
+            What::Portale(i, k) => draw_portale(fr, w, c, *i, |q| q == *k),
             What::Skin(s) => {
                 if let Some(d) = draw_skin(fr, w, c, cache, s, t, &out) {
                     out.push(d);
@@ -687,6 +709,22 @@ fn draw_eco(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, it: &SkinI
     }
 }
 
+/// L'ombra sotto un mezzo: l'ellisse della sua pianta, girata con lui. Il centro rispetto al punto
+/// a terra e i due semiassi, sullo schermo.
+fn ombra(skin: &str, az: f64, el: f64, s: f64) -> ([f64; 2], [[f64; 2]; 2]) {
+    if !crate::models::SKINS.contains(&skin) {
+        // attrezzi e aiutanti: quella di sempre
+        return ([0.0; 2], [[20.0 * s, 0.0], [0.0, 4.5 * s]]);
+    }
+    // sotto il disco volante c'è il raggio: l'ombra ne esce, se no non si vede
+    let s = if skin == "ufo" { s * 1.3 } else { s };
+    let [l, b, x, y] = crate::models::pianta(skin);
+    let ((sa, ca), se) = (az.sin_cos(), el.sin());
+    let p = |x: f64, y: f64| [(y * ca - x * sa) * s, (x * ca + y * sa) * se * s];
+    // (corpo e ruote stanno un po' dentro il riquadro; chi è piccolo ha comunque la sua ombra)
+    (p(x, y), [p((l * 0.5).max(9.0), 0.0), p(0.0, (b * 0.52).max(7.0))])
+}
+
 fn draw_skin(
     fr: &mut Frame,
     w: &World,
@@ -704,7 +742,7 @@ fn draw_skin(
     let (_, az, eq, s) = come(c, it, t);
     let spr = skin_sprite(w, c, cache, it, t, true)?;
     let sh = (1.0 - (it.z - o.gz) / 120.0).max(0.25) * o.gsc;
-    let (rx, ry) = (20.0 * s * sh, (4.5 * s * sh).max(1.0));
+    let (q, u) = ombra(o.skin, az.1, eq.1, s * sh);
     match o.gon {
         Some((tag, k)) => {
             if let Some(gd) = done.iter().rev().find(|d| d.tag == tag) {
@@ -717,10 +755,10 @@ fn draw_skin(
                         && (v as usize) < gs.h
                         && gs.up[v as usize * gs.w + u as usize] == k + 1
                 };
-                fr.pell(g.x, g.y, rx, ry, NERO, 0.28 * o.a, Some(&ok));
+                fr.ombra(g.x + q[0], g.y + q[1], u, NERO, 0.28 * o.a, Some(&ok));
             }
         }
-        None => fr.pell(g.x, g.y, rx, ry, NERO, 0.28 * o.a, None),
+        None => fr.ombra(g.x + q[0], g.y + q[1], u, NERO, 0.28 * o.a, None),
     }
     let sx = round(p.x - spr.ox as f64) as i64;
     let sy = round(p.y - spr.oy as f64) as i64;
@@ -751,7 +789,7 @@ fn board(fr: &mut Frame, sky: Sky, x: f64, y: f64, txt: &[&str], bg: u32, sc: i6
 fn solido(w: &World, c: &Camera, i: u32, p: &Proj) -> Option<(&'static str, u32, (i32, f64), (i32, f64), f64, u64)> {
     let o = &w.props[i as usize];
     let Kind::Solid { id, c: col, v, rot } = &o.k else { return None };
-    let s = lod(p.s);
+    let s = near(&LODS, p.s);
     if s < 0.14 && *id == "lampione" {
         return None;
     }
@@ -772,6 +810,43 @@ pub(crate) fn solid_sprite(
     let spr = cache.sprite(id, col, 0, az, eq, s, w.sky, v, false)?;
     let (x, y) = (round(p.x - spr.ox as f64) as i64, round(p.y - spr.oy as f64) as i64);
     Some((spr, x, y))
+}
+
+/// Il portale `i`, solo i pezzi che dice `parte` (vedi [`What::Portale`]).
+fn draw_portale(fr: &mut Frame, w: &World, c: &Camera, i: u32, parte: impl Fn(u8) -> bool) {
+    let o = &w.props[i as usize];
+    let Kind::Gantry { txt, col } = &o.k else { return };
+    let Some(p) = c.proj(o.x, o.y, 0.0) else { return };
+    let sky = w.sky;
+    let ti = |c: u32| tint(c, sky);
+    let r = |v: f64| round(v) as i64;
+    let (l, rr) = (w.t.pt(o.s, -w.t.hw - 8.0), w.t.pt(o.s, w.t.hw + 8.0));
+    let hh = 70.0;
+    let (Some(pl), Some(pr), Some(plt), Some(prt)) =
+        (c.proj(l.x, l.y, 0.0), c.proj(rr.x, rr.y, 0.0), c.proj(l.x, l.y, hh), c.proj(rr.x, rr.y, hh))
+    else {
+        return;
+    };
+    let pw = r(p.s * 3.0).max(1);
+    let gr = ti(0x9aa1ad);
+    if parte(0) {
+        fr.rect(r(pl.x), r(plt.y), pw, r(pl.y - plt.y), gr);
+    }
+    if parte(2) {
+        fr.rect(r(pr.x), r(prt.y), pw, r(pr.y - prt.y), gr);
+    }
+    if !parte(1) {
+        return;
+    }
+    let d = pw as f64 * 1.5;
+    fr.pfill(&[[plt.x, plt.y], [prt.x, prt.y], [prt.x, prt.y + d], [plt.x, plt.y + d]], ti(0x7d8590), 1.0, false);
+    let sc = if p.s > 0.9 { 2 } else { 1 };
+    if let Some(m) = c.proj((l.x + rr.x) / 2.0, (l.y + rr.y) / 2.0, hh + 2.0) {
+        if p.s > 0.22 {
+            let bg = EM | if *col == 0x15171c { 0x15171c } else { 0x1f7a45 };
+            board(fr, sky, m.x, m.y + 22.0 * p.s, txt, bg, sc);
+        }
+    }
 }
 
 fn draw_prop(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, i: u32, p: &Proj) {
@@ -801,8 +876,18 @@ fn draw_prop(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, i: u32, p
             fr.pell(p.x, p.y, im.w as f64 * 0.35, (p.s * 3.0).max(1.0), NERO, 0.22, None);
             fr.img(&im.px, im.w, r(p.x - im.w as f64 / 2.0), r(p.y - im.h as f64 + 1.0));
         }
-        Kind::Solid { .. } => {
+        Kind::Solid { id, rot, .. } => {
             if let Some((spr, x, y)) = solid_sprite(w, c, cache, i, p) {
+                if *id == "lampione" && p.s < 0.8 {
+                    // da lontano il palo è più sottile di un pixel e la lampada resterebbe per aria
+                    let (sa, ca) = (o.h + rot).sin_cos();
+                    let cima = c.proj(o.x, o.y, 56.0);
+                    if let (Some(a), Some(b)) = (cima, c.proj(o.x + sa * 9.0, o.y - ca * 9.0, 58.0)) {
+                        let k = ti(0x16191e);
+                        fr.rect(r(p.x), r(a.y), 1, r(p.y - a.y).max(1), k);
+                        fr.line(r(p.x) as f64, a.y, b.x, b.y, k, 1.0, false);
+                    }
+                }
                 fr.sprite(&spr, x, y, 1.0);
             }
         }
@@ -832,33 +917,7 @@ fn draw_prop(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, i: u32, p
                 fr.rect(r(c0.x.min(b0.x)), r(c0.y.min(b0.y)), r((b0.x - c0.x).abs()).max(1), 1, ti(*dk));
             }
         }
-        Kind::Gantry { txt, col } => {
-            let (l, rr) = (w.t.pt(o.s, -w.t.hw - 8.0), w.t.pt(o.s, w.t.hw + 8.0));
-            let hh = 70.0;
-            let (Some(pl), Some(pr), Some(plt), Some(prt)) =
-                (c.proj(l.x, l.y, 0.0), c.proj(rr.x, rr.y, 0.0), c.proj(l.x, l.y, hh), c.proj(rr.x, rr.y, hh))
-            else {
-                return;
-            };
-            let pw = r(p.s * 3.0).max(1);
-            let gr = ti(0x9aa1ad);
-            fr.rect(r(pl.x), r(plt.y), pw, r(pl.y - plt.y), gr);
-            fr.rect(r(pr.x), r(prt.y), pw, r(pr.y - prt.y), gr);
-            let d = pw as f64 * 1.5;
-            fr.pfill(
-                &[[plt.x, plt.y], [prt.x, prt.y], [prt.x, prt.y + d], [plt.x, plt.y + d]],
-                ti(0x7d8590),
-                1.0,
-                false,
-            );
-            let sc = if p.s > 0.9 { 2 } else { 1 };
-            if let Some(m) = c.proj((l.x + rr.x) / 2.0, (l.y + rr.y) / 2.0, hh + 2.0) {
-                if p.s > 0.22 {
-                    let bg = EM | if *col == 0x15171c { 0x15171c } else { 0x1f7a45 };
-                    board(fr, sky, m.x, m.y + 22.0 * p.s, txt, bg, sc);
-                }
-            }
-        }
+        Kind::Gantry { .. } => draw_portale(fr, w, c, i, |_| true),
         Kind::Sign { txt, brown } => {
             let Some(top) = c.proj(o.x, o.y, 34.0) else { return };
             fr.rect(r(p.x), r(top.y), r(p.s * 1.5).max(1), r(p.y - top.y), ti(0x9aa1ad));

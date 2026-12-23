@@ -485,6 +485,8 @@ pub struct Camera {
     pub w: usize,
     pub h: usize,
     pub yh: i64,
+    /// grandezza di chi si guarda (1 = piena): quello che è molto più vicino non gli si mette davanti
+    pub misura: f64,
 }
 
 pub const AZ0: f64 = -55.0 * std::f64::consts::PI / 180.0;
@@ -520,7 +522,7 @@ impl Camera {
         let cx = w as f64 * 0.5 + sx;
         let cy = h as f64 * 0.5 + sy;
         let yh = (cy + F[2] * f / U[2]).ceil() as i64;
-        Camera { cam, f3: F, r3: R, u3: U, f, cx, cy, w, h, yh }
+        Camera { cam, f3: F, r3: R, u3: U, f, cx, cy, w, h, yh, misura: 1.0 }
     }
 
     pub fn proj(&self, x: f64, y: f64, z: f64) -> Option<Proj> {

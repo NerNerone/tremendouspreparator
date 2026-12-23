@@ -121,32 +121,38 @@ pub fn cadence(id: &str) -> f64 {
 /// Lunghezza e larghezza di un modello in unità di pista (viste dall'alto), per distanziare i mezzi
 /// in gara. Calcolate una volta sola per tutte le skin.
 pub fn ingombro(id: &str) -> (f64, f64) {
-    static TUTTE: std::sync::OnceLock<Vec<(f64, f64)>> = std::sync::OnceLock::new();
-    let t = TUTTE.get_or_init(|| {
-        SKINS
-            .iter()
-            .map(|k| {
-                let P = model(k).map(|m| m(0x888888, 0, 0)).unwrap_or_default();
-                let sp = crate::sol::render(&P, 0.0, PI / 2.0 - 1e-3, 1.0, crate::sol::Sky::Day);
-                // riquadro dei pixel pieni (lo sprite ha un margine attorno; il contorno ne
-                // aggiunge uno per lato)
-                let (mut x0, mut x1, mut y0, mut y1) = (usize::MAX, 0, usize::MAX, 0);
-                for y in 0..sp.h {
-                    for x in 0..sp.w {
-                        if sp.px[y * sp.w + x] & (1 << 24) != 0 {
-                            (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
-                        }
-                    }
-                }
-                if x0 > x1 || y0 > y1 {
-                    return (66.0, 30.0);
-                }
-                (((y1 - y0) as f64 - 1.0).max(8.0), ((x1 - x0) as f64 - 1.0).max(8.0))
-            })
-            .collect()
-    });
-    SKINS.iter().position(|k| *k == id).map_or((66.0, 30.0), |i| t[i])
+    let p = pianta(id);
+    (p[0], p[1])
 }
+
+/// La pianta di un modello: lunghezza, larghezza e dove sta il suo centro rispetto al punto a terra
+/// (in avanti, a sinistra).
+pub fn pianta(id: &str) -> [f64; 4] {
+    // ognuno al primo uso: tutti insieme fermerebbero un quadro per 20 ms
+    static UNA: [std::sync::OnceLock<[f64; 4]>; SKINS.len()] = [const { std::sync::OnceLock::new() }; SKINS.len()];
+    let Some(i) = SKINS.iter().position(|k| *k == id) else { return SOLITA };
+    *UNA[i].get_or_init(|| {
+        let P = model(id).map(|m| m(0x888888, 0, 0)).unwrap_or_default();
+        let sp = crate::sol::render(&P, 0.0, PI / 2.0 - 1e-3, 1.0, crate::sol::Sky::Day);
+        // riquadro dei pixel pieni (lo sprite ha un margine attorno; il contorno ne
+        // aggiunge uno per lato)
+        let (mut x0, mut x1, mut y0, mut y1) = (usize::MAX, 0, usize::MAX, 0);
+        for y in 0..sp.h {
+            for x in 0..sp.w {
+                if sp.px[y * sp.w + x] & (1 << 24) != 0 {
+                    (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
+                }
+            }
+        }
+        if x0 > x1 || y0 > y1 {
+            return SOLITA;
+        }
+        let mezzo = |a: usize, b: usize, o: i32| (a + b) as f64 / 2.0 + 0.5 - o as f64;
+        let (l, b) = (((y1 - y0) as f64 - 1.0).max(8.0), ((x1 - x0) as f64 - 1.0).max(8.0));
+        [l, b, mezzo(y0, y1, sp.oy), mezzo(x0, x1, sp.ox)]
+    })
+}
+const SOLITA: [f64; 4] = [66.0, 30.0, 0.0, 0.0];
 
 /// Il mezzo visto di lato, col muso a destra, in `n` fotogrammi quadrati di `lato` pixel (ARGB,
 /// 0 = trasparente), con gli abiti della variante `v`: per la barra di avanzamento delle

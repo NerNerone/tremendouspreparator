@@ -141,7 +141,21 @@ impl Scivola {
 
     /// Un quadro di `dt` secondi verso `voluto`.
     pub fn passo(&mut self, voluto: f64, dt: f64) -> f64 {
-        let w = 4.0 / SCIVOLA;
+        self.passo_in(voluto, dt, SCIVOLA)
+    }
+
+    /// Si resta a `g`, con velocità `v`: qualcosa ha fermato la molla.
+    pub fn ferma(&mut self, g: f64, v: f64) {
+        (self.g, self.v) = (g, v);
+    }
+
+    pub fn velocita(&self) -> f64 {
+        self.v
+    }
+
+    /// Come [`Scivola::passo`], arrivando in circa `secondi`.
+    pub fn passo_in(&mut self, voluto: f64, dt: f64, secondi: f64) -> f64 {
+        let w = 4.0 / secondi;
         let x = w * dt.clamp(0.0, 0.5);
         let e = 1.0 / (1.0 + x + 0.48 * x * x + 0.235 * x * x * x);
         let d = self.g - voluto;

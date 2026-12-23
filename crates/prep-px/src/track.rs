@@ -162,6 +162,21 @@ impl Track {
         At { x: a.x - a.h.sin() * d, y: a.y + a.h.cos() * d, h: a.h }
     }
 
+    /// Verso medio della pista fra `dietro` e `avanti` da `s` (la corda): gira piano anche nelle curve
+    /// strette e dipende solo dal punto, non dai quadri disegnati.
+    pub fn verso(&self, s: f64, dietro: f64, avanti: f64) -> f64 {
+        let (a, b) = (self.at(s - dietro), self.at(s + avanti));
+        (b.y - a.y).atan2(b.x - a.x)
+    }
+
+    /// Come [`Track::pt`], ma il verso cambia piano invece che a ogni campione: chi corre di lato
+    /// alla linea di mezzo non trema in curva.
+    pub fn posa(&self, s: f64, d: f64) -> At {
+        let a = self.at(s);
+        let h = self.verso(s, 10.0, 10.0);
+        At { x: a.x - h.sin() * d, y: a.y + h.cos() * d, h }
+    }
+
     /// Distanza dalla linea di mezzo (QD, > 0 = lato lontano) e progressiva (QS) del punto, se è
     /// vicino alla pista.
     pub fn query(&self, x: f64, y: f64) -> Option<(f64, f64)> {

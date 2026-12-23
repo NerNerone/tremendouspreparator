@@ -146,7 +146,7 @@ impl<'a> Vista<'a> {
             i: c.i,
             yaw: c.yaw,
             s: Some(self.s),
-            fr: Some(c.fr.unwrap_or_else(|| (fotogramma(c.skin, t, c.i) + 16 - i * 2) % 8)),
+            fr: Some((c.fr.unwrap_or_else(|| fotogramma(c.skin, t, c.i)) + 16 - i * 2) % 8),
             ..Default::default()
         }
     }
@@ -156,6 +156,10 @@ impl<'a> Vista<'a> {
         let (x0, y0, x1, y1, _) = self.a.riquadro(az, el);
         let (s, o) = (self.s, self.o);
         (o.x + x0 * s, o.y + y0 * s, o.x + x1 * s, o.y + y1 * s)
+    }
+    /// La riga dello schermo dove il mezzo tocca terra (o ci fa ombra).
+    pub fn suolo(&self) -> f64 {
+        self.o.y
     }
     /// Una tela attorno ai punti del modello, con un margine in unità.
     pub fn tela(&self, pt: &[V3], m: f64) -> Tela {

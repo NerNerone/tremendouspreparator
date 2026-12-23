@@ -834,11 +834,12 @@ export component PixelRace inherits Rectangle {
     // per gli altri sotto la foto il nome in piccolo e una freccia che indica il mezzo
     for t in AppState.px-tags: Rectangle {
         property <length> av: t.me ? 28px : 24px;
-        property <length> pill: t.me ? 0px : 16px;
+        // senza posto per il nome resta solo la foto
+        property <bool> nome: !t.me && t.label != "";
         x: t.x * 1px - self.width / 2;
-        y: t.y * 1px - self.height - 2px;
-        width: max(self.av, t.me ? 0px : tl.preferred-width + 10px);
-        height: t.me ? self.av : self.av + 2px + self.pill + 5px;
+        y: t.y * 1px - self.height;
+        width: max(self.av, self.nome ? tl.preferred-width + 10px : 0px);
+        height: self.nome ? self.av + 23px : self.av;
         Avatar {
             x: (parent.width - self.width) / 2;
             y: 0px;
@@ -849,11 +850,11 @@ export component PixelRace inherits Rectangle {
             ring: t.color;
         }
         Rectangle {
-            visible: !t.me;
+            visible: parent.nome;
             x: (parent.width - self.width) / 2;
             y: parent.av + 2px;
             width: tl.preferred-width + 10px;
-            height: parent.pill;
+            height: 16px;
             border-radius: 8px;
             background: #0a0e1cd9;
             tl := Text {
@@ -866,9 +867,9 @@ export component PixelRace inherits Rectangle {
             }
         }
         Path {
-            visible: !t.me;
+            visible: parent.nome;
             x: (parent.width - 10px) / 2;
-            y: parent.av + 2px + parent.pill;
+            y: parent.av + 18px;
             width: 10px;
             height: 5px;
             commands: "M 0 0 L 10 0 L 5 5 Z";

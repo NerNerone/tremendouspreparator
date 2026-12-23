@@ -446,7 +446,10 @@ pub(super) fn focus(v: &Vista, t: f64, forza: f64, out: &mut Vec<Item>) {
         let an = i as f64 * 2.399 + ph * 0.9 + q.floor() * 1.3;
         let at = |ph: f64| {
             let r = 1.25 - ph * 0.85;
-            (cx + (an + ph * 0.5).cos() * rx * r, cy + (an + ph * 0.5).sin() * ry * r)
+            let (sn, cs) = (an + ph * 0.5).sin_cos();
+            // in basso l'orbita si schiaccia: nessuna scaglia arriva da sotto terra
+            let ry = if sn > 0.0 { ry.min((v.suolo() - cy) / 1.25) } else { ry };
+            (cx + cs * rx * r, cy + sn * ry * r)
         };
         let w = (0.5 + ph * 1.3) * s;
         dietro.tratto(at(ph - 0.12), at(ph), 0.4, w, if ph > 0.55 { 3 } else { 2 });
@@ -580,6 +583,8 @@ pub(super) fn scia(v: &Vista, t: f64, forza: f64, out: &mut Vec<Item>) {
     let s = v.s;
     let a = v.a;
     let sd = v.car.seed as f64;
+    // con tanti effetti addosso si assottiglia e si accorcia, così non copre gli altri
+    let g = 0.5 + 0.5 * forza;
     let fine = a.retro - 40.0;
     let l = a.largo + 14.0;
     let pt = [[fine, -l, 0.0], [fine, l, a.cima + 6.0], [a.muso + 10.0, -l, 0.0], [a.muso + 10.0, l, a.cima + 6.0]];
@@ -667,8 +672,8 @@ pub(super) fn scia(v: &Vista, t: f64, forza: f64, out: &mut Vec<Item>) {
                 let n = 22;
                 for i in (0..n).rev() {
                     let u = i as f64 / n as f64;
-                    let x = -2.0 - u * 58.0;
-                    let r = 1.2 + u * 2.8 + 0.7 * (u * 26.0 + v.car.pos * 0.25).sin() * u.sqrt();
+                    let x = -2.0 - u * 58.0 * g;
+                    let r = (1.2 + u * 2.8 + 0.7 * (u * 26.0 + v.car.pos * 0.25).sin() * u.sqrt()) * g;
                     dietro.pieno = if u > 0.8 { 0.45 } else { 1.0 };
                     let q = v.p(x, y, z + (u * 6.0 + t * 2.0).sin() * u * 1.5);
                     dietro.disco(q, r * s, if u > 0.55 { 1 } else { 2 });
@@ -678,8 +683,8 @@ pub(super) fn scia(v: &Vista, t: f64, forza: f64, out: &mut Vec<Item>) {
                 // turbolenza: virgole che girano attorno alla scia
                 for i in 0..v.quanti(3) {
                     let ph = fra(t * 0.9 + i as f64 / 3.0);
-                    let c = [-8.0 - ph * 44.0, y, z];
-                    let r = 3.0 + ph * 4.0;
+                    let c = [-8.0 - ph * 44.0 * g, y, z];
+                    let r = (3.0 + ph * 4.0) * g;
                     let g = t * 7.0 * sg + i as f64 * 2.0;
                     cerchio(&mut dietro, v, c, [0.0, r, 0.0], [0.0, 0.0, r], 0.7 * s, g, 2.6, 3);
                 }

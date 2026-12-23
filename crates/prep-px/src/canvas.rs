@@ -174,6 +174,30 @@ impl Frame {
         }
     }
 
+    /// Ellisse piena girata: `u` sono i due semiassi (sullo schermo).
+    pub fn ombra(&mut self, x: f64, y: f64, u: [[f64; 2]; 2], c: u32, a: f64, ok: Option<&dyn Fn(i64, i64) -> bool>) {
+        let [p, q] = u;
+        let (mx, my) = (p[0].hypot(q[0]), p[1].hypot(q[1]).max(1.0));
+        // mai più sottile di tre righe
+        let k = my / p[1].hypot(q[1]).max(1e-6);
+        let (p, q) = ([p[0], p[1] * k], [q[0], q[1] * k]);
+        let det = p[0] * q[1] - p[1] * q[0];
+        if !(det.abs() > 1e-6 && x.is_finite() && y.is_finite()) || mx > 4096.0 || my > 4096.0 {
+            return;
+        }
+        let (X, Y) = (round(x) as i64, round(y) as i64);
+        let (rx, ry) = (mx.ceil() as i64, my.ceil() as i64);
+        for j in -ry..=ry {
+            for i in -rx..=rx {
+                let (dx, dy) = (i as f64, j as f64);
+                let (e, f) = ((dx * q[1] - dy * q[0]) / det, (dy * p[0] - dx * p[1]) / det);
+                if e * e + f * f <= 1.0 && ok.is_none_or(|ok| ok(X + i, Y + j)) {
+                    self.put_a(X + i, Y + j, c, a);
+                }
+            }
+        }
+    }
+
     /// Segmento a pixel interi; `dot` lo tratteggia (due accesi, uno spento).
     #[allow(clippy::too_many_arguments)]
     pub fn line(&mut self, x0: f64, y0: f64, x1: f64, y1: f64, c: u32, a: f64, dot: bool) {

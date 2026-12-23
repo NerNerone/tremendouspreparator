@@ -10,9 +10,11 @@ use chrono::Timelike;
 use prep_px::canvas::Frame;
 use prep_px::draw::{draw_all, prop_items, skin_item, Cache, SkinOpt};
 use prep_px::fx;
-use prep_px::griglia::{Scivola, Segui};
+use prep_px::griglia::Segui;
 use prep_px::intro;
-use prep_px::scene::{background, Camera, World, AZ0, EL0};
+use prep_px::ripresa::{largo_nome, Cartellini, Nome, Ripresa, MINIMO, TARGHETTA};
+use prep_px::scene::{background, World};
+use prep_px::schiera::{Corre, Schiera};
 use prep_px::sol::Sky;
 use prep_px::sosta::{sosta, sosta_mezzo, Fermo, Mezzo, Sosta, RIPARTE};
 use prep_px::track::Env;
@@ -34,8 +36,8 @@ struct AiBox {
     base: f64,
     /// da quando è ripartito
     via: Option<Instant>,
-    /// dove sono i suoi box, in unità di pista
-    strada: f64,
+    /// ai box già aprendo la vista: l'entrata non si è vista
+    gia: bool,
 }
 
 impl AiBox {
@@ -55,14 +57,14 @@ pub(super) struct Px {
     tags: Rc<VecModel<PxTagVM>>,
     /// posizione disegnata di ogni macchina (giri), che segue quella della gara senza scatti
     cars: HashMap<String, Segui>,
-    /// di quanto ognuna è disegnata più indietro per non toccare chi ha davanti (unità di pista)
-    gap: HashMap<String, Scivola>,
+    /// dove si disegna ognuna, senza toccarsi
+    schiera: Schiera,
     /// chi è ai box, o ne sta uscendo
     soste: HashMap<String, AiBox>,
+    /// la posizione da seguire quando non c'è nessun mezzo
     cam: Option<Segui>,
-    cam_h: Option<f64>,
-    /// quanto la telecamera è spostata di lato rispetto al centro della pista (ai box)
-    cam_lato: Option<f64>,
+    ripresa: Ripresa,
+    cartellini: Cartellini,
     start: Instant,
     last: Option<Instant>,
     /// quadri riusciti in questa apertura
@@ -308,11 +310,11 @@ impl Ctrl {
                 frame: Frame::new(0, 0),
                 tags,
                 cars: HashMap::new(),
-                gap: HashMap::new(),
+                schiera: Schiera::default(),
                 soste: HashMap::new(),
                 cam: None,
-                cam_h: None,
-                cam_lato: None,
+                ripresa: Ripresa::default(),
+                cartellini: Cartellini::default(),
                 start: keep.as_ref().map(|p| p.start).unwrap_or_else(Instant::now),
                 last: None,
                 good: keep.as_ref().map(|p| p.good).unwrap_or(0),
@@ -346,6 +348,9 @@ impl Ctrl {
         let cam_other = self.cam_other.clone();
         let ghost = self.ghost;
         // card della gara: righe in fondo che sfumano a quadretti nel colore della card
+        let pieno = st.get_px_full();
+        // la targhetta «Stai seguendo» o quella di ieri, in alto a sinistra nella card
+        let targhetta = !pieno && (!st.get_cam_follow_name().is_empty() || !st.get_race_ghost().is_empty());
         let fade = st.get_px_fade().clamp(0, 32) as usize;
         let fc = st.get_px_fade_color();
         let fade_c = u32::from_le_bytes([fc.red(), fc.green(), fc.blue(), 255]);
@@ -377,18 +382,23 @@ impl Ctrl {
             .unwrap_or(secs);
         let w = &p.world;
         let tr = &w.t;
-        // dove sono le macchine in pista (giri) e, per non vederle una sopra l'altra, di quanto
-        // arretra ognuna rispetto a chi ha davanti; l'arretramento cambia piano, senza salti
+        // dove sono le macchine in pista (giri); la schiera le mette in strada senza che si tocchino
         let mut pos: HashMap<String, f64> = HashMap::new();
-        let mut on: Vec<(String, prep_px::griglia::Auto)> = vec![];
+        struct Dato {
+            id: String,
+            skin: &'static str,
+            s: f64,
+            v: f64,
+            corsia: f64,
+            pit: bool,
+            box_d: f64,
+        }
+        let mut dati: Vec<Dato> = vec![];
         // la telecamera segue la macchina disegnata (quella scelta, una a caso o la propria), non la
         // posizione grezza: così la macchina resta ferma sullo schermo anche quando la sua
         // posizione si sta riallineando (ingresso nella vista, paracadute, aggiornamenti in ritardo)
         let mut cam_id: Option<String> = None;
         let mut my_id: Option<String> = None;
-        // ai box il mezzo sta di lato alla pista: la telecamera ci si sposta, invece di guardare
-        // la strada vuota
-        let (mut lato, mut lato_me) = (0.0, 0.0);
         let box_d = |c: &crate::CarVM| c.side as f64 * (tr.hw + 20.0);
         // come sta il mezzo di chi è ai box o ne sta uscendo
         let mut fermi: HashMap<String, Mezzo> = HashMap::new();
@@ -406,7 +416,7 @@ impl Ctrl {
                     dal: now,
                     base: if visto { 0.0 } else { GIA_AI_BOX },
                     via: None,
-                    strada: 0.0,
+                    gia: !visto,
                 });
                 // rientrato mentre stava ripartendo: si rifà l'entrata
                 if b.via.take().is_some() {
@@ -416,7 +426,6 @@ impl Ctrl {
                 if reduce {
                     (b.dal, b.base) = (now, GIA_AI_BOX);
                 }
-                b.strada = f * tr.l;
             } else if let Some(b) = p.soste.get_mut(&id) {
                 let via = *b.via.get_or_insert(now);
                 if reduce || now.duration_since(via).as_secs_f64() >= RIPARTE {
@@ -428,76 +437,55 @@ impl Ctrl {
                 let m = sosta_mezzo(prep_px::draw::skin_id(&c.skin), abiti_v(&c.abiti), da, via);
                 fermi.insert(id.clone(), m);
             }
-            let ai_box = fermi.get(&id).map_or(0.0, |m| m.dentro * box_d(&c));
             if cam_other.as_deref() == Some(id.as_str()) {
                 cam_id = Some(id.clone());
-                lato = ai_box;
             }
             if c.me {
                 my_id = Some(id.clone());
-                lato_me = ai_box;
             }
-            if !c.pit {
-                let (lungo, largo) = prep_px::models::ingombro(prep_px::draw::skin_id(&c.skin));
-                on.push((
-                    id.clone(),
-                    prep_px::griglia::Auto { s: f * tr.l, corsia: c.lane.round() as i32, lungo, largo },
-                ));
-            }
+            dati.push(Dato {
+                id: id.clone(),
+                skin: prep_px::draw::skin_id(&c.skin),
+                s: f * tr.l,
+                v: c.v as f64 * tr.l,
+                corsia: c.lane as f64,
+                pit: c.pit,
+                box_d: box_d(&c),
+            });
             pos.insert(id, f);
         }
-        let auto: Vec<prep_px::griglia::Auto> = on.iter().map(|(_, a)| *a).collect();
-        let want = prep_px::griglia::arretra(&auto, tr.l, tr.hw * 0.55);
-        for ((id, _), d) in on.iter().zip(want) {
-            let g = p.gap.entry(id.clone()).or_insert_with(|| Scivola::new(d));
-            if reduce {
-                *g = Scivola::new(d);
-            } else {
-                g.passo(d, dt);
-            }
-        }
-        // ai box l'arretramento torna a zero piano (e da lì riparte all'uscita), senza salti
-        for (id, g) in p.gap.iter_mut() {
-            if !on.iter().any(|(k, ..)| k == id) {
-                if reduce {
-                    *g = Scivola::new(0.0);
-                } else {
-                    g.passo(0.0, dt);
+        let corre: Vec<Corre> = dati
+            .iter()
+            .map(|d| {
+                let b = p.soste.get(&d.id);
+                Corre {
+                    id: &d.id,
+                    skin: d.skin,
+                    s: d.s,
+                    v: d.v,
+                    corsia: d.corsia,
+                    ai_box: d.pit,
+                    box_d: d.box_d,
+                    dentro: fermi.get(&d.id).map_or(0.0, |m| m.dentro),
+                    via: b.and_then(|b| b.tempi(now).1),
+                    gia: b.is_some_and(|b| b.gia),
                 }
-            }
-        }
-        p.gap.retain(|k, _| pos.contains_key(k));
+            })
+            .collect();
+        let posti = p.schiera.passo(&corre, tr, dt, reduce);
+        let posti: HashMap<&str, prep_px::schiera::Posto> = dati.iter().map(|d| d.id.as_str()).zip(posti).collect();
         p.soste.retain(|k, _| pos.contains_key(k));
         // telecamera: la stessa posizione che segue la gara (la propria o quella scelta)
         let raw =
             p.cam.get_or_insert_with(|| Segui::new(cam_f, cam_v, dato, secs)).passo(cam_f, cam_v, dato, secs) * tr.l;
         let segui_me = cam_id.is_none();
-        let cs = cam_id
-            .or(my_id)
-            .and_then(|id| Some(pos.get(&id)? * tr.l + p.gap.get(&id).map_or(0.0, |g| g.g)))
-            .unwrap_or(raw);
-        if segui_me {
-            lato = lato_me;
-        }
-        let g = p.cam_lato.get_or_insert(lato);
-        if reduce {
-            *g = lato;
-        } else {
-            // in un secondo scarso, entrando e uscendo dai box
-            *g += (lato - *g) * (1.0 - 0.02f64.powf(dt));
-        }
-        let me = tr.pt(cs, *g);
-        let look = tr.at(cs + 60.0);
-        let ch = match p.cam_h {
-            Some(h) if !reduce => {
-                let d = look.h - h;
-                let d = d.sin().atan2(d.cos());
-                // come nei mockup (6% a quadro a 60 al secondo), ma a tempo
-                h + d * (1.0 - 0.94f64.powf(dt * 60.0))
-            }
-            _ => look.h,
-        };
-        p.cam_h = Some(ch);
+        let chi = cam_id.or(my_id);
+        let posto = chi.as_deref().and_then(|id| posti.get(id)).filter(|q| q.s.is_finite());
+        let (cs, cd) = posto.map_or((raw, 0.0), |q| (q.s, q.d));
+        let giu = if targhetta { TARGHETTA * sf / k } else { 0.0 };
+        let libero = (aw, ah.saturating_sub(giu as usize));
+        let q = p.ripresa.passo(tr, chi.as_deref().unwrap_or(""), (cs, cd), libero, dt, reduce);
+        let grande = q.misura;
         // scendi in pista: quando la propria entra in gara mentre si guarda (non con le
         // animazioni ridotte, non aprendo la vista a gara già partita)
         let racing = my.as_ref().is_some_and(|c| c.racing && !c.pit && !c.parked);
@@ -518,7 +506,6 @@ impl Ctrl {
             }
             iu = None;
         }
-        let fo = (aw as f64 * 0.95).min(ah as f64 * 1.5);
         let lift = foot * sf / k / 2.0;
         let (my_skin, my_col, my_abiti) = my
             .as_ref()
@@ -530,7 +517,7 @@ impl Ctrl {
                 let a = tr.pt(cs + intro::advance(u), lane);
                 intro::camera(a.x, a.y, a.h, my_skin, aw, ah, lift * 2.0)
             }
-            None => Camera::new(me.x, me.y, 14.0, ch, fo * 1.02, fo, aw, ah, AZ0, EL0, 34.0, Some((0.0, -lift))),
+            None => q.cinepresa(tr, aw, ah, lift - giu),
         };
         p.cache.begin_frame();
         background(w, &mut p.frame.px, &cam, t);
@@ -546,23 +533,26 @@ impl Ctrl {
                 continue;
             }
             let id = c.id.to_string();
-            let f = pos.get(&id).copied().unwrap_or(c.f as f64);
-            let corsia = c.lane as f64 * tr.hw * 0.55;
+            let Some(posto) = posti.get(id.as_str()).filter(|q| q.s.is_finite()) else { continue };
             let m = fermi.get(&id);
-            let d = m.map_or(corsia, |m| m.dentro * box_d(&c) + (1.0 - m.dentro) * corsia);
-            let back = p.gap.get(&id).map_or(0.0, |g| g.g);
-            let strada = f * tr.l + back;
-            let a = tr.pt(strada, d);
+            let strada = posto.s;
+            let a = tr.posa(strada, posto.d);
             let tag = ids.len() as u32 + 1;
             let col = rgb_of(c.color);
             let (skin, v) = (prep_px::draw::skin_id(&c.skin), abiti_v(&c.abiti));
             // la propria a grandezza fissa solo quando la cinepresa segue lei: seguendo un
             // altro va in prospettiva come tutti (prima restava enorme anche lontana)
-            let s = (c.me && segui_me).then_some(1.0);
+            let s = (c.me && segui_me).then_some(grande);
+            // troppo lontano: sarebbe una macchia
+            if s.is_none() && cam.proj(a.x, a.y, 0.0).is_none_or(|p| p.s < MINIMO) {
+                continue;
+            }
+            // il passo va con la strada che si vede scorrere
+            let fr = m.and_then(|m| m.fr).or((!reduce).then_some(posto.fr));
             // chi passa vicino alla cinepresa cresce fin dove serve (`big`): prima si fermava a 1,25
             if let Some(b) = p.soste.get(&id) {
                 let (da, via) = b.tempi(now);
-                let q = tr.pt(b.strada, box_d(&c));
+                let q = tr.posa(posto.piazzola, box_d(&c));
                 let car = Fermo {
                     skin,
                     i: i as u32,
@@ -582,7 +572,7 @@ impl Ctrl {
                 skin,
                 c: col,
                 v: m.map_or(v, |m| m.v),
-                fr: m.and_then(|m| m.fr),
+                fr,
                 i: i as u32,
                 s,
                 big: true,
@@ -606,7 +596,7 @@ impl Ctrl {
                     skin,
                     i: i as u32,
                     v: m.map_or(v, |m| m.v),
-                    fr: m.and_then(|m| m.fr),
+                    fr,
                     s,
                     big: true,
                     x: a.x,
@@ -628,7 +618,8 @@ impl Ctrl {
         // il proprio mezzo di ieri a quest'ora: semitrasparente, senza effetti, fuori dalla classifica
         if let (Some((f, v, at)), Some(c), None) = (ghost, my.as_ref().filter(|c| c.racing && !c.pit), iu) {
             let f = f + v * now.duration_since(at).as_secs_f64();
-            let a = tr.pt(f * tr.l, tr.hw * 0.55);
+            // accanto alla corsia di mezzo, non addosso
+            let a = tr.posa(f * tr.l, (tr.hw * 0.55).max(34.0));
             let tag = ids.len() as u32 + 1;
             let col = rgb_of(c.color);
             let o = SkinOpt {
@@ -674,20 +665,47 @@ impl Ctrl {
             *d = Rgba8Pixel::new(r, g, b, 255);
         }
         let kl = (k / sf) as f32;
-        let tags: Vec<PxTagVM> = drawn
+        // quello che sta sopra il quadro: tabellone, LIVE e pulsanti (nella card) o la barra (a tutto schermo)
+        let mut pannelli = if pieno {
+            vec![[12.0, 8.0, lw - 24.0, 48.0]]
+        } else {
+            vec![[10.0, 10.0, 150.0, 24.0], [lw - 64.0, 11.0, 54.0, 22.0], [lw - 140.0, lh - 44.0, 130.0, 28.0]]
+        };
+        if targhetta {
+            pannelli.push([10.0, 40.0, 170.0, 28.0]);
+        }
+        let nomi: Vec<Nome> = drawn
             .iter()
-            .filter_map(|d| {
+            .enumerate()
+            .filter_map(|(j, d)| {
+                let (id, label, _, me, ..) = ids.get((d.tag as usize).checked_sub(1)?)?;
+                let primo = chi.as_deref() == Some(id.as_str());
+                let (largo, foto) = match (*me, primo && targhetta) {
+                    (true, _) => (0.0, 28.0),
+                    // il nome è già nella targhetta
+                    (_, true) => (0.0, 24.0),
+                    _ => (largo_nome(label), 24.0),
+                };
+                Some(Nome { id, d: j, largo, foto, primo })
+            })
+            .collect();
+        let posati = p.cartellini.passo(&drawn, &nomi, k / sf, (lw, lh - foot), &pannelli, dt);
+        let tags: Vec<PxTagVM> = posati
+            .iter()
+            .filter_map(|q| {
+                let d = &drawn[nomi[q.i].d];
                 let (id, label, col, me, photo, initial) = ids.get((d.tag as usize).checked_sub(1)?)?;
                 Some(PxTagVM {
                     id: ss(id),
-                    label: ss(label),
+                    // vuoto: c'è posto solo per la foto
+                    label: ss(if q.nome { label } else { "" }),
                     has_photo: photo.is_some(),
                     photo: photo.clone().unwrap_or_default(),
                     initial: ss(initial),
                     color: slint::Color::from_argb_encoded(0xff00_0000 | col),
                     me: *me,
-                    x: d.x as f32 * kl,
-                    y: d.bounds().1 as f32 * kl,
+                    x: q.x as f32,
+                    y: q.y as f32,
                 })
             })
             .collect();
