@@ -3909,24 +3909,28 @@ export component GroupPage inherits Page {
                     LinearProgress {
                         value: min(1, AppState.team-done / AppState.team-target);
                     }
-                    HorizontalLayout {
-                        spacing: 6px;
-                        for r[i] in AppState.ranking: HorizontalLayout {
-                            if i < 6: Image {
-                                width: 44px;
-                                height: 30px;
-                                source: r.car;
-                                image-fit: contain;
-                                image-rendering: pixelated;
-                            }
+                    // il proprio pezzo si legge sempre: i mezzi si dividono il posto che resta
+                    pezzi := Rectangle {
+                        height: 30px;
+                        property <int> n: min(6, AppState.ranking.length);
+                        property <length> passo: min(50px, (self.width - mio.width - 8px) / max(1, self.n));
+                        for r[i] in AppState.ranking: Image {
+                            visible: i < 6;
+                            x: i * pezzi.passo;
+                            width: max(0px, pezzi.passo - 6px);
+                            height: 30px;
+                            source: r.car;
+                            image-fit: contain;
+                            image-rendering: pixelated;
                         }
-                        Text {
-                            horizontal-stretch: 1;
+                        mio := Text {
+                            x: parent.width - self.width;
+                            width: min(parent.width, self.preferred-width);
+                            height: 30px;
                             text: "Il tuo pezzo: " + AppState.team-mine;
                             font-size: 13px;
                             font-weight: 700;
                             color: M3.on-surface;
-                            horizontal-alignment: right;
                             vertical-alignment: center;
                         }
                     }

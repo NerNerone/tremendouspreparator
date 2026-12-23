@@ -1500,6 +1500,9 @@ export component ResultsPage inherits Page {
 
         // si va avanti da qui: prima gli errori, poi «Ancora 5»; «Basta così» c'è sempre
         VerticalLayout {
+            // solo l'altezza che serve: la barra dell'obiettivo, che da sola conta come elastica,
+            // toglieva spazio al riepilogo e gonfiava i pulsanti
+            vertical-stretch: 0;
             padding: 14px;
             padding-top: 8px;
             spacing: 8px;

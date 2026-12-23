@@ -5,6 +5,12 @@ l'aggiornamento che lo porta.
 
 ## 23 dicembre 2026
 
+- Fine quiz: pulsanti della misura giusta e riepilogo di nuovo leggibile.
+- Squadra: «Il tuo pezzo» resta dentro la scheda anche con sei mezzi.
+- Profilo dei compagni: girare attorno al pilota col dito è fluido, senza più blocchi.
+- Gara: il tuo mezzo e quelli vicini hanno sempre la misura, il verso e l'andatura giusti, anche tra le case e col moltiplicatore alto.
+- «Unisciti alla concentrazione»: se ne hai una attiva su un altro tuo dispositivo, la trovi sopra il pulsantino.
+- Mappa a tappe ed elenco: la percentuale dell'unità e di ogni argomento, accanto alle stelle.
 - Concentrazione finita: il bonus non resta più sospeso se la sessione si chiude da sola, perché passa a un altro tuo dispositivo o perché l'app si aggiorna. Resta sospeso solo se premi «Termina» prima della fine.
 - Mappa a tappe ridisegnata: ogni stella cambia la strada davanti alla tappa, da puntini a tratteggio, poi riga intera e riga d'oro. Il tuo mezzo aspetta alla prossima tappa e, quando la superi, corre a quella dopo. In basso vedi cosa manca e «Corri».
 - Profilo dei compagni: tocca un cartellino, la figura in classifica o un membro e lo vedi vestito accanto al suo mezzo, sul circuito. Trascina per girargli attorno, tocca per avvicinarti, «In corsa» lo fa partire. «Stai seguendo» apre il profilo; per smettere c'è la ✕.
