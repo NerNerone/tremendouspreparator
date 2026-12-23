@@ -414,6 +414,7 @@ impl Festa {
                 self.wd.t.pt(sof(x, t), dof(l))
             };
             let a = dove(t);
+            let a_s = sof(kf(&r.k, t).0, t);
             let age = t - r.te;
             let (mut yaw, mut shade) = (0.0, 0.0);
             if matches!(r.role, Role::Crash(_)) && age > 0.0 {
@@ -465,9 +466,16 @@ impl Festa {
             let tag = k as u32 + 1;
             fxs.push(fx::FxCar {
                 tag,
+                skin: p.skin,
+                i: k as u32,
+                v: p.v,
+                big: true,
+                fr: (t < 3.4).then_some(0),
+                yaw,
                 x: a.x,
                 y: a.y,
                 h: a.h,
+                pos: a_s,
                 c: p.c,
                 zap,
                 chute: r.role == Role::Chute && age > 0.0,
@@ -482,7 +490,7 @@ impl Festa {
         fx::items(&cam, &fxs, t, &mut it);
         let dr = self.chiudi(&cam, &mut it, t);
         let fr = &mut self.fr;
-        fx::overlays(fr, &fxs, &dr, t);
+        fx::overlays(fr, &cam, &fxs, &dr, t);
         if let Some((x, y, age)) = colpito.filter(|c| c.2 > 0.0 && c.2 < 0.35) {
             if let Some(p) = cam.proj(x, y, 10.0) {
                 fulmine(fr, p.x, p.y, t);

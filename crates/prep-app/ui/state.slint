@@ -1262,6 +1262,11 @@ export global AppState {
     callback focus-dial();
     // plancia della concentrazione: foglio dei dettagli aperto
     in-out property <bool> focus-dock-open;
+    // pulsantino di Oggi e Squadra: voci aperte; ridotto ai simboli mentre si è scorsi in giù
+    in-out property <bool> fab-open;
+    in-out property <bool> fab-mini;
+    // prima di mostrare le voci: elenco delle app (i nomi servono alla conferma)
+    callback focus-prepare();
     in-out property <string> group-new-name;
     in-out property <string> group-join-text;
     callback group-create(string);
@@ -1545,7 +1550,7 @@ export global AppState {
     // Traguardo: pagine di Studia (quiz, flashcard) e sezioni delle Opzioni aperte da «Tu»
     callback open-sub(int);
     callback open-setting(int);
-    // «Studia ora»: che cosa parte («5 domande · Ottica»; vuoto: niente)
+    // «Studia ora»: che cosa parte, corto («5 · Ottica»; vuoto: niente)
     in property <string> now-sub;
     callback study-now();
     callback back() -> bool;

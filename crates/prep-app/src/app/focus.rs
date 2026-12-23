@@ -16,15 +16,24 @@ impl Ctrl {
     pub(super) const FOCUS_MAX_MIN: u32 = 720;
 
     /// Il blocco per il servizio (Android) o il controllo sul computer: fine, app permesse e se
-    /// al pit stop le altre app sono libere.
-    pub(super) fn focus_json(&self, until_ms: i64, allowed: &[String]) -> String {
+    /// al pit stop le altre app sono libere («Non disturbare» è sempre quello delle impostazioni).
+    fn focus_json(&self, until_ms: i64, allowed: &[String], pit_free: bool) -> String {
         let set = self.store.settings();
         let (session, armed) = self.focus_native();
         serde_json::json!({
-            "until": until_ms, "allowed": allowed, "pit_free": set.focus_pit_free, "dnd": set.focus_dnd,
+            "until": until_ms, "allowed": allowed, "pit_free": pit_free, "dnd": set.focus_dnd,
             "session": session, "armed": armed,
         })
         .to_string()
+    }
+
+    /// Rimanda il blocco in corso (allungato, ripreso, «Non disturbare» cambiato): app permesse e
+    /// pit stop restano quelli con cui è partito; le impostazioni valgono dal prossimo.
+    fn focus_resend(&self, until_ms: i64) {
+        let set = self.store.settings();
+        let state = crate::focus::state().unwrap_or_default();
+        let (allowed, pit_free) = prep_core::focusblock::rules(&state, &set.focus_allowed, set.focus_pit_free);
+        crate::focus::start(&self.focus_json(until_ms, &allowed, pit_free));
     }
 
     /// Punti di oggi e in tutto di TUTTI i propri dispositivi (qui anche quelli della sessione in
@@ -61,17 +70,13 @@ impl Ctrl {
         (1, true)
     }
 
-    /// Interruttore «Al pit stop le altre app sono libere»: si ricorda e vale subito.
+    /// Interruttore «Al pit stop le altre app sono libere»: si ricorda e vale dal
+    /// prossimo blocco (in quello in corso basterebbe un tocco per aggirarlo).
     pub(super) fn focus_set_pit_free(&mut self, v: bool) {
         let mut s = self.store.settings();
         s.focus_pit_free = v;
         let _ = self.store.save_settings(&s);
         self.ui().global::<AppState>().set_focus_pit_free(v);
-        let until = self.local_focus_until();
-        if until > 0 {
-            let allowed = self.store.settings().focus_allowed;
-            crate::focus::start(&self.focus_json(until * 1000, &allowed));
-        }
     }
 
     /// Interruttore «Non disturbare durante il blocco»: si ricorda e vale subito. Su Android,
@@ -88,8 +93,7 @@ impl Ctrl {
         }
         let until = self.local_focus_until();
         if until > 0 {
-            let allowed = self.store.settings().focus_allowed;
-            crate::focus::start(&self.focus_json(until * 1000, &allowed));
+            self.focus_resend(until * 1000);
         }
     }
 
@@ -117,11 +121,7 @@ impl Ctrl {
             self.toast("La concentrazione arriva al massimo a 12 ore da adesso");
             return;
         }
-        let allowed: Vec<String> = j["allowed"]
-            .as_array()
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
-            .unwrap_or_default();
-        crate::focus::start(&self.focus_json(until, &allowed));
+        self.focus_resend(until);
         self.toast(format!("Concentrazione allungata di {minutes} minuti"));
         self.refresh_focus();
     }
@@ -142,13 +142,15 @@ impl Ctrl {
         let active = j["active"].as_bool().unwrap_or(false);
         let until = j["until"].as_i64().unwrap_or(0);
         let now_ms = Utc::now().timestamp_millis();
+        // nel foglio le app scelte per il prossimo blocco, nel lanciatore quelle del blocco in corso
+        let picked = self.store.settings().focus_allowed;
         let allowed: Vec<String> = if active {
             j["allowed"]
                 .as_array()
                 .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
                 .unwrap_or_default()
         } else {
-            self.store.settings().focus_allowed
+            picked.clone()
         };
         if self.focus_apps.is_empty() && active {
             self.load_focus_apps();
@@ -177,7 +179,7 @@ impl Ctrl {
             .focus_apps
             .iter()
             .filter(|(p, l, _)| q.is_empty() || l.to_lowercase().contains(&q) || p.to_lowercase().contains(&q))
-            .map(|(p, l, i)| vm(p, l, i, allowed.contains(p)))
+            .map(|(p, l, i)| vm(p, l, i, picked.contains(p)))
             .collect();
         let mut others = 0;
         let mut hidden = 0;
@@ -221,7 +223,10 @@ impl Ctrl {
         } else {
             format!("{:02}:{:02}", left / 60, left % 60)
         }));
-        let total = j["total"].as_i64().unwrap_or(0).max(minutes as i64 * 60);
+        // quanto dura il blocco in corso: dal sistema, dal registro (Android) o dalla scelta
+        let logged = self.study_log.focus.as_ref().map(|b| b.until - b.start).unwrap_or(0);
+        let total = [j["total"].as_i64().unwrap_or(0), logged, minutes as i64 * 60];
+        let total = total.into_iter().find(|t| *t > 0).unwrap_or(0);
         st.set_focus_left_frac(if total > 0 { (left as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 });
         st.set_focus_minutes(minutes as i32);
         st.set_focus_pit_free(self.store.settings().focus_pit_free);
@@ -400,6 +405,14 @@ impl Ctrl {
         });
     }
 
+    /// Si aprono le voci del pulsantino: i nomi delle app per la conferma, l'ora di fine giusta.
+    pub(super) fn focus_prepare(&mut self) {
+        if self.focus_apps.is_empty() {
+            self.load_focus_apps();
+        }
+        self.refresh_focus();
+    }
+
     /// Ricerca per nome (o pacchetto) tra le app da permettere.
     pub(super) fn focus_search(&mut self, q: &str) {
         self.focus_query = q.to_string();
@@ -509,8 +522,7 @@ impl Ctrl {
         let Some(u) = twin else { return };
         let mine = self.local_focus_until();
         if mine > 0 && u > mine + 30 && u - now <= Self::FOCUS_MAX_MIN as i64 * 60 {
-            let allowed = self.store.settings().focus_allowed;
-            crate::focus::start(&self.focus_json(u * 1000, &allowed));
+            self.focus_resend(u * 1000);
             self.toast("Concentrazione allungata");
             self.refresh_focus();
         }
@@ -614,8 +626,7 @@ impl Ctrl {
             // l'aggiornamento dell'app ha spento il blocco: riparte fino alla stessa fine, niente malus
             // (niente refresh_focus qui: chiama questa funzione; il blocco si rilegge al giro dopo)
             let until = self.study_log.focus.as_ref().map(|b| b.until).unwrap_or(0);
-            let allowed = self.store.settings().focus_allowed;
-            crate::focus::start(&self.focus_json(until * 1000, &allowed));
+            self.focus_resend(until * 1000);
             self.study_log.focus_stamp(APP_VERSION);
             let _ = self.study_log.save(&self.store.base);
             self.focus_resumed = Some(now);
@@ -720,7 +731,12 @@ impl Ctrl {
         let j: serde_json::Value =
             crate::focus::state().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         if !j["usage"].as_bool().unwrap_or(false) || !j["overlay"].as_bool().unwrap_or(false) {
-            self.toast("Prima concedi «Accesso all'utilizzo» e «Mostra sopra altre app» qui sopra");
+            // dal pulsantino: si apre il foglio dove si concedono
+            self.focus_join_until = None;
+            if !self.ui().global::<AppState>().get_focus_open() {
+                self.focus_setup(true);
+            }
+            self.toast("Prima concedi «Accesso all'utilizzo» e «Mostra sopra altre app»");
             return;
         }
         // unendosi a un altro dispositivo: i minuti che mancano alla sua fine
@@ -845,8 +861,8 @@ impl Ctrl {
         let join = self.focus_join_until.take();
         let until = join.unwrap_or_else(|| Utc::now().timestamp_millis() + self.focus_minutes() as i64 * 60_000);
         let minutes = ((until - Utc::now().timestamp_millis()).max(60_000) / 60_000).max(1);
-        let allowed = self.store.settings().focus_allowed;
-        crate::focus::start(&self.focus_json(until, &allowed));
+        let set = self.store.settings();
+        crate::focus::start(&self.focus_json(until, &set.focus_allowed, set.focus_pit_free));
         let now = Self::now_secs();
         let total = self.focus_points(now).1;
         self.study_log.focus_begin(now, until / 1000, total);

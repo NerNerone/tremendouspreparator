@@ -156,7 +156,7 @@ impl Cache {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn sprite(
+    pub(crate) fn sprite(
         &mut self,
         id: &'static str,
         c: u32,
@@ -297,6 +297,9 @@ struct SkinIt {
 enum What {
     Prop(u32, Proj),
     Skin(Box<SkinIt>),
+    /// l'eco di una skin: solo la sagoma, bordo e righe nei due colori
+    Eco(Box<SkinIt>, [u32; 2]),
+    Veste(Box<SkinIt>, crate::fx::Veste),
     Fx(Vec<Prim>),
 }
 
@@ -329,6 +332,16 @@ impl Item {
     pub fn fx(d: f64, p: Vec<Prim>) -> Item {
         Item { d, what: What::Fx(p) }
     }
+    /// Disegna subito i ritagli, se l'elemento ne ha.
+    pub(crate) fn toppa(&self, fr: &mut Frame) {
+        if let What::Fx(ps) = &self.what {
+            for p in ps {
+                if let Prim::Toppa(x, y, w, px) = p {
+                    fr.img(px, (*w).max(1), *x, *y);
+                }
+            }
+        }
+    }
 }
 
 /// Il fotogramma dell'andatura (0..8) al tempo `t` di chi è sfasato di `i`.
@@ -354,6 +367,9 @@ pub struct Drawn {
     pub x: f64,
     pub y: f64,
     pub s: f64,
+    /// da dove è visto: azimut ed elevazione
+    pub az: f64,
+    pub el: f64,
 }
 
 impl Drawn {
@@ -392,6 +408,20 @@ pub fn skin_item(c: &Camera, x: f64, y: f64, z: f64, hd: f64, o: SkinOpt) -> Opt
         g.y = ay;
     }
     Some(Item { d: g.d, what: What::Skin(Box::new(SkinIt { x, y, z, hd, o, p, g })) })
+}
+
+/// L'eco di una skin alla profondità `d` (vedi [`crate::fx`]): il contorno in `col[0]` e dentro una
+/// riga sì e una no in `col[1]`, come un ologramma.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn eco_item(c: &Camera, x: f64, y: f64, hd: f64, o: SkinOpt, col: [u32; 2], d: f64) -> Option<Item> {
+    let p = c.proj(x, y, 0.0)?;
+    Some(Item { d, what: What::Eco(Box::new(SkinIt { x, y, z: 0.0, hd, o, p, g: p }), col) })
+}
+
+/// Un effetto che segue la sagoma della skin (vedi [`crate::fx`]), alla profondità `d`.
+pub(crate) fn veste_item(c: &Camera, x: f64, y: f64, hd: f64, o: SkinOpt, v: crate::fx::Veste, d: f64) -> Option<Item> {
+    let p = c.proj(x, y, 0.0)?;
+    Some(Item { d, what: What::Veste(Box::new(SkinIt { x, y, z: 0.0, hd, o, p, g: p }), v) })
 }
 
 /// Gli oggetti di scena vicini e il traffico.
@@ -454,6 +484,12 @@ pub fn draw_all(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, items:
                     out.push(d);
                 }
             }
+            What::Eco(s, col) => draw_eco(fr, w, c, cache, s, *col),
+            What::Veste(s, v) => {
+                if let Some((spr, sx, sy)) = dove(w, c, cache, s) {
+                    v.disegna(fr, &spr, sx, sy);
+                }
+            }
             What::Fx(ps) => {
                 for p in ps {
                     match *p {
@@ -475,6 +511,36 @@ pub fn edges(fr: &mut Frame) {
     fr.rect_a(0, 0, 1, h, NERO, 0.3);
     fr.rect_a(w - 1, 0, 1, h, NERO, 0.3);
     fr.rect_a(0, h - 1, w, 1, NERO, 0.3);
+}
+
+/// Lo sprite della skin e il suo angolo in alto a sinistra, senza disegnarlo.
+fn dove(w: &World, c: &Camera, cache: &mut Cache, it: &SkinIt) -> Option<(Rc<Sprite>, i64, i64)> {
+    let (o, p) = (&it.o, it.p);
+    let s = o.s.unwrap_or_else(|| lod(p.s));
+    let (az, eq) = vista(c, it.x, it.y, it.z, it.hd + o.yaw);
+    let spr = cache.sprite(o.skin, o.c, o.fr.unwrap_or(0), az, eq, s, w.sky, o.v)?;
+    let (sx, sy) = (round(p.x - spr.ox as f64) as i64, round(p.y - spr.oy as f64) as i64);
+    Some((spr, sx, sy))
+}
+
+fn draw_eco(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, it: &SkinIt, col: [u32; 2]) {
+    let Some((spr, sx, sy)) = dove(w, c, cache, it) else { return };
+    let pieno = |x: i64, y: i64| {
+        x >= 0 && y >= 0 && x < spr.w as i64 && y < spr.h as i64 && spr.px[y as usize * spr.w + x as usize] != 0
+    };
+    let (bordo, riga) = (rgb(col[0]), rgb(col[1]));
+    for y in 0..spr.h as i64 {
+        for x in 0..spr.w as i64 {
+            if !pieno(x, y) {
+                continue;
+            }
+            if !(pieno(x - 1, y) && pieno(x + 1, y) && pieno(x, y - 1) && pieno(x, y + 1)) {
+                fr.put(sx + x, sy + y, bordo);
+            } else if (sy + y) & 1 == 0 {
+                fr.put(sx + x, sy + y, riga);
+            }
+        }
+    }
 }
 
 fn draw_skin(
@@ -523,7 +589,7 @@ fn draw_skin(
         let k = rgb(0x15161a);
         fr.sprite_with(&spr, sx, sy, o.shade.min(1.0), |_| k);
     }
-    Some(Drawn { tag: o.tag, spr, sx, sy, x: p.x, y: p.y, s })
+    Some(Drawn { tag: o.tag, spr, sx, sy, x: p.x, y: p.y, s, az: az.1, el: eq.1 })
 }
 
 fn board(fr: &mut Frame, sky: Sky, x: f64, y: f64, txt: &[&str], bg: u32, sc: i64) {

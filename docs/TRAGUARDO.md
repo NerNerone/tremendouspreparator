@@ -6,9 +6,12 @@ prese, perché il codice le segua anche quando la tela non è a portata di mano.
 ## Struttura
 
 - Barra di navigazione con quattro destinazioni: **Oggi** · **Studia** · **Squadra** · **Tu**.
-- Barra d'azione sopra la navigazione, solo in Oggi e in Squadra: un tocco, una cosa sola, nessun
-  menu. In Oggi **«Studia ora»** fa partire quello che c'è scritto sotto; in Squadra **«Scendi in
-  pista»**, poi «Pit stop» / «Riparti» e il quadrato rosso. La pagina finisce sopra la barra.
+- Pulsantino flottante al centro, solo in Oggi e in Squadra. Il pezzo grande parte subito: in Oggi
+  **«Studia ora»** fa partire quello che c'è scritto sotto; in Squadra **«Scendi in pista»**, poi
+  «Pit stop» / «Riparti» con il quadrato rosso a sinistra. La freccia apre due voci:
+  «Concentrazione N min» e «Impostazioni concentrazione». Scorrendo restano solo i simboli.
+- A blocco acceso le impostazioni si aprono dalla sua barra. «Non disturbare» cambia subito; durata,
+  app permesse e app libere al pit stop valgono dal prossimo blocco (`prep_core::focusblock`).
 - **Opzioni dentro «Tu»**, in quattro gruppi: Tu e l'aspetto (profilo, aspetto) · Dispositivi
   (dispositivi, condividi) · Studio (esame e barra, promemoria) · App (pacchetto contenuti, GitHub e
   aggiornamenti, novità, note legali; feedback nella versione privata).

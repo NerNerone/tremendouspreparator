@@ -546,7 +546,8 @@ impl Ctrl {
             let m = fermi.get(&id);
             let d = m.map_or(corsia, |m| m.dentro * box_d(&c) + (1.0 - m.dentro) * corsia);
             let back = p.gap.get(&id).map_or(0.0, |g| g.g);
-            let a = tr.pt(f * tr.l + back, d);
+            let strada = f * tr.l + back;
+            let a = tr.pt(strada, d);
             let tag = ids.len() as u32 + 1;
             let col = rgb_of(c.color);
             let (skin, v) = (prep_px::draw::skin_id(&c.skin), abiti_v(&c.abiti));
@@ -594,9 +595,15 @@ impl Ctrl {
                 let chute = c.chute && !c.parked;
                 fxc.push(fx::FxCar {
                     tag,
+                    skin,
+                    i: i as u32,
+                    v: m.map_or(v, |m| m.v),
+                    fr: m.and_then(|m| m.fr),
+                    s,
                     x: a.x,
                     y: a.y,
                     h: a.h,
+                    pos: strada,
                     c: col,
                     fx: fx::gate(c.fx.max(0) as u32, c.racing, c.parked, chute, c.zap),
                     zap: c.zap,
@@ -604,13 +611,14 @@ impl Ctrl {
                     level: c.level as f64,
                     plan: c.plan as f64,
                     seed: i as u32,
+                    ..Default::default()
                 });
             }
         }
         p.cars.retain(|k, _| pos.contains_key(k));
         fx::items(&cam, &fxc, t, &mut items);
         let drawn = draw_all(&mut p.frame, w, &cam, &mut p.cache, &mut items, t);
-        fx::overlays(&mut p.frame, &fxc, &drawn, t);
+        fx::overlays(&mut p.frame, &cam, &fxc, &drawn, t);
         if let Some(u) = iu {
             intro::overlay(&mut p.frame, &mut p.cockpit, my_skin, my_col, my_abiti, u, t, &cam, w.sky);
             if u < intro::FADE {

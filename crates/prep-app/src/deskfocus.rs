@@ -510,7 +510,7 @@ pub fn state_json() -> String {
     serde_json::json!({
         "usage": true, "overlay": true, "restricted": false,
         "active": on, "armed": s.armed, "until": s.until, "total": s.total, "session": s.session,
-        "allowed": allowed, "warn": s.warn, "warn_left": s.warn_left,
+        "allowed": allowed, "pit_free": s.pit_free, "warn": s.warn, "warn_left": s.warn_left,
     })
     .to_string()
 }

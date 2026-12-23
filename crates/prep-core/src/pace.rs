@@ -61,6 +61,26 @@ pub fn skipped_line(n: usize) -> Option<String> {
     }
 }
 
+/// Dalla terza giusta di fila ogni risposta giusta vale tanti punti in più.
+pub const RUN_FROM: usize = 3;
+pub const RUN_PTS: f64 = 10.0;
+
+/// Punti in più per le giuste di fila di un quiz (risposte come in [`summary`]): al massimo metà
+/// di `time_pts`, i punti presi col tempo in quel quiz. Le giuste di fretta non contano, né
+/// spezzano la fila; un errore la spezza.
+pub fn run_bonus(answers: &[(f64, bool, f64)], time_pts: f64) -> f64 {
+    let (mut run, mut n) = (0, 0);
+    for (secs, right, min) in answers {
+        if !right {
+            run = 0;
+        } else if secs >= min {
+            run += 1;
+            n += usize::from(run >= RUN_FROM);
+        }
+    }
+    (n as f64 * RUN_PTS).min((time_pts / 2.0).max(0.0)).floor()
+}
+
 /// Finestra mobile delle risposte di un quiz e decisione del banner.
 #[derive(Debug, Clone, Default)]
 pub struct Pace {
@@ -188,6 +208,20 @@ mod tests {
         let shown: Vec<usize> = (1..=25).filter(|_| p.push(true, true).is_some()).collect();
         // alla 3ª risposta, poi alla 13ª e alla 23ª
         assert_eq!(shown, vec![3, 13, 23]);
+    }
+
+    #[test]
+    fn bonus_for_right_answers_in_a_row() {
+        let (ok, no, fast) = ((30.0, true, 12.0), (30.0, false, 12.0), (3.0, true, 12.0));
+        assert_eq!(run_bonus(&[ok; 2], 9000.0), 0.0);
+        assert_eq!(run_bonus(&[ok; 20], 3000.0), 180.0);
+        // l'errore spezza la fila; la giusta di fretta non vale ma non la spezza
+        assert_eq!(run_bonus(&[ok, ok, no, ok, ok], 9000.0), 0.0);
+        assert_eq!(run_bonus(&[ok, ok, fast, ok], 9000.0), 10.0);
+        assert_eq!(run_bonus(&[fast; 40], 9000.0), 0.0);
+        // mai più di metà dei punti del tempo
+        assert_eq!(run_bonus(&[ok; 40], 100.0), 50.0);
+        assert_eq!(run_bonus(&[ok; 40], -5.0), 0.0);
     }
 
     #[test]

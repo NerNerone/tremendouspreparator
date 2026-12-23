@@ -244,7 +244,7 @@ impl Tela {
 fn tondo(x: f64) -> i32 {
     let v = x + 0.5;
     let i = v as i32;
-    i - (i as f64 > v) as i32
+    i.saturating_sub((i as f64 > v) as i32)
 }
 
 /// Un numero «a caso» fra 0 e 1, sempre lo stesso per gli stessi tre numeri.

@@ -1004,13 +1004,15 @@ impl Ctrl {
             s = format!("c{} {} {}", c.idx, c.flipped, c.unsure);
         }
         let reading = page == P_READER || st.get_side_study() == P_READER;
-        if let Some(r) = self.reader.as_ref().filter(|_| reading) {
+        // il libro accanto a una domanda: girare pagina è studiare. Da solo non fa partire il
+        // cronometro: per libri e appunti si scende in pista
+        if let Some(r) = self.reader.as_ref().filter(|_| reading && !s.is_empty()) {
             s.push_str(&format!(" r{} {}", r.pos, st.get_rd_scroll() as i32));
         }
         (!s.is_empty()).then_some(s)
     }
 
-    /// Ogni secondo: il cronometro parte da solo con quiz, flashcard e libri, e si ferma uscendo
+    /// Ogni secondo: il cronometro parte da solo con quiz e flashcard, e si ferma uscendo
     /// o dopo 5 minuti senza toccare niente. Mai sopra una sessione vera, qui o su un altro
     /// proprio dispositivo, né con un blocco di concentrazione in corso.
     fn auto_tick(&mut self, now: i64) {

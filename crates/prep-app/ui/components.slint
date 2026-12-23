@@ -1135,6 +1135,13 @@ export component Scroller inherits FullScroll {
     in property <length> pad-right: root.pad;
     in property <length> gap: 0px;
     in property <LayoutAlignment> align: LayoutAlignment.start;
+    // pagina col pulsantino (Oggi, Squadra): scorrendo in giù si riduce ai simboli
+    in property <bool> has-fab;
+    changed content-y => {
+        if (root.has-fab) {
+            AppState.fab-mini = self.content-y < -24px;
+        }
+    }
     mouse-drag-pan-enabled: AppState.drag-pan;
     // niente barra di scorrimento visibile, in tutte le schede
     vertical-scrollbar-policy: ScrollBarPolicy.always-off;

@@ -37,11 +37,25 @@ fn main() {
         let (chute, zap) = (i == 1, i == 3);
         let fx = fx::gate(*set, true, false, chute, zap);
         let (x, y, h) = (b.x, b.y, b.h);
-        fxc.push(fx::FxCar { tag, x, y, h, c: col, fx, zap, chute, level: 1.0, plan: 0.8, seed: i as u32 });
+        fxc.push(fx::FxCar {
+            tag,
+            i: i as u32,
+            x,
+            y,
+            h,
+            c: col,
+            fx,
+            zap,
+            chute,
+            level: 1.0,
+            plan: 0.8,
+            seed: i as u32,
+            ..Default::default()
+        });
     }
     fx::items(&cam, &fxc, t, &mut items);
     let drawn = draw_all(&mut fr, &wd, &cam, &mut cache, &mut items, t);
-    fx::overlays(&mut fr, &fxc, &drawn, t);
+    fx::overlays(&mut fr, &cam, &fxc, &drawn, t);
     let k = 4u32;
     let mut im = image::RgbImage::new(w as u32 * k, h as u32 * k);
     for (i, v) in fr.px.iter().enumerate() {

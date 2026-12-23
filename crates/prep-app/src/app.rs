@@ -1092,6 +1092,12 @@ pub(crate) fn demo_restart_ask() {
     });
 }
 
+/// Modalità dimostrativa: mette la risposta giusta nella domanda corrente (poi `confirm`).
+#[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn demo_right() {
+    with_ctrl(|c| c.fill_right());
+}
+
 /// Modalità dimostrativa: vetrina degli effetti delle monoposto.
 #[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn demo_fx(stage: u8) {
@@ -1367,6 +1373,8 @@ impl Ctrl {
         if (page == P_QUIZ || page == P_CARDS) && !matches!(cur, P_QUIZ | P_CARDS | P_RESULTS) && !back_to_quiz {
             self.session_return = Some(cur);
         }
+        ui.global::<AppState>().set_fab_open(false);
+        ui.global::<AppState>().set_fab_mini(false);
         ui.global::<AppState>().set_page(page);
     }
 
@@ -1600,6 +1608,8 @@ impl Ctrl {
         let page = st.get_page();
         if st.get_news_visible() {
             st.set_news_visible(false);
+        } else if st.get_fab_open() {
+            st.set_fab_open(false);
         } else if st.get_offer_branch() {
             st.set_offer_branch(false);
         } else if st.get_gd_rp_open() {
@@ -2719,6 +2729,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_group_kick(|u| with_ctrl(|c| c.group_kick(&u)));
     st.on_group_rename(|n| with_ctrl(|c| c.group_rename(&n)));
     st.on_focus_setup(|o| with_ctrl(|c| c.focus_setup(o)));
+    st.on_focus_prepare(|| with_ctrl(|c| c.focus_prepare()));
     st.on_focus_toggle(|p| with_ctrl(|c| c.focus_toggle(&p)));
     st.on_focus_set_minutes(|m| with_ctrl(|c| c.focus_set_minutes(m)));
     st.on_focus_start(|| {

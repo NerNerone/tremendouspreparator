@@ -12,6 +12,7 @@ pub mod creator;
 pub mod docs;
 pub mod exams;
 pub mod feedback;
+pub mod focusblock;
 pub mod formulario;
 pub mod gate;
 pub mod github;

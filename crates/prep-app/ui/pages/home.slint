@@ -324,6 +324,9 @@ export component HomePage inherits Page {
         content-y <=> AppState.home-scroll;
         align: start;
         pad: 0px;
+        // in fondo l'ultima riga sale sopra il pulsantino
+        pad-bottom: AppState.focus-active || AppState.paused-title != "" ? 0px : 56px;
+        has-fab: true;
         gap: 0px;
 
         // fascia dell'eroe (Traguardo): a tutta larghezza, angoli in basso

@@ -382,6 +382,14 @@ pub fn maybe_run(ui: &AppWindow) {
                 "gfixgo" => st.invoke_group_repair(arg == "1"),
                 // concentrazione (con PREP_FOCUS_FAKE sul desktop): focus, focusapp:pacchetto, focusmin:n
                 "focus" => st.invoke_focus_setup(true),
+                "fab" => {
+                    if arg == "1" {
+                        st.invoke_focus_prepare();
+                    }
+                    st.set_fab_open(arg == "1");
+                }
+                "away" => st.set_study_elsewhere(arg == "1"),
+                "focuspit" => st.invoke_focus_set_pit_free(arg == "1"),
                 "focusapp" => st.invoke_focus_toggle(arg.into()),
                 "focusmin" => st.invoke_focus_set_minutes(arg.parse().unwrap_or(50)),
                 "focusstart" => st.invoke_focus_start(),
@@ -490,6 +498,7 @@ pub fn maybe_run(ui: &AppWindow) {
                     st.set_q_fill(arg.into());
                     st.invoke_fill_edited(arg.into())
                 }
+                "right" => crate::app::demo_right(),
                 "unsure" => st.invoke_toggle_unsure(),
                 "confirm" => st.invoke_confirm(),
                 "why" => st.invoke_set_why(arg.parse().unwrap_or(0)),

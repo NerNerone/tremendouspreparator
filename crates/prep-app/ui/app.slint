@@ -11,7 +11,7 @@ import { AppState } from "state.slint";
 import { NavItem, M3Button, Scroller, SessionBar, WavyProgress, Icon, OutlinedField } from "components.slint";
 import { CropDialog } from "crop.slint";
 import { FocusPill } from "focuspill.slint";
-import { ActionBar, FocusDock, FocusDockSheet } from "focusdock.slint";
+import { SplitFab, FocusDock, FocusDockSheet } from "focusdock.slint";
 import { StudyChoiceSheet } from "choice.slint";
 import { AgSheet, AgChoose } from "pages/agenda.slint";
 import { FileSheet } from "filesheet.slint";
@@ -39,10 +39,10 @@ export component AppWindow inherits Window {
     // (non nasconde più la barra: su schermo largo questo toglieva anche la seconda scheda)
     property <bool> show-nav: AppState.page == 0 || AppState.page == 1 || AppState.page == 2 || AppState.page == 6 || AppState.page == 8 || AppState.page == 11 || AppState.page == 13 || AppState.page == 18 || AppState.page == 19
         || (root.width >= 840px && (AppState.page == 7 || AppState.page == 9 || AppState.page == 12));
-    // comando in fondo, solo in Oggi («Studia ora») e in Squadra («Scendi in pista»): non con la
+    // pulsantino flottante, solo in Oggi («Studia ora») e in Squadra («Scendi in pista»): non con la
     // concentrazione attiva (ha la sua plancia), un foglio aperto o la tastiera; in Oggi nemmeno
     // senza un esame o con un quiz in pausa (si riprende quello)
-    property <bool> show-action: root.show-nav && (AppState.page == 13 || (AppState.page == 0 && (!AppState.no-exam || AppState.ag-light) && AppState.paused-title == "" && (AppState.now-sub != "" || AppState.study-state != 0)))
+    property <bool> show-action: root.show-nav && ((AppState.page == 13 && !AppState.grp-pit-open) || (AppState.page == 0 && (!AppState.no-exam || AppState.ag-light) && AppState.paused-title == "" && (AppState.now-sub != "" || AppState.study-state != 0)))
         && !AppState.focus-active && AppState.car-sel == "" && !AppState.sheet-open && !AppState.inv-open && !AppState.profile-open && !AppState.focus-open && !root.px-full-here && root.virtual-keyboard-size.height == 0;
     property <bool> show-bar: root.show-nav && AppState.paused-title != "";
     // cambiando scheda il foglio della plancia si chiude
@@ -56,7 +56,10 @@ export component AppWindow inherits Window {
     // Squadra fa anche da comando della gara (al posto del pulsante in basso)
     property <bool> show-dock: root.show-nav && AppState.focus-active && AppState.car-sel == "" && !AppState.profile-open && !AppState.focus-open && !root.px-full-here;
     // spazio in fondo occupato da plancia e sessione in pausa (per le pagine con comandi in fondo)
-    property <length> bottom-inset: (root.show-dock && !AppState.sheet-open ? 72px : 0px) + (root.show-bar ? 72px : 0px) + (root.show-action ? 72px : 0px);
+    property <length> bottom-inset: (root.show-dock && !AppState.sheet-open ? 72px : 0px) + (root.show-bar ? 72px : 0px);
+    changed show-action => {
+        AppState.fab-open = false;
+    }
     // Traguardo, schermo largo (da 840 px): barra laterale al posto di quella in basso e, se
     // scelta, una seconda scheda principale aperta accanto (a sinistra) a quella in uso
     property <bool> wide: root.width >= 840px && root.show-nav;
@@ -330,11 +333,12 @@ export component AppWindow inherits Window {
                     width: parent.width - 16px;
                     y: parent.height - self.height - 8px - (root.show-bar ? 72px : 0px);
                 }
-                if root.show-action: ActionBar {
+                if root.show-action: SplitFab {
                     race: AppState.page == 13;
-                    width: min(parent.width - 16px, 560px);
-                    x: (parent.width - self.width) / 2;
-                    y: parent.height - self.height - 8px - (root.show-bar ? 72px : 0px);
+                    narrow: parent.width < 380px;
+                    lift: root.show-bar ? 72px : 0px;
+                    width: parent.width;
+                    height: parent.height;
                 }
                 if root.show-dock: FocusDockSheet {
                     width: parent.width;
@@ -560,7 +564,7 @@ export component AppWindow inherits Window {
         opacity: self.k;
         x: root.main-x + 16px;
         width: root.main-w - 32px;
-        y: root.height - max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height) - (root.show-nav && !root.wide ? 80px : 72px) - root.bottom-inset - self.height - 8px + (Motion.reduce ? 0px : (1 - self.k) * 24px);
+        y: root.height - max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height) - (root.show-nav && !root.wide ? 80px : 72px) - root.bottom-inset - (root.show-action ? 72px : 0px) - self.height - 8px + (Motion.reduce ? 0px : (1 - self.k) * 24px);
         height: max(48px, tt.preferred-height + 24px);
         border-radius: 8px;
         background: M3.inverse-surface;

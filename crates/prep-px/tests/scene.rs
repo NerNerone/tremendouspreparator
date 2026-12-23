@@ -234,9 +234,14 @@ fn nessun_panico() {
                     items.extend(skin_item(&cam, b.x, b.y, (i % 4) as f64 * 10.0, b.h, o));
                     fxc.push(fx::FxCar {
                         tag,
+                        skin: sk,
+                        i: i as u32,
+                        v: 0,
+                        s: None,
                         x: b.x,
                         y: b.y,
                         h: b.h,
+                        pos: s + i as f64 * 9.0,
                         c: 0xe53935,
                         fx: 1 << (i % 11) | 1 << ((i + 3) % 11),
                         zap: i % 3 == 0,
@@ -244,11 +249,12 @@ fn nessun_panico() {
                         level: (i % 4) as f64 / 3.0,
                         plan: 0.5,
                         seed: i as u32,
+                        ..Default::default()
                     });
                 }
                 fx::items(&cam, &fxc, 3.0, &mut items);
                 let drawn = draw_all(&mut fr, &w, &cam, &mut cache, &mut items, 3.0);
-                fx::overlays(&mut fr, &fxc, &drawn, 3.0);
+                fx::overlays(&mut fr, &cam, &fxc, &drawn, 3.0);
                 edges(&mut fr);
             }
         }

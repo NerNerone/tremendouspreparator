@@ -514,7 +514,7 @@ impl Ctrl {
     }
 
     /// La prossima cosa da fare con «Studia ora», in un giro corto: la prima che c'è tra piano di
-    /// oggi, carte in scadenza, errori e domande miste. La riga della barra e il tocco passano
+    /// oggi, carte in scadenza, errori e domande miste. La riga del pulsantino (corta) e il tocco passano
     /// da qui: parte quello che c'è scritto.
     fn next_now(&self) -> Option<(String, Now)> {
         /// domande o carte di un giro
@@ -531,22 +531,22 @@ impl Ctrl {
                 let ids = select::practice(&self.content, &self.history, &Scope::Topic(t.clone()), left.min(N));
                 let name = self.content.topic(t).map(|x| x.name.clone()).unwrap_or_default();
                 if !ids.is_empty() {
-                    let text = format!("{} · {name}", count(ids.len(), "domanda", "domande"));
+                    let text = format!("{} · {name}", ids.len());
                     return Some((text, Now::Quiz(SessionKind::Practice, ids, name, Some(t.clone()))));
                 }
             }
         }
         let due = select::flashcards(&self.content, &self.history, &Scope::All, Utc::now(), N, 0);
         if !due.is_empty() {
-            return Some((count(due.len(), "carta da ripassare", "carte da ripassare"), Now::Cards(due)));
+            return Some((count(due.len(), "carta", "carte"), Now::Cards(due)));
         }
         let ids = select::review(&self.content, &self.history, &Scope::All, N);
         if !ids.is_empty() {
-            let text = count(ids.len(), "errore da rivedere", "errori da rivedere");
+            let text = count(ids.len(), "errore", "errori");
             return Some((text, Now::Quiz(SessionKind::Review, ids, "Errori da rivedere".into(), None)));
         }
         let ids = select::practice(&self.content, &self.history, &Scope::All, N);
-        let text = count(ids.len(), "domanda mista", "domande miste");
+        let text = count(ids.len(), "domanda", "domande");
         (!ids.is_empty()).then(|| (text, Now::Quiz(SessionKind::Practice, ids, "Quiz misto".into(), None)))
     }
 

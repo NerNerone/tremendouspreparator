@@ -1657,7 +1657,9 @@ export component FocusSheet inherits Rectangle {
                 }
             }
             if !root.app-search: Text {
-                text: AppState.on-android
+                text: AppState.focus-active
+                    ? "Blocco in corso. «Non disturbare» cambia subito. Il resto vale dal prossimo blocco."
+                    : AppState.on-android
                     ? "Restano aperte Tremendous e le app scelte, più chiamate, emergenze e sveglia. Non si annulla prima della scadenza; dopo, dura finché non termini la sessione, anche al pit stop."
                     : "Restano aperte Tremendous, le app scelte, file, impostazioni e terminale. Le altre si chiudono 10 secondi dopo l'avviso. Non si annulla prima della scadenza, nemmeno chiudendo l'app o riavviando.";
                 font-size: Type.label;
@@ -1820,7 +1822,7 @@ export component FocusSheet inherits Rectangle {
                 wrap: word-wrap;
             }
             if !root.app-search && !root.joining: Text {
-                text: AppState.focus-until-label;
+                text: AppState.focus-active ? "per il prossimo blocco" : AppState.focus-until-label;
                 font-size: 12px;
                 color: M3.on-surface-variant;
                 horizontal-alignment: center;
@@ -2063,7 +2065,7 @@ export component FocusSheet inherits Rectangle {
             }
             // sessione aperta su un altro proprio dispositivo: qui non si scende in pista; ci si
             // può solo unire alla sua concentrazione (banner in cima), se è attiva
-            if AppState.study-elsewhere && AppState.focus-join-label == "": Text {
+            if AppState.study-elsewhere && AppState.focus-join-label == "" && !AppState.focus-active: Text {
                 text: "Sei in pista su un altro dispositivo: qui puoi solo unirti alla sua concentrazione.";
                 font-size: Type.label;
                 color: M3.on-surface-variant;
@@ -2073,11 +2075,13 @@ export component FocusSheet inherits Rectangle {
             M3Button {
                 vertical-stretch: 0;
                 max-height: 56px;
-                text: AppState.focus-confirm ? AppState.focus-confirm-text : AppState.study-elsewhere || root.joining ? "Unisciti" : "Avvia";
-                enabled: AppState.focus-usage-ok && AppState.focus-overlay-ok && (!AppState.study-elsewhere || AppState.focus-join-label != "");
+                text: AppState.focus-active ? "Fatto" : AppState.focus-confirm ? AppState.focus-confirm-text : AppState.study-elsewhere || root.joining ? "Unisciti" : "Avvia";
+                enabled: AppState.focus-active || (AppState.focus-usage-ok && AppState.focus-overlay-ok && (!AppState.study-elsewhere || AppState.focus-join-label != ""));
                 clicked => {
                     // accodandosi: stessa fine dell'altro dispositivo, con app e pit stop scelti qui
-                    if (root.joining) {
+                    if (AppState.focus-active) {
+                        AppState.focus-setup(false);
+                    } else if (root.joining) {
                         AppState.focus-join();
                     } else {
                         AppState.focus-start();
@@ -3397,11 +3401,14 @@ export component GroupPage inherits Page {
             align: start;
             pad: 16px;
             pad-top: 10px;
+            // in fondo l'ultima riga sale sopra il pulsantino
+            pad-bottom: AppState.focus-active ? 16px : 56px;
+            has-fab: true;
             gap: 12px;
 
             // classifica: come si fanno i punti (pagina apposta) e «Avvisa tutti»
             if has-group && AppState.grp-tab == 0: HorizontalLayout {
-                spacing: 6px;
+                spacing: root.width < 380px ? 3px : 6px;
                 for p[i] in ["Oggi", "Settimana", "Mese", "Totale"]: Chip {
                     text: p;
                     selected: AppState.group-period == i;
@@ -3534,7 +3541,7 @@ export component GroupPage inherits Page {
                                 text: r.boost;
                                 font-size: Type.label;
                                 font-weight: 800;
-                                color: r.color;
+                                color: M3.primary;
                                 horizontal-alignment: right;
                             }
                         }
@@ -3992,7 +3999,7 @@ export component GroupPage inherits Page {
                             wrap: word-wrap;
                         }
                         Text {
-                            text: "Il moltiplicatore, al massimo ×5, è anche la velocità: un giro vale 60 punti. Oltre 10 ore al giorno resta ×1.";
+                            text: "Il moltiplicatore, al massimo ×5, è anche la velocità: un giro vale 60 punti. Oltre 10 ore al giorno resta ×1.\n\nQuiz e flashcard contano da soli. Per libri e appunti: «Scendi in pista».\n\nNei quiz, dalla terza giusta di fila +10 punti l'una, fino a metà dei punti presi col tempo.";
                             font-size: 13px;
                             color: M3.on-primary-container;
                             wrap: word-wrap;
@@ -4059,16 +4066,16 @@ export component GroupPage inherits Page {
                 VerticalLayout {
                     spacing: 3px;
                     for e[i] in [
-                        { c: #FF8A1F, t: "Fiamme · ritmo", d: "+0,25 ogni 25 minuti senza pause lunghe, fino a ×3." },
-                        { c: #4F8DF5, t: "DRS e nastri blu · concentrazione", d: "Altre app bloccate: +1,0. +0,1 per ogni altro tuo dispositivo in concentrazione." },
-                        { c: #E8322B, t: "Gomme con la fascia rossa · gomme soft ×1,2", d: "Pit stop entro 10 minuti, dopo almeno 25 di studio: dura 25 minuti." },
-                        { c: #9FE6FF, t: "Raffiche · scia dei compagni", d: "+0,1 per ogni compagno in pista, fino a ×1,4." },
-                        { c: #2FD27A, t: "Coriandoli · piano del giorno", d: "Fino a +0,5, in proporzione agli obiettivi di oggi fatti." },
-                        { c: #F5C542, t: "Alettoni d'oro · primo in classifica", d: "Solo da vedere: il punteggio non cambia." },
-                        { c: #9FE6FF, t: "Cortocircuito · bandiera gialla", d: "«Termina» con il blocco ancora attivo: bonus sospeso fino alla sua fine. Se non rientri in pista, vale solo per la parte fatta." },
+                        { c: #FF8A1F, t: "Fuoco · ritmo", d: "+0,25 ogni 25 minuti senza pause lunghe, fino a ×3." },
+                        { c: #4F8DF5, t: "Segni azzurri · concentrazione", d: "Altre app bloccate: +1,0. +0,1 per ogni altro tuo dispositivo in concentrazione." },
+                        { c: #E8322B, t: "Gomme roventi · gomme soft ×1,2", d: "Pit stop entro 10 minuti, dopo almeno 25 di studio: dura 25 minuti." },
+                        { c: #9FE6FF, t: "Nastro d'aria · scia dei compagni", d: "+0,1 per ogni compagno in pista, fino a ×1,4." },
+                        { c: #2FD27A, t: "Festa · piano del giorno", d: "Fino a +0,5, in proporzione agli obiettivi di oggi fatti." },
+                        { c: #F5C542, t: "Corona e oro · primo in classifica", d: "Solo da vedere: il punteggio non cambia." },
+                        { c: #FFCF1A, t: "Cortocircuito · bandiera gialla", d: "«Termina» con il blocco ancora attivo: bonus sospeso fino alla sua fine. Se non rientri in pista, vale solo per la parte fatta." },
                         { c: #E53935, t: "Paracadute · concentrazione rotta ×0,5", d: "Blocco interrotto a forza: ×0,5 al posto di tutto per 30 minuti; i punti del blocco valgono fino alla metà." },
-                        { c: #A3A8B1, t: "Fumo dallo scarico · bloccaggio ×0,8", d: "Più di 2 pause in 30 minuti: dura 15 minuti." },
-                        { c: #A259FF, t: "Onda viola e «PB» · record", d: "Hai superato il tuo miglior giorno." },
+                        { c: #A3A8B1, t: "Fumo · bloccaggio ×0,8", d: "Più di 2 pause in 30 minuti: dura 15 minuti." },
+                        { c: #A259FF, t: "Raggi viola · record", d: "Hai superato il tuo miglior giorno." },
                     ]: Rectangle {
                         border-top-left-radius: i == 0 ? 24px : 6px;
                         border-top-right-radius: i == 0 ? 24px : 6px;

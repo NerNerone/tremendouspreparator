@@ -3434,6 +3434,12 @@ impl StudyLog {
         }
     }
 
+    /// Punti in più a `at`, senza tempo (le giuste di fila di un quiz).
+    pub fn add_extra<Tz: TimeZone>(&mut self, at: i64, pts: f64, tz: &Tz) {
+        let day = Clock::new(at, tz).today.format("%Y-%m-%d").to_string();
+        *self.pts.entry(day).or_default() += pts;
+    }
+
     /// Si apre una sessione di studio a `start`: da qui si annotano i suoi tratti.
     pub fn sess_begin(&mut self, start: i64) {
         self.sess = Some(SessLedger { start, ..Default::default() });

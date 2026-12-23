@@ -1,5 +1,5 @@
-//! Cronometro che parte da solo: aperti un quiz, le flashcard o un libro il tempo conta senza
-//! premere «Scendi in pista», e si ferma uscendo. I punti sono gli stessi di sempre (minuti ×
+//! Cronometro che parte da solo: aperti un quiz o le flashcard il tempo conta senza premere
+//! «Scendi in pista», e si ferma uscendo. Un libro da solo no: lì si scende in pista a mano. I punti sono gli stessi di sempre (minuti ×
 //! moltiplicatore, vedi [`crate::score`]); agli altri non si risulta in pista.
 
 use crate::score::{Run, LONG_PIT};

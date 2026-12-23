@@ -728,6 +728,19 @@ impl Ctrl {
         }
     }
 
+    /// Solo per le prove (PREP_DEMO): la risposta giusta alla domanda corrente.
+    pub(super) fn fill_right(&mut self) {
+        let Some(q) = &mut self.quiz else { return };
+        let x = &q.questions[q.idx];
+        q.given[q.idx] = match (x.answer, x.answers.first(), &x.numeric) {
+            (Some(k), ..) => Given::Option(k),
+            (_, Some(t), _) => Given::Text(t.clone()),
+            (.., Some(n)) => Given::Text(n.value.to_string()),
+            _ => return,
+        };
+        self.render_question();
+    }
+
     pub(super) fn toggle_unsure(&mut self) {
         let Some(q) = &mut self.quiz else { return };
         let i = q.idx;
@@ -919,19 +932,20 @@ impl Ctrl {
             return;
         };
         q.leave();
-        self.quiz_pts = self.quiz_points(auto, &q);
         self.result_perm = q.questions.iter().map(|x| x.id.clone()).zip(q.perm.iter().cloned()).collect();
         let rules = self.content.syllabus().exam.clone();
         // simulazione (anche con la correzione a ogni domanda): si registrano tutte le domande
         let sim = q.is_sim();
         // risposte date di fretta (tempo fino alla conferma, non con la lettura della spiegazione)
-        let answers: Vec<(f64, bool, f64)> = (0..q.questions.len())
-            .filter(|&k| !sim && q.kind != SessionKind::Drill && q.checked[k] && !q.dontknow[k])
+        let given: Vec<(f64, bool, f64)> = (0..q.questions.len())
+            .filter(|&k| q.kind != SessionKind::Drill && (sim || q.checked[k]) && !q.dontknow[k])
             .map(|k| {
                 let x = &q.questions[k];
                 (q.secs[k], is_correct(x, &q.given[k]), prep_core::pace::threshold(x))
             })
             .collect();
+        self.quiz_pts = self.quiz_points(auto, &q, &given);
+        let answers = if sim { vec![] } else { given };
         let skipped = (0..q.questions.len()).filter(|&k| q.skipped_read(k)).count();
         self.rush_line = prep_core::pace::summary(&answers);
         self.skip_line = prep_core::pace::skipped_line(skipped);
@@ -1020,26 +1034,47 @@ impl Ctrl {
         self.render_results();
     }
 
-    /// Punti del quiz appena finito, presi dal registro del cronometro (che è partito da solo:
-    /// `auto`); in una sessione vera il tempo è già nel suo conto.
-    fn quiz_points(&self, auto: bool, q: &Quiz) -> Option<(String, String, bool)> {
+    /// Punti del quiz appena finito: quelli del tempo, presi dal registro del cronometro (che è
+    /// partito da solo: `auto`; in una sessione vera sono già nel suo conto), più quelli per le
+    /// giuste di fila, che entrano qui nel registro.
+    fn quiz_points(&mut self, auto: bool, q: &Quiz, answers: &[(f64, bool, f64)]) -> Option<(String, String, bool)> {
         use prep_core::group::State;
-        if !auto {
-            let secs: f64 = q.secs.iter().chain(&q.read_secs).sum();
-            return (self.study_state == State::Studying && secs >= 1.0)
-                .then(|| (format!("{} in pista", hm(secs as u64)), "Già nel conto della sessione".into(), false));
-        }
-        // il quiz può essere stato ripreso: i suoi tratti sono quelli con lo stesso nome
-        let what = self.study_log.past.last()?.segs.last()?.what.clone();
-        let from = q.started.timestamp();
+        let now = Self::now_secs();
         let (mut secs, mut pts) = (0, 0.0);
-        for g in self.study_log.past.iter().flat_map(|l| &l.segs).filter(|g| g.start >= from && g.what == what) {
-            secs += g.end - g.start;
-            pts += (g.end - g.start) as f64 * g.mult;
+        if auto {
+            // il quiz può essere stato ripreso: i suoi tratti sono quelli con lo stesso nome
+            let what = self.study_log.past.last()?.segs.last()?.what.clone();
+            let from = q.started.timestamp();
+            for g in self.study_log.past.iter().flat_map(|l| &l.segs).filter(|g| g.start >= from && g.what == what) {
+                secs += g.end - g.start;
+                pts += (g.end - g.start) as f64 * g.mult;
+            }
+        } else if self.study_state == State::Studying {
+            secs = q.secs.iter().chain(&q.read_secs).sum::<f64>() as i64;
+            pts = secs as f64 * self.score_now(now).mult;
         }
         if secs <= 0 {
             return None;
         }
+        let run = prep_core::pace::run_bonus(answers, pts);
+        if run > 0.0 {
+            self.study_log.add_extra(now, run, &Local);
+            let _ = self.study_log.save(&self.store.base);
+            self.group_send();
+            self.card_stored.0 = 0;
+            self.group_store_card(now);
+        }
+        let extra = if run > 0.0 { format!(" + {} per le giuste di fila", group::fmt_pts(run)) } else { String::new() };
+        if !auto {
+            let sub = if run > 0.0 {
+                format!("Nel conto della sessione{extra}")
+            } else {
+                "Già nel conto della sessione".into()
+            };
+            return Some((format!("{} in pista", hm(secs as u64)), sub, false));
+        }
+        let mult = it1(pts / secs as f64);
+        pts += run;
         let laps = (pts / prep_core::score::LAP_PTS) as u64;
         let mut top = format!("{} punti", group::fmt_pts(pts));
         match laps {
@@ -1047,7 +1082,7 @@ impl Ctrl {
             1 => top.push_str(" · 1 giro"),
             n => top.push_str(&format!(" · {n} giri")),
         }
-        Some((top, format!("{} × {}", hm(secs as u64), it1(pts / secs as f64)), true))
+        Some((top, format!("{} × {mult}{extra}", hm(secs as u64)), true))
     }
 
     /// Striscia dei punti nei risultati, con il proprio mezzo che la attraversa; di notte

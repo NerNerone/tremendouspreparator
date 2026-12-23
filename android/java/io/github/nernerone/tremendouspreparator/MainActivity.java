@@ -370,7 +370,7 @@ public class MainActivity extends NativeActivity {
     /** Modalità concentrazione: fissa lo schermo sull'app mentre si studia (Android chiede conferma). */
     // ---------- modalità concentrazione (vedi FocusService) ----------
 
-    /** Permessi e stato: {"usage":…, "overlay":…, "until":ms, "armed":…, "session":n, "allowed":[…]}. */
+    /** Permessi e stato: {"usage":…, "overlay":…, "until":ms, "armed":…, "session":n, "pit_free":…, "allowed":[…]}. */
     public String focusState() {
         try {
             android.content.SharedPreferences p = FocusService.prefs(this);
@@ -383,6 +383,7 @@ public class MainActivity extends NativeActivity {
             j.put("armed", p.getBoolean("armed", false));
             j.put("session", p.getInt("session", 0));
             j.put("active", FocusService.enforcing(this));
+            j.put("pit_free", p.getBoolean("pit_free", true));
             org.json.JSONArray a = new org.json.JSONArray();
             for (String s : p.getStringSet("allowed", new java.util.HashSet<>())) a.put(s);
             j.put("allowed", a);

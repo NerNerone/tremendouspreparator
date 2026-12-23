@@ -5,8 +5,15 @@ l'aggiornamento che lo porta.
 
 ## 23 dicembre 2026
 
-- «Studia ora»: in fondo a Oggi c'è una barra che con un tocco fa partire quello che c'è scritto sotto, in un giro corto: 5 domande del piano, 5 carte da ripassare o 5 errori da rivedere. Niente più menu, e niente più ▶ coperti.
-- Squadra, la stessa barra: «Scendi in pista» parte subito; in pista e ai box ha «Pit stop» o «Riparti» e il quadrato rosso per terminare. «Concentrazione» sta nella scheda del tempo, anche da fermo.
+- Pulsante al posto della barra: in Oggi e in Squadra torna un pulsantino che galleggia sopra la pagina e si restringe quando scorri. La scritta parte subito: «Studia ora» con 5 domande, 5 carte o 5 errori, «Scendi in pista», «Pit stop» o «Riparti», e il quadrato rosso per terminare.
+- Concentrazione dalla freccia accanto al pulsante: «Concentrazione 50 min» parte subito, «Impostazioni concentrazione» apre durata, app permesse e «Non disturbare».
+- Concentrazione, a blocco acceso: durata, app permesse e «App libere al pit stop» che cambi valgono dal blocco dopo. «Non disturbare» cambia subito.
+- Squadra, effetti nuovi: ritmo, gomme, scia, piano, record e gli altri sono ridisegnati, meno affollati e attaccati al mezzo. Un cavallo ha gli zoccoli di fuoco, un'auto le ruote, chi vola la sua scia.
+- Punti per le risposte giuste: in un quiz, dalla terza giusta di fila ognuna vale 10 punti in più, fino a metà dei punti presi col tempo. Quelle date di fretta non contano.
+- Quiz e flashcard fanno partire il cronometro da soli. Per libri, appunti e studio libero, ore e punti contano dopo «Scendi in pista».
+- App senza pacchetto: aggiungi i tuoi esami col solo nome e le date degli appelli, scegli la materia e usa cronometro, squadra e concentrazione. Un pacchetto lo puoi collegare quando vuoi.
+- Squadra: sopra il tempo scegli la materia che stai studiando. Se non vuoi farla vedere ai compagni, la nascondi esame per esame.
+- Classifica del giorno: chi non ha studiato non viene più nominato.
 - Squadra, pit stop nuovo: il mezzo entra ai box, arrivano meccanici e attrezzi, si lavora finché sei in pausa e poi si riparte. Ognuno ha il suo: gomme e martinetti per le ruote, fieno e coccole per gli animali, schiuma per chi galleggia, manichetta per chi vola.
 - Quiz ridisegnato: la spiegazione sta dentro la risposta giusta, accanto alla tua, e i pulsanti stanno sempre in basso.
 - Quiz, dopo un errore: il conto alla rovescia su «Avanti» resta, ma con un tocco vai avanti subito. Le spiegazioni saltate si contano a fine quiz; se torni indietro a leggerle, non contano più.
@@ -15,7 +22,7 @@ l'aggiornamento che lo porta.
 - Risultati ridisegnati: le domande da rivedere e quelle giuste in due elenchi, i punti fatti con il quiz e «Rifai queste N», che ora c'è anche dopo una simulazione (il voto non cambia).
 - Simulazioni e quiz personalizzato ridisegnati, con le materie in griglia: ne accendi quante ne vuoi, anche solo due su tre, e vengono una dopo l'altra. Non c'è più il pulsante «Tutte».
 - Simulazioni, «Domande e tempo»: scegli quante domande a risposta multipla, quante da completare e quanti minuti, o nessun limite. Di base valgono quelli dell'esame; la soglia per passare segue il numero di domande. Funziona anche con i pacchetti senza regole d'esame.
-- Quiz, flashcard e libri nell'app fanno punti da soli: il cronometro parte quando li apri e si ferma quando esci. Contano i minuti per il moltiplicatore, come sempre, non quante domande fai. Dopo 5 minuti senza toccare niente si ferma.
+- Col cronometro partito da solo contano i minuti per il moltiplicatore. Dopo 5 minuti senza toccare niente si ferma.
 - Così in pista non ti vede nessuno: agli altri arrivano solo i punti, e niente scia. Per farti vedere, «Scendi in pista» come sempre: il ritmo già fatto resta e il tempo non conta due volte.
 - «Oggi» e i promemoria contano anche il tempo del cronometro: basta «non hai ancora studiato» dopo ore in pista.
 - A fine quiz «Serie salva» compare solo se oggi hai davvero studiato.
