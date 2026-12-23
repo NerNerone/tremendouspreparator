@@ -752,6 +752,14 @@ export component UnitPage inherits Page {
                             }
                             VerticalLayout {
                                 alignment: center;
+                                spacing: 3px;
+                                Text {
+                                    text: round(t.mastery * 100) + "%";
+                                    font-size: 17px;
+                                    font-weight: 900;
+                                    color: M3.on-surface;
+                                    horizontal-alignment: right;
+                                }
                                 StatusPill {
                                     text: t.status;
                                     level: t.level;
