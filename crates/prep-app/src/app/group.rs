@@ -166,10 +166,11 @@ impl Ctrl {
         let mut s = prep_core::group::my_status(
             &name,
             color,
-            self.study_state,
+            self.shown_state(),
             // solo lo studio di questo dispositivo: il gruppo somma quelli di ogni dispositivo
             &self.study_log,
-            self.study_since,
+            // da solo (quiz a letto) agli altri arrivano solo i punti già nel registro
+            self.study_since.filter(|_| !self.study_auto),
             &prep_core::group::Clock::local(now),
             hist,
             self.score_now(now),
@@ -185,7 +186,7 @@ impl Ctrl {
         s.doing = self.doing();
         s.uid = self.user_id();
         s.dev = self.device_id();
-        s.since = if self.study_state == prep_core::group::State::Idle { 0 } else { self.session_start };
+        s.since = if self.shown_state() == prep_core::group::State::Idle { 0 } else { self.session_start };
         s.focus = self.focus_on;
         // malus visibili agli altri: paracadute (×0,5) e cortocircuito (bandiera gialla)
         let debuff = self.study_log.others.values().map(|o| o.debuff_until).fold(self.study_log.debuff_until, i64::max);
@@ -337,14 +338,16 @@ impl Ctrl {
     pub(super) fn study_flush(&mut self, now: i64) {
         if let Some(t) = self.study_since {
             // diviso alle mezzanotti: un tratto dalle 23 all'una conta un'ora per giorno
-            let start = t.clamp(now - 6 * 3600, now);
-            if now > start {
+            // (partito da solo: mai il tempo in cui il dispositivo dormiva)
+            let end = if self.study_auto { self.auto.safe(now).max(t.min(now)) } else { now };
+            let start = t.clamp(end - 6 * 3600, end);
+            if end > start {
                 let what = self.doing();
                 // il moltiplicatore con cui il tratto è stato mostrato (e mandato agli altri)
                 let (mult, plain) = self.study_seg.unwrap_or_else(|| self.seg_mults(now));
                 // con la parte dovuta al bonus della concentrazione (per la bandiera gialla)
-                let bonus = (mult - plain).max(0.0) * (now - start) as f64;
-                self.study_log.add_seg(start, now, &what, mult, bonus, &Local);
+                let bonus = (mult - plain).max(0.0) * (end - start) as f64;
+                self.study_log.add_seg(start, end, &what, mult, bonus, &Local);
                 let _ = self.study_log.save(&self.store.base);
             }
             let studying = self.study_state == prep_core::group::State::Studying;
@@ -352,7 +355,7 @@ impl Ctrl {
             self.study_seg = if studying { Some(self.seg_mults(now)) } else { None };
             // l'inizio del tratto ancora aperto: se l'app viene chiusa e la concentrazione la
             // riapre, si riparte da qui (non dall'inizio, già nel registro)
-            if studying && now > start {
+            if studying && end > start {
                 self.save_study_session(now);
             }
         }
@@ -725,6 +728,9 @@ impl Ctrl {
         }
         if secs > 0 {
             let _ = self.study_log.save(&self.store.base);
+        }
+        // il passaggio da un dispositivo all'altro (pochi secondi) non merita un avviso
+        if secs >= 60 {
             self.toast(format!("Due dispositivi insieme: {} contati una volta sola", prep_core::group::fmt_secs(secs)));
             // agli altri subito i numeri giusti
             self.group_send();
@@ -742,6 +748,11 @@ impl Ctrl {
     fn twin_resolve(&mut self, now: i64) {
         use prep_core::group::State;
         if self.study_state == State::Idle || !self.twin_active(now) {
+            return;
+        }
+        // partita da sola: cede in silenzio (il tempo in comune l'ha già tolto `own_overlap`)
+        if self.study_auto {
+            self.auto_end(now);
             return;
         }
         let Some((dev, _, since, _)) = self.twin.clone() else { return };
@@ -871,6 +882,13 @@ impl Ctrl {
     pub(super) fn study_set(&mut self, state: prep_core::group::State) {
         use prep_core::group::State;
         let now = Self::now_secs();
+        // il cronometro partito da solo lascia il posto alla sessione vera, col suo ritmo
+        if self.study_auto {
+            self.auto_end(now);
+            if state != State::Studying {
+                return;
+            }
+        }
         // una sola sessione per account: se è aperta su un altro proprio dispositivo, si
         // continua lì
         if self.study_state == State::Idle && state != State::Idle && self.twin_active(now) {
@@ -918,7 +936,7 @@ impl Ctrl {
         // tratto di studio e suoi effetti (vedi prep_core::score)
         match (self.study_state, state) {
             (State::Idle, State::Studying) => {
-                self.run.start(now);
+                self.run = self.auto.enter(now);
             }
             (State::Pause, State::Studying) => {
                 let pit_start = now - pit_len.unwrap_or(0) as i64;
@@ -948,13 +966,95 @@ impl Ctrl {
         // e la scheda conservata sui relay, subito: se l'app si chiude ora i totali restano
         self.group_store_card(Self::now_secs());
         self.refresh_group();
+        // promemoria: il tempo in pista è studio anche senza quiz
+        self.refresh_today_time();
+        self.write_reminder();
+    }
+
+    /// Lo stato che vedono gli altri, la notifica e la gara: col cronometro partito da solo si è
+    /// al paddock (in pista si compare solo scendendoci a mano).
+    pub(super) fn shown_state(&self) -> prep_core::group::State {
+        if self.study_auto {
+            prep_core::group::State::Idle
+        } else {
+            self.study_state
+        }
+    }
+
+    /// Che cosa si sta studiando sullo schermo, con la risposta o il punto del libro: finché
+    /// cambia, si studia. `None` se non c'è niente aperto (o l'app è in secondo piano).
+    fn auto_what(&self) -> Option<String> {
+        if self.read_hidden {
+            return None;
+        }
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        let page = st.get_page();
+        let mut s = String::new();
+        if let Some(q) = self.quiz.as_ref().filter(|_| page == P_QUIZ) {
+            let i = q.idx;
+            s = format!("q{i} {:?} {} {} {:?}", encode_given(&q.given[i]), q.checked[i], q.unsure[i], q.why[i]);
+        }
+        if let Some(c) = self.cards.as_ref().filter(|c| page == P_CARDS && c.idx < c.queue.len()) {
+            s = format!("c{} {} {}", c.idx, c.flipped, c.unsure);
+        }
+        let reading = page == P_READER || st.get_side_study() == P_READER;
+        if let Some(r) = self.reader.as_ref().filter(|_| reading) {
+            s.push_str(&format!(" r{} {}", r.pos, st.get_rd_scroll() as i32));
+        }
+        (!s.is_empty()).then_some(s)
+    }
+
+    /// Ogni secondo: il cronometro parte da solo con quiz, flashcard e libri, e si ferma uscendo
+    /// o dopo 5 minuti senza toccare niente. Mai sopra una sessione vera, qui o su un altro
+    /// proprio dispositivo, né con un blocco di concentrazione in corso.
+    fn auto_tick(&mut self, now: i64) {
+        use prep_core::autorun::Step;
+        use prep_core::group::State;
+        let what = self.auto_what();
+        match self.auto.beat(what, now) {
+            Step::Stop(at) => self.auto_end(at),
+            Step::Go if self.study_state == State::Idle && !self.focus_on && !self.twin_active(now) => {
+                self.last_doing.clear();
+                self.study_auto = true;
+                self.session_start = now;
+                self.study_log.sess_begin(now);
+                self.run = self.auto.enter(now);
+                self.study_state = State::Studying;
+                self.study_since = Some(now);
+                self.study_seg = Some(self.seg_mults(now));
+            }
+            Step::Go => {}
+        }
+    }
+
+    /// Ferma ad `at` il cronometro partito da solo: tempo e punti nel registro, il ritmo da parte
+    /// per il prossimo quiz. Niente se la sessione è vera.
+    pub(super) fn auto_end(&mut self, at: i64) {
+        if !self.study_auto {
+            return;
+        }
+        self.study_flush(at);
+        self.auto.leave(std::mem::take(&mut self.run), at);
+        self.study_auto = false;
+        self.study_state = prep_core::group::State::Idle;
+        (self.study_since, self.study_seg, self.session_start) = (None, None, 0);
+        self.study_log.sess_end(at);
+        let _ = self.study_log.save(&self.store.base);
+        // i punti nuovi agli altri, anche a chi apre l'app dopo
+        self.group_send();
+        self.card_stored.0 = 0;
+        self.group_store_card(Self::now_secs());
+        self.refresh_today_time();
+        self.write_reminder();
     }
 
     /// Ogni secondo: cronometro, stato al gruppo ogni 10 s, circuito e classifica.
     pub(super) fn group_tick(&mut self) {
+        let now = Self::now_secs();
+        self.auto_tick(now);
         self.reading_tick();
         self.podium_retry();
-        let now = Self::now_secs();
         // gruppi cambiati qui (creati, lasciati, rinominati, nuova foto): lo si dice subito agli
         // altri propri dispositivi
         // (anche il proprio studio: gli altri propri dispositivi sommano i tempi)
@@ -1051,7 +1151,7 @@ impl Ctrl {
     /// Ogni quanto si ripete lo stato: 10 s se qualcuno è in pista (o ai box), 20 s a riposo.
     fn status_gap(&self, now: i64) -> i64 {
         use prep_core::group::{State, TRACK_GRACE_SECS};
-        if self.study_state != State::Idle {
+        if self.shown_state() != State::Idle {
             return 10;
         }
         let racing = self.groups.active().is_some_and(|g| {
@@ -1236,12 +1336,12 @@ impl Ctrl {
             return;
         }
         let (at, state) = self.card_stored;
-        let every = if self.study_state == prep_core::group::State::Idle { 600 } else { 120 };
-        let due = now - at >= every || (state != self.study_state && now - at >= 2);
+        let every = if self.shown_state() == prep_core::group::State::Idle { 600 } else { 120 };
+        let due = now - at >= every || (state != self.shown_state() && now - at >= 2);
         if !due {
             return;
         }
-        self.card_stored = (now, self.study_state);
+        self.card_stored = (now, self.shown_state());
         let status = self.my_group_status(now, true);
         let card = prep_core::group::Card { dev: self.device_id(), seen: now, status };
         let msg = prep_core::group::GroupMsg::Cards { cards: vec![card] };
@@ -1731,7 +1831,7 @@ impl Ctrl {
             name: self.display_name(),
             to: to.to_string(),
             at: now,
-            pit: self.study_state == prep_core::group::State::Pause,
+            pit: self.shown_state() == prep_core::group::State::Pause,
         };
         self.with_engine(Sess::Group, move |e, _| vec![e.group_msg(msg, true)]);
         let who = if to.is_empty() {
@@ -1752,7 +1852,7 @@ impl Ctrl {
         self.cam_follow = None;
         self.cam_other = None;
         if !self.cam_me_on {
-            self.race_view = Some((self.study_state, true));
+            self.race_view = Some((self.shown_state(), true));
         }
         self.refresh_group();
     }
@@ -1763,12 +1863,12 @@ impl Ctrl {
         let now = self.ui().global::<AppState>().get_race_overview();
         // seguendo un altro, «Tutto il circuito» smette di seguirlo
         if self.cam_follow.take().is_some() {
-            self.race_view = Some((self.study_state, true));
+            self.race_view = Some((self.shown_state(), true));
             self.ui().global::<AppState>().set_race_overview(true);
             self.refresh_group();
             return;
         }
-        self.race_view = Some((self.study_state, !now));
+        self.race_view = Some((self.shown_state(), !now));
         if now {
             // «Segui»: la propria macchina, o un altro a caso se non si è in pista
             self.cam_other = None;
@@ -2049,14 +2149,14 @@ impl Ctrl {
         // nome e attività sono quelli di questo dispositivo; il colore è di quello che ha
         // aperto la sessione in corso (questo, se studia qui)
         c.name = here.name;
-        if self.study_state != State::Idle || c.state == State::Idle {
+        if self.shown_state() != State::Idle || c.state == State::Idle {
             c.color = here.color;
             c.skin = here.skin.clone();
             c.abiti = here.abiti.clone();
         }
         c.photo = here.photo;
-        if self.study_state != State::Idle {
-            c.state = self.study_state;
+        if self.shown_state() != State::Idle {
+            c.state = self.shown_state();
             c.pit_since = here.pit_since;
             c.doing = here.doing;
         }
@@ -2084,7 +2184,7 @@ impl Ctrl {
         let (t, _, _, _) = live(&mine, &ck);
         let my_pts = prep_core::group::live_pts(&mine, &ck);
         let laps = (my_pts[0] / LAP_PTS) as u64;
-        if laps > self.my_laps && self.study_state == State::Studying && self.my_laps > 0 {
+        if laps > self.my_laps && self.shown_state() == State::Studying && self.my_laps > 0 {
             if laps.is_multiple_of(10) {
                 self.toast(format!("{laps} giri: {} di studio oggi!", fmt_secs(t)));
             }
@@ -2092,13 +2192,13 @@ impl Ctrl {
         }
         self.my_laps = laps;
         st.set_study_elsewhere(self.study_state == State::Idle && self.twin_active(now));
-        st.set_study_state(match self.study_state {
+        st.set_study_state(match self.shown_state() {
             State::Idle => 0,
             State::Studying => 1,
             State::Pause => 2,
         });
         let sc = self.score_now(now);
-        st.set_study_today(ss(if self.study_state == State::Studying {
+        st.set_study_today(ss(if self.shown_state() == State::Studying {
             format!("Oggi {} · {} punti · ×{}", fmt_secs(t), fmt_pts(my_pts[0]), fmt_mult(sc.mult))
         } else {
             format!("Oggi {} · {} punti", fmt_secs(t), fmt_pts(my_pts[0]))
@@ -2107,7 +2207,7 @@ impl Ctrl {
         // card della gara: tempo grande, punti e moltiplicatore sul tabellone della scena
         st.set_race_time(ss(fmt_secs(t)));
         st.set_race_pts(ss(format!("{} punti", fmt_pts(my_pts[0]))));
-        st.set_race_mult(ss(if self.study_state == State::Studying && sc.mult >= 1.05 {
+        st.set_race_mult(ss(if self.shown_state() == State::Studying && sc.mult >= 1.05 {
             format!("×{}", fmt_mult(sc.mult)).replace(",0", "")
         } else {
             String::new()
@@ -2336,12 +2436,12 @@ impl Ctrl {
         let overview = !live_race
             || match self.race_view {
                 // (pista e box sono la stessa sessione: la scelta resta)
-                Some((s, v)) if (s == State::Idle) == (self.study_state == State::Idle) => v,
+                Some((s, v)) if (s == State::Idle) == (self.shown_state() == State::Idle) => v,
                 _ => self.px_fallback,
             };
         st.set_race_overview(overview);
         // pit stop: i 10 minuti per rientrare con le gomme nuove
-        let (pit_frac, pit_left) = match (self.study_state, self.pit_since) {
+        let (pit_frac, pit_left) = match (self.shown_state(), self.pit_since) {
             (State::Pause, Some(t)) => {
                 let left = (600 - (Utc::now().timestamp() - t)).max(0);
                 (left as f32 / 600.0, format!("{}:{:02}", left / 60, left % 60))
@@ -2350,11 +2450,11 @@ impl Ctrl {
         };
         st.set_pit_frac(pit_frac);
         st.set_pit_left(ss(&pit_left));
-        let my_m = if self.study_state == State::Studying { sc.mult } else { 1.0 };
-        let my_secs = my_pts[0] + if self.study_state == State::Studying { frac * my_m } else { 0.0 };
+        let my_m = if self.shown_state() == State::Studying { sc.mult } else { 1.0 };
+        let my_secs = my_pts[0] + if self.shown_state() == State::Studying { frac * my_m } else { 0.0 };
         st.set_cam_f((my_secs / LAP_PTS) as f32);
         st.set_lap_speed((my_m / LAP_PTS) as f32);
-        st.set_cam_speed(if self.study_state == State::Studying { (my_m / LAP_PTS) as f32 } else { 0.0 });
+        st.set_cam_speed(if self.shown_state() == State::Studying { (my_m / LAP_PTS) as f32 } else { 0.0 });
         // piazzole dei pit stop: fuori dalla strada e senza sovrapporsi, anche quando più
         // macchine vanno in pausa nello stesso punto (calcolo ricordato finché le soste non
         // cambiano)
@@ -2396,7 +2496,7 @@ impl Ctrl {
             st.set_race_overview(false);
         }
         // la propria, studiando qui, ha già la posizione più fresca (sopra)
-        if let Some(c) = target.filter(|c| !c.me || self.study_state != State::Studying) {
+        if let Some(c) = target.filter(|c| !c.me || self.shown_state() != State::Studying) {
             st.set_cam_f(c.f);
             st.set_cam_speed(c.v.max(0.0));
         }
@@ -2764,13 +2864,13 @@ impl Ctrl {
             .map(|c| c.to_uppercase().to_string())
             .unwrap_or_default()));
         self.notify_race = race_line(circuit.name, laps, my_pos, all.len());
-        st.set_race_hud(ss(match self.study_state {
+        st.set_race_hud(ss(match self.shown_state() {
             State::Idle => format!("Circuito {}", circuit.name),
             State::Pause => format!("Pit stop · giro {} · {}° su {}", laps + 1, my_pos, all.len()),
             State::Studying => format!("Giro {} · {}° su {} · {}", laps + 1, my_pos, all.len(), fmt_secs(t)),
         }));
         st.set_race_live(live_race);
-        st.set_race_chip(ss(match self.study_state {
+        st.set_race_chip(ss(match self.shown_state() {
             State::Idle => circuit.name.to_uppercase(),
             State::Pause => format!("PIT · GIRO {}", laps + 1),
             State::Studying => format!("P{} · GIRO {}", my_pos, laps + 1),
@@ -3495,7 +3595,7 @@ impl Ctrl {
     fn save_study_session(&self, now: i64) {
         use prep_core::group::State;
         let s = SavedSession {
-            state: match self.study_state {
+            state: match self.shown_state() {
                 State::Idle => 0,
                 State::Studying => 1,
                 State::Pause => 2,
@@ -3694,7 +3794,7 @@ impl Ctrl {
     /// ritmo) fino a 200, o in pausa i minuti della sosta fino ai 10 di un pit stop perfetto.
     fn study_notify(&mut self, now: i64) {
         use prep_core::group::{fmt_secs, State};
-        let code = match self.study_state {
+        let code = match self.shown_state() {
             State::Idle => 0,
             State::Studying => 1,
             State::Pause => 2,
@@ -3727,12 +3827,12 @@ impl Ctrl {
             "state": code,
             "color": color,
             // il proprio mezzo sulla barra: corre in pista, fermo ai box
-            "moving": self.study_state == State::Studying && self.store.settings().reduce_motion != 1,
+            "moving": self.shown_state() == State::Studying && self.store.settings().reduce_motion != 1,
         });
         if code != 0 {
             let today = self.my_group_status(now, false).today;
             let doing = self.doing();
-            let (title, since, progress, max, segment) = if self.study_state == State::Studying {
+            let (title, since, progress, max, segment) = if self.shown_state() == State::Studying {
                 let streak = self.run.streak(now);
                 let sc = self.score_now(now);
                 (
@@ -3790,17 +3890,17 @@ impl Ctrl {
             end.as_deref(),
             ((until_ms - now * 1000).max(0) as u64).div_ceil(60_000),
             &goals,
-            self.study_state,
+            self.shown_state(),
             self.pit_since.map(|t| (now - t).max(0) / 60),
             &self.notify_race,
         );
         let mut actions = vec![serde_json::json!(["studia", "Studia ora"])];
-        actions.push(match self.study_state {
+        actions.push(match self.shown_state() {
             State::Studying => serde_json::json!(["box", "Pit stop"]),
             State::Pause => serde_json::json!(["box", "Riprendi ora"]),
             State::Idle => serde_json::json!(["box", "In pista"]),
         });
-        if self.study_state != State::Idle {
+        if self.shown_state() != State::Idle {
             actions.push(serde_json::json!(["termina", "Termina"]));
         }
         serde_json::json!({
@@ -4002,7 +4102,9 @@ impl Ctrl {
         }
         let today = self.study_log.combined().day(Local::now().date_naive())
             + self.study_since.map(|t| (now - t).max(0) as u64).unwrap_or(0);
-        let mut s = self.run.score_plan(now, focus, self.racing_others, today, self.plan_frac);
+        // la scia è di chi è in pista
+        let others = if self.study_auto { 0 } else { self.racing_others };
+        let mut s = self.run.score_plan(now, focus, others, today, self.plan_frac);
         let now_ms = Utc::now().timestamp_millis();
         if self.pb_until > now_ms {
             s.fx |= prep_core::score::FX_PB;

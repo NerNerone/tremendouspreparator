@@ -31,7 +31,7 @@ impl Ctrl {
         let changed = *last != sig;
         let due = force
             || (changed && now - at >= 5)
-            || (now - at >= OWN_CARD_EVERY && self.study_state != prep_core::group::State::Idle)
+            || (now - at >= OWN_CARD_EVERY && self.shown_state() != prep_core::group::State::Idle)
             || now - at >= OWN_CARD_REFRESH;
         if !due {
             return;

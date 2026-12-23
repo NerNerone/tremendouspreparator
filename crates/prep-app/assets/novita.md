@@ -10,7 +10,10 @@ l'aggiornamento che lo porta.
 - Simulazioni, «Domande e tempo»: scegli quante domande a risposta multipla, quante da completare e quanti minuti. Di base valgono quelli dell'esame; la soglia per passare segue il numero di domande. Funziona anche con i pacchetti senza regole d'esame.
 - Simulazioni, più materie insieme: tocca quelle che vuoi, anche solo due su tre, e vengono una dopo l'altra. Non c'è più il pulsante «Tutte»: sono accese tutte finché non ne togli una.
 - «Simulazione d'esame» dal pulsante + usa le stesse scelte della pagina Simulazioni: domande, tempo, fonti e peso delle unità.
-- A fine quiz «Serie salva» compare solo se oggi hai studiato con il cronometro.
+- Quiz, flashcard e libri nell'app fanno punti da soli: il cronometro parte quando li apri e si ferma quando esci. Contano i minuti per il moltiplicatore, come sempre, non quante domande fai. Dopo 5 minuti senza toccare niente si ferma.
+- Così in pista non ti vede nessuno: agli altri arrivano solo i punti, e niente scia. Per farti vedere, «Scendi in pista» come sempre: il ritmo già fatto resta e il tempo non conta due volte.
+- «Oggi» e i promemoria contano anche il tempo del cronometro: basta «non hai ancora studiato» dopo ore in pista.
+- A fine quiz «Serie salva» compare solo se oggi hai davvero studiato.
 
 ## 22 dicembre 2026
 

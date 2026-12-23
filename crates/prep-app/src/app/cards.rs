@@ -263,6 +263,8 @@ impl Ctrl {
             return;
         }
         r.saved = true;
+        self.auto_end(Self::now_secs());
+        let Some(r) = &mut self.cards else { return };
         let kind = if r.terms { SessionKind::Terms } else { SessionKind::Flashcards };
         let s = Session {
             schema: 1,

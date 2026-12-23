@@ -503,6 +503,9 @@ pub struct Ctrl {
     groups: prep_core::group::Groups,
     study_log: prep_core::group::StudyLog,
     study_state: prep_core::group::State,
+    /// sessione partita da sola (quiz, flashcard, libro): solo punti, agli altri si è al paddock
+    study_auto: bool,
+    auto: prep_core::autorun::AutoRun,
     /// inizio (secondi Unix) del tratto di studio in corso, non ancora nel registro
     study_since: Option<i64>,
     /// moltiplicatore (con e senza concentrazione) del tratto in corso: quando cambia il tratto
@@ -1876,6 +1879,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         groups: prep_core::group::Groups::load(&data_dir),
         study_log: prep_core::group::StudyLog::load(&data_dir),
         study_state: prep_core::group::State::Idle,
+        study_auto: false,
+        auto: Default::default(),
         study_since: None,
         study_seg: None,
         pit_since: None,

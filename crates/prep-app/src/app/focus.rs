@@ -46,8 +46,8 @@ impl Ctrl {
     fn focus_native(&self) -> (i32, bool) {
         use prep_core::group::State;
         let code = |s: State| if s == State::Pause { 2 } else { 1 };
-        if self.study_state != State::Idle {
-            return (code(self.study_state), true);
+        if self.shown_state() != State::Idle {
+            return (code(self.shown_state()), true);
         }
         let now = Self::now_secs();
         if self.twin_active(now) {
@@ -273,7 +273,7 @@ impl Ctrl {
             });
             p.on_toggle_pit(|| {
                 with_ctrl(|c| {
-                    let next = if c.study_state == prep_core::group::State::Studying {
+                    let next = if c.shown_state() == prep_core::group::State::Studying {
                         prep_core::group::State::Pause
                     } else {
                         prep_core::group::State::Studying
@@ -342,13 +342,13 @@ impl Ctrl {
         p.set_mode(st.get_theme_mode());
         p.set_time(st.get_focus_left());
         p.set_frac(st.get_focus_left_frac());
-        let race = match self.study_state {
+        let race = match self.shown_state() {
             prep_core::group::State::Studying => "in pista",
             prep_core::group::State::Pause => "pit stop",
             _ => "al paddock",
         };
         p.set_sub(ss(format!("{race} · {}", st.get_focus_until_label())));
-        p.set_pit(self.study_state == prep_core::group::State::Pause);
+        p.set_pit(self.shown_state() == prep_core::group::State::Pause);
         let names: Vec<&str> =
             self.focus_apps.iter().filter(|(id, _, _)| allowed.contains(id)).map(|(_, l, _)| l.as_str()).collect();
         p.set_apps(ss(if names.is_empty() {
@@ -487,13 +487,13 @@ impl Ctrl {
         }
         // unita a quella di un altro proprio dispositivo (qui nessuna sessione): ai box di là,
         // ai box anche qui, così con «app libere ai box» il telefono si sblocca
-        if self.study_state == prep_core::group::State::Idle && self.twin_active(now) {
+        if self.shown_state() == prep_core::group::State::Idle && self.twin_active(now) {
             let v = self.focus_native().0;
             if v != self.focus_twin_session {
                 self.focus_twin_session = v;
                 crate::focus::session(v);
             }
-        } else if self.study_state == prep_core::group::State::Idle
+        } else if self.shown_state() == prep_core::group::State::Idle
             && self.focus_twin_session != 0
             && self.twin.as_ref().is_some_and(|t| t.1 == prep_core::group::State::Idle && now - t.3 < 35)
             && self.focus_native().0 != 0
@@ -502,7 +502,7 @@ impl Ctrl {
             // sessione è finita (blocco fino alla scadenza, poi libero), come là
             self.focus_twin_session = 0;
             crate::focus::session(0);
-        } else if self.study_state != prep_core::group::State::Idle {
+        } else if self.shown_state() != prep_core::group::State::Idle {
             self.focus_twin_session = -1;
         }
         self.focus_clear_orphan(now);
@@ -523,7 +523,7 @@ impl Ctrl {
     /// per 40 secondi (il tempo di sentirlo, se c'è), la sessione nativa si azzera.
     fn focus_clear_orphan(&mut self, now: i64) {
         use prep_core::group::State;
-        let orphan = self.study_state == State::Idle
+        let orphan = self.shown_state() == State::Idle
             && !self.twin_active(now)
             && crate::focus::state().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).is_some_and(
                 |j| j["session"].as_i64().unwrap_or(0) != 0 && j["until"].as_i64().unwrap_or(0) / 1000 <= now,
@@ -681,7 +681,7 @@ impl Ctrl {
                 ),
                 "Ho capito",
             );
-        } else if self.study_state == prep_core::group::State::Idle && self.twin_active(now) {
+        } else if self.shown_state() == prep_core::group::State::Idle && self.twin_active(now) {
             // accodati: qui il blocco è finito, ma la sessione resta aperta sull'altro proprio
             // dispositivo e là, dopo la scadenza, il blocco dura finché non la si termina
             self.open_dialog(
@@ -707,7 +707,7 @@ impl Ctrl {
     pub(super) fn focus_start(&mut self) {
         // un altro proprio dispositivo è già in pista: qui non parte niente di nuovo, ci si unisce
         // alla sua concentrazione (stessa fine) se è attiva
-        if self.twin_active(Self::now_secs()) && self.study_state == prep_core::group::State::Idle {
+        if self.twin_active(Self::now_secs()) && self.shown_state() == prep_core::group::State::Idle {
             match (self.focus_join_until, self.twin_focus_until(Self::now_secs())) {
                 (Some(_), _) => {}
                 (None, Some(u)) => self.focus_join_until = Some(u * 1000),
@@ -854,7 +854,7 @@ impl Ctrl {
         let _ = self.study_log.save(&self.store.base);
         self.ui().global::<AppState>().set_focus_open(false);
         // sessione già aperta su un altro proprio dispositivo: la concentrazione si somma a quella
-        if self.twin_active(Self::now_secs()) && self.study_state == prep_core::group::State::Idle {
+        if self.twin_active(Self::now_secs()) && self.shown_state() == prep_core::group::State::Idle {
             self.focus_on = true;
             self.group_send();
             self.toast(format!("Concentrazione avviata: {minutes} minuti"));

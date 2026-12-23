@@ -112,7 +112,11 @@ impl Ctrl {
         use chrono::Datelike;
         use prep_core::schedule;
         let today = Local::now().date_naive();
-        let done = prep_core::plan::minutes_on(&self.history, self.readings().secs_on(today), today);
+        // con il cronometro acceso conta il suo tempo, se è di più (libro di carta, appunti)
+        let now = Self::now_secs();
+        let timer = self.study_log.combined().day(today) as i64 + self.study_since.map_or(0, |t| (now - t).max(0));
+        let done =
+            prep_core::plan::minutes_on(&self.history, self.readings().secs_on(today), today).max((timer / 60) as u32);
         let wd = today.weekday().num_days_from_monday() as usize;
         let goal = match self.sched.as_ref().filter(|s| s.plan_minutes.iter().any(|m| *m > 0)) {
             Some(s) => s.plan_minutes[wd],
@@ -605,6 +609,13 @@ impl Ctrl {
                 .collect(),
             }
         });
+        // il tempo del cronometro è studio anche senza quiz
+        let last_study = if self.study_log.combined().day(today) > 0 {
+            today.format("%Y-%m-%d").to_string()
+        } else {
+            let last = self.history.last_activity;
+            last.map(|t| t.with_timezone(&Local).format("%Y-%m-%d").to_string()).unwrap_or_default()
+        };
         let st = ReminderState {
             evening_hour,
             evening_minute,
@@ -614,11 +625,7 @@ impl Ctrl {
             minute,
             paused,
             due,
-            last_study: self
-                .history
-                .last_activity
-                .map(|t| t.with_timezone(&Local).format("%Y-%m-%d").to_string())
-                .unwrap_or_default(),
+            last_study,
             exam_label: exam.map(|d| d.label.clone()).unwrap_or_default(),
             exam_date: exam.map(|d| d.date.clone()).unwrap_or_default(),
             times: vec![],

@@ -115,6 +115,7 @@ impl Ctrl {
         if cfg!(target_os = "android") {
             self.read_hidden = true;
             self.reading_flush();
+            self.auto_end(Self::now_secs());
         }
         if cfg!(target_os = "android") && self.quiz.is_some() {
             self.pause_quiz();
@@ -884,6 +885,8 @@ impl Ctrl {
     pub(super) fn finish_quiz(&mut self) {
         self.tick.stop();
         self.clear_saved_quiz();
+        // il tempo del quiz entra subito nel registro (serie e punti dei risultati)
+        self.auto_end(Self::now_secs());
         let Some(mut q) = self.quiz.take() else {
             return;
         };
