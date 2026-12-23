@@ -2,10 +2,10 @@
 
 use crate::periodic;
 use crate::{
-    AppState, AppWindow, BlockVM, BookVM, BtDevVM, CarVM, CrewVM, ExamDateVM, ExamSectionVM, ExamVM, FeedbackVM,
-    FlagVM, FocusAppVM, GoalVM, GpBookVM, GroupVM, JoinReqVM, NavCellVM, NavRowVM, NewsVM, OfferVM, OptionVM, PeerVM,
-    QzOptVM, RankVM, RemVM, ResultItemVM, SimRowVM, SimSrcVM, SubjectVM, SwRowVM, SwSubVM, SwatchVM, TocVM, ToolVM,
-    TopicVM, UnitVM,
+    AppState, AppWindow, BlockVM, BookVM, BtDevVM, CarVM, CrewVM, CupShelfVM, CupVM, ExamDateVM, ExamSectionVM, ExamVM,
+    FeedbackVM, FlagVM, FocusAppVM, GoalVM, GpBookVM, GroupVM, JoinReqVM, NavCellVM, NavRowVM, NewsVM, OfferVM,
+    OptionVM, PeerVM, QzOptVM, RankVM, ResultItemVM, SimRowVM, SimSrcVM, SprintVM, SubjectVM, SwRowVM, SwSubVM,
+    SwatchVM, TocVM, ToolVM, TopicVM, UnitVM,
 };
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 use prep_core::answer::{is_correct, Given};
@@ -51,6 +51,7 @@ mod locker;
 mod mappa;
 mod modello;
 mod news;
+mod nudge;
 mod pdftools;
 mod pixel;
 mod planner;
@@ -228,6 +229,8 @@ struct Quiz {
     pace: prep_core::pace::Pace,
     /// banner e domanda fino alla quale resta (quella dopo l'avviso compresa)
     banner: Option<(String, usize)>,
+    /// domanda messa al posto di un'altra perché più semplice, dopo tre errori di fila
+    easier: Option<usize>,
     /// dopo un errore: fine dell'attesa per leggere la spiegazione («Avanti» prima la salta)
     next_at: Option<Instant>,
     /// durata intera di quell'attesa (secondi), per l'anellino
@@ -425,6 +428,8 @@ enum Dialog {
     FocusBreak,
     /// concentrazione finita qui, sessione ancora aperta sull'altro proprio dispositivo: terminarla
     TwinStop,
+    /// «Hai studiato tutto il tempo?»: la sessione iniziata allora
+    Worked(i64),
     /// solo un avviso (un tasto)
     Notice,
     /// invito ricevuto da link/intent: chiede conferma esplicita prima di entrare nel gruppo
@@ -666,6 +671,8 @@ pub struct Ctrl {
     px_intro_req: bool,
     /// quando si è premuto «Scendi in pista»: l'intro parte anche se la vista nasce adesso
     px_go: Option<Instant>,
+    /// il proprio mezzo di ieri a quest'ora: giri, giri al secondo, di quando è il dato
+    ghost: Option<(f64, f64, Instant)>,
     /// anteprime delle skin (colore e abiti con cui sono disegnate)
     skin_previews: Option<((u32, u64), Vec<slint::Image>)>,
     /// miniature dei mezzi dei membri (classifica), per skin, colore e abiti
@@ -730,6 +737,9 @@ pub struct Ctrl {
     skip_line: Option<String>,
     /// punti del quiz appena finito: («240 punti · 4 giri», «4 min × 1,0», con il mezzo)
     quiz_pts: Option<(String, String, bool)>,
+    evening: Option<nudge::Evening>,
+    /// ultima volta che si è toccata l'app, e se in questa sessione è rimasta ferma a lungo
+    touch: (i64, bool),
     /// titolo dei risultati mostrati (per ricalcolarli dopo una contestazione)
     results_title: String,
     /// completamenti contestati e non respinti
@@ -1098,6 +1108,16 @@ pub(crate) fn demo_right() {
     with_ctrl(|c| c.fill_right());
 }
 
+/// Modalità dimostrativa: la domanda sulle ore dell'ultima sessione.
+#[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn demo_worked() {
+    with_ctrl(|c| {
+        if let Some(start) = c.study_log.past.last().map(|p| p.start) {
+            c.ask_worked(start);
+        }
+    });
+}
+
 /// Modalità dimostrativa: vetrina degli effetti delle monoposto.
 #[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn demo_fx(stage: u8) {
@@ -1227,8 +1247,11 @@ pub(crate) fn on_resumed() {
             c.relays_wake();
             c.read_hidden = false;
             c.read_last = None;
+            c.touched();
             // «Rimuovi animazioni» può essere cambiata mentre l'app era in sottofondo
             c.apply_reduce_motion();
+            // permessi del pedaggio appena dati
+            c.refresh_nudge();
         })
     });
 }
@@ -1361,6 +1384,7 @@ impl Ctrl {
     // ---------- navigazione ----------
 
     fn set_page(&mut self, page: i32) {
+        self.touched();
         if page != P_FLAGS && page != P_RESULTS {
             self.flush_flags();
         }
@@ -1679,7 +1703,8 @@ impl Ctrl {
     fn open_dialog(&mut self, d: Dialog, title: &str, text: &str, ok: &str) {
         let ui = self.ui();
         let st = ui.global::<AppState>();
-        st.set_dialog_single(matches!(d, Dialog::Notice));
+        st.set_dialog_single(matches!(d, Dialog::Notice | Dialog::Worked(_)));
+        st.set_dialog_mins_max(0);
         self.dialog = Some(d);
         st.set_dialog_title(ss(title));
         st.set_dialog_text(ss(text));
@@ -1725,6 +1750,7 @@ impl Ctrl {
             Some(Dialog::FocusStart) => self.focus_confirm_again(),
             Some(Dialog::FocusStart2) => self.focus_begin(),
             Some(Dialog::FocusBreak) => self.focus_force_break(),
+            Some(Dialog::Worked(start)) => self.worked_ok(start),
             Some(Dialog::TwinStop) => self.study_set(prep_core::group::State::Idle),
             Some(Dialog::Notice) => {}
             Some(Dialog::JoinInvite(inv)) => {
@@ -2001,6 +2027,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         px_seen: None,
         px_intro_req: false,
         px_go: None,
+        ghost: None,
         skin_previews: None,
         skin_thumbs: std::collections::HashMap::new(),
         locker: None,
@@ -2023,6 +2050,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         rush_line: None,
         skip_line: None,
         quiz_pts: None,
+        evening: None,
+        touch: (0, false),
         results_title: String::new(),
         accepted: Default::default(),
         rejected: Default::default(),
@@ -2171,6 +2200,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
             c.refresh_study();
         })
     });
+    st.on_unit_map_set(|on| with_ctrl(|c| c.unit_map_set(on)));
+    st.on_map_finale(|| with_ctrl(|c| c.map_finale()));
     st.on_open_unit(|u| {
         with_ctrl(|c| {
             c.unit_id = u.to_string();
@@ -2326,6 +2357,12 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_result_toggle_flag(|k| with_ctrl(|c| c.result_toggle_flag(k.max(0) as usize)));
     st.on_results_close(|| with_ctrl(|c| c.results_close()));
     st.on_results_drill(|| with_ctrl(|c| c.results_drill()));
+    st.on_results_more(|| with_ctrl(|c| c.results_more()));
+    st.on_nd_set_level(|k| with_ctrl(|c| c.nd_set_level(k)));
+    st.on_nd_toggle(|i, on| with_ctrl(|c| c.nd_toggle(i, on)));
+    st.on_nd_toll_toggle(|i| with_ctrl(|c| c.nd_toll_toggle(i)));
+    st.on_nd_rest_toggle(|i| with_ctrl(|c| c.nd_rest_toggle(i)));
+    st.on_nd_evening_set(|t| with_ctrl(|c| c.nd_evening_set(&t)));
     st.on_card_flip(|| with_ctrl(|c| c.card_flip()));
     st.on_card_grade(|g| with_ctrl(|c| c.card_grade(g)));
     st.on_term_toggle(|| with_ctrl(|c| c.term_toggle()));
@@ -2464,7 +2501,10 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     });
     st.on_reader_goto(|k| with_ctrl(|c| c.reader_goto(k.max(0) as usize)));
     st.on_sync_now(|| with_ctrl(|c| c.start_sync(true)));
-    st.on_save_reminder(|| with_ctrl(|c| c.save_reminder()));
+    st.on_nd_at_set(|t| with_ctrl(|c| c.nd_at_set(&t)));
+    st.on_nd_dates_set(|on| with_ctrl(|c| c.nd_dates_set(on)));
+    st.on_nd_plan_set(|on| with_ctrl(|c| c.nd_plan_set(on)));
+    st.on_nd_ask_pick(|k| with_ctrl(|c| c.nd_ask_pick(k)));
     st.on_goals_toggle(|i| with_ctrl(|c| c.goals_toggle(i)));
     st.on_goals_add(|t| with_ctrl(|c| c.goals_add(t.to_string())));
     st.on_goals_remove(|i| with_ctrl(|c| c.goals_remove(i)));
@@ -2690,8 +2730,6 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_gh_new_branch(|n| with_ctrl(|c| c.gh_new_branch(&n)));
     st.on_gh_save_branch(|n| with_ctrl(|c| c.gh_save_branch(&n)));
     st.on_offer_branch_save(|n| with_ctrl(|c| c.offer_branch_save(&n)));
-    st.on_rem_toggle(|i, on| with_ctrl(|c| c.rem_toggle(i.max(0) as usize, on)));
-    st.on_rem_set_time(|i, t| with_ctrl(|c| c.rem_time(i.max(0) as usize, &t)));
     st.on_open_goals(|| {
         with_ctrl(|c| {
             c.set_page(P_GOALS);
@@ -2803,7 +2841,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
 
     // promemoria desktop: processo in background (e via l'avvio automatico delle versioni vecchie)
     #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
-    crate::desktop_reminder::sync_autostart(ctrl.borrow().store.settings().reminder_enabled);
+    crate::desktop_reminder::start();
     // sync all'avvio
     ctrl.borrow_mut().start_sync(false);
 

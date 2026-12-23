@@ -1,7 +1,7 @@
 // Traguardo: scheda «Tu». Profilo, numeri, registro e statistiche, poi le Opzioni in quattro riquadri.
 import { M3, Icons, Type, Shape } from "../theme.slint";
 import { AppState } from "../state.slint";
-import { Page, Icon, Scroller, GRow, GroupLabel } from "../components.slint";
+import { Page, Icon, Scroller, GRow, GroupLabel, Cup } from "../components.slint";
 import { Avatar } from "group.slint";
 
 // numero grande con didascalia
@@ -253,8 +253,64 @@ export component TuPage inherits Page {
             }
         }
 
+        // vetrina: una coppa per unità, tutte le tappe a tre stelle
+        if AppState.cups-sub != "": VerticalLayout {
+            spacing: 6px;
+            HorizontalLayout {
+                GroupLabel {
+                    text: "Vetrina";
+                }
+                Text {
+                    text: AppState.cups-sub;
+                    font-size: 12px;
+                    color: M3.on-surface-variant;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+            for shelf in AppState.cups: VerticalLayout {
+                padding-top: 8px;
+                HorizontalLayout {
+                    alignment: space-around;
+                    for c in shelf.cups: VerticalLayout {
+                        spacing: 2px;
+                        width: 60px;
+                        Text {
+                            text: c.name;
+                            font-size: 10px;
+                            color: M3.on-surface-variant;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                        }
+                        HorizontalLayout {
+                            alignment: center;
+                            Cup {
+                                width: 48px;
+                                kind: c.kind;
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 6px;
+                    border-radius: 3px;
+                    background: M3.surface-container-highest;
+                }
+            }
+        }
+
         GroupLabel {
             text: "Opzioni";
+        }
+
+        GRow {
+            icon: Icons.bell;
+            title: "Quanto vuoi essere spinto";
+            sub: ["Tranquillo", "Normale", "Agganciami"][AppState.nd-level];
+            trail: 1;
+            clicked => {
+                AppState.open-setting(9);
+            }
         }
 
         HorizontalLayout {
@@ -291,7 +347,7 @@ export component TuPage inherits Page {
                 min-h: root.tile-h;
                 icon: Icons.school;
                 width: (parent.width - 8px) / 2;
-                title: "Esame e promemoria";
+                title: "Esame e quiz";
                 bg: M3.success-container;
                 box: M3.success;
                 on-box: M3.success-container;

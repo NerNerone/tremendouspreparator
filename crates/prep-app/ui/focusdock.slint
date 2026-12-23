@@ -137,19 +137,34 @@ export component SplitFab inherits Rectangle {
     property <bool> live: root.rs != 0;
     property <bool> arrow: AppState.focus-available && !root.away;
     property <bool> mini: AppState.fab-mini && !AppState.fab-open;
-    property <string> title: root.away ? "Termina" : root.rs == 1 ? "Pit stop" : root.rs == 2 ? "Riparti" : root.race ? "Scendi in pista" : "Studia ora";
+    property <string> title: root.away ? "Termina" : root.rs == 1 ? "Pit stop" : root.rs == 2 ? "Riparti" : root.race ? "Scendi in pista" : AppState.now-evening ? "Giro della sera" : "Studia ora";
     property <string> sub: root.away ? "su un altro dispositivo" : root.live || root.race ? "" : AppState.now-sub;
-    property <bool> pic: root.mini || !(root.narrow && (root.race || root.live));
+    // da largo (0) a stretto (1): scorrendo si rimpicciolisce, tornando su si riapre, senza scatti
+    property <float> m: root.mini ? 1 : 0;
+    animate m {
+        duration: Motion.reduce ? 0ms : 320ms;
+        easing: cubic-bezier(0.2, 0.0, 0.0, 1.0);
+    }
+    // da largo su schermo stretto c'è solo la scritta: il simbolo arriva rimpicciolendosi
+    property <bool> wide-pic: !(root.narrow && (root.race || root.live));
+    property <bool> pic: root.wide-pic || root.m > 0;
+    property <float> pic-k: root.wide-pic ? 1 : root.m;
     property <color> fg: root.away ? M3.error : M3.on-primary;
-    property <length> pad: root.pic ? 16px : 12px;
-    property <length> pic-w: !root.pic ? 0px : root.race && !root.live && !root.away ? 40px : 24px;
+    property <length> pad: 12px + 4px * root.pic-k;
+    property <length> pic-full: root.race && !root.live && !root.away ? 40px : 24px;
+    property <length> pic-w: root.pic-full * root.pic-k;
     property <length> stop-w: root.live ? 50px : 0px;
-    property <length> arrow-w: !root.arrow ? 0px : AppState.fab-open ? 56px : 50px;
+    property <length> arrow-w: !root.arrow ? 0px : 50px + 6px * root.k;
     property <length> gaps: (root.live ? 2px : 0px) + (root.arrow ? 2px : 0px);
     // in Oggi i ▶ e le caselle ai lati restano liberi
     property <length> max-main: (root.race || root.live ? root.width - 32px : root.width - 144px) - root.stop-w - root.arrow-w - root.gaps;
     property <length> text-w: max(tt.preferred-width, root.sub != "" ? ts.preferred-width : 0px);
-    property <length> main-w: root.mini ? max(56px, 2 * root.pad + root.pic-w) : min(root.max-main, 2 * root.pad + root.pic-w + (root.pic ? 12px : 0px) + root.text-w + 1px);
+    property <length> wide-w: min(root.max-main, root.text-x + root.text-w + (root.wide-pic ? 16px : 12px) + 1px);
+    property <length> mini-w: 32px + root.pic-full;
+    property <length> main-w: root.wide-w + (root.mini-w - root.wide-w) * root.m;
+    // la scritta non si restringe: resta ferma e sfuma, tagliata dal bordo
+    property <length> text-x: root.wide-pic ? 28px + root.pic-full : 12px;
+    property <float> text-k: max(0, 1 - 2 * root.m);
     // voci: compaiono salendo di poco
     property <float> k: AppState.fab-open ? 1 : 0;
     animate k {
@@ -242,7 +257,8 @@ export component SplitFab inherits Rectangle {
                 }
             }
             if root.pic && root.race && !root.live && !root.away: Image {
-                x: root.mini ? (parent.width - self.width) / 2 : root.pad;
+                x: root.pad;
+                opacity: root.pic-k;
                 y: (parent.height - self.height) / 2;
                 width: 40px;
                 height: 28px;
@@ -251,33 +267,40 @@ export component SplitFab inherits Rectangle {
                 image-fit: contain;
             }
             if root.pic && (!root.race || root.live || root.away): Icon {
-                x: root.mini ? (parent.width - self.width) / 2 : root.pad;
+                x: root.pad;
+                opacity: root.pic-k;
                 y: (parent.height - self.height) / 2;
                 width: 24px;
                 height: 24px;
                 source: root.away ? Icons.stop : root.rs == 1 ? Icons.pause : Icons.play-arrow;
                 tint: root.fg;
             }
-            tt := Text {
-                visible: !root.mini;
-                x: root.pad + root.pic-w + (root.pic ? 12px : 0px);
-                y: root.sub != "" ? parent.height / 2 - self.height - 0px : (parent.height - self.height) / 2;
-                width: parent.width - self.x - root.pad;
-                text: root.title;
-                font-size: 16px;
-                font-weight: 700;
-                color: root.fg;
-                overflow: elide;
-            }
-            ts := Text {
-                visible: !root.mini && root.sub != "";
-                x: tt.x;
-                y: parent.height / 2 + 1px;
-                width: tt.width;
-                text: root.sub;
-                font-size: 13px;
-                color: root.fg;
-                overflow: elide;
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                clip: true;
+                opacity: root.text-k;
+                visible: root.text-k > 0;
+                tt := Text {
+                    x: root.text-x;
+                    y: root.sub != "" ? parent.height / 2 - self.height : (parent.height - self.height) / 2;
+                    width: root.wide-w - self.x - (root.wide-pic ? 16px : 12px);
+                    text: root.title;
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: root.fg;
+                    overflow: elide;
+                }
+                ts := Text {
+                    visible: root.sub != "";
+                    x: tt.x;
+                    y: parent.height / 2 + 1px;
+                    width: tt.width;
+                    text: root.sub;
+                    font-size: 13px;
+                    color: root.fg;
+                    overflow: elide;
+                }
             }
         }
         if root.arrow: FabPart {

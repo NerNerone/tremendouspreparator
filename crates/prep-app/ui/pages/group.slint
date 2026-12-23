@@ -1256,8 +1256,9 @@ component CircuitView inherits Rectangle {
     in property <float> scale: 1;
     // velocità di gara (giri al secondo): l'uscita di pista dura quanto basta a frenare da lì
     in property <float> lap-v: 1 / 60;
-    // tutto il circuito nel riquadro
-    property <length> TH: min((root.width - 110px) / root.aspect, (root.height - 40px) / 1.2);
+    // tutto il circuito nel riquadro (come `fit` in `prep-px/src/mappa.rs`): la strada fra le etichette
+    // in alto (fino a 36 px) e «Segui/Circuito» in basso (44 px), con attorno il posto per le piazzole
+    property <length> TH: min((root.width - 36px) / (root.aspect + 0.47), max((root.height - 94px) / 1.15, root.height * 0.35));
     property <length> TW: root.TH * root.aspect;
     property <length> P: 260px * root.scale;
     // carreggiata e corsie
@@ -1274,7 +1275,7 @@ component CircuitView inherits Rectangle {
     // le posizioni (non si disegna)
     property <float> m-u0: root.aspect / 2 - root.width / 2 / root.TH;
     property <float> m-u1: root.aspect / 2 + root.width / 2 / root.TH;
-    property <float> m-v0: 0.5 - (root.height / 2 + 12px) / root.TH;
+    property <float> m-v0: 0.5 - (root.height / 2 - 3px) / root.TH;
     property <float> m-v1: root.m-v0 + root.height / root.TH;
     property <bool> m-dirty: true;
     changed TH => { root.m-dirty = true; }
@@ -1316,7 +1317,7 @@ component CircuitView inherits Rectangle {
     clip: true;
     world := Rectangle {
         x: root.width / 2 - root.P - root.TW / 2;
-        y: root.height / 2 + 12px - root.P - root.TH / 2;
+        y: root.height / 2 - 3px - root.P - root.TH / 2;
         width: root.TW + 2 * root.P;
         height: root.TH + 2 * root.P;
         Image {
@@ -3110,6 +3111,21 @@ export component GroupPage inherits Page {
                                 }
                             }
                         }
+                        // il proprio mezzo di ieri a quest'ora
+                        if AppState.race-ghost != "" && AppState.cam-follow-name == "" && !AppState.race-overview: Rectangle {
+                            x: 10px;
+                            y: 40px;
+                            width: hg.preferred-width + 14px;
+                            height: 24px;
+                            border-radius: 6px;
+                            background: #0a0e1cd9;
+                            hg := Text {
+                                text: AppState.race-ghost;
+                                font-size: 12px;
+                                font-weight: 700;
+                                color: #ffffff;
+                            }
+                        }
                         // chi stai seguendo, se non sei tu: un tocco sulla ✕ torna a te
                         // (o al circuito, se non sei in pista)
                         if AppState.cam-follow-name != "" && !AppState.race-overview: Rectangle {
@@ -3426,6 +3442,70 @@ export component GroupPage inherits Page {
                         icon: Icons.info;
                         clicked => {
                             AppState.grp-pit-open = true;
+                        }
+                    }
+                }
+            }
+            // insieme, entro domenica: il totale e il proprio pezzo
+            if has-group && AppState.grp-tab == 0 && AppState.team-target > 0: Rectangle {
+                border-radius: 24px;
+                background: AppState.team-done >= AppState.team-target ? M3.success-container : M3.surface-container;
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: AppState.team-done;
+                            font-size: 28px;
+                            font-weight: 900;
+                            color: M3.on-surface;
+                            vertical-alignment: bottom;
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: end;
+                            padding-bottom: 4px;
+                            Text {
+                                text: "ripassi su " + AppState.team-target;
+                                font-size: 13px;
+                                color: M3.on-surface-variant;
+                                overflow: elide;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: end;
+                            padding-bottom: 4px;
+                            Text {
+                                text: AppState.team-done >= AppState.team-target ? "Fatta, insieme" : "Insieme, entro domenica";
+                                font-size: 13px;
+                                font-weight: 700;
+                                color: M3.on-surface;
+                            }
+                        }
+                    }
+                    LinearProgress {
+                        value: min(1, AppState.team-done / AppState.team-target);
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        for r[i] in AppState.ranking: HorizontalLayout {
+                            if i < 6: Image {
+                                width: 44px;
+                                height: 30px;
+                                source: r.car;
+                                image-fit: contain;
+                                image-rendering: pixelated;
+                            }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Il tuo pezzo: " + AppState.team-mine;
+                            font-size: 13px;
+                            font-weight: 700;
+                            color: M3.on-surface;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
                         }
                     }
                 }

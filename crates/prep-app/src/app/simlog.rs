@@ -37,8 +37,11 @@ fn time_of(secs: f64) -> String {
 impl Ctrl {
     /// Simulazioni dell'esame in uso, dalla più recente.
     fn exam_sessions(&self) -> Vec<&Session> {
-        let mut v: Vec<&Session> =
-            self.sessions.iter().filter(|s| s.kind == SessionKind::Exam && s.score.is_some()).collect();
+        let mut v: Vec<&Session> = self
+            .sessions
+            .iter()
+            .filter(|s| s.kind == SessionKind::Exam && s.unit.is_none() && s.score.is_some())
+            .collect();
         v.sort_by_key(|s| std::cmp::Reverse(s.ended_at));
         v
     }

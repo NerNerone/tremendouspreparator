@@ -101,6 +101,26 @@ export struct UnitVM {
     flagged: int,
     note: string,
     time: string,
+    // somma delle stelle delle tappe
+    stars: int,
+}
+
+// gara breve prima dell'appello: chi è subito davanti e sé stessi
+export struct SprintVM {
+    name: string,
+    me: bool,
+    laps: string,
+    frac: float,
+}
+
+// una coppa della vetrina: 0 posto vuoto, 1 oro, 2 argento (qualche tappa da lucidare)
+export struct CupVM {
+    kind: int,
+    name: string,
+}
+
+export struct CupShelfVM {
+    cups: [CupVM],
 }
 
 export struct TopicVM {
@@ -119,6 +139,9 @@ export struct TopicVM {
     status: string,
     // 0 mai visto, 1 debole, 2 in corso, 3 buono
     level: int,
+    // tappa della mappa: stelle prese (0–3) e la riga sotto il nome
+    stars: int,
+    stage: string,
 }
 
 export struct OptionVM {
@@ -340,13 +363,6 @@ export struct ToolVM {
     // strumento (kind 4): riga sotto il titolo e tipo (0 griglia, 1 elenco, 2 calcolatore)
     sub: string,
     tk: int,
-}
-
-// un orario dei promemoria (Opzioni › Studio)
-export struct RemVM {
-    time: string,
-    label: string,
-    on: bool,
 }
 
 export struct SwatchVM {
@@ -717,8 +733,57 @@ export global AppState {
     in-out property <int> week-sel: -1;
     in property <string> week-total;
     in property <int> streak-days;
-    // oggi si è già studiato (altrimenti la serie è ferma a ieri)
+    // la giornata è salva: 5 risposte, o 25 minuti in pista
     in property <bool> streak-today;
+    // risposte che mancano a oggi (con ieri da recuperare: per tutti e due)
+    in property <int> streak-left;
+    in property <int> streak-need: 5;
+    in property <bool> streak-missed;
+    in property <int> streak-repairs;
+    in property <int> streak-record;
+    // da lunedì: 0 vuoto, 1 fatto, 2 recuperato, 3 riposo, 4 saltato
+    in property <[int]> streak-week;
+    // «Quanto vuoi essere spinto»: 0 Tranquillo, 1 Normale, 2 Agganciami
+    in property <int> nd-level: 2;
+    // voci: gara, serie, mezzo di ieri, avvisi, pedaggio
+    in property <[bool]> nd-on: [true, true, true, true, true];
+    // giorni di riposo, da lunedì
+    in property <[bool]> nd-rest: [false, false, false, false, false, true, true];
+    in property <string> nd-evening;
+    callback nd-set-level(int);
+    callback nd-toggle(int, bool);
+    callback nd-rest-toggle(int);
+    // app col pedaggio, e il permesso che manca («usage», «overlay», «appinfo»; vuoto = tutto a posto)
+    in property <[string]> nd-toll-apps;
+    in property <[bool]> nd-toll-sel;
+    in property <string> nd-toll-need;
+    callback nd-toll-toggle(int);
+    callback nd-evening-set(string);
+    // ora dell'avviso di studio, e se l'ha scelta l'utente (se no la trova l'app)
+    in property <string> nd-at;
+    in property <bool> nd-at-own;
+    callback nd-at-set(string);
+    // avvisi delle date d'esame; notifica fissa col piano di oggi (Android)
+    in property <bool> nd-dates: true;
+    callback nd-dates-set(bool);
+    in property <bool> nd-plan: true;
+    callback nd-plan-set(bool);
+    // dopo un quiz: «Quando ti ricordo di studiare?» (0 colazione, 1 pranzo, 2 cena, 3 mai)
+    in property <bool> nd-ask;
+    callback nd-ask-pick(int);
+    // mappa a tappe dell'unità (se no l'elenco): prossima tappa (topics.length = gran finale) e
+    // il proprio mezzo che la aspetta
+    in property <bool> unit-map: true;
+    callback unit-map-set(bool);
+    in property <int> map-next;
+    in property <image> map-car;
+    callback map-finale();
+    // dopo un quiz: «Ancora 5: chiudi Moli» (vuoto: non si propone) e avanzamento dell'obiettivo
+    in property <string> r-more;
+    in property <string> r-more-goal;
+    in property <int> r-more-done;
+    in property <int> r-more-target;
+    callback results-more();
     in property <string> home-race-title;
     in property <string> home-race-sub;
     in property <string> overall-label;
@@ -966,6 +1031,15 @@ export global AppState {
     in property <string> r-pts;
     in property <string> r-pts-sub;
     in property <[image]> r-run-frames;
+    // stella presa con il quiz (0 = nessuna), di quale argomento, e coppa dell'unità («» = no)
+    in property <int> r-star;
+    in property <string> r-star-name;
+    in property <string> r-cup;
+    // a tutta pagina: 0 niente, 1 la terza stella, 2 la coppa
+    in-out property <int> r-star-step;
+    // vetrina di «Tu»
+    in property <[CupShelfVM]> cups;
+    in property <string> cups-sub;
     // conteggio dei tipi di errore segnati («Perché hai sbagliato: Distrazione 2 · …»)
     in property <string> r-why;
     in property <bool> r-is-exam;
@@ -995,6 +1069,8 @@ export global AppState {
     in property <int> c-index;
     in property <int> c-total;
     in property <bool> c-done;
+    // giro della sera: carte, domande e «Buonanotte»
+    in property <bool> c-evening;
     in property <string> c-summary;
     in property <string> c-ref;
     in-out property <string> c-note;
@@ -1097,7 +1173,18 @@ export global AppState {
     in property <int> cal-index;
     callback cal-pick(int);
     callback car-tap(string);
+    // obiettivo di squadra della settimana (ripassi; traguardo 0 = niente)
+    in property <int> team-done;
+    in property <int> team-target;
+    in property <int> team-mine;
+    // settimana dell'appello (nome vuoto = no)
+    in property <string> sprint-name;
+    in property <int> sprint-days;
+    in property <[SprintVM]> sprint-rows;
+    in property <string> sprint-line;
     in property <string> race-hud;
+    // «+2 giri su ieri» (vuoto: niente mezzo di ieri)
+    in property <string> race-ghost;
     // card della gara (in scena): «P2 · GIRO 5», moltiplicatore («×4», vuoto fuori pista); nel
     // piede: tempo di oggi e punti
     in property <string> race-chip;
@@ -1365,6 +1452,9 @@ export global AppState {
     in-out property <int> refocus;
     // avviso con un solo pulsante (niente «Annulla»)
     in-out property <bool> dialog-single;
+    // dialogo con una durata da correggere (massimo 0: senza)
+    in-out property <int> dialog-mins;
+    in property <int> dialog-mins-max;
     callback group-ping(string);
     in property <image> my-photo;
     in property <bool> my-has-photo;
@@ -1531,11 +1621,6 @@ export global AppState {
     in-out property <string> s-repo;
     in-out property <string> s-branch;
     in-out property <string> s-token;
-    in-out property <bool> s-rem-on: true;
-    in-out property <string> s-rem-time: "18:30";
-    in property <[RemVM]> rem-slots;
-    callback rem-toggle(int, bool);
-    callback rem-set-time(int, string);
     in property <string> app-version;
     in property <string> exam-rules;
 
@@ -1552,6 +1637,7 @@ export global AppState {
     callback open-setting(int);
     // «Studia ora»: che cosa parte, corto («5 · Ottica»; vuoto: niente)
     in property <string> now-sub;
+    in property <bool> now-evening;
     callback study-now();
     callback back() -> bool;
     // animazioni ridotte (Impostazioni › Aspetto; di base come «Rimuovi animazioni» di Android)
@@ -1761,7 +1847,6 @@ export global AppState {
     callback contents-check();
     in property <string> qa-summary;
     in property <[QaLineVM]> qa-lines;
-    callback save-reminder();
     callback goals-toggle(int);
     callback goals-confirm();
     callback goals-edit();

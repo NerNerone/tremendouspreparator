@@ -17,6 +17,9 @@ pub(super) const MESI_IT: [&str; 12] = [
     "dicembre",
 ];
 
+/// Scritta del pulsante a fine quiz e, se c'è, obiettivo di oggi (nome, fatte, da fare).
+type More = (String, Option<(String, u32, u32)>);
+
 /// Che cosa fa partire «Studia ora».
 enum Now {
     /// tipo, domande, titolo, argomento del piano
@@ -517,44 +520,57 @@ impl Ctrl {
     /// oggi, carte in scadenza, errori e domande miste. La riga del pulsantino (corta) e il tocco passano
     /// da qui: parte quello che c'è scritto.
     fn next_now(&self) -> Option<(String, Now)> {
-        /// domande o carte di un giro
-        const N: usize = 5;
+        ["obiettivo", "carte", "errori", "cinque"].iter().find_map(|k| self.now_of(k))
+    }
+
+    /// Un giro corto di una cosa sola, se ce n'è.
+    fn now_of(&self, what: &str) -> Option<(String, Now)> {
+        // domande o carte di un giro; tre per il pedaggio
+        let n = if what == "tre" { 3 } else { 5 };
         self.content.syllabus.as_ref()?;
-        let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-        let done = prep_core::plan::done_on(&self.content, &self.history, Local::now().date_naive());
-        if let Some(g) = self.today_goals() {
-            for (t, target) in g.topics.iter().zip(&g.targets) {
-                let left = target.saturating_sub(done.get(t).copied().unwrap_or(0)) as usize;
-                if left == 0 {
-                    continue;
-                }
-                let ids = select::practice(&self.content, &self.history, &Scope::Topic(t.clone()), left.min(N));
-                let name = self.content.topic(t).map(|x| x.name.clone()).unwrap_or_default();
-                if !ids.is_empty() {
+        let count = |k: usize, one: &str, many: &str| format!("{k} {}", if k == 1 { one } else { many });
+        match what {
+            "obiettivo" => {
+                let done = prep_core::plan::done_on(&self.content, &self.history, Local::now().date_naive());
+                let g = self.today_goals()?;
+                g.topics.iter().zip(&g.targets).find_map(|(t, target)| {
+                    let left = target.saturating_sub(done.get(t).copied().unwrap_or(0)) as usize;
+                    let ids = select::practice(&self.content, &self.history, &Scope::Topic(t.clone()), left.min(n));
+                    let name = self.content.topic(t).map(|x| x.name.clone()).unwrap_or_default();
                     let text = format!("{} · {name}", ids.len());
-                    return Some((text, Now::Quiz(SessionKind::Practice, ids, name, Some(t.clone()))));
-                }
+                    (!ids.is_empty()).then(|| (text, Now::Quiz(SessionKind::Practice, ids, name, Some(t.clone()))))
+                })
+            }
+            "carte" => {
+                let due = select::flashcards(&self.content, &self.history, &Scope::All, Utc::now(), n, 0);
+                (!due.is_empty()).then(|| (count(due.len(), "carta", "carte"), Now::Cards(due)))
+            }
+            "errori" => {
+                let ids = select::review(&self.content, &self.history, &Scope::All, n);
+                let text = count(ids.len(), "errore", "errori");
+                (!ids.is_empty())
+                    .then(|| (text, Now::Quiz(SessionKind::Review, ids, "Errori da rivedere".into(), None)))
+            }
+            _ => {
+                let ids = select::practice(&self.content, &self.history, &Scope::All, n);
+                let text = count(ids.len(), "domanda", "domande");
+                (!ids.is_empty()).then(|| (text, Now::Quiz(SessionKind::Practice, ids, "Quiz misto".into(), None)))
             }
         }
-        let due = select::flashcards(&self.content, &self.history, &Scope::All, Utc::now(), N, 0);
-        if !due.is_empty() {
-            return Some((count(due.len(), "carta", "carte"), Now::Cards(due)));
-        }
-        let ids = select::review(&self.content, &self.history, &Scope::All, N);
-        if !ids.is_empty() {
-            let text = count(ids.len(), "errore", "errori");
-            return Some((text, Now::Quiz(SessionKind::Review, ids, "Errori da rivedere".into(), None)));
-        }
-        let ids = select::practice(&self.content, &self.history, &Scope::All, N);
-        let text = count(ids.len(), "domanda", "domande");
-        (!ids.is_empty()).then(|| (text, Now::Quiz(SessionKind::Practice, ids, "Quiz misto".into(), None)))
     }
 
     pub(super) fn refresh_now(&self) {
         // senza pacchetto: il cronometro sulla materia scelta
         let bare = self.content.syllabus().is_empty();
+        let st = self.ui();
+        let st = st.global::<AppState>();
+        let evening = !bare && self.evening_due();
+        st.set_now_evening(evening);
+        if evening {
+            return st.set_now_sub(ss("8 minuti"));
+        }
         let text = if bare { self.subject_label_mine() } else { self.next_now().map(|x| x.0).unwrap_or_default() };
-        self.ui().global::<AppState>().set_now_sub(ss(text));
+        st.set_now_sub(ss(text));
     }
 
     /// «Studia ora»: un tocco e si parte.
@@ -564,7 +580,43 @@ impl Ctrl {
             self.subject_play(&id);
             return;
         }
-        match self.next_now() {
+        if self.evening_due() {
+            return self.evening_start();
+        }
+        self.play_next();
+    }
+
+    /// Dopo un quiz: il prossimo passo piccolo. `topic` è l'argomento appena fatto: se oggi non è
+    /// ancora chiuso si resta lì. Scritta del pulsante, nome e avanzamento dell'obiettivo.
+    pub(super) fn more_of(&self) -> Option<More> {
+        let (_, now) = self.next_now()?;
+        let Now::Quiz(_, ids, name, Some(t)) = now else {
+            return Some(("Un giro extra".into(), None));
+        };
+        let g = self.today_goals()?;
+        let target = *g.targets.get(g.topics.iter().position(|x| *x == t)?)?;
+        let done = prep_core::plan::done_on(&self.content, &self.history, Local::now().date_naive());
+        let done = done.get(&t).copied().unwrap_or(0);
+        let n = ids.len() as u32;
+        let text = match (done + n >= target, n) {
+            (true, _) => format!("Ancora {n}: chiudi {name}"),
+            (_, 1) => "Ancora una".into(),
+            _ => format!("Ancora {n}"),
+        };
+        Some((text, Some((name, done.min(target), target))))
+    }
+
+    pub(super) fn play_next(&mut self) {
+        self.play_now(self.next_now());
+    }
+
+    /// Un avviso toccato: quello che c'era scritto; se nel frattempo è finito, il prossimo giro.
+    pub(super) fn play_of(&mut self, what: &str) {
+        self.play_now(self.now_of(what).or_else(|| self.next_now()));
+    }
+
+    fn play_now(&mut self, now: Option<(String, Now)>) {
+        match now {
             Some((_, Now::Quiz(kind, ids, title, topic))) => {
                 let subject = topic.and_then(|t| self.content.subject_of_topic(&t).map(|s| s.id.clone()));
                 self.start_quiz(kind, ids, title, subject, None);
@@ -621,236 +673,120 @@ impl Ctrl {
         self.write_reminder();
     }
 
-    /// Aggiorna reminder.json, letto dal promemoria giornaliero (receiver Android / desktop).
+    /// Aggiorna reminder.json: gli avvisi pronti e il piano di oggi (receiver Android, computer).
     pub(super) fn write_reminder(&self) {
-        use prep_core::reminder::{parse_time, DayCount, Paused, ReminderState};
-        let s = self.store.settings();
-        let (hour, minute) = parse_time(&s.reminder_time).unwrap_or((18, 30));
-        let paused = self.load_saved_quiz().map(|q| Paused {
-            title: q.title.clone(),
-            done: q.given.iter().filter(|g| g.is_some()).count(),
-            total: q.ids.len(),
-        });
-        let today = Local::now().date_naive();
-        let due = (0..8u64)
-            .filter_map(|i| {
-                let day = today + chrono::Days::new(i);
-                let end = Local.from_local_datetime(&day.and_hms_opt(23, 59, 0)?).earliest()?;
-                let (due, new) = select::count_due(&self.content, &self.history, &Scope::All, end.with_timezone(&Utc));
-                Some(DayCount { date: day.format("%Y-%m-%d").to_string(), n: due + new.min(CARDS_NEW) })
-            })
-            .collect();
-        let exam = self
-            .content
-            .syllabus()
-            .exam
-            .dates
-            .iter()
-            .find(|d| NaiveDate::parse_from_str(&d.date, "%Y-%m-%d").is_ok_and(|nd| nd >= today));
+        use prep_core::reminder::{parse_time, GoalItem, GoalsState, ReminderState};
+        let mut s = self.store.settings();
+        let old = ReminderState::load(&self.store.base).unwrap_or_default();
+        // «Spegni» toccato su una notifica ad app chiusa
+        for k in &old.off {
+            match k.as_str() {
+                "data" => s.nudge.no_dates = true,
+                _ => s.nudge.set(prep_core::nudge::Voice::Notify, false),
+            }
+        }
+        if s.nudge.adopt(s.reminder_enabled, &s.reminder_times, &s.reminder_off) || !old.off.is_empty() {
+            let _ = self.store.save_settings(&s);
+        }
+        let now = Local::now().naive_local();
+        let today = now.date();
         let (evening_hour, evening_minute) = parse_time(&s.evening_time).unwrap_or((21, 30));
+        let done = prep_core::plan::done_on(&self.content, &self.history, today);
         let goals = self.today_goals().map(|g| {
-            let done = prep_core::plan::done_on(&self.content, &self.history, today);
-            prep_core::reminder::GoalsState {
+            let item = |topic: &str, name: String, target: u32| GoalItem {
+                done: *done.get(topic).unwrap_or(&0),
+                target,
+                color: self.subject_argb(topic),
+                topic: topic.to_string(),
+                name,
+            };
+            let name = |t: &str| self.content.topic(t).map_or_else(|| t.to_string(), |x| x.name.clone());
+            let review = prep_core::plan::review_of_day(
+                &self.content,
+                &self.progress,
+                &self.history,
+                today,
+                REVIEW_AFTER_DAYS,
+                4,
+            );
+            GoalsState {
                 date: g.date.clone(),
-                items: g
-                    .topics
-                    .iter()
-                    .zip(&g.targets)
-                    .map(|(t, &target)| prep_core::reminder::GoalItem {
-                        name: self.content.topic(t).map(|x| x.name.clone()).unwrap_or_else(|| t.clone()),
-                        done: *done.get(t).unwrap_or(&0),
-                        target,
-                        topic: t.clone(),
-                        color: self.subject_argb(t),
-                    })
+                items: g.topics.iter().zip(&g.targets).map(|(t, &n)| item(t, name(t), n)).collect(),
+                review: review
+                    .into_iter()
+                    .filter(|r| !g.topics.contains(&r.topic))
+                    .map(|r| item(&r.topic, r.name, r.target))
                     .collect(),
-                review: prep_core::plan::review_of_day(
-                    &self.content,
-                    &self.progress,
-                    &self.history,
-                    today,
-                    REVIEW_AFTER_DAYS,
-                    4,
-                )
-                .into_iter()
-                .filter(|r| !g.topics.contains(&r.topic))
-                .map(|r| prep_core::reminder::GoalItem {
-                    done: *done.get(&r.topic).unwrap_or(&0),
-                    target: r.target,
-                    color: self.subject_argb(&r.topic),
-                    name: r.name,
-                    topic: r.topic,
-                })
-                .collect(),
             }
         });
         // il tempo del cronometro è studio anche senza quiz
-        let last_study = if self.study_log.combined().day(today) > 0 {
-            today.format("%Y-%m-%d").to_string()
-        } else {
-            let last = self.history.last_activity;
-            last.map(|t| t.with_timezone(&Local).format("%Y-%m-%d").to_string()).unwrap_or_default()
-        };
+        let studying = self.study_state != prep_core::group::State::Idle;
+        let last = self.history.last_activity.map(|t| t.with_timezone(&Local).date_naive());
+        let on_today = studying || self.study_log.combined().day(today) > 0 || last == Some(today);
+        let mut used = old.used;
+        prep_core::recall::spent(&old.calls, &mut used, now);
         let st = ReminderState {
+            enabled: s.reminder_enabled,
+            last_study: if on_today { Some(today) } else { last }.map(|d| d.to_string()).unwrap_or_default(),
             evening_hour,
             evening_minute,
+            calls: prep_core::recall::plan(&s.nudge, &self.recall_facts(on_today), now, self.usual_start(), &used),
             goals,
-            enabled: s.reminder_enabled,
-            hour,
-            minute,
-            paused,
-            due,
-            last_study,
-            exam_label: exam.map(|d| d.label.clone()).unwrap_or_default(),
-            exam_date: exam.map(|d| d.date.clone()).unwrap_or_default(),
-            times: vec![],
-            off: s.reminder_off.clone(),
-            studied_today: 0,
-            slots: vec![],
-            minutes_today: 0,
-            minutes_goal: 0,
+            used,
+            off: vec![],
         };
-        let mut st = st;
-        st.times = if s.reminder_times.is_empty() {
-            prep_core::reminder::DEFAULT_TIMES.iter().map(|t| t.to_string()).collect()
-        } else {
-            s.reminder_times.clone()
-        };
-        st.studied_today = prep_core::plan::done_on(&self.content, &self.history, today).values().sum();
-        (st.minutes_today, st.minutes_goal) = self.today_minutes();
-        st.compute_slots(today);
         let _ = st.save(&self.store.base);
     }
 
-    pub(super) fn save_reminder(&mut self) {
-        let ui = self.ui();
-        let st = ui.global::<AppState>();
-        let raw = st.get_s_rem_time().to_string();
-        let mut times: Vec<(u32, u32)> = Vec::new();
-        for part in raw.split([',', ';', ' ']).filter(|x| !x.trim().is_empty()) {
-            match prep_core::reminder::parse_time(part) {
-                Some(t) => times.push(t),
-                None => {
-                    self.toast(format!("Orario non valido: \"{}\". Scrivi 08:30, 13:45", part.trim()));
-                    return;
-                }
-            }
-        }
-        if times.is_empty() {
-            self.toast("Indica almeno un orario, per esempio 08:30, 13:45, 17:30, 21:00");
-            return;
-        }
-        times.sort();
-        times.dedup();
-        let mut s = self.store.settings();
-        s.reminder_enabled = st.get_s_rem_on();
-        s.reminder_times = times.iter().map(|(h, m)| format!("{h:02}:{m:02}")).collect();
-        let list = s.reminder_times.join(", ");
-        st.set_s_rem_time(ss(&list));
-        match self.store.save_settings(&s) {
-            Ok(()) => {
-                self.write_reminder();
-                #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
-                crate::desktop_reminder::sync_autostart(s.reminder_enabled);
-                self.toast(if s.reminder_enabled {
-                    format!("Promemoria alle {list}")
-                } else {
-                    "Promemoria disattivati".into()
-                });
-            }
-            Err(e) => self.toast(format!("Errore: {e}")),
-        }
+    /// L'ora in cui si comincia di solito, se si capisce.
+    pub(super) fn usual_start(&self) -> Option<chrono::NaiveTime> {
+        let local = |t: chrono::DateTime<Utc>| t.with_timezone(&Local).naive_local();
+        let runs = self.study_log.past.iter().filter_map(|p| chrono::DateTime::from_timestamp(p.start, 0));
+        let answers = self.history.questions.values().chain(self.history.cards.values()).flatten().map(|a| a.at);
+        let since = Utc::now() - chrono::Duration::days(60);
+        let v: Vec<_> = runs.chain(answers).filter(|t| *t > since).map(local).collect();
+        prep_core::recall::usual(&v)
     }
 
-    /// Orari dei promemoria come righe di Opzioni › Studio, ognuno con il suo interruttore.
-    pub(super) fn refresh_rem_slots(&self) {
-        let s = self.store.settings();
-        let times: Vec<String> = if s.reminder_times.is_empty() {
-            prep_core::reminder::DEFAULT_TIMES.iter().map(|t| t.to_string()).collect()
-        } else {
-            s.reminder_times.clone()
-        };
-        let n = times.len();
-        let rows = times
-            .iter()
-            .enumerate()
-            .map(|(k, t)| {
-                let label = if k == 0 && n > 1 {
-                    "Mattina"
-                } else if k + 1 == n {
-                    "Sera"
-                } else if k == 1 {
-                    "Dopo pranzo"
-                } else {
-                    "Pomeriggio"
-                };
-                RemVM { time: ss(t), label: ss(label), on: s.reminder_enabled && !s.reminder_off.contains(t) }
+    fn recall_facts(&self, today_done: bool) -> prep_core::recall::Facts {
+        let today = Local::now().date_naive();
+        let paused = self.load_saved_quiz().map(|q| {
+            let done = q.given.iter().filter(|g| g.is_some()).count();
+            (q.title, done, q.ids.len())
+        });
+        let goal = self.now_of("obiettivo").and_then(|(_, n)| match n {
+            Now::Quiz(_, _, name, _) => Some(name),
+            Now::Cards(_) => None,
+        });
+        let due = (0..8u64)
+            .filter_map(|i| {
+                let end = Local.from_local_datetime(&(today + chrono::Days::new(i)).and_hms_opt(23, 59, 0)?);
+                let end = end.earliest()?.with_timezone(&Utc);
+                Some(select::count_due(&self.content, &self.history, &Scope::All, end).0)
             })
-            .collect::<Vec<_>>();
-        self.ui().global::<AppState>().set_rem_slots(model(rows));
-    }
-
-    /// Accende o spegne un orario dei promemoria (spenti tutti = promemoria disattivati).
-    pub(super) fn rem_toggle(&mut self, i: usize, on: bool) {
-        let mut s = self.store.settings();
-        if s.reminder_times.is_empty() {
-            s.reminder_times = prep_core::reminder::DEFAULT_TIMES.iter().map(|t| t.to_string()).collect();
+            .collect();
+        // sulla notifica solo testo semplice
+        let plain = |t: &&str| !t.contains(['$', '\\', '*', '_', '\n', '#']);
+        let cards = select::flashcards(&self.content, &self.history, &Scope::All, Utc::now(), 5, 0);
+        let card = cards.iter().filter_map(|id| self.content.card(id)).map(|c| c.front.trim()).find(plain);
+        let wrong = select::review(&self.content, &self.history, &Scope::All, 5);
+        let on = wrong.first().and_then(|id| self.content.topic(&self.content.question(id)?.topic));
+        let streak = self.streak(&self.study_log.combined(), today);
+        let exams = self.agenda.exams();
+        let exams = exams.iter().filter(|(_, e)| e.passed.is_empty()).filter_map(|(_, e)| {
+            let (_, c) = e.aim(today)?;
+            Some((e.name.clone(), c.day(), c.time.clone(), prep_core::agenda::day(&c.enroll)))
+        });
+        prep_core::recall::Facts {
+            paused,
+            goal,
+            due,
+            card: card.unwrap_or_default().to_string(),
+            wrong: (wrong.len(), on.map(|t| t.name.clone()).unwrap_or_default()),
+            streak: (streak.days, streak.today_done()),
+            exams: exams.collect(),
+            today: today_done,
         }
-        let Some(t) = s.reminder_times.get(i).cloned() else { return };
-        if !s.reminder_enabled {
-            // dai promemoria tutti spenti: si riaccende solo questo
-            s.reminder_off = s.reminder_times.iter().filter(|x| **x != t).cloned().collect();
-            s.reminder_enabled = on;
-        } else if on {
-            s.reminder_off.retain(|x| *x != t);
-        } else if !s.reminder_off.contains(&t) {
-            s.reminder_off.push(t);
-        }
-        if s.reminder_times.iter().all(|x| s.reminder_off.contains(x)) {
-            s.reminder_enabled = false;
-            s.reminder_off.clear();
-        }
-        self.store_reminder(s);
-    }
-
-    /// Cambia l'orario `i` dei promemoria ("HH:MM").
-    pub(super) fn rem_time(&mut self, i: usize, text: &str) {
-        let Some((h, m)) = prep_core::reminder::parse_time(text) else {
-            self.toast(format!("Orario non valido: \"{}\". Scrivilo come 08:30", text.trim()));
-            self.refresh_rem_slots();
-            return;
-        };
-        let mut s = self.store.settings();
-        if s.reminder_times.is_empty() {
-            s.reminder_times = prep_core::reminder::DEFAULT_TIMES.iter().map(|t| t.to_string()).collect();
-        }
-        let Some(old) = s.reminder_times.get(i).cloned() else { return };
-        let new = format!("{h:02}:{m:02}");
-        if s.reminder_times.iter().any(|x| *x == new && *x != old) {
-            self.toast(format!("C'è già un promemoria alle {new}"));
-            self.refresh_rem_slots();
-            return;
-        }
-        s.reminder_times[i] = new.clone();
-        for x in s.reminder_off.iter_mut() {
-            if *x == old {
-                *x = new.clone();
-            }
-        }
-        s.reminder_times.sort();
-        self.store_reminder(s);
-    }
-
-    fn store_reminder(&mut self, s: prep_core::store::Settings) {
-        let _ = self.store.save_settings(&s);
-        let ui = self.ui();
-        let st = ui.global::<AppState>();
-        st.set_s_rem_on(s.reminder_enabled);
-        st.set_s_rem_time(ss(s.reminder_times.join(", ")));
-        self.write_reminder();
-        #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
-        crate::desktop_reminder::sync_autostart(s.reminder_enabled);
-        self.refresh_rem_slots();
     }
 
     pub(super) fn subject_vms(&self) -> Vec<SubjectVM> {
@@ -1054,14 +990,7 @@ impl Ctrl {
             } else {
                 format!("{} · media {}′", hm(total), total / days.max(1) / 60)
             }));
-            let mut streak = 0;
-            let mut d = if log.day(today) > 0 { today } else { today - chrono::Duration::days(1) };
-            while log.day(d) > 0 && streak < 999 {
-                streak += 1;
-                d -= chrono::Duration::days(1);
-            }
-            st.set_streak_days(streak);
-            st.set_streak_today(log.day(today) > 0);
+            self.show_streak(&self.streak(&log, today));
         }
         st.set_hero_time(ss(if self.progress.total_secs > 0 {
             format!("{} studiate", hm(self.progress.total_secs))
@@ -1087,6 +1016,7 @@ impl Ctrl {
             } else {
                 format!("{}%", (right as f64 * 100.0 / all.len() as f64).round())
             }));
+            self.show_cups();
             let rules = &self.content.syllabus().exam;
             let pace = prep_core::progress::exam_pace(rules.minutes, rules.questions);
             st.set_tu_pace(ss(if self.progress.avg_secs > 0.0 {
@@ -1293,6 +1223,7 @@ impl Ctrl {
                 cards: u.cards as i32,
                 flagged: u.flagged as i32,
                 note: ss(&u.ai_note),
+                stars: 0,
                 time: ss(if u.timed > 0 {
                     format!("{} · media {}/dom.", hm(u.total_secs), mmss(u.avg_secs))
                 } else {
@@ -1345,13 +1276,43 @@ impl Ctrl {
         ));
     }
 
+    /// La vetrina di «Tu»: una coppa per ogni unità tutta a tre stelle, d'argento se c'è da lucidare.
+    fn show_cups(&self) {
+        const SHELF: usize = 5;
+        let stages = prep_core::stages::all(&self.content, &self.history);
+        let units: Vec<_> = self.content.syllabus().subjects.iter().flat_map(|s| &s.units).collect();
+        let mut won = Vec::new();
+        for u in &units {
+            let of: Vec<_> = u.topics.iter().map(|t| stages.get(&t.id).copied().unwrap_or_default()).collect();
+            if let Some(shiny) = prep_core::stages::cup(&of) {
+                won.push(CupVM { kind: if shiny { 1 } else { 2 }, name: ss(&u.name) });
+            }
+        }
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        let stars: u32 = stages.values().map(|s| s.stars as u32).sum();
+        st.set_cups_sub(ss(match (won.len(), stars) {
+            (_, 0) => String::new(),
+            (0, 1) => "1 stella".into(),
+            (0, n) => format!("{n} stelle"),
+            (c, n) => format!("{c} su {} · {n} stelle", units.len()),
+        }));
+        let room = (won.len().div_ceil(SHELF).max(1) * SHELF).min(units.len().max(won.len()));
+        won.resize(room, CupVM { kind: 0, name: ss("") });
+        st.set_cups(model(won.chunks(SHELF).map(|c| CupShelfVM { cups: model(c.to_vec()) }).collect::<Vec<_>>()));
+    }
+
     pub(super) fn refresh_unit(&mut self) {
         let ui = self.ui();
         let st = ui.global::<AppState>();
         let Some(up) = self.progress.subjects.iter().flat_map(|s| s.units.iter()).find(|u| u.id == self.unit_id) else {
             return;
         };
+        let today = Local::now().date_naive();
+        let stages: Vec<_> =
+            up.topics.iter().map(|t| prep_core::stages::stage(&self.content, &self.history, &t.id)).collect();
         st.set_unit(UnitVM {
+            stars: stages.iter().map(|s| s.stars as i32).sum(),
             id: ss(&up.id),
             n: up.n as i32,
             name: ss(&up.name),
@@ -1398,7 +1359,8 @@ impl Ctrl {
         let topics: Vec<TopicVM> = up
             .topics
             .iter()
-            .map(|t| {
+            .zip(&stages)
+            .map(|(t, stage)| {
                 let detail = if t.questions == 0 && t.cards == 0 {
                     "nessun contenuto ancora".to_string()
                 } else {
@@ -1422,6 +1384,8 @@ impl Ctrl {
                 };
                 TopicVM {
                     id: ss(&t.id),
+                    stars: stage.stars as i32,
+                    stage: ss(prep_core::stages::line(stage, today, t.questions as usize)),
                     name: ss(&t.name),
                     mastery: t.mastery as f32,
                     detail: ss(detail),
@@ -1470,6 +1434,34 @@ impl Ctrl {
             })
             .collect();
         st.set_topics(model(topics));
+        st.set_map_next(prep_core::stages::next(&stages, today).unwrap_or(stages.len()) as i32);
+        let s = self.store.settings();
+        st.set_unit_map(!s.unit_list);
+        if !s.unit_list {
+            let me = self.my_color() & 0xff_ffff;
+            st.set_map_car(
+                super::group::side_frames(&s.car_skin, me, &s.car_abiti).into_iter().next().unwrap_or_default(),
+            );
+        }
+    }
+
+    pub(super) fn unit_map_set(&mut self, on: bool) {
+        let mut s = self.store.settings();
+        s.unit_list = !on;
+        let _ = self.store.save_settings(&s);
+        self.refresh_unit();
+    }
+
+    /// «Gran finale»: 10 domande miste dell'unità al ritmo dell'esame.
+    pub(super) fn map_finale(&mut self) {
+        const N: usize = 10;
+        let id = self.unit_id.clone();
+        let Some(u) = self.progress.subjects.iter().flat_map(|s| s.units.iter()).find(|u| u.id == id) else { return };
+        let title = format!("Gran finale · {}", u.name);
+        let ids = select::practice(&self.content, &self.history, &Scope::Unit(id.clone()), N);
+        let e = &self.content.syllabus().exam;
+        self.exam_minutes = Some((exam_pace(e.minutes, e.questions) * ids.len() as f64 / 60.0).ceil() as u64);
+        self.start_quiz(SessionKind::Exam, ids, title, None, Some(id));
     }
 
     pub(super) fn where_of(&self, topic: &str) -> String {

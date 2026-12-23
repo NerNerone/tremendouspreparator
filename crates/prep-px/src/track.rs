@@ -62,7 +62,10 @@ fn ring_r(r0: f64, ph: f64, th: f64) -> f64 {
 }
 
 impl Track {
-    fn new(pts: &[[f64; 2]], hw: f64, ring: Option<(f64, f64)>) -> Track {
+    /// `exact`: ogni cella tiene tutti i campioni che possono essere i più vicini a un suo punto; se no
+    /// la griglia sfoltita dei mockup, che basta a un anello largo ma perde i tratti di fine giro
+    /// dove la pista passa più volte vicino a sé stessa.
+    fn new(pts: &[[f64; 2]], hw: f64, ring: Option<(f64, f64)>, exact: bool) -> Track {
         let n = pts.len();
         let mut raw: Vec<[f64; 2]> = Vec::with_capacity(n * 20);
         for i in 0..n {
@@ -113,15 +116,23 @@ impl Track {
             for gx in cell(sx[i] - mg)..=cell(sx[i] + mg) {
                 for gy in cell(sy[i] - mg)..=cell(sy[i] + mg) {
                     let a = &mut grid[((gx - lo.0) * gn.1 + gy - lo.1) as usize];
-                    if a.len() < 400 {
+                    if exact || a.len() < 400 {
                         a.push(i as u32);
                     }
                 }
             }
         }
-        // la griglia è sfoltita: al più 24 campioni per cella
-        for a in &mut grid {
-            if a.len() > 24 {
+        for (c, a) in grid.iter_mut().enumerate() {
+            if exact {
+                // il più vicino a un punto della cella dista dal centro al più una diagonale più del
+                // più vicino al centro
+                let (gx, gy) = (lo.0 + c as i64 / gn.1, lo.1 + c as i64 % gn.1);
+                let (cx, cy) = ((gx as f64 + 0.5) * G, (gy as f64 + 0.5) * G);
+                let d = |i: u32| (sx[i as usize] - cx).hypot(sy[i as usize] - cy);
+                let lim = a.iter().map(|&i| d(i)).fold(f64::MAX, f64::min) + G * std::f64::consts::SQRT_2;
+                a.retain(|&i| d(i) <= lim);
+            } else if a.len() > 24 {
+                // la griglia è sfoltita: al più 24 campioni per cella
                 let step = a.len().div_ceil(24);
                 *a = a.iter().step_by(step).copied().collect();
             }
@@ -249,7 +260,7 @@ pub fn half_width(env: Env) -> f64 {
 impl Track {
     /// Una pista chiusa che passa per i punti dati (per la mappa del circuito della squadra).
     pub fn from_loop(pts: &[[f64; 2]], hw: f64) -> Track {
-        Track::new(pts, hw, None)
+        Track::new(pts, hw, None, true)
     }
 }
 
@@ -258,7 +269,7 @@ pub fn track(env: Env) -> Track {
     let hw = half_width(env);
     if env == Env::Circuito {
         let pts: Vec<[f64; 2]> = CTRL.iter().map(|p| [p[0] * 12.5, p[1] * 12.5]).collect();
-        return Track::new(&pts, hw, None);
+        return Track::new(&pts, hw, None, false);
     }
     let (r0, ph) = match env {
         Env::Natura => (1500.0, 0.4),
@@ -273,7 +284,7 @@ pub fn track(env: Env) -> Track {
             [th.cos() * r, th.sin() * r]
         })
         .collect();
-    Track::new(&pts, hw, Some((r0, ph)))
+    Track::new(&pts, hw, Some((r0, ph)), false)
 }
 
 // —— oggetti di scena ——

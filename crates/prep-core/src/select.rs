@@ -43,6 +43,20 @@ fn priority(h: &History, id: &str) -> f64 {
     }
 }
 
+/// Dopo tanti errori di fila, la domanda dopo è più semplice (vedi [`easier`]).
+pub const STUCK: usize = 3;
+
+/// Una domanda più semplice di `q` sullo stesso argomento, che non sia tra quelle in `used`: la
+/// meno difficile, e a pari difficoltà una mai vista prima di una già fatta.
+pub fn easier(content: &Content, h: &History, q: &Question, used: &[String]) -> Option<String> {
+    content
+        .questions
+        .iter()
+        .filter(|x| x.topic == q.topic && x.difficulty < q.difficulty && !used.contains(&x.id))
+        .min_by_key(|x| (x.difficulty, h.questions.contains_key(&x.id)))
+        .map(|x| x.id.clone())
+}
+
 /// Allenamento: soprattutto mai viste e, in minor parte, sbagliate o insicure (vedi
 /// [`practice_where`]).
 pub fn practice(content: &Content, h: &History, scope: &Scope, n: usize) -> Vec<String> {
@@ -354,6 +368,41 @@ pub fn count_due(content: &Content, h: &History, scope: &Scope, now: DateTime<Ut
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn easier_question_on_the_same_topic() {
+        let syl = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../examples/esempio/content/syllabus.json"
+        ))
+        .unwrap();
+        let q = |id: &str, topic: &str, d: u8| {
+            format!(
+                r#"{{"id":"{id}","topic":"{topic}","type":"mcq","text":"?","options":["x","y"],"answer":0,"difficulty":{d}}}"#
+            )
+        };
+        let qs = [
+            q("hard", "mat-u1-t1", 3),
+            q("mid", "mat-u1-t1", 2),
+            q("easy", "mat-u1-t1", 1),
+            q("easy2", "mat-u1-t1", 1),
+            q("other", "mat-u1-t2", 1),
+        ];
+        let file = format!(r#"{{"schema":1,"questions":[{}]}}"#, qs.join(","));
+        let c = crate::content::Content::from_files([
+            ("content/syllabus.json", syl.as_str()),
+            ("content/questions/t.json", file.as_str()),
+        ]);
+        let mut h = crate::progress::History::default();
+        h.questions.insert("easy".into(), vec![Default::default()]);
+        let hard = c.question("hard").unwrap();
+        let used = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        // la mai vista prima di quella già fatta
+        assert_eq!(super::easier(&c, &h, hard, &used(&["hard"])).as_deref(), Some("easy2"));
+        assert_eq!(super::easier(&c, &h, hard, &used(&["easy", "easy2"])).as_deref(), Some("mid"));
+        // già la più semplice: niente, mai un altro argomento
+        assert_eq!(super::easier(&c, &h, c.question("easy").unwrap(), &[]), None);
+    }
+
     #[test]
     fn practice_prefers_unseen_then_some_wrong_or_unsure_before_old_right_ones() {
         use crate::progress::{Attempt, History};

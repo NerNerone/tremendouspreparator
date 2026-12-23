@@ -8,7 +8,7 @@ import "../fonts/DejaVuSans-Bold.ttf";
 import { M3, Icons, Type, Motion } from "theme.slint";
 import { Palette } from "std-widgets.slint";
 import { AppState } from "state.slint";
-import { NavItem, M3Button, Scroller, SessionBar, WavyProgress, Icon, OutlinedField } from "components.slint";
+import { NavItem, M3Button, IconButton, Scroller, SessionBar, WavyProgress, Icon, OutlinedField } from "components.slint";
 import { CropDialog } from "crop.slint";
 import { FocusPill } from "focuspill.slint";
 import { SplitFab, FocusDock, FocusDockSheet } from "focusdock.slint";
@@ -1031,6 +1031,35 @@ export component AppWindow inherits Window {
                     wrap: word-wrap;
                 }
 
+                // una durata da correggere, a quarti d'ora
+                if AppState.dialog-mins-max > 0: HorizontalLayout {
+                    alignment: center;
+                    spacing: 12px;
+                    IconButton {
+                        icon: Icons.remove;
+                        tint: M3.on-surface;
+                        clicked => {
+                            AppState.dialog-mins = max(0, ceil(AppState.dialog-mins / 15 - 1) * 15);
+                        }
+                    }
+                    Text {
+                        property <int> h: floor(AppState.dialog-mins / 60);
+                        min-width: 130px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        text: (self.h > 0 ? self.h + " h " : "") + mod(AppState.dialog-mins, 60) + " min";
+                        font-size: Type.headline;
+                        font-weight: 800;
+                        color: M3.on-surface;
+                    }
+                    IconButton {
+                        icon: Icons.add;
+                        tint: M3.on-surface;
+                        clicked => {
+                            AppState.dialog-mins = min(AppState.dialog-mins-max, floor(AppState.dialog-mins / 15 + 1) * 15);
+                        }
+                    }
+                }
                 if AppState.dialog-alt == "": HorizontalLayout {
                     alignment: end;
                     spacing: 8px;

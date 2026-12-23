@@ -17,30 +17,39 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Promemoria in quattro fasce (mattina, dopo pranzo, pomeriggio, sera) e notifica fissa con
- * gli obiettivi del giorno. L'app (Rust) scrive files/reminder.json con gli orari e i testi
- * pronti per oggi e domani (ReminderState::compute_slots in crates/prep-core/src/reminder.rs):
- * qui si programma l'allarme della prossima fascia e si mostra il testo di quella scattata.
+ * Avvisi di studio e notifica fissa col piano di oggi. L'app (Rust) scrive files/reminder.json con
+ * la lista degli avvisi già pronta (crates/prep-core/src/recall.rs) e la rifà ogni volta che si
+ * studia: qui si programma l'allarme del prossimo e lo si mostra. Finita la lista, silenzio.
  */
 final class Reminders {
     static final String ACTION = "io.github.nernerone.tremendouspreparator.PROMEMORIA";
     static final String ACTION_CLEAR = "io.github.nernerone.tremendouspreparator.MEZZANOTTE";
     static final int NOTIFICATION_ID = 1;
     static final int GOALS_ID = 2;
-    // canali nuovi ad alta importanza (quella di un canale esistente non si può più cambiare:
-    // i vecchi «promemoria» e «obiettivi» finivano tra le notifiche silenziose)
-    private static final String CHANNEL = "promemoria-alta";
+    // l'importanza di un canale non si cambia più dopo averlo creato: a un comportamento nuovo un
+    // nome nuovo (e quelli vecchi si tolgono in dropOldChannels)
+    private static final String CHANNEL = "richiamo";
+    private static final String CHANNEL_HIGH = "richiamo-evidenza";
+    private static final String CHANNEL_DATES = "date-esame";
     private static final String CHANNEL_GOALS = "obiettivi-alta";
-    private static final String[] DEFAULT_TIMES = {"08:30", "13:45", "17:30", "21:00"};
+    /** «Tra un'ora», «Spegni», «Riaccendi» sugli avvisi: si risolvono qui, senza aprire l'app. */
+    static final String ACTION_HOUR = "io.github.nernerone.tremendouspreparator.TRA_UN_ORA";
+    static final String ACTION_AGAIN = "io.github.nernerone.tremendouspreparator.DI_NUOVO";
+    static final String ACTION_OFF = "io.github.nernerone.tremendouspreparator.SPEGNI";
+    static final String ACTION_ON = "io.github.nernerone.tremendouspreparator.RIACCENDI";
+    private static final String CALL_PREFS = "richiamo";
 
     private Reminders() {}
 
+    private static File file(Context c) {
+        return new File(c.getFilesDir(), "reminder.json");
+    }
+
     private static JSONObject config(Context c) {
         try {
-            File f = new File(c.getFilesDir(), "reminder.json");
-            return new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+            return new JSONObject(new String(Files.readAllBytes(file(c).toPath()), StandardCharsets.UTF_8));
         } catch (Exception e) {
-            return null; // app mai aperta o file illeggibile: valori predefiniti
+            return null; // app mai aperta o file illeggibile: nessun avviso
         }
     }
 
@@ -49,28 +58,58 @@ final class Reminders {
         return PendingIntent.getBroadcast(c, code, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    /** Orari delle fasce, in minuti dalla mezzanotte. */
-    private static int[] times(JSONObject j) {
-        JSONArray a = j == null ? null : j.optJSONArray("times");
-        int n = a == null || a.length() == 0 ? DEFAULT_TIMES.length : a.length();
-        int[] out = new int[n];
-        for (int i = 0; i < n; i++) {
-            String t = a == null || a.length() == 0 ? DEFAULT_TIMES[i] : a.optString(i, "12:00");
+    /** Gli avvisi ancora accesi. */
+    private static JSONObject[] calls(JSONObject j) {
+        java.util.List<JSONObject> out = new java.util.ArrayList<>();
+        JSONArray a = j == null ? null : j.optJSONArray("calls");
+        for (int i = 0; a != null && i < a.length(); i++) {
+            JSONObject x = a.optJSONObject(i);
+            if (x != null && !isOff(j, family(x))) out.add(x);
+        }
+        return out.toArray(new JSONObject[0]);
+    }
+
+    /** «data» o «richiamo»: quello che «Spegni» spegne. */
+    private static String family(JSONObject call) {
+        return "data".equals(call.optString("kind")) ? "data" : "richiamo";
+    }
+
+    private static boolean isOff(JSONObject j, String family) {
+        JSONArray off = j.optJSONArray("off");
+        for (int i = 0; off != null && i < off.length(); i++) {
+            if (family.equals(off.optString(i))) return true;
+        }
+        return false;
+    }
+
+    /** Orari in minuti dall'epoca (ora locale), per RecallPolicy. */
+    private static long[] minutes(JSONObject[] calls) {
+        long[] out = new long[calls.length];
+        for (int i = 0; i < out.length; i++) {
             try {
-                String[] p = t.trim().split("[:.]");
-                out[i] = Integer.parseInt(p[0]) * 60 + Integer.parseInt(p[1]);
+                out[i] = minutes(LocalDate.parse(calls[i].optString("date"))
+                    .atTime(calls[i].optInt("hour"), calls[i].optInt("minute")));
             } catch (Exception e) {
-                out[i] = 12 * 60;
+                out[i] = Long.MIN_VALUE / 2;
             }
         }
         return out;
+    }
+
+    private static long minutes(LocalDateTime t) {
+        return t.toLocalDate().toEpochDay() * 1440 + t.getHour() * 60 + t.getMinute();
     }
 
     private static long at(LocalDateTime t) {
         return t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
     }
 
-    /** Programma l'allarme della prossima fascia (e la pulizia di mezzanotte). */
+    /** Da quest'ora la notifica del piano offre «Domani». */
+    private static int evening(JSONObject j) {
+        return j == null ? 21 * 60 + 30 : j.optInt("evening_hour", 21) * 60 + j.optInt("evening_minute", 30);
+    }
+
+    /** Programma l'allarme del prossimo avviso (e quelli della notifica del piano). */
     static void schedule(Context c) {
         AlarmManager am = c.getSystemService(AlarmManager.class);
         if (am == null) return;
@@ -79,43 +118,18 @@ final class Reminders {
         am.cancel(pi);
         am.cancel(clear);
         JSONObject j = config(c);
-        if (j != null && !j.optBoolean("enabled", true)) return;
         LocalDateTime now = LocalDateTime.now();
-        LocalDateTime best = null;
-        for (int m : times(j)) {
-            LocalDateTime t = now.toLocalDate().atTime(m / 60, m % 60);
-            if (!t.isAfter(now.plusSeconds(30))) t = t.plusDays(1);
-            if (best == null || t.isBefore(best)) best = t;
-        }
-        // inesatto ma consentito anche in Doze, e non richiede il permesso per gli allarmi esatti
-        if (best != null) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at(best), pi);
+        long next = RecallPolicy.next(minutes(calls(j)), minutes(now));
         if (openGoals(j) != null) {
             am.set(AlarmManager.RTC, at(now.toLocalDate().plusDays(1).atTime(0, 1)), clear);
+            int e = evening(j);
+            long t = minutes(now.toLocalDate().atTime(e / 60, e % 60));
+            if (t > minutes(now) && (next < 0 || t < next)) next = t;
         }
-    }
-
-    /** Fascia scattata adesso (l'ultima con orario passato da meno di 3 ore): {titolo, testo}. */
-    static String[] dueSlot(JSONObject j, LocalDateTime now) {
-        String today = now.toLocalDate().toString();
-        int nowMin = now.getHour() * 60 + now.getMinute();
-        int[] ts = times(j);
-        int k = -1;
-        for (int i = 0; i < ts.length; i++) {
-            if (ts[i] <= nowMin && nowMin - ts[i] < 180 && (k < 0 || ts[i] > ts[k])) k = i;
-        }
-        if (k < 0) return null;
-        JSONArray slots = j == null ? null : j.optJSONArray("slots");
-        for (int i = 0; slots != null && i < slots.length(); i++) {
-            JSONObject s = slots.optJSONObject(i);
-            if (s == null || !today.equals(s.optString("date"))) continue;
-            if (s.optInt("hour") * 60 + s.optInt("minute") != ts[k]) continue;
-            String title = s.optString("title");
-            return title.isEmpty() ? null : new String[] {title, s.optString("text")};
-        }
-        // l'app non è stata aperta di recente: testo generico per la fascia
-        if (k == 0) return new String[] {"Buongiorno!", "Scegli gli obiettivi di oggi."};
-        if (k == ts.length - 1) return new String[] {"Prima di chiudere la giornata", "Bastano 10 minuti."};
-        return new String[] {"Pausa studio?", "10 domande, circa 15 minuti."};
+        if (next < 0) return;
+        LocalDateTime when = LocalDate.ofEpochDay(next / 1440).atTime((int) (next % 1440) / 60, (int) (next % 60));
+        // inesatto ma consentito anche in Doze, e non richiede il permesso per gli allarmi esatti
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at(when), pi);
     }
 
     /** Obiettivi di oggi ancora aperti, oppure null. */
@@ -148,7 +162,7 @@ final class Reminders {
     static void dropOldChannels(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null) return;
-        for (String old : new String[] {"promemoria", "obiettivi", "concentrazione"}) {
+        for (String old : new String[] {"promemoria", "promemoria-alta", "obiettivi", "concentrazione"}) {
             try {
                 nm.deleteNotificationChannel(old);
             } catch (Exception e) {
@@ -157,36 +171,137 @@ final class Reminders {
         }
     }
 
-    /** Notifica della fascia scattata. */
+    private static android.content.SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences(CALL_PREFS, Context.MODE_PRIVATE);
+    }
+
+    /** L'avviso scattato adesso, una volta sola. */
     static void show(Context c) {
-        JSONObject j = config(c);
-        if (j != null && !j.optBoolean("enabled", true)) return;
-        String[] msg = dueSlot(j, LocalDateTime.now());
-        if (msg == null) return;
+        JSONObject[] calls = calls(config(c));
+        LocalDateTime now = LocalDateTime.now();
+        long[] at = minutes(calls);
+        int k = RecallPolicy.due(at, minutes(now), now.getHour() * 60 + now.getMinute());
+        if (k < 0 || prefs(c).getLong("shown", 0) == at[k]) return;
+        prefs(c).edit().putLong("shown", at[k]).apply();
+        post(c, calls[k]);
+    }
+
+    private static Notification.Action action(String label, PendingIntent pi) {
+        return new Notification.Action.Builder(null, label, pi).build();
+    }
+
+    private static String channel(NotificationManager nm, String kind) {
+        String id = kind.equals("data") ? CHANNEL_DATES : kind.equals("evidenza") ? CHANNEL_HIGH : CHANNEL;
+        String name = kind.equals("data") ? "Date d'esame" : kind.equals("evidenza") ? "Promemoria in evidenza" : "Promemoria";
+        int importance = kind.equals("evidenza") ? NotificationManager.IMPORTANCE_HIGH : NotificationManager.IMPORTANCE_DEFAULT;
+        NotificationChannel ch = new NotificationChannel(id, name, importance);
+        if (kind.equals("data")) {
+            ch.setSound(null, null);
+            ch.enableVibration(false);
+        }
+        nm.createNotificationChannel(ch);
+        return id;
+    }
+
+    /** «Inizia» (e il tocco) porta alla prima domanda; le date aprono l'app e basta. */
+    private static void post(Context c, JSONObject call) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null) return;
-        nm.createNotificationChannel(
-            new NotificationChannel(CHANNEL, "Promemoria di studio", NotificationManager.IMPORTANCE_HIGH));
-        Notification n = new Notification.Builder(c, CHANNEL)
+        String open = call.optString("open");
+        String text = call.optString("text");
+        PendingIntent start = open.isEmpty() ? openApp(c) : StudyNotify.button(c, open, 12);
+        Notification.Builder b = new Notification.Builder(c, channel(nm, call.optString("kind")))
             .setSmallIcon(smallIcon(c))
-            .setContentTitle(msg[0])
-            .setContentText(msg[1])
-            .setStyle(new Notification.BigTextStyle().bigText(msg[1]))
-            .setContentIntent(openApp(c))
+            .setContentTitle(call.optString("title"))
+            .setContentText(text)
+            .setStyle(new Notification.BigTextStyle().bigText(text))
+            .setContentIntent(start)
+            .setAutoCancel(true);
+        if (!open.isEmpty()) {
+            b.addAction(action("Inizia", start));
+            b.addAction(action("Tra un'ora", alarmIntent(c, ACTION_HOUR, 33)));
+        }
+        b.addAction(action("Spegni", alarmIntent(c, ACTION_OFF, 34)));
+        prefs(c).edit().putString("last", call.toString()).apply();
+        nm.notify(NOTIFICATION_ID, b.build());
+    }
+
+    private static JSONObject last(Context c) {
+        try {
+            return new JSONObject(prefs(c).getString("last", ""));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void dismiss(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm != null) nm.cancel(NOTIFICATION_ID);
+    }
+
+    /** «Tra un'ora»: sparisce, e torna solo se non si cade nel silenzio. */
+    static void inAnHour(Context c) {
+        dismiss(c);
+        LocalDateTime t = LocalDateTime.now().plusHours(1);
+        AlarmManager am = c.getSystemService(AlarmManager.class);
+        if (am == null || RecallPolicy.quiet(t.getHour() * 60 + t.getMinute())) return;
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at(t), alarmIntent(c, ACTION_AGAIN, 35));
+    }
+
+    /** L'ora è passata: di nuovo lo stesso avviso, se oggi non si è studiato e non è notte. */
+    static void again(Context c) {
+        JSONObject call = last(c);
+        JSONObject j = config(c);
+        LocalDateTime now = LocalDateTime.now();
+        if (call == null || j == null || isOff(j, family(call))) return;
+        if (now.toLocalDate().toString().equals(j.optString("last_study"))) return;
+        if (!RecallPolicy.quiet(now.getHour() * 60 + now.getMinute())) post(c, call);
+    }
+
+    /** «Spegni» e «Riaccendi»: si segna in reminder.json, e l'app lo porta nelle Impostazioni. */
+    static void turn(Context c, boolean on) {
+        JSONObject call = last(c);
+        JSONObject j = config(c);
+        dismiss(c);
+        if (call == null || j == null) return;
+        String family = family(call);
+        JSONArray off = new JSONArray();
+        JSONArray old = j.optJSONArray("off");
+        for (int i = 0; old != null && i < old.length(); i++) {
+            if (!family.equals(old.optString(i))) off.put(old.optString(i));
+        }
+        if (!on) off.put(family);
+        try {
+            j.put("off", off);
+            File tmp = new File(c.getFilesDir(), "reminder.json.tmp");
+            Files.write(tmp.toPath(), j.toString().getBytes(StandardCharsets.UTF_8));
+            if (!tmp.renameTo(file(c))) tmp.delete();
+        } catch (Exception e) {
+            return;
+        }
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (on || nm == null) return;
+        nm.notify(NOTIFICATION_ID, new Notification.Builder(c, channel(nm, "data"))
+            .setSmallIcon(smallIcon(c))
+            .setContentTitle(family.equals("data") ? "Date d'esame spente" : "Promemoria spenti")
             .setAutoCancel(true)
-            .build();
-        nm.notify(NOTIFICATION_ID, n);
+            .setTimeoutAfter(60_000)
+            .setContentIntent(openApp(c))
+            .addAction(action("Riaccendi", alarmIntent(c, ACTION_ON, 36)))
+            .build());
     }
 
     private static final String CHANNEL_GROUP = "gruppo";
     private static final int GROUP_ID = 4310;
 
-    /** Avviso del gruppo di studio («vieni a studiare»), subito. */
+    /** Avviso del gruppo di studio («vieni a studiare»), subito; nelle ore di silenzio mai. */
     static void notifyNow(Context c, String title, String text) {
+        LocalDateTime now = LocalDateTime.now();
+        if (RecallPolicy.quiet(now.getHour() * 60 + now.getMinute())) return;
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null) return;
         nm.createNotificationChannel(
-            new NotificationChannel(CHANNEL_GROUP, "Studio di gruppo", NotificationManager.IMPORTANCE_HIGH));
+            new NotificationChannel(CHANNEL_GROUP, "Compagni", NotificationManager.IMPORTANCE_HIGH));
         Notification n = new Notification.Builder(c, CHANNEL_GROUP)
             .setSmallIcon(smallIcon(c))
             .setContentTitle(title)
@@ -317,13 +432,8 @@ final class Reminders {
             b.addAction(new Notification.Action.Builder(null, "Studia: " + nextName, StudyNotify.button(c, "studia", 10)).build());
         }
         b.addAction(new Notification.Action.Builder(null, "Piano", StudyNotify.button(c, "piano", 11)).build());
-        // la sera: dall'ultimo promemoria della giornata (o dall'ora della sera, se prima)
-        int evening = (j == null ? 21 : j.optInt("evening_hour", 21)) * 60 + (j == null ? 30 : j.optInt("evening_minute", 30));
-        int last = 0;
-        for (int m : times(j)) last = Math.max(last, m);
-        evening = Math.min(evening, Math.max(last, 17 * 60));
         LocalDateTime now = LocalDateTime.now();
-        if (now.getHour() * 60 + now.getMinute() >= evening) {
+        if (now.getHour() * 60 + now.getMinute() >= evening(j)) {
             b.addAction(new Notification.Action.Builder(null, "Domani", alarmIntent(c, ACTION_LATER, 32)).build());
         }
         nm.notify(GOALS_ID, b.build());

@@ -523,9 +523,221 @@ component StatusPill inherits Rectangle {
     }
 }
 
+// una tappa: numero, nome, stelle e la riga che dice cosa manca
+component StageNode inherits Rectangle {
+    in property <string> n;
+    in property <string> name;
+    in property <string> line;
+    // −1: gran finale, senza stelle
+    in property <int> stars;
+    in property <bool> sel;
+    in property <bool> car;
+    in property <color> tone;
+    callback clicked;
+    width: 148px;
+    height: 118px;
+    // il mezzo aspetta sulla tappa consigliata
+    if root.car: Image {
+        x: (parent.width - self.width) / 2;
+        y: -30px;
+        width: 54px;
+        height: 32px;
+        image-fit: contain;
+        image-rendering: pixelated;
+        source: AppState.map-car;
+    }
+    dot := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 0px;
+        width: 52px;
+        height: 52px;
+        border-radius: 26px;
+        background: root.stars > 0 ? root.tone : M3.surface-container-highest;
+        border-width: root.sel ? 4px : 0px;
+        border-color: root.stars > 0 ? M3.primary-container : M3.primary;
+        transform-scale-x: ta.pressed ? 92% : 100%;
+        transform-scale-y: self.transform-scale-x;
+        animate transform-scale-x {
+            duration: Motion.fast-spatial;
+        }
+        if root.stars >= 0: Text {
+            text: root.n;
+            font-size: 20px;
+            font-weight: 900;
+            color: root.stars > 0 ? M3.surface : M3.on-surface;
+        }
+        if root.stars < 0: Icon {
+            width: 24px;
+            height: 24px;
+            source: Icons.flag;
+            tint: M3.on-surface;
+        }
+    }
+    VerticalLayout {
+        y: 56px;
+        width: parent.width;
+        height: self.preferred-height;
+        spacing: 2px;
+        Text {
+            text: root.name;
+            font-size: 13px;
+            font-weight: 700;
+            color: M3.on-surface;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+        if root.stars >= 0: HorizontalLayout {
+            alignment: center;
+            spacing: 1px;
+            for i in 3: Icon {
+                width: 16px;
+                height: 16px;
+                source: i < root.stars ? Icons.star : Icons.star-outline;
+                tint: i < root.stars ? M3.star : M3.outline;
+            }
+        }
+        Text {
+            text: root.line;
+            font-size: 11px;
+            color: M3.on-surface-variant;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    ta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// l'unità come una strada: la prima tappa in basso, il gran finale in cima; niente è chiuso
+component StageMap inherits Rectangle {
+    in property <color> tone;
+    property <int> n: AppState.topics.length;
+    property <int> sel: AppState.map-next;
+    property <length> step: 122px;
+    property <length> foot: 150px;
+    property <length> road-w: min(root.width, 520px);
+    property <length> road-x: (root.width - self.road-w) / 2;
+    // centro del cerchio della tappa i
+    pure function px(i: int) -> length {
+        return root.road-x + root.road-w * (i == 0 ? 0.27 : mod(i, 4) == 1 ? 0.72 : mod(i, 4) == 2 ? 0.3 : mod(i, 4) == 3 ? 0.74 : 0.33);
+    }
+    pure function py(i: int) -> length {
+        return fl.viewport-height - root.foot - i * root.step;
+    }
+    VerticalLayout {
+        HorizontalLayout {
+            height: 60px;
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 4px;
+            IconButton {
+                icon: Icons.back;
+                tint: M3.on-surface;
+                clicked => {
+                    AppState.back();
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text {
+                    text: AppState.unit.name;
+                    font-size: 18px;
+                    font-weight: 800;
+                    color: M3.on-surface;
+                    overflow: elide;
+                }
+                Text {
+                    text: AppState.unit.stars + (AppState.unit.stars == 1 ? " stella su " : " stelle su ") + root.n * 3;
+                    font-size: 13px;
+                    color: M3.on-surface-variant;
+                }
+            }
+            IconButton {
+                icon: Icons.toc;
+                tint: M3.on-surface;
+                clicked => {
+                    AppState.unit-map-set(false);
+                }
+            }
+        }
+        fl := Flickable {
+            vertical-stretch: 1;
+            viewport-width: self.width;
+            viewport-height: max(self.height, root.n * root.step + root.foot + 70px);
+            init => {
+                // si apre sulla prossima tappa
+                self.viewport-y = max(min(0px, self.height - self.viewport-height), min(0px, self.height * 0.55 - root.py(AppState.map-next)));
+            }
+            for i in root.n: Rectangle {
+                for k in 5: Rectangle {
+                    property <float> t: (k + 1) / 6;
+                    x: root.px(i) * (1 - self.t) + root.px(i + 1) * self.t - 4px;
+                    y: root.py(i) * (1 - self.t) + root.py(i + 1) * self.t + 22px;
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: i < AppState.map-next ? root.tone : M3.surface-container-highest;
+                }
+            }
+            for t[i] in AppState.topics: StageNode {
+                x: root.px(i) - self.width / 2;
+                y: root.py(i);
+                n: i + 1;
+                name: t.name;
+                line: i == root.sel ? t.stage : "";
+                stars: t.stars;
+                sel: i == root.sel;
+                car: i == AppState.map-next;
+                tone: root.tone;
+                clicked => {
+                    root.sel = i;
+                }
+            }
+            StageNode {
+                x: root.px(root.n) - self.width / 2;
+                y: root.py(root.n);
+                name: "Gran finale";
+                line: "Mini simulazione";
+                stars: -1;
+                sel: root.sel == root.n;
+                car: AppState.map-next == root.n;
+                tone: root.tone;
+                clicked => {
+                    root.sel = root.n;
+                }
+            }
+        }
+        HorizontalLayout {
+            padding: 16px;
+            padding-top: 8px;
+            M3Button {
+                horizontal-stretch: 1;
+                enabled: root.sel >= root.n || AppState.topics[root.sel].questions > 0;
+                text: root.sel >= root.n ? "Corri il gran finale" : "Corri la tappa " + (root.sel + 1);
+                clicked => {
+                    if (root.sel >= root.n) {
+                        AppState.map-finale();
+                    } else {
+                        AppState.start-practice("topic", AppState.topics[root.sel].id);
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component UnitPage inherits Page {
     property <color> tone: M3.subject(AppState.current-subject-n);
-    Scroller {
+    if AppState.unit-map && AppState.topics.length > 0: StageMap {
+        width: 100%;
+        height: 100%;
+        tone: root.tone;
+    }
+    if !AppState.unit-map || AppState.topics.length == 0: Scroller {
         width: 100%;
         height: 100%;
         align: start;
@@ -559,6 +771,14 @@ export component UnitPage inherits Page {
                         font-weight: 700;
                         color: M3.on-surface;
                         vertical-alignment: center;
+                    }
+                    if AppState.topics.length > 0: M3Button {
+                        text: "Mappa";
+                        kind: 3;
+                        small: true;
+                        clicked => {
+                            AppState.unit-map-set(true);
+                        }
                     }
                 }
                 Text {

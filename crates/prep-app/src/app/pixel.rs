@@ -340,6 +340,7 @@ impl Ctrl {
         let req = std::mem::take(&mut self.px_intro_req);
         let cars_at = self.cars_at;
         let cam_other = self.cam_other.clone();
+        let ghost = self.ghost;
         // card della gara: righe in fondo che sfumano a quadretti nel colore della card
         let fade = st.get_px_fade().clamp(0, 32) as usize;
         let fc = st.get_px_fade_color();
@@ -616,6 +617,27 @@ impl Ctrl {
             }
         }
         p.cars.retain(|k, _| pos.contains_key(k));
+        // il proprio mezzo di ieri a quest'ora: semitrasparente, senza effetti, fuori dalla classifica
+        if let (Some((f, v, at)), Some(c), None) = (ghost, my.as_ref().filter(|c| c.racing && !c.pit), iu) {
+            let f = f + v * now.duration_since(at).as_secs_f64();
+            let a = tr.pt(f * tr.l, tr.hw * 0.55);
+            let tag = ids.len() as u32 + 1;
+            let col = rgb_of(c.color);
+            let o = SkinOpt {
+                skin: prep_px::draw::skin_id(&c.skin),
+                c: col,
+                v: abiti_v(&c.abiti),
+                // da fermo non muove le gambe né le ruote
+                fr: (v <= 0.0).then_some(0),
+                a: 0.45,
+                tag,
+                ..Default::default()
+            };
+            if let Some(it) = skin_item(&cam, a.x, a.y, 0.0, a.h, o) {
+                items.push(it);
+                ids.push(("ieri".into(), "ieri".into(), col, false, None, "I".into()));
+            }
+        }
         fx::items(&cam, &fxc, t, &mut items);
         let drawn = draw_all(&mut p.frame, w, &cam, &mut p.cache, &mut items, t);
         fx::overlays(&mut p.frame, &cam, &fxc, &drawn, t);

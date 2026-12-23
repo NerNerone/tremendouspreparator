@@ -39,6 +39,8 @@ pub const SETTINGS_KEYS: &[&str] = &[
     "evening_time",
     "reminder_times",
     "reminder_off",
+    "nudge",
+    "unit_list",
     "username",
     "car_color",
     "car_skin",

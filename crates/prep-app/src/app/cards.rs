@@ -257,7 +257,11 @@ impl Ctrl {
         }
         let done = r.idx >= r.queue.len();
         if done {
+            let n = r.items.len();
             self.save_cards();
+            if self.evening.is_some() {
+                return self.evening_cards_done(n);
+            }
         }
         self.render_card();
     }
@@ -300,6 +304,7 @@ impl Ctrl {
     pub(super) fn cards_close(&mut self) {
         self.save_cards();
         self.cards = None;
+        self.evening_drop();
         let back = self.session_end_page();
         self.set_page(back);
     }

@@ -1437,3 +1437,29 @@ fn hours_per_exam_never_exceed_the_day_and_add_up_across_devices() {
     let old: StudyLog = serde_json::from_str(r#"{"days":{"2026-11-12":60}}"#).unwrap();
     assert!(!serde_json::to_string(&old).unwrap().contains("by_exam"));
 }
+
+/// «Hai studiato tutto il tempo?»: restano i primi minuti in pista, coi loro punti.
+#[test]
+fn trim_last_keeps_the_first_part_of_the_session() {
+    let tz = Rome;
+    let t0 = rome(2026, 11, 12, 15, 0);
+    let day = key(nd(2026, 11, 12));
+    let mut b = StudyLog::default();
+    b.add_span(t0 - 900, t0 - 300, "Quiz", &tz);
+    b.add_points(t0 - 900, t0 - 300, 1.0, &tz);
+    b.sess_begin(t0);
+    b.add_seg(t0, t0 + 3600, "Libro", 2.0, 0.0, &tz);
+    b.add_seg(t0 + 4000, t0 + 11_200, "Libro", 1.0, 0.0, &tz);
+    b.sess_end(t0 + 11_200);
+    assert_eq!(b.last_secs(t0), Some(10_800));
+    assert_eq!((b.last_secs(t0 + 1), b.trim_last(t0 + 1, 0, &tz)), (None, 0), "un'altra sessione");
+    // ha studiato un'ora e mezza: resta l'ora a ×2 e mezz'ora a ×1
+    assert_eq!(b.trim_last(t0, 5400, &tz), 5400);
+    assert_eq!(b.days[&day], 600 + 5400);
+    assert!((b.pts[&day] - (600.0 + 7200.0 + 1800.0)).abs() < 1e-6);
+    assert_eq!(b.last_secs(t0), Some(5400));
+    // di nuovo uguale: niente. Per niente: la sessione sparisce, il resto del giorno no
+    assert_eq!(b.trim_last(t0, 5400, &tz), 0);
+    assert_eq!(b.trim_last(t0, 0, &tz), 5400);
+    assert_eq!((b.days[&day], b.last_secs(t0)), (600, None));
+}

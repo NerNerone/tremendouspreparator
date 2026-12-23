@@ -66,10 +66,6 @@ public class MainActivity extends NativeActivity {
     protected void onCreate(Bundle state) {
         CrashLog.install(this);
         super.onCreate(state);
-        if (android.os.Build.VERSION.SDK_INT >= 33
-                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 1);
-        }
         Reminders.schedule(this);
         if (state == null) handleIntent(getIntent());
     }
@@ -86,6 +82,8 @@ public class MainActivity extends NativeActivity {
         super.onResume();
         // il servizio della concentrazione riparte se il sistema l'aveva fermato
         FocusService.ensure(this);
+        // e il pedaggio: i permessi possono essere appena arrivati
+        TollService.ensure(this);
         Reminders.dropOldChannels(this);
         // aperta l'app, il promemoria di oggi non serve più
         NotificationManager nm = getSystemService(NotificationManager.class);
@@ -244,6 +242,19 @@ public class MainActivity extends NativeActivity {
         });
     }
 
+    /**
+     * Permesso delle notifiche, chiesto quando servono (si comincia a studiare o si finisce un
+     * quiz) e non al primo avvio: dopo due «no» Android non lo fa più chiedere.
+     */
+    public void askNotify() {
+        runOnUiThread(() -> {
+            if (android.os.Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 1);
+            }
+        });
+    }
+
     /** Notifica immediata (avvisi del gruppo di studio). */
     public void notifyNow(String text) {
         String[] parts = text.split("\n", 2);
@@ -287,7 +298,7 @@ public class MainActivity extends NativeActivity {
             String rest = action.substring(StudyNotify.ACTION_PREFIX.length());
             int dot = rest.indexOf('.');
             String verb = dot < 0 ? rest : rest.substring(0, dot);
-            if (verb.equals("studia") || verb.equals("box") || verb.equals("termina") || verb.equals("piano")) {
+            if (VERBS.contains(verb)) {
                 saveAction(verb);
             }
             return;
@@ -315,6 +326,10 @@ public class MainActivity extends NativeActivity {
             receive(uri, "intent", "");
         }
     }
+
+    /** Quello che i pulsanti delle notifiche possono chiedere (`notify_action` in app/group.rs). */
+    private static final java.util.List<String> VERBS = java.util.Arrays.asList(
+        "studia", "box", "termina", "piano", "pausa", "obiettivo", "carte", "errori", "cinque", "tre");
 
     private void saveAction(String verb) {
         File dir = new File(getFilesDir(), "import");
@@ -498,6 +513,11 @@ public class MainActivity extends NativeActivity {
                 }
             }
         });
+    }
+
+    /** Pedaggio: {"on":…, "apps":[…], "rest":[…]} (vedi TollService). */
+    public void tollSet(String json) {
+        runOnUiThread(() -> TollService.set(this, json));
     }
 
     /** Apre un'app permessa (dal lanciatore dentro l'app). */

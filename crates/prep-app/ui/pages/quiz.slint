@@ -2,7 +2,7 @@ import { ScrollView, LineEdit, Spinner, TextEdit, Switch } from "std-widgets.sli
 import { M3, Icons, Type, Shape, Motion } from "../theme.slint";
 import { AppState, CarVM, CrewVM, FocusAppVM, RankVM, GroupVM, GoalVM, SubjectVM, UnitVM, TopicVM, OptionVM, NavRowVM, ResultItemVM, SimRowVM, FlagVM, QzOptVM, BlockVM, TocVM, FeedbackVM } from "../state.slint";
 import { PlColor } from "plan.slint";
-import { Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, RingProgress, WavyProgress, MorphLoader, Card, Section, Hint, SectionTitle, TopBar, ListRow, OptionTile, Pill, RefBox, StarRating, Scroller, FigureBox, FullScroll, Seg, BackRound, GRow } from "../components.slint";
+import { Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, RingProgress, WavyProgress, MorphLoader, Card, Section, Hint, SectionTitle, TopBar, ListRow, OptionTile, Pill, RefBox, StarRating, Scroller, FigureBox, FullScroll, Seg, BackRound, GRow, Cup } from "../components.slint";
 
 component NavCell inherits Rectangle {
     in property <int> n;
@@ -1160,6 +1160,76 @@ component ResultList inherits VerticalLayout {
     }
 }
 
+// la terza stella e la coppa, a tutta pagina prima dei risultati
+component StarMoment inherits Rectangle {
+    property <bool> on;
+    background: M3.surface;
+    init => {
+        self.on = true;
+    }
+    // sotto non si tocca
+    TouchArea { }
+    VerticalLayout {
+        alignment: center;
+        padding: 24px;
+        spacing: 14px;
+        HorizontalLayout {
+            alignment: center;
+            spacing: 10px;
+            if AppState.r-star-step == 1: HorizontalLayout {
+                spacing: 10px;
+                for i in 3: Rectangle {
+                    width: 72px;
+                    height: 72px;
+                    transform-scale-x: root.on ? 100% : 40%;
+                    transform-scale-y: self.transform-scale-x;
+                    opacity: root.on ? 1 : 0;
+                    animate transform-scale-x {
+                        duration: Motion.reduce ? 0ms : 360ms;
+                        delay: Motion.reduce ? 0ms : i * 160ms;
+                        easing: ease-out-back;
+                    }
+                    animate opacity {
+                        duration: Motion.reduce ? 0ms : 160ms;
+                        delay: Motion.reduce ? 0ms : i * 160ms;
+                    }
+                    Icon {
+                        width: 72px;
+                        height: 72px;
+                        source: Icons.star;
+                        tint: #F2A81D;
+                    }
+                }
+            }
+            if AppState.r-star-step == 2: Cup {
+                width: 160px;
+                kind: 1;
+            }
+        }
+        Text {
+            text: AppState.r-star-step == 2 ? "Coppa " + AppState.r-cup : "Terza stella";
+            font-size: 30px;
+            font-weight: 900;
+            color: M3.on-surface;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Text {
+            text: AppState.r-star-step == 2 ? "Tutta l'unità a tre stelle." : AppState.r-star-name + ": te lo ricordi ancora dopo 7 giorni.";
+            font-size: 15px;
+            color: M3.on-surface-variant;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        M3Button {
+            text: AppState.r-star-step == 2 ? "Mettila in vetrina" : "Avanti";
+            clicked => {
+                AppState.r-star-step = AppState.r-star-step == 1 && AppState.r-cup != "" ? 2 : 0;
+            }
+        }
+    }
+}
+
 export component ResultsPage inherits Page {
     VerticalLayout {
         HorizontalLayout {
@@ -1227,6 +1297,37 @@ export component ResultsPage inherits Page {
                     }
                 }
             }
+            // una stella nuova sulla mappa a tappe
+            if AppState.r-star > 0: Rectangle {
+                height: 48px;
+                border-radius: 24px;
+                background: M3.surface-container;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 1px;
+                        for i in 3: VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                width: 18px;
+                                height: 18px;
+                                source: i < AppState.r-star ? Icons.star : Icons.star-outline;
+                                tint: i < AppState.r-star ? M3.star : M3.outline;
+                            }
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: AppState.r-star-name;
+                        font-size: 14px;
+                        color: M3.on-surface;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
             // con più materie l'esito è scritto in ciascuna
             if AppState.r-is-exam && AppState.r-subjects.length < 2: Text {
                 text: AppState.r-passed ? "Prova superata" : "Sotto la soglia";
@@ -1269,7 +1370,7 @@ export component ResultsPage inherits Page {
             if AppState.r-pts != "": PointsStrip { }
 
             // com'è andata, in righe grigie: perché, ritmo, spiegazioni saltate, termini, piano, serie
-            if AppState.r-why != "" || AppState.r-rush != "" || AppState.r-skip-read != "" || AppState.r-terms != "" || AppState.goals-confirmed || AppState.streak-days > 0: Rectangle {
+            if AppState.r-why != "" || AppState.r-rush != "" || AppState.r-skip-read != "" || AppState.r-terms != "" || AppState.goals-confirmed || (AppState.nd-on[1] && AppState.streak-days > 0): Rectangle {
                 border-radius: 24px;
                 background: M3.surface-container;
                 height: nol.preferred-height;
@@ -1297,9 +1398,40 @@ export component ResultsPage inherits Page {
                         icon: Icons.calendar-month;
                         text: "Piano di oggi: " + AppState.goals-status;
                     }
-                    if AppState.streak-days > 0: NoteLine {
+                    if AppState.nd-on[1] && AppState.streak-days > 0: NoteLine {
                         icon: Icons.today;
-                        text: (AppState.streak-today ? "Serie salva: " : "Studia oggi per non perdere la serie: ") + AppState.streak-days + (AppState.streak-days == 1 ? " giorno" : " giorni");
+                        text: (AppState.streak-days == 1 ? "1 giorno" : AppState.streak-days + " giorni di fila")
+                            + (AppState.streak-missed || !AppState.streak-today ? (AppState.streak-left == 1 ? ": manca 1 risposta" : ": mancano " + AppState.streak-left + " risposte") + (AppState.streak-missed ? " per recuperare ieri" : " per oggi") : ": oggi è fatta");
+                    }
+                }
+            }
+
+            // finché l'app non sa a che ora si studia
+            if AppState.nd-ask: Rectangle {
+                border-radius: 24px;
+                background: M3.surface-container;
+                height: ask.preferred-height;
+                ask := VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+                    Text {
+                        text: "Quando ti ricordo di studiare?";
+                        font-size: Type.title;
+                        font-weight: 700;
+                        color: M3.on-surface;
+                        wrap: word-wrap;
+                    }
+                    for row in [0, 2]: HorizontalLayout {
+                        spacing: 8px;
+                        for l[i] in (row == 0 ? ["Dopo colazione", "Dopo pranzo"] : ["Dopo cena", "Mai"]): M3Button {
+                            horizontal-stretch: 1;
+                            text: l;
+                            kind: 1;
+                            small: true;
+                            clicked => {
+                                AppState.nd-ask-pick(row + i);
+                            }
+                        }
                     }
                 }
             }
@@ -1366,36 +1498,96 @@ export component ResultsPage inherits Page {
             }
         }
 
-        // «Rifai queste N» rifà l'elenco che si vede qui sopra
-        HorizontalLayout {
+        // si va avanti da qui: prima gli errori, poi «Ancora 5»; «Basta così» c'è sempre
+        VerticalLayout {
             padding: 14px;
             padding-top: 8px;
-            spacing: 10px;
-            M3Button {
-                text: "Fatto";
-                kind: AppState.r-drill-n > 0 ? 1 : 0;
-                has-icon: true;
-                icon: Icons.check;
-                compact: true;
-                horizontal-stretch: 2;
-                min-width: 0px;
-                preferred-width: 0px;
-                clicked => {
-                    AppState.results-close();
+            spacing: 8px;
+            property <bool> drill: AppState.r-drill-n > 0;
+            property <bool> more: AppState.r-more != "";
+            if AppState.r-more-target > 0: HorizontalLayout {
+                spacing: 10px;
+                padding-left: 4px;
+                padding-right: 4px;
+                Text {
+                    text: AppState.r-more-goal;
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: M3.on-surface;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                Text {
+                    text: AppState.r-more-done + " su " + AppState.r-more-target;
+                    font-size: 13px;
+                    color: M3.on-surface-variant;
                 }
             }
-            if AppState.r-drill-n > 0: M3Button {
-                text: AppState.r-drill-n == 1 ? "Rifai questa" : "Rifai queste " + AppState.r-drill-n;
+            if AppState.r-more-target > 0: Rectangle {
+                height: 6px;
+                border-radius: 3px;
+                background: M3.surface-container-highest;
+                Rectangle {
+                    x: 0px;
+                    width: parent.width * AppState.r-more-done / AppState.r-more-target;
+                    border-radius: 3px;
+                    background: M3.primary;
+                }
+            }
+            if drill && more: M3Button {
+                text: AppState.r-drill-n == 1 ? "Rivedi l'errore" : "Rivedi i " + AppState.r-drill-n + " errori";
                 has-icon: true;
                 icon: Icons.history;
-                compact: true;
-                horizontal-stretch: 3;
-                min-width: 0px;
-                preferred-width: 0px;
                 clicked => {
                     AppState.results-drill();
                 }
             }
+            if more: M3Button {
+                text: AppState.r-more;
+                kind: drill ? 1 : 0;
+                clicked => {
+                    AppState.results-more();
+                }
+            }
+            if more: M3Button {
+                text: "Basta così";
+                kind: 1;
+                clicked => {
+                    AppState.results-close();
+                }
+            }
+            if !more: HorizontalLayout {
+                spacing: 10px;
+                M3Button {
+                    text: "Fatto";
+                    kind: drill ? 1 : 0;
+                    has-icon: true;
+                    icon: Icons.check;
+                    compact: true;
+                    horizontal-stretch: 2;
+                    min-width: 0px;
+                    preferred-width: 0px;
+                    clicked => {
+                        AppState.results-close();
+                    }
+                }
+                if drill: M3Button {
+                    text: AppState.r-drill-n == 1 ? "Rifai questa" : "Rifai queste " + AppState.r-drill-n;
+                    has-icon: true;
+                    icon: Icons.history;
+                    compact: true;
+                    horizontal-stretch: 3;
+                    min-width: 0px;
+                    preferred-width: 0px;
+                    clicked => {
+                        AppState.results-drill();
+                    }
+                }
+            }
         }
+    }
+    if AppState.r-star-step > 0: StarMoment {
+        width: 100%;
+        height: 100%;
     }
 }

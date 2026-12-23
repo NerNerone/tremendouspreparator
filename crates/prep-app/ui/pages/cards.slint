@@ -48,13 +48,13 @@ export component CardsPage inherits Page {
                 horizontal-stretch: 1;
                 alignment: center;
                 Text {
-                    text: AppState.c-terms ? "Termini da fissare" : "Ripasso flashcard";
+                    text: AppState.c-evening ? "Giro della sera" : AppState.c-terms ? "Termini da fissare" : "Ripasso flashcard";
                     font-size: 17px;
                     font-weight: 800;
                     color: M3.on-surface;
                 }
                 Text {
-                    text: AppState.c-done ? "Sessione completata" : AppState.c-terms ? (AppState.c-index + 1) + " / " + AppState.c-total : (AppState.c-index + 1) + " di " + AppState.c-total;
+                    text: AppState.c-done ? (AppState.c-evening ? "Finito" : "Sessione completata") : AppState.c-terms ? (AppState.c-index + 1) + " / " + AppState.c-total : (AppState.c-index + 1) + " di " + AppState.c-total;
                     font-size: 12px;
                     color: M3.on-surface-variant;
                 }
@@ -104,7 +104,7 @@ export component CardsPage inherits Page {
             }
 
             M3Button {
-                text: "Chiudi";
+                text: AppState.c-evening ? "Buonanotte" : "Chiudi";
                 clicked => {
                     AppState.back();
                 }

@@ -683,7 +683,8 @@ impl Ctrl {
                         (format!("{ok}/{}", all.len()), ok as f32 / all.len().max(1) as f32)
                     }
                     "sims" => {
-                        let n = self.sessions.iter().filter(|s| s.kind == SessionKind::Exam).count();
+                        let n =
+                            self.sessions.iter().filter(|s| s.kind == SessionKind::Exam && s.unit.is_none()).count();
                         (format!("{}/{}", n, m.target as usize), (n as f64 / m.target.max(1.0)).min(1.0) as f32)
                     }
                     _ => (String::new(), 0.0),

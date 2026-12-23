@@ -244,6 +244,8 @@ pub struct SkinOpt {
     pub gsc: f64,
     /// velo scuro sopra (0..1)
     pub shade: f64,
+    /// opacità (il mezzo di ieri è semitrasparente)
+    pub a: f64,
     pub hide: bool,
     /// l'ombra cade solo sulla faccia in su `k` dello sprite già disegnato con quell'etichetta
     pub gon: Option<(u32, u16)>,
@@ -268,6 +270,7 @@ impl Default for SkinOpt {
             gz: 0.0,
             gsc: 1.0,
             shade: 0.0,
+            a: 1.0,
             hide: false,
             gon: None,
             at: None,
@@ -577,14 +580,14 @@ fn draw_skin(
                         && (v as usize) < gs.h
                         && gs.up[v as usize * gs.w + u as usize] == k + 1
                 };
-                fr.pell(g.x, g.y, rx, ry, NERO, 0.28, Some(&ok));
+                fr.pell(g.x, g.y, rx, ry, NERO, 0.28 * o.a, Some(&ok));
             }
         }
-        None => fr.pell(g.x, g.y, rx, ry, NERO, 0.28, None),
+        None => fr.pell(g.x, g.y, rx, ry, NERO, 0.28 * o.a, None),
     }
     let sx = round(p.x - spr.ox as f64) as i64;
     let sy = round(p.y - spr.oy as f64) as i64;
-    fr.sprite(&spr, sx, sy, 1.0);
+    fr.sprite(&spr, sx, sy, o.a);
     if o.shade > 0.0 {
         let k = rgb(0x15161a);
         fr.sprite_with(&spr, sx, sy, o.shade.min(1.0), |_| k);
@@ -603,6 +606,28 @@ fn board(fr: &mut Frame, sky: Sky, x: f64, y: f64, txt: &[&str], bg: u32, sc: i6
         let dx = round((tw - 4 * sc - text_w(s, sc)) as f64 / 2.0) as i64;
         fr.text(s, X + 2 * sc + dx, Y + sc + i as i64 * 6 * sc, white, sc);
     }
+}
+
+/// Lo sprite di un modello solido (casa, lampione, …) e il pixel del suo angolo in alto a sinistra.
+pub(crate) fn solid_sprite(
+    w: &World,
+    c: &Camera,
+    cache: &mut Cache,
+    i: u32,
+    p: &Proj,
+) -> Option<(Rc<Sprite>, i64, i64)> {
+    let o = &w.props[i as usize];
+    let Kind::Solid { id, c: col, v, rot } = &o.k else { return None };
+    let s = lod(p.s);
+    if s < 0.14 && *id == "lampione" {
+        return None;
+    }
+    let az = qa(c.cam_az(o.x, o.y) - o.h - rot);
+    let eq = qe(c.spr_e(o.x, o.y, 0.0));
+    let v = (v & 255) | if w.night { 256 } else { 0 };
+    let spr = cache.sprite(id, *col, 0, az, eq, s, w.sky, v)?;
+    let (x, y) = (round(p.x - spr.ox as f64) as i64, round(p.y - spr.oy as f64) as i64);
+    Some((spr, x, y))
 }
 
 fn draw_prop(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, i: u32, p: &Proj) {
@@ -632,16 +657,9 @@ fn draw_prop(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, i: u32, p
             fr.pell(p.x, p.y, im.w as f64 * 0.35, (p.s * 3.0).max(1.0), NERO, 0.22, None);
             fr.img(&im.px, im.w, r(p.x - im.w as f64 / 2.0), r(p.y - im.h as f64 + 1.0));
         }
-        Kind::Solid { id, c: col, v, rot } => {
-            let s = lod(p.s);
-            if s < 0.14 && *id == "lampione" {
-                return;
-            }
-            let az = qa(c.cam_az(o.x, o.y) - o.h - rot);
-            let eq = qe(c.spr_e(o.x, o.y, 0.0));
-            let v = (v & 255) | if w.night { 256 } else { 0 };
-            if let Some(spr) = cache.sprite(id, *col, 0, az, eq, s, sky, v) {
-                fr.sprite(&spr, r(p.x - spr.ox as f64), r(p.y - spr.oy as f64), 1.0);
+        Kind::Solid { .. } => {
+            if let Some((spr, x, y)) = solid_sprite(w, c, cache, i, p) {
+                fr.sprite(&spr, x, y, 1.0);
             }
         }
         Kind::Rail { z0, z1, z2, col, dk, post } => {

@@ -185,6 +185,12 @@ pub struct Settings {
     /// simulazioni: domande e minuti scelti a mano, per esame (niente voce = quelli del pacchetto)
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub sim_shape: std::collections::BTreeMap<String, crate::simshape::Shape>,
+    /// un'unità si apre come elenco invece che come mappa a tappe
+    #[serde(default)]
+    pub unit_list: bool,
+    /// «Quanto vuoi essere spinto»: livello, voci, riposi
+    #[serde(default)]
+    pub nudge: crate::nudge::Nudge,
 }
 
 fn d_times() -> Vec<String> {
@@ -278,6 +284,8 @@ impl Default for Settings {
             sim_weights: Default::default(),
             sim_off_subjects: vec![],
             sim_shape: Default::default(),
+            unit_list: false,
+            nudge: Default::default(),
         }
     }
 }

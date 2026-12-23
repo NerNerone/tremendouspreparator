@@ -157,6 +157,22 @@ pub struct Status {
     pub spans: Vec<(i64, i64)>,
 }
 
+impl Status {
+    /// Chi studia per conto suo («Tranquillo», o gara spenta): agli altri risulta al paddock, e
+    /// arrivano solo i punti.
+    pub fn unseen(&mut self) {
+        self.state = State::Idle;
+        self.doing.clear();
+        self.since = 0;
+        self.pit_since = 0;
+        self.focus = false;
+        self.chute_until = 0;
+        self.short_until = 0;
+        self.mult = 1.0;
+        self.fx = 0;
+    }
+}
+
 /// Numeri del profilo per l'esame su cui si studia; a zero le funzioni non usate (che il
 /// profilo non mostra).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -176,6 +192,12 @@ pub struct Prof {
     /// obiettivi di oggi completati e fissati (0 = non usati)
     pub goals_done: u32,
     pub goals_total: u32,
+    /// risposte e carte della settimana che parte dal lunedì `week` (vedi [`crate::together`]);
+    /// vuoto nelle versioni precedenti
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub week: String,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub reps_week: u32,
 }
 
 /// Secondi di studio per giorno: `secs[0]` è il giorno `day`, `secs[i]` quello di `i` giorni prima.
@@ -3441,6 +3463,34 @@ impl StudyLog {
     }
 
     /// Si apre una sessione di studio a `start`: da qui si annotano i suoi tratti.
+    /// Il proprio mezzo di ieri a quest'ora: punti che si avevano e velocità (punti al secondo, 0
+    /// se si era fermi). `None` se ieri non si è studiato, o non si sa quando. I tratti sono quelli
+    /// di questo dispositivo, riportati al totale della giornata.
+    pub fn ghost<Tz: TimeZone>(&self, now: i64, tz: &Tz) -> Option<(f64, f64)> {
+        let t = now - 86_400;
+        let day = tz.timestamp_opt(t, 0).single()?.date_naive();
+        let from = tz.from_local_datetime(&day.and_time(chrono::NaiveTime::MIN)).earliest()?.timestamp();
+        let to = from + 86_400;
+        let total = *self.combined().pts.get(&day.format("%Y-%m-%d").to_string())?;
+        let (mut all, mut then, mut speed) = (0.0, 0.0, 0.0);
+        for s in self.past.iter().chain(self.sess.iter()).flat_map(|l| l.segs.iter()) {
+            let (a, b) = (s.start.max(from), s.end.min(to));
+            if a >= b {
+                continue;
+            }
+            let part = |until: i64| {
+                let len = (b.min(until) - a).max(0) as f64;
+                len * (s.mult + s.bonus / (s.end - s.start) as f64)
+            };
+            all += part(b);
+            then += part(t);
+            if (a..b).contains(&t) {
+                speed = part(b) / (b - a) as f64;
+            }
+        }
+        (total > 0.0 && all > 0.0).then(|| (then * total / all, speed * total / all))
+    }
+
     pub fn sess_begin(&mut self, start: i64) {
         self.sess = Some(SessLedger { start, ..Default::default() });
     }
@@ -3561,6 +3611,40 @@ impl StudyLog {
             self.sub_seg(g, g.start, g.end, tz);
         }
         true
+    }
+
+    /// Secondi in pista dell'ultima sessione chiusa, se è quella iniziata a `start`.
+    pub fn last_secs(&self, start: i64) -> Option<u64> {
+        let l = self.past.last().filter(|l| l.start == start)?;
+        Some(l.segs.iter().map(|g| (g.end - g.start) as u64).sum())
+    }
+
+    /// «Hai studiato tutto il tempo?»: dell'ultima sessione chiusa (iniziata a `start`) restano i
+    /// primi `keep` secondi in pista. Restituisce quelli tolti.
+    pub fn trim_last<Tz: TimeZone>(&mut self, start: i64, keep: u64, tz: &Tz) -> u64 {
+        if self.past.last().is_none_or(|l| l.start != start) {
+            return 0;
+        }
+        let Some(mut l) = self.past.pop() else { return 0 };
+        let (mut left, mut cut) = (keep as i64, 0);
+        for g in std::mem::take(&mut l.segs) {
+            let len = g.end - g.start;
+            let stay = len.min(left);
+            left -= stay;
+            if stay < len {
+                self.sub_seg(&g, g.start + stay, g.end, tz);
+                cut += (len - stay) as u64;
+            }
+            if stay > 0 {
+                let bonus = g.bonus * stay as f64 / len as f64;
+                l.end = g.start + stay;
+                l.segs.push(StudySeg { end: g.start + stay, bonus, ..g });
+            }
+        }
+        if !l.segs.is_empty() {
+            self.past.push(l);
+        }
+        cut
     }
 
     /// Un altro proprio dispositivo (`dev`; questo è `me`) ha avuto una sessione `o_start..o_end`:
@@ -5004,6 +5088,29 @@ fn is_zero_f32(v: &f32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn yesterday_ghost_follows_the_clock() {
+        // ieri: 10:00-11:00 a ×2, 15:00-16:00 a ×1; 10800 punti, il doppio con un altro dispositivo
+        let day = 1_790_035_200;
+        let seg = |h: i64, mult: f64| StudySeg {
+            start: day + h * 3600,
+            end: day + (h + 1) * 3600,
+            mult,
+            ..Default::default()
+        };
+        let mut log = StudyLog::default();
+        assert_eq!(log.ghost(day + 100_000, &chrono::Utc), None);
+        log.past.push(SessLedger { start: 0, end: 1, segs: vec![seg(10, 2.0), seg(15, 1.0)] });
+        let key = chrono::DateTime::from_timestamp(day, 0).unwrap().format("%Y-%m-%d").to_string();
+        log.pts.insert(key, 21_600.0);
+        let at = |min: i64| log.ghost(day + 86_400 + min * 60, &chrono::Utc).unwrap();
+        assert_eq!(at(9 * 60), (0.0, 0.0));
+        assert_eq!(at(10 * 60 + 30), (7200.0, 4.0));
+        assert_eq!(at(12 * 60), (14_400.0, 0.0));
+        assert_eq!(at(20 * 60), (21_600.0, 0.0));
+        assert_eq!(log.ghost(day + 2 * 86_400 + 60, &chrono::Utc), None, "il giorno dopo non c'è più");
+    }
 
     #[test]
     fn invites() {

@@ -28,7 +28,7 @@ def check(cond, msg):
 # manifest come lo genera cargo-apk
 code, out, err = run(SAMPLE)
 check(code == 0, f"manifest normale: {err}")
-for n in ("ReminderReceiver", "FocusService", 'android:launchMode="singleTask"', "android.intent.action.SEND",
+for n in ("ReminderReceiver", "FocusService", "TollService", 'android:launchMode="singleTask"', "android.intent.action.SEND",
           'android:allowBackup="false"', 'android:usesCleartextTraffic="false"', "BLUETOOTH_CONNECT"):
     check(n in out, f"manca {n}")
 check("REQUEST_INSTALL_PACKAGES" not in out, "senza TP_UPDATES niente permesso di installare (F-Droid)")

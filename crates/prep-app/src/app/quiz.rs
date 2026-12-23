@@ -98,6 +98,7 @@ impl Ctrl {
     }
 
     pub(super) fn pause_quiz(&mut self) {
+        self.evening_drop();
         if self.quiz.is_none() {
             return;
         }
@@ -213,6 +214,7 @@ impl Ctrl {
             read_secs,
             pace,
             banner: None,
+            easier: None,
             next_at: None,
             next_len: 0.0,
             hurried,
@@ -436,6 +438,7 @@ impl Ctrl {
             read_secs: vec![0.0; n],
             pace: Default::default(),
             banner: None,
+            easier: None,
             next_at: None,
             next_len: 0.0,
             hurried: vec![false; n],
@@ -668,6 +671,7 @@ impl Ctrl {
         st.set_q_rush(ss(match &q.banner {
             // (non sulle domande di prima, se si torna indietro)
             Some((t, until)) if (until.saturating_sub(1)..=*until).contains(&i) => t.as_str(),
+            _ if q.easier == Some(i) => "Questa è più semplice, sullo stesso punto.",
             _ => "",
         }));
         let answered_count = q.given.iter().filter(|g| !g.is_none()).count();
@@ -833,6 +837,7 @@ impl Ctrl {
         }
         q.account_time();
         q.checked[i] = true;
+        self.touch.0 = Self::now_secs();
         // ritmo: fretta, banner e attesa prima di «Avanti» dopo un errore (in simulazione no,
         // anche con la correzione a ogni domanda)
         let question = &q.questions[i];
@@ -844,6 +849,42 @@ impl Ctrl {
                 q.banner = Some((prep_core::pace::banner(n), i + 1));
             }
         }
+        // tre errori di fila: la prossima è più semplice, sullo stesso punto
+        let stuck = (0..=i).rev().take(select::STUCK);
+        let stuck = i + 1 >= select::STUCK
+            && stuck.into_iter().all(|k| q.checked[k] && (q.dontknow[k] || !is_correct(&q.questions[k], &q.given[k])));
+        if stuck && matches!(q.kind, SessionKind::Practice | SessionKind::Review) && q.far <= i {
+            // prima tra quelle che restano nel quiz, poi tra le altre del pacchetto
+            let (topic, hard) = (q.questions[i].topic.clone(), q.questions[i].difficulty);
+            let ahead = (i + 1..q.questions.len())
+                .filter(|&k| q.questions[k].topic == topic && q.questions[k].difficulty < hard && q.given[k].is_none())
+                .min_by_key(|&k| q.questions[k].difficulty);
+            let used: Vec<String> = q.questions.iter().map(|x| x.id.clone()).collect();
+            let other = || select::easier(&self.content, &self.history, &q.questions[i], &used);
+            let found = match ahead {
+                Some(k) => {
+                    q.questions.swap(i + 1, k);
+                    q.perm.swap(i + 1, k);
+                    true
+                }
+                None if i + 1 < q.questions.len() => match other().and_then(|id| self.content.question(&id)) {
+                    Some(x) => {
+                        q.perm[i + 1] = prep_core::model::display_order(&x.options);
+                        q.questions[i + 1] = x.clone();
+                        true
+                    }
+                    None => false,
+                },
+                None => false,
+            };
+            if found {
+                // l'avviso sulla fretta, se c'è, conta di più
+                if q.banner.as_ref().is_none_or(|(_, until)| *until < i + 1) {
+                    q.easier = Some(i + 1);
+                }
+            }
+        }
+        let question = &q.questions[i];
         // nelle prove automatiche (PREP_DEMO) «Avanti» resta subito attivo, salvo PREP_DEMO_PAUSE
         let demo = std::env::var_os("PREP_DEMO").is_some() && std::env::var_os("PREP_DEMO_PAUSE").is_none();
         // in simulazione no: l'attesa mangerebbe il tempo della prova
@@ -875,7 +916,7 @@ impl Ctrl {
             return;
         }
         let (i, n, exam) = (q.idx, q.questions.len(), q.is_exam());
-        if i + 1 < n {
+        if i + 1 < n && !self.evening_over(&q.title) {
             self.goto(i + 1);
         } else if !exam {
             self.finish_quiz();
@@ -977,6 +1018,7 @@ impl Ctrl {
             });
         }
         if items.is_empty() {
+            self.evening_drop();
             let back = if q.unit.is_some() && self.session_return.is_none() { P_UNIT } else { self.session_end_page() };
             self.set_page(back);
             return;
@@ -1005,11 +1047,45 @@ impl Ctrl {
         if let Err(e) = self.store.record_session(&session, &msg) {
             self.toast(format!("Errore salvataggio: {e}"));
         }
+        let topics: std::collections::BTreeSet<String> = session.items.iter().map(|i| i.topic.clone()).collect();
+        let stars = |c: &Ctrl| -> Vec<u8> {
+            topics.iter().map(|t| prep_core::stages::stage(&c.content, &c.history, t).stars).collect()
+        };
+        let before = stars(self);
         self.reload_progress();
+        let after = stars(self);
         self.refresh_all();
+        if self.evening.is_some() && q.title == nudge::EVENING {
+            self.start_sync(false);
+            return self.evening_end(session.items.len());
+        }
         self.results_from_log = false;
         self.show_results(&session, &q.title);
+        // la stella più alta presa con questo quiz
+        let new = topics.iter().zip(before.iter().zip(&after)).filter(|(_, (b, a))| a > b);
+        if let Some((t, (_, n))) = new.max_by_key(|(_, (_, a))| **a) {
+            self.show_star(t, *n);
+        }
         self.start_sync(false);
+    }
+
+    /// «Terza stella», e la coppa se con quella l'unità è tutta a tre stelle.
+    fn show_star(&mut self, topic: &str, n: u8) {
+        if !self.nudge().on(prep_core::nudge::Voice::Streak) && self.nudge().level == prep_core::nudge::Level::Calm {
+            return;
+        }
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_r_star(n as i32);
+        st.set_r_star_name(ss(self.content.topic(topic).map_or("", |t| t.name.as_str())));
+        let unit = self.content.unit_of_topic(topic).filter(|_| n == 3);
+        let cup = unit.filter(|u| {
+            let of = |t: &str| prep_core::stages::stage(&self.content, &self.history, t);
+            prep_core::stages::cup(&u.topics.iter().map(|t| of(&t.id)).collect::<Vec<_>>()).is_some()
+        });
+        st.set_r_cup(ss(cup.map_or("", |u| u.name.as_str())));
+        // la prima e la seconda sono una riga nei risultati, la terza si prende lo schermo
+        st.set_r_star_step(if n == 3 { 1 } else { 0 });
     }
 
     pub(super) fn show_results(&mut self, s: &Session, title: &str) {
@@ -1021,6 +1097,8 @@ impl Ctrl {
         st.set_r_rating(0);
         st.set_r_feedback(ss(""));
         st.set_r_feedback_sent(false);
+        st.set_r_star(0);
+        st.set_r_star_step(0);
         self.results = Some(s.clone());
         self.render_results();
         self.set_page(P_RESULTS);
@@ -1121,6 +1199,7 @@ impl Ctrl {
             matches!(s.kind, SessionKind::Practice | SessionKind::Review | SessionKind::Drill | SessionKind::Exam);
         st.set_r_drill_n(if drillable && !self.results_from_log { again as i32 } else { 0 });
         st.set_r_is_exam(exam);
+        self.show_more(s);
         let timed: Vec<u32> = s.items.iter().map(|i| i.secs).filter(|x| *x > 0).collect();
         let avg = if timed.is_empty() { 0.0 } else { timed.iter().sum::<u32>() as f64 / timed.len() as f64 };
         // più materie: ognuna con i suoi punti e la sua soglia (anche nelle prove salvate prima,
@@ -1294,15 +1373,8 @@ impl Ctrl {
         self.render_results();
     }
 
-    /// «Rifai le N sbagliate ora»: le sole domande sbagliate (o «Non lo so») dei risultati aperti,
-    /// subito, con le opzioni rimescolate. È una ripetizione: conta solo come tempo di studio.
-    pub(super) fn results_drill(&mut self) {
-        let Some(s) = self.results.clone() else { return };
-        let ids: Vec<String> =
-            s.items.iter().filter(|i| i.kind == "q" && i.correct != Some(true)).map(|i| i.id.clone()).collect();
-        if ids.is_empty() {
-            return;
-        }
+    /// Dai risultati a un altro quiz.
+    pub(super) fn results_leave(&mut self) {
         {
             let ui = self.ui();
             let st = ui.global::<AppState>();
@@ -1312,6 +1384,18 @@ impl Ctrl {
         }
         self.flush_flags();
         self.results = None;
+    }
+
+    /// «Rifai le N sbagliate ora»: le sole domande sbagliate (o «Non lo so») dei risultati aperti,
+    /// subito, con le opzioni rimescolate. È una ripetizione: conta solo come tempo di studio.
+    pub(super) fn results_drill(&mut self) {
+        let Some(s) = self.results.clone() else { return };
+        let ids: Vec<String> =
+            s.items.iter().filter(|i| i.kind == "q" && i.correct != Some(true)).map(|i| i.id.clone()).collect();
+        if ids.is_empty() {
+            return;
+        }
+        self.results_leave();
         let title = self.results_title.clone();
         self.start_quiz(SessionKind::Drill, ids, title, s.subject.clone(), s.unit.clone());
     }

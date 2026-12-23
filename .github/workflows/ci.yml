@@ -60,6 +60,14 @@ jobs:
           javac --release 17 -d "$RUNNER_TEMP/focus" android/java/io/github/nernerone/tremendouspreparator/FocusPolicy.java android/test/FocusPolicyTest.java
           java -cp "$RUNNER_TEMP/focus" io.github.nernerone.tremendouspreparator.FocusPolicyTest
 
+      - name: Regole degli avvisi di studio (Java, senza Android)
+        run: |
+          javac --release 17 -d "$RUNNER_TEMP/rec" android/java/io/github/nernerone/tremendouspreparator/RecallPolicy.java android/test/RecallPolicyTest.java
+          java -cp "$RUNNER_TEMP/rec" io.github.nernerone.tremendouspreparator.RecallPolicyTest
+          # attesa prima di aprire le app che distraggono
+          javac --release 17 -d "$RUNNER_TEMP/toll" android/java/io/github/nernerone/tremendouspreparator/{RecallPolicy,TollPolicy}.java android/test/TollPolicyTest.java
+          java -cp "$RUNNER_TEMP/toll" io.github.nernerone.tremendouspreparator.TollPolicyTest
+
       - name: Regola di versione degli aggiornamenti (Java, senza Android)
         run: |
           javac --release 17 -d "$RUNNER_TEMP/upd" android/java/io/github/nernerone/tremendouspreparator/UpdatePolicy.java android/test/UpdatePolicyTest.java

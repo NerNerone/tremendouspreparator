@@ -72,6 +72,13 @@ FOCUS_SERVICE = (
     'android:value="Blocco delle app non permesse durante una sessione di studio scelta dall\'utente"/>'
     "</service>"
 )
+TOLL_SERVICE = (
+    '<service android:name="io.github.nernerone.tremendouspreparator.TollService" android:exported="false" android:process=":focus" '
+    'android:foregroundServiceType="specialUse">'
+    '<property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" '
+    'android:value="Attesa prima di aprire le app che distraggono, scelte dall\'utente"/>'
+    "</service>"
+)
 
 
 
@@ -116,6 +123,8 @@ if "PACKAGE_USAGE_STATS" not in xml:
     xml = xml.replace("<application", FOCUS_PERMS + QUERIES + "<application", 1)
 if "FocusService" not in xml:
     xml = xml.replace("</application>", FOCUS_SERVICE + "</application>", 1)
+if "TollService" not in xml:
+    xml = xml.replace("</application>", TOLL_SERVICE + "</application>", 1)
 if "ReminderReceiver" not in xml:
     xml = xml.replace("</application>", RECEIVER + "</application>")
 if "android.intent.action.SEND" not in xml:

@@ -83,7 +83,8 @@ component Swatch inherits Rectangle {
 }
 
 export component SettingsPage inherits Page {
-    // pagina mostrata: 0 Tu e l'aspetto, 2 Dispositivi, 6 Studio, 4 App, 8 Novità e note legali
+    // pagina mostrata: 0 Tu e l'aspetto, 2 Dispositivi, 6 Studio, 4 App, 8 Novità e note legali,
+    // 9 quanto vuoi essere spinto
     property <int> sec: AppState.settings-sec;
     property <int> grp: sec == 1 ? 0 : sec == 3 ? 2 : sec == 5 ? 6 : sec == 7 ? 4 : sec < 0 ? 4 : sec;
     // repository GitHub: aperto toccando la matita (subito aperto se si arriva da «Da un ramo»)
@@ -96,7 +97,7 @@ export component SettingsPage inherits Page {
 
     VerticalLayout {
         BigHeader {
-            title: grp == 0 ? "Profilo e aspetto" : grp == 2 ? "Dispositivi" : grp == 6 ? "Esame e promemoria" : grp == 8 ? "Novità e note legali" : "Contenuti e backup";
+            title: grp == 0 ? "Profilo e aspetto" : grp == 2 ? "Dispositivi" : grp == 6 ? "Esame e quiz" : grp == 8 ? "Novità e note legali" : grp == 9 ? "Quanto vuoi essere spinto" : "Contenuti e backup";
             back => {
                 AppState.back();
             }
@@ -763,50 +764,236 @@ export component SettingsPage inherits Page {
                     }
                 }
             }
-            if grp == 6: GroupLabel {
-                text: "Promemoria";
-            }
-            if grp == 6: VerticalLayout {
+            // ── Quanto vuoi essere spinto ───────────────────────────────────────────────
+            if grp == 9: VerticalLayout {
                 spacing: 3px;
-                for r[i] in AppState.rem-slots: GItem {
-                    first: i == 0;
-                    last: i == AppState.rem-slots.length - 1;
-                    pad: 14px;
-                    HorizontalLayout {
-                        spacing: 12px;
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            alignment: center;
-                            spacing: 2px;
-                            TextInput {
-                                text: r.time;
-                                font-size: 28px;
-                                font-weight: 900;
-                                color: r.on ? M3.on-surface : M3.on-surface-variant;
-                                single-line: true;
-                                accepted => {
-                                    AppState.rem-set-time(i, self.text);
-                                }
-                            }
-                            ItemText {
-                                text: r.label;
-                            }
+                for l[i] in [
+                    { t: "Tranquillo", d: "Studi per conto tuo. Gli altri non ti vedono studiare." },
+                    { t: "Normale", d: "Gara, serie e un avviso al giorno." },
+                    { t: "Agganciami", d: "Tutto acceso." },
+                ]: Rectangle {
+                    property <bool> sel: AppState.nd-level == i;
+                    border-top-left-radius: self.sel || i == 0 ? 24px : 6px;
+                    border-top-right-radius: self.border-top-left-radius;
+                    border-bottom-left-radius: self.sel || i == 2 ? 24px : 6px;
+                    border-bottom-right-radius: self.border-bottom-left-radius;
+                    background: self.sel ? M3.primary : M3.surface-container;
+                    height: lvl.preferred-height;
+                    lvl := VerticalLayout {
+                        padding: 16px;
+                        spacing: 2px;
+                        Text {
+                            text: l.t;
+                            font-size: 20px;
+                            font-weight: 800;
+                            color: sel ? M3.on-primary : M3.on-surface;
                         }
-                        VerticalLayout {
-                            alignment: center;
-                            M3Switch {
-                                checked: r.on;
-                                toggled(v) => {
-                                    AppState.rem-toggle(i, v);
+                        Text {
+                            text: l.d;
+                            font-size: 13px;
+                            color: sel ? M3.on-primary : M3.on-surface-variant;
+                            wrap: word-wrap;
+                        }
+                    }
+                    TouchArea {
+                        clicked => {
+                            AppState.nd-set-level(i);
+                        }
+                    }
+                }
+            }
+            if grp == 9: GroupLabel {
+                text: "Una per una";
+            }
+            if grp == 9: VerticalLayout {
+                spacing: 3px;
+                for v[i] in [
+                    { t: "Gara e classifica", d: "" },
+                    { t: "Serie di giorni", d: "" },
+                    { t: "Mezzo di ieri", d: "" },
+                    { t: "Avviso di studio", d: AppState.nd-level == 2 ? "Al massimo 2 al giorno" : "Al massimo 1 al giorno" },
+                ]: GRow {
+                    first: i == 0;
+                    last: i == 3 && !AppState.on-android;
+                    has-icon: false;
+                    title: v.t;
+                    sub: v.d;
+                    trail: 4;
+                    checked: AppState.nd-on[i];
+                    toggled(on) => {
+                        AppState.nd-toggle(i, on);
+                    }
+                }
+                if AppState.on-android: GRow {
+                    first: false;
+                    last: false;
+                    has-icon: false;
+                    title: "Pedaggio";
+                    sub: "Un attimo di attesa prima di aprirle";
+                    trail: 4;
+                    checked: AppState.nd-on[4];
+                    toggled(on) => {
+                        AppState.nd-toggle(4, on);
+                    }
+                }
+                if AppState.on-android && AppState.nd-on[4] && AppState.nd-toll-need != "": GRow {
+                    first: false;
+                    has-icon: false;
+                    title: AppState.nd-toll-need == "overlay" ? "Permetti il riquadro" : "Permetti di vedere l'app aperta";
+                    sub: "Senza, il pedaggio resta spento";
+                    trail: 1;
+                    clicked => {
+                        AppState.focus-perm(AppState.nd-toll-need);
+                    }
+                }
+                if AppState.on-android && AppState.nd-on[4]: GItem {
+                    VerticalLayout {
+                        spacing: 4px;
+                        for r in 2: HorizontalLayout {
+                            spacing: 4px;
+                            for c in 3: Rectangle {
+                                property <int> i: r * 3 + c;
+                                property <bool> on: AppState.nd-toll-sel[self.i];
+                                horizontal-stretch: 1;
+                                height: 44px;
+                                border-radius: self.on ? 22px : 10px;
+                                animate border-radius { duration: 150ms; }
+                                background: self.on ? M3.primary : M3.surface-container-highest;
+                                Text {
+                                    width: parent.width - 8px;
+                                    text: AppState.nd-toll-apps[parent.i];
+                                    font-size: 14px;
+                                    font-weight: 700;
+                                    color: parent.on ? M3.on-primary : M3.on-surface;
+                                    horizontal-alignment: center;
+                                    overflow: elide;
+                                }
+                                TouchArea {
+                                    clicked => {
+                                        AppState.nd-toll-toggle(parent.i);
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-            if grp == 6: ItemText {
-                text: "Tocca un orario per cambiarlo.";
-                font-size: 12px;
+            if grp == 9: GroupLabel {
+                text: "Avvisi";
+            }
+            if grp == 9: VerticalLayout {
+                spacing: 3px;
+                if AppState.nd-on[3]: GItem {
+                    last: false;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            ItemTitle {
+                                text: "Alle";
+                            }
+                            ItemText {
+                                text: AppState.nd-at-own ? "Solo se non hai ancora studiato" : "La trova l'app, da quando studi di solito";
+                            }
+                        }
+                        if AppState.nd-at-own: M3Button {
+                            text: "Automatica";
+                            kind: 3;
+                            small: true;
+                            clicked => {
+                                AppState.nd-at-set("");
+                            }
+                        }
+                        TextInput {
+                            text: AppState.nd-at;
+                            font-size: 28px;
+                            font-weight: 900;
+                            color: AppState.nd-at-own ? M3.on-surface : M3.on-surface-variant;
+                            single-line: true;
+                            vertical-alignment: center;
+                            accepted => {
+                                AppState.nd-at-set(self.text);
+                            }
+                        }
+                    }
+                }
+                GRow {
+                    first: !AppState.nd-on[3];
+                    last: !AppState.on-android;
+                    has-icon: false;
+                    title: "Date d'esame e iscrizioni";
+                    trail: 4;
+                    checked: AppState.nd-dates;
+                    toggled(on) => {
+                        AppState.nd-dates-set(on);
+                    }
+                }
+                if AppState.on-android: GRow {
+                    first: false;
+                    has-icon: false;
+                    title: "Piano di oggi sempre in vista";
+                    trail: 4;
+                    checked: AppState.nd-plan;
+                    toggled(on) => {
+                        AppState.nd-plan-set(on);
+                    }
+                }
+            }
+            if grp == 9: GroupLabel {
+                text: "Giorni di riposo";
+            }
+            if grp == 9: GItem {
+                HorizontalLayout {
+                    spacing: 4px;
+                    for on[i] in AppState.nd-rest: Rectangle {
+                        horizontal-stretch: 1;
+                        height: 44px;
+                        border-radius: on ? 22px : 10px;
+                        animate border-radius { duration: 150ms; }
+                        background: on ? M3.primary : M3.surface-container-highest;
+                        Text {
+                            text: ["L", "M", "M", "G", "V", "S", "D"][i];
+                            font-size: 15px;
+                            font-weight: 800;
+                            color: on ? M3.on-primary : M3.on-surface;
+                        }
+                        TouchArea {
+                            clicked => {
+                                AppState.nd-rest-toggle(i);
+                            }
+                        }
+                    }
+                }
+                ItemText {
+                    text: "Al massimo due. Niente avvisi né pedaggio, e la serie resta.";
+                }
+            }
+            if grp == 9: GroupLabel {
+                text: "Giro della sera";
+            }
+            if grp == 9: GItem {
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Dalle";
+                        font-size: 16px;
+                        color: M3.on-surface;
+                        vertical-alignment: center;
+                    }
+                    TextInput {
+                        text: AppState.nd-evening;
+                        font-size: 28px;
+                        font-weight: 900;
+                        color: M3.on-surface;
+                        single-line: true;
+                        accepted => {
+                            AppState.nd-evening-set(self.text);
+                        }
+                    }
+                }
             }
 
             // ── App ─────────────────────────────────────────────────────────────────────

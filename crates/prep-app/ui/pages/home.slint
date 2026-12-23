@@ -286,6 +286,181 @@ component AddTile inherits Rectangle {
     }
 }
 
+// Gli ultimi 7 giorni prima dell'appello: quanto manca e la gara breve, fino alla sera prima
+component SprintCard inherits Rectangle {
+    border-radius: 28px;
+    background: M3.primary-container;
+    VerticalLayout {
+        padding: 18px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 14px;
+            if AppState.sprint-days > 0: Text {
+                text: AppState.sprint-days;
+                font-size: 44px;
+                font-weight: 900;
+                color: M3.on-primary-container;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text {
+                    text: AppState.sprint-days == 0 ? "Oggi" : AppState.sprint-days == 1 ? "giorno" : "giorni";
+                    font-size: 17px;
+                    font-weight: 800;
+                    color: M3.on-primary-container;
+                }
+                Text {
+                    text: "Appello di " + AppState.sprint-name;
+                    font-size: 13px;
+                    color: M3.on-primary-container;
+                    overflow: elide;
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            for i in 7: Rectangle {
+                horizontal-stretch: 1;
+                height: 6px;
+                border-radius: 3px;
+                background: i >= 7 - AppState.sprint-days ? M3.primary : M3.on-primary-container.with-alpha(0.15);
+            }
+        }
+        for r in AppState.sprint-rows: VerticalLayout {
+            spacing: 4px;
+            HorizontalLayout {
+                Text {
+                    horizontal-stretch: 1;
+                    text: r.name;
+                    font-size: 13px;
+                    font-weight: 800;
+                    color: M3.on-primary-container;
+                    overflow: elide;
+                }
+                Text {
+                    text: r.laps;
+                    font-size: 13px;
+                    color: M3.on-primary-container;
+                }
+            }
+            Rectangle {
+                height: 8px;
+                border-radius: 4px;
+                background: M3.on-primary-container.with-alpha(0.15);
+                Rectangle {
+                    x: 0px;
+                    width: parent.width * r.frac;
+                    border-radius: 4px;
+                    background: r.me ? M3.primary : M3.on-primary-container;
+                }
+            }
+        }
+        if AppState.sprint-line != "": Text {
+            text: AppState.sprint-line;
+            font-size: 14px;
+            font-weight: 700;
+            color: M3.on-primary-container;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// Serie onesta: giorni di fila, la settimana (riposi compresi) e cosa manca oggi
+component StreakCard inherits Rectangle {
+    border-radius: 28px;
+    background: AppState.streak-missed ? M3.tertiary-container : AppState.streak-today ? M3.success-container : M3.surface-container-high;
+    height: scl.preferred-height;
+    scl := VerticalLayout {
+        padding: 18px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 14px;
+            Text {
+                text: AppState.streak-days;
+                font-size: 44px;
+                font-weight: 900;
+                color: M3.on-surface;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text {
+                    text: AppState.streak-days == 1 ? "giorno" : "giorni di fila";
+                    font-size: 17px;
+                    font-weight: 800;
+                    color: M3.on-surface;
+                }
+                Text {
+                    text: AppState.streak-missed
+                        ? (AppState.streak-left == 1 ? "Ieri si recupera: manca 1 risposta." : "Ieri si recupera: mancano " + AppState.streak-left + " risposte.")
+                        : AppState.streak-today ? "Oggi è fatta."
+                        : AppState.streak-left == 1 ? "Manca 1 risposta per oggi." : "Mancano " + AppState.streak-left + " risposte per oggi.";
+                    font-size: 13px;
+                    color: M3.on-surface-variant;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        // da lunedì: pieno fatto, bordo recuperato, trattino riposo, vuoto saltato
+        HorizontalLayout {
+            spacing: 6px;
+            for m[i] in AppState.streak-week: VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        border-radius: 14px;
+                        background: m == 1 ? M3.success : m == 2 ? M3.on-tertiary-container : m == 3 ? M3.on-surface.with-alpha(0.10) : transparent;
+                        border-width: m == 0 || m == 4 ? 2px : 0px;
+                        border-color: i == AppState.week-today ? M3.primary : M3.outline-variant;
+                        if m == 1 || m == 2: Icon {
+                            width: 18px;
+                            height: 18px;
+                            source: Icons.check;
+                            tint: m == 1 ? M3.success-container : M3.tertiary-container;
+                        }
+                        if m == 3: Rectangle {
+                            width: 10px;
+                            height: 2px;
+                            background: M3.on-surface-variant;
+                        }
+                    }
+                }
+                Text {
+                    text: ["L", "M", "M", "G", "V", "S", "D"][i];
+                    font-size: 11px;
+                    font-weight: i == AppState.week-today ? 800 : 500;
+                    color: i == AppState.week-today ? M3.on-surface : M3.on-surface-variant;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+        if AppState.streak-missed: HorizontalLayout {
+            spacing: 12px;
+            Text {
+                horizontal-stretch: 1;
+                text: AppState.streak-repairs == 1 ? "1 recupero questo mese" : AppState.streak-repairs + " recuperi questo mese";
+                font-size: 13px;
+                color: M3.on-surface-variant;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            M3Button {
+                text: "Recupera ieri";
+                clicked => {
+                    AppState.study-now();
+                }
+            }
+        }
+    }
+}
+
 export component HomePage inherits Page {
     clip: true;
     // menu degli esami: esame con le azioni aperte (tre puntini), e il nome del ramo da creare
@@ -803,37 +978,11 @@ export component HomePage inherits Page {
                 }
             }
 
+            // ultimi 7 giorni prima dell'appello
+            if AppState.sprint-name != "": SprintCard { }
+
             // serie di giorni di studio
-            if AppState.streak-days > 0: Rectangle {
-                border-radius: 28px;
-                background: M3.success-container;
-                height: streakl.preferred-height;
-                streakl := HorizontalLayout {
-                    padding: 18px;
-                    spacing: 14px;
-                    VIcon {
-                        source: Icons.today;
-                        tint: M3.success;
-                        size: 28px;
-                    }
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        alignment: center;
-                        Text {
-                            text: AppState.streak-days == 1 ? "1 giorno di studio" : AppState.streak-days + " giorni di fila";
-                            font-size: 22px;
-                            font-weight: 800;
-                            color: M3.on-surface;
-                        }
-                        if AppState.goals-left > 0: Text {
-                            text: AppState.goals-left == 1 ? "Manca 1 obiettivo" : "Mancano " + AppState.goals-left + " obiettivi";
-                            font-size: Type.label;
-                            color: M3.on-surface-variant;
-                            wrap: word-wrap;
-                        }
-                    }
-                }
-            }
+            if AppState.nd-on[1] && (AppState.streak-days > 0 || AppState.streak-missed || AppState.streak-record > 0): StreakCard { }
 
             // gara del gruppo e simulazioni, affiancate
             if !AppState.no-exam: HorizontalLayout {

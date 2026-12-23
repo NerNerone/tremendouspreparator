@@ -185,18 +185,11 @@ impl Ctrl {
         st.set_p2p_direct_only(s.direct_only);
         st.set_p2p_password(ss(""));
         st.set_p2p_relays(ss(if s.relays.is_empty() { p2p::DEFAULT_RELAYS.join(", ") } else { s.relays.join(", ") }));
-        st.set_s_rem_on(s.reminder_enabled);
-        let times = if s.reminder_times.is_empty() {
-            prep_core::reminder::DEFAULT_TIMES.join(", ")
-        } else {
-            s.reminder_times.join(", ")
-        };
-        st.set_s_rem_time(ss(times));
         st.set_theme_mode(s.theme_mode as i32);
         st.set_pause_after_wrong(s.pause_after_wrong);
         st.set_sim_instant(s.sim_instant);
+        self.refresh_nudge();
         self.apply_reduce_motion();
-        self.refresh_rem_slots();
         self.news_fill();
     }
 }

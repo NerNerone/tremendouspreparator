@@ -7,7 +7,7 @@
 //! `prep_core::group::track_samples`); nel mondo della gara y va verso l'alto, quindi si ribalta.
 
 use crate::canvas::Frame;
-use crate::draw::{draw_all, skin_item, Cache, Item, SkinOpt};
+use crate::draw::{draw_all, skin_item, solid_sprite, Cache, Item, SkinOpt};
 use crate::js::modp;
 use crate::models::model;
 use crate::scene::{floor, h2, Camera, Proj, World};
@@ -29,6 +29,15 @@ pub struct Mappa {
     pub u: f64,
     /// il lato sinistro della marcia è dentro l'anello
     left_in: bool,
+}
+
+/// Dove sta il circuito nel riquadro (come `TH` e `m-u0`, `m-v0` di CircuitView in `group.slint`): altezza
+/// del circuito in pixel logici e angolo in alto a sinistra del riquadro in altezze del circuito.
+/// La strada sta fra le etichette in alto (fino a 36 px) e «Segui/Circuito» in basso (da 44 px dal
+/// fondo); attorno c'è posto per la prima fila di piazzole (0,235 altezze oltre il tracciato).
+pub fn fit(w: f64, h: f64, aspect: f64) -> (f64, f64, f64) {
+    let th = ((w - 36.0) / (aspect + 0.47)).min(((h - 94.0) / 1.15).max(h * 0.35));
+    (th, aspect / 2.0 - w / 2.0 / th, 0.5 - (h / 2.0 - 3.0) / th)
 }
 
 impl Mappa {
@@ -70,8 +79,9 @@ impl Mappa {
             }
         }
         let grid = PropGrid::new(&ps);
-        let a = t.pt(0.0, hw * 3.0);
-        let left_in = inside(&t, a.x, a.y);
+        // area con segno: positiva se si gira in senso antiorario, con l'interno a sinistra
+        let k = t.ns;
+        let left_in = (0..k).map(|i| t.sx[i] * t.sy[(i + 1) % k] - t.sx[(i + 1) % k] * t.sy[i]).sum::<f64>() > 0.0;
         Mappa { world: World { env, sky, night: sky == Sky::Night, t, props: ps, grid, traffic: vec![] }, u, left_in }
     }
 
@@ -90,6 +100,10 @@ impl Mappa {
         let (w, h) = (fr.w, fr.h);
         let mut xs: Vec<f64> = vec![];
         let mut last = (u32::MAX, 0u32);
+        let far = |d: f64, x: f64, y: f64| {
+            let nz = h2((x / q2).floor(), (y / q2).floor());
+            floor(env, tr, Some((d, 0.0)), x, y, upp, nz, w_.night, t)
+        };
         for j in 0..h {
             let (_, y) = self.at(u0, v0, ppt, 0.0, j as f64 + 0.5);
             crossings(tr, y, &mut xs);
@@ -97,6 +111,9 @@ impl Mappa {
                 let (x, _) = self.at(u0, v0, ppt, i as f64 + 0.5, 0.0);
                 let q = tr.query(x, y);
                 let col = match q {
+                    // niente corsia d'emergenza né altra carreggiata dell'autostrada: larghe più della
+                    // strada, riempirebbero il disegno
+                    Some((qd, _)) if env == Env::Autostrada && qd.abs() > hw + upp * 0.5 => far(1e4, x, y),
                     Some((qd, qs)) => {
                         let ad = qd.abs();
                         let m = modp(qs + upp, tr.l);
@@ -119,9 +136,7 @@ impl Mappa {
                     None => {
                         // lontano dalla strada: dentro o fuori dall'anello (il mare sta da una parte)
                         let n = xs.iter().filter(|&&c| c < x).count();
-                        let d = if (n % 2 == 1) == self.left_in { 1e4 } else { -1e4 };
-                        let nz = h2((x / q2).floor(), (y / q2).floor());
-                        floor(env, tr, Some((d, 0.0)), x, y, upp, nz, w_.night, t)
+                        far(if (n % 2 == 1) == self.left_in { 1e4 } else { -1e4 }, x, y)
                     }
                 };
                 if col != last.0 {
@@ -140,13 +155,25 @@ impl Mappa {
     /// Alberi e case nel quadro (dopo il terreno).
     pub fn props(&self, fr: &mut Frame, cache: &mut Cache, u0: f64, v0: f64, ppt: f64, t: f64) {
         let mut items = vec![];
-        self.prop_items(fr, u0, v0, ppt, &mut items);
         let cam = self.cam(fr);
+        self.prop_items(fr, &cam, cache, u0, v0, ppt, &mut items);
         draw_all(fr, &self.world, &cam, cache, &mut items, t);
     }
 
-    /// Gli oggetti di scena nel riquadro, già al loro posto (per mescolarli con altro).
-    pub fn prop_items(&self, fr: &Frame, u0: f64, v0: f64, ppt: f64, items: &mut Vec<Item>) {
+    /// Gli oggetti di scena nel riquadro, già al loro posto. Le case che coprirebbero la strada
+    /// restano fuori: gli sprite esistono solo a certe scale, e sulle mappe piccole sono più grandi del
+    /// posto fra due rami.
+    #[allow(clippy::too_many_arguments)]
+    fn prop_items(
+        &self,
+        fr: &Frame,
+        cam: &Camera,
+        cache: &mut Cache,
+        u0: f64,
+        v0: f64,
+        ppt: f64,
+        items: &mut Vec<Item>,
+    ) {
         let s = ppt / self.u * PROP_K;
         for (i, o) in self.world.props.iter().enumerate() {
             let x = (o.x / self.u - u0) * ppt;
@@ -154,7 +181,20 @@ impl Mappa {
             if x < -40.0 || y < -4.0 || x > fr.w as f64 + 40.0 || y > fr.h as f64 + 60.0 {
                 continue;
             }
-            items.push(Item::prop(i as u32, Proj { x, y, s, d: 1e6 - y }));
+            let p = Proj { x, y, s, d: 1e6 - y };
+            if let Some((spr, sx, sy)) = solid_sprite(&self.world, cam, cache, i as u32, &p) {
+                // (con un pixel di margine: il bordo)
+                let (t, upp) = (&self.world.t, self.u / ppt);
+                let on_road = spr.px.iter().enumerate().filter(|(_, &c)| c != 0).any(|(q, _)| {
+                    let (dx, dy) = ((q % spr.w) as i64, (q / spr.w) as i64);
+                    let (wx, wy) = self.at(u0, v0, ppt, (sx + dx) as f64 + 0.5, (sy + dy) as f64 + 0.5);
+                    t.query(wx, wy).is_some_and(|(qd, _)| qd.abs() < t.hw + upp)
+                });
+                if on_road {
+                    continue;
+                }
+            }
+            items.push(Item::prop(i as u32, p));
         }
     }
 
@@ -216,12 +256,6 @@ fn crossings(t: &Track, y: f64, out: &mut Vec<f64>) {
             out.push(x0 + (y - y0) / (y1 - y0) * (x1 - x0));
         }
     }
-}
-
-fn inside(t: &Track, x: f64, y: f64) -> bool {
-    let mut xs = vec![];
-    crossings(t, y, &mut xs);
-    xs.iter().filter(|&&c| c < x).count() % 2 == 1
 }
 
 /// Un mezzo visto dall'alto con il muso verso `a` (radianti sullo schermo, y in basso), in un

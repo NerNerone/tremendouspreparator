@@ -5,6 +5,23 @@ l'aggiornamento che lo porta.
 
 ## 23 dicembre 2026
 
+- Serie di giorni: in Oggi vedi da quanti giorni di fila studi e quante risposte mancano. Bastano 5 risposte o 25 minuti in pista. Un giorno saltato si recupera con 10 risposte il giorno buono dopo, due volte al mese.
+- «Quanto vuoi essere spinto», in Impostazioni: Tranquillo, Normale o Agganciami, che è quello di partenza. Ogni voce si accende e si spegne da sola.
+- Giorni di riposo: domenica e sabato, o quelli che scegli tu. Niente avvisi e la serie non si rompe.
+- Avvisi di studio: al posto dei quattro promemoria uno al giorno, due in Agganciami, all'ora in cui studi di solito o a quella che scegli. Un tocco apre subito 5 domande, le carte o gli errori. Dalle 23 alle 7:30 silenzio.
+- Date d'esame: un avviso la vigilia e uno tre giorni prima che chiudano le iscrizioni.
+- Mappa a tappe: ogni unità è una strada, una tappa per argomento e il gran finale in cima. Una stella se l'hai coperto, due all'80%, la terza se lo sai ancora dopo una settimana. Nessuna tappa è chiusa e l'elenco di prima è a un tocco.
+- Mezzo di ieri: quando scendi in pista corri anche contro di te a quest'ora di ieri, semitrasparente, e vedi di quanti giri sei avanti.
+- A fine quiz «Ancora 5» prende quello che serve di più e «Basta così» chiude davvero.
+- Giro della sera: dalle 21 «Studia ora» propone 10 cose già viste, a schermo scuro e senza punti in vista.
+- Dopo tre errori di fila la domanda seguente è più semplice, sullo stesso argomento.
+- «Hai studiato tutto il tempo?»: dopo una sessione lunga puoi togliere il tempo in cui non studiavi.
+- Vetrina, in Tu: una coppa per ogni unità con tre stelle in tutte le tappe. Se qualcosa si dimentica la coppa si opacizza, e torna lucida ripassando.
+- Obiettivo di squadra: i ripassi di tutti insieme, entro domenica, e il tuo pezzo.
+- Settimana dell'appello: negli ultimi 7 giorni in Oggi vedi quanto manca e la gara breve con chi prepara lo stesso esame, fino alla sera prima.
+- Pedaggio, su Android: aprendo Instagram o TikTok c'è un attimo di attesa, con «Non aprire» e «3 domande». «Apri lo stesso» c'è sempre, e succede al massimo 5 volte al giorno. In Impostazioni scegli le app e dai i due permessi che servono.
+- Il pulsante di Oggi e Squadra si rimpicciolisce e si riapre con un movimento continuo.
+- Circuiti dall'alto: più grandi, senza strade interrotte e senza tribune o etichette sopra.
 - Pulsante al posto della barra: in Oggi e in Squadra torna un pulsantino che galleggia sopra la pagina e si restringe quando scorri. La scritta parte subito: «Studia ora» con 5 domande, 5 carte o 5 errori, «Scendi in pista», «Pit stop» o «Riparti», e il quadrato rosso per terminare.
 - Concentrazione dalla freccia accanto al pulsante: «Concentrazione 50 min» parte subito, «Impostazioni concentrazione» apre durata, app permesse e «Non disturbare».
 - Concentrazione, a blocco acceso: durata, app permesse e «App libere al pit stop» che cambi valgono dal blocco dopo. «Non disturbare» cambia subito.

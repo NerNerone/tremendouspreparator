@@ -209,14 +209,17 @@ impl Ctrl {
             exam: self.exams.get(&self.exams.active).map(|e| e.name.clone()).unwrap_or_default(),
             ..Default::default()
         };
+        p.week = prep_core::together::week_key(today);
         for s in &self.sessions {
-            let on_today = s.started_at.with_timezone(&Local).date_naive() == today;
+            let on = s.started_at.with_timezone(&Local).date_naive();
+            let (on_today, on_week) = (on == today, prep_core::together::week_key(on) == p.week);
             match s.kind {
                 SessionKind::Practice | SessionKind::Exam | SessionKind::Review => {
                     let n = s.items.iter().filter(|i| i.given.is_some()).count() as u32;
                     let ok = s.items.iter().filter(|i| i.correct == Some(true)).count() as u32;
                     p.q_all += n;
                     p.q_all_ok += ok;
+                    p.reps_week += if on_week { n } else { 0 };
                     if on_today {
                         p.q_today += n;
                         p.q_today_ok += ok;
@@ -229,6 +232,7 @@ impl Ctrl {
                 SessionKind::Flashcards | SessionKind::Terms => {
                     let n = s.items.iter().filter(|i| i.grade.is_some()).count() as u32;
                     p.cards_all += n;
+                    p.reps_week += if on_week { n } else { 0 };
                     if on_today {
                         p.cards_today += n;
                     }
@@ -420,6 +424,7 @@ impl Ctrl {
             self.hist_sent = now;
         }
         let mut status = self.my_group_status(now, hist);
+        self.hide_if_alone(&mut status);
         if let Some(g) = self.groups.active_mut() {
             // gruppo ancora aperto: la propria chiave personale, per riceverne la chiave quando
             // l'amministratore lo chiude
@@ -925,12 +930,16 @@ impl Ctrl {
         }
         // nuova sessione: l'attività riparte da zero (finché non si apre qualcosa, vale l'esame)
         if self.study_state == State::Idle && state == State::Studying {
+            crate::ask_notify(); // il cronometro sta in una notifica
             self.last_doing.clear();
             self.session_start = now;
+            self.touch = (now, false);
             // da qui si annota quanto aggiunge la sessione (si toglie esatto se poi cede)
             self.study_log.sess_begin(now);
             let _ = self.study_log.save(&self.store.base);
         }
+        self.touched();
+        let ended = self.session_start;
         if state == State::Idle {
             self.session_start = 0;
             if self.study_log.sess.is_some() {
@@ -974,6 +983,10 @@ impl Ctrl {
         // promemoria: il tempo in pista è studio anche senza quiz
         self.refresh_today_time();
         self.write_reminder();
+        if state == State::Idle && self.touch.1 {
+            self.touch.1 = false;
+            self.ask_worked(ended);
+        }
     }
 
     /// Lo stato che vedono gli altri, la notifica e la gara: col cronometro partito da solo si è
@@ -1030,6 +1043,8 @@ impl Ctrl {
                 self.study_state = State::Studying;
                 self.study_since = Some(now);
                 self.study_seg = Some(self.seg_mults(now));
+                // si sta studiando: niente avviso per oggi
+                self.write_reminder();
             }
             Step::Go => {}
         }
@@ -1099,6 +1114,10 @@ impl Ctrl {
             let _ = self.groups.save(&self.store.base);
         }
         self.study_notify(now);
+        // l'ora del giro della sera arriva anche ad app aperta
+        if now % 30 == 0 {
+            self.refresh_now();
+        }
         self.study_settle(now);
         if self.study_since.is_some_and(|t| now - t >= 60) {
             self.study_flush(now);
@@ -1349,7 +1368,8 @@ impl Ctrl {
             return;
         }
         self.card_stored = (now, self.shown_state());
-        let status = self.my_group_status(now, true);
+        let mut status = self.my_group_status(now, true);
+        self.hide_if_alone(&mut status);
         let card = prep_core::group::Card { dev: self.device_id(), seen: now, status };
         let msg = prep_core::group::GroupMsg::Cards { cards: vec![card] };
         self.with_engine(Sess::Group, move |e, _| vec![e.group_card(msg, "me")]);
@@ -2881,6 +2901,13 @@ impl Ctrl {
             State::Studying => format!("Giro {} · {}° su {} · {}", laps + 1, my_pos, all.len(), fmt_secs(t)),
         }));
         st.set_race_live(live_race);
+        // il mezzo di ieri: solo quando si è scesi in pista, mai di notte
+        let ghost = Some(self.nudge())
+            .filter(|n| n.on(prep_core::nudge::Voice::Ghost) && !prep_core::nudge::quiet(Local::now().time()))
+            .filter(|_| self.study_state == State::Studying && !self.study_auto)
+            .and_then(|_| self.study_log.ghost(now, &Local));
+        st.set_race_ghost(ss(ghost.map_or(String::new(), |(p, _)| prep_core::nudge::ghost_line(my_pts[0], p))));
+        self.ghost = ghost.map(|(p, v)| (p / LAP_PTS, v / LAP_PTS, Instant::now()));
         st.set_race_chip(ss(match self.shown_state() {
             State::Idle => circuit.name.to_uppercase(),
             State::Pause => format!("PIT · GIRO {}", laps + 1),
@@ -2906,6 +2933,17 @@ impl Ctrl {
         )));
         let _ = Period::Today;
         // aggiornamento riga per riga del modello persistente
+        // «Insieme, entro domenica»: il totale e il proprio pezzo
+        let goal = if self.nudge().level == prep_core::nudge::Level::Calm {
+            None
+        } else {
+            prep_core::together::goal(all.iter().map(|(id, s, _, at)| (s, *id == me_id, *at)), today, now)
+        }
+        .unwrap_or_default();
+        st.set_team_done(goal.done as i32);
+        st.set_team_target(goal.target as i32);
+        st.set_team_mine(goal.mine as i32);
+        self.show_sprint(&all, &me_id, &ck);
         let n_cars = cars.len();
         // chi ti precede in pista e di quanto (un giro vale circa 2 km, solo per dare l'idea)
         let ahead = racers.iter().find(|r| r.3 && r.4).and_then(|me| {
@@ -2950,6 +2988,72 @@ impl Ctrl {
         if let Some(m) = sync_model(st.get_ranking(), ranking) {
             st.set_ranking(m);
         }
+    }
+
+    /// Settimana dell'appello: conto alla rovescia e gara breve con chi prepara lo stesso esame.
+    fn show_sprint(
+        &mut self,
+        all: &[(String, prep_core::group::Status, bool, i64)],
+        me_id: &str,
+        ck: &prep_core::group::Clock,
+    ) {
+        use prep_core::together::{sprint_pts, SPRINT};
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        let n = self.nudge();
+        let next = self.agenda.next_call(ck.today).and_then(|(_, e, c)| Some((e.name.clone(), c.date.parse().ok()?)));
+        let next = next.filter(|_| n.level != prep_core::nudge::Level::Calm);
+        let left = |d: &NaiveDate| (*d - ck.today).num_days();
+        let Some((name, date)) = next.filter(|(_, d)| (0..=SPRINT).contains(&left(d))) else {
+            st.set_sprint_name(ss(""));
+            return;
+        };
+        let days = left(&date);
+        let mine =
+            all.iter().find(|(id, ..)| id == me_id).and_then(|(_, s, ..)| s.prof.as_ref()).map(|p| p.exam.clone());
+        // la gara è una voce che si può spegnere; il conto alla rovescia resta
+        let race = n.on(prep_core::nudge::Voice::Race);
+        let mut rows: Vec<(String, bool, f64)> = all
+            .iter()
+            .filter(|(id, s, ..)| {
+                id == me_id
+                    || (race && s.prof.as_ref().is_some_and(|p| !p.exam.is_empty() && Some(&p.exam) == mine.as_ref()))
+            })
+            .map(|(id, s, ..)| {
+                let pts = sprint_pts(s, prep_core::group::live_pts(s, ck)[0], ck.today, date);
+                (s.name.split_whitespace().next().unwrap_or_default().to_string(), id == me_id, pts)
+            })
+            .collect();
+        rows.sort_by(|a, b| b.2.total_cmp(&a.2));
+        // chi è in testa e sé stessi: mai l'elenco di chi è indietro
+        let my = rows.iter().position(|r| r.1).unwrap_or(0);
+        let show: Vec<usize> = if my == 0 { vec![0, 1] } else { vec![my - 1, my] };
+        let top = rows.first().map_or(1.0, |r| r.2).max(prep_core::score::LAP_PTS);
+        let vm: Vec<SprintVM> = show
+            .into_iter()
+            .filter_map(|i| rows.get(i))
+            .map(|(who, me, pts)| {
+                let laps = (pts / prep_core::score::LAP_PTS) as i64;
+                SprintVM {
+                    name: ss(if *me { "Tu" } else { who }),
+                    me: *me,
+                    laps: ss(if laps == 1 { "1 giro".to_string() } else { format!("{laps} giri") }),
+                    frac: (pts / top) as f32,
+                }
+            })
+            .collect();
+        let evening = n.is_evening(Local::now().time());
+        st.set_sprint_line(ss(match days {
+            0 => "In bocca al lupo.",
+            1 if evening => "Basta così. Domani tocca a te.",
+            1 => "Stasera si finisce.",
+            _ => "",
+        }));
+        st.set_sprint_days(days as i32);
+        if let Some(m) = sync_model(st.get_sprint_rows(), if days == 0 { vec![] } else { vm }) {
+            st.set_sprint_rows(m);
+        }
+        st.set_sprint_name(ss(name));
     }
 
     pub(super) fn show_legal_if_needed(&mut self) {
@@ -3953,6 +4057,9 @@ impl Ctrl {
                     st.set_gp_open(true);
                 }
             }
+            // un avviso di studio: subito la prima domanda
+            "pausa" if st.get_page() != 3 && self.load_saved_quiz().is_some() => self.resume_quiz(),
+            "pausa" | "obiettivo" | "carte" | "errori" | "cinque" | "tre" if st.get_page() != 3 => self.play_of(verb),
             "box" | "termina" => st.set_focus_dock_open(true),
             // la pagina del piano (a quiz aperto resta lì)
             "piano" if st.get_page() != 3 => {

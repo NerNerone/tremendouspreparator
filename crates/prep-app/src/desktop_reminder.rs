@@ -41,25 +41,22 @@ fn autostart_file() -> Option<PathBuf> {
     Some(base.join("autostart").join(format!("{APP_ID}.promemoria.desktop")))
 }
 
-/// Toglie l'avvio automatico all'accesso delle versioni precedenti (sul computer non serve:
-/// il promemoria vive finché si resta collegati) e, se attivo, fa partire subito il processo.
-pub fn sync_autostart(enabled: bool) {
+/// Avvia il processo degli avvisi (se la lista è vuota non mostra niente) e toglie l'avvio
+/// automatico all'accesso delle versioni precedenti.
+pub fn start() {
     if std::env::var_os("PREP_DEMO").is_some() {
         return;
     }
     if let Some(f) = autostart_file() {
         let _ = std::fs::remove_file(&f);
     }
-    if enabled {
-        if let Ok(exe) = std::env::current_exe() {
-            if let Ok(mut child) =
-                Command::new(exe).arg("--promemoria").stdin(Stdio::null()).stdout(Stdio::null()).spawn()
-            {
-                // se un'altra istanza è già attiva il figlio esce subito: evita lo zombie
-                std::thread::spawn(move || {
-                    let _ = child.wait();
-                });
-            }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Ok(mut child) = Command::new(exe).arg("--promemoria").stdin(Stdio::null()).stdout(Stdio::null()).spawn()
+        {
+            // se un'altra istanza è già attiva il figlio esce subito: evita lo zombie
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
         }
     }
 }
@@ -123,8 +120,8 @@ fn single_instance(data_dir: &Path) -> Option<InstanceLock> {
     Some(InstanceLock { _listener: listener, path: sock })
 }
 
-/// Corpo del processo `--promemoria`: ogni minuto controlla se è scattata una fascia
-/// (mattina, dopo pranzo, pomeriggio, sera) e la notifica una sola volta.
+/// Corpo del processo `--promemoria`: ogni minuto controlla se è l'ora di un avviso della lista e
+/// lo mostra una volta sola.
 pub fn run_daemon(data_dir: &Path) {
     let Some(_lock) = single_instance(data_dir) else {
         return;
@@ -133,35 +130,22 @@ pub fn run_daemon(data_dir: &Path) {
     // tutto, niente processo che resta in background)
     let quit_file = data_dir.join("reminder_quit");
     let _ = std::fs::remove_file(&quit_file);
-    // fasce già notificate ("AAAA-MM-GG HH:MM"), salvate: un nuovo accesso non ripete
+    // avvisi già mostrati ("AAAA-MM-GG HH:MM"), salvate: un nuovo accesso non ripete
     let fired_file = data_dir.join("reminder_fired.txt");
     let mut fired: Vec<String> = std::fs::read_to_string(&fired_file)
         .map(|s| s.lines().map(|l| l.trim().to_string()).filter(|l| l.len() > 10).collect())
         .unwrap_or_default();
     loop {
-        if let Some(st) = ReminderState::load(data_dir) {
-            let now = Local::now().naive_local();
-            let today = now.date();
-            let ds = today.format("%Y-%m-%d").to_string();
-            // testo pronto scritto dall'app; se è vecchio (app non aperta da ieri) lo si calcola
-            let mut fresh = st.clone();
-            if !st.slots.iter().any(|s| s.date == ds) {
-                fresh.studied_today = 0;
-                fresh.compute_slots(today);
-            }
-            if st.enabled {
-                if let Some(slot) = fresh.due_slot(now) {
-                    let key = format!("{} {:02}:{:02}", slot.date, slot.hour, slot.minute);
-                    if !fired.contains(&key) {
-                        fired.push(key);
-                        fired.retain(|k| k.starts_with(&ds));
-                        let _ = std::fs::write(&fired_file, fired.join("\n"));
-                        if !slot.title.is_empty() {
-                            if let Err(e) = notify(&slot.title, &slot.text) {
-                                eprintln!("promemoria: notifica non inviata: {e}");
-                            }
-                        }
-                    }
+        let now = Local::now().naive_local();
+        let st = ReminderState::load(data_dir).unwrap_or_default();
+        if let Some(c) = prep_core::recall::due(&st.calls, now) {
+            let key = format!("{} {:02}:{:02}", c.date, c.hour, c.minute);
+            if !fired.contains(&key) {
+                fired.retain(|k| k.starts_with(&c.date));
+                fired.push(key);
+                let _ = std::fs::write(&fired_file, fired.join("\n"));
+                if let Err(e) = notify(&c.title, &c.text) {
+                    eprintln!("promemoria: notifica non inviata: {e}");
                 }
             }
         }

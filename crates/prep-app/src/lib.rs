@@ -161,6 +161,12 @@ pub(crate) fn notify_car() {
     let _ = android_call("notifyCar", None);
 }
 
+/// Permesso delle notifiche (Android), se manca.
+pub(crate) fn ask_notify() {
+    #[cfg(target_os = "android")]
+    let _ = android_call("askNotify", None);
+}
+
 /// Notifica di sistema immediata (Android, browser): titolo e testo separati da un a capo.
 pub(crate) fn notify_now(text: &str) {
     #[cfg(target_os = "android")]
@@ -394,6 +400,11 @@ pub(crate) mod focus {
     /// Apre le impostazioni di un permesso: "usage", "overlay", "appinfo", "dnd".
     pub fn permission(kind: &str) {
         call("focusPermission", Some(kind));
+    }
+
+    /// Pedaggio sulle app che distraggono (solo Android, vedi `TollService.java`).
+    pub fn toll(json: &str) {
+        call("tollSet", Some(json));
     }
 
     pub fn launch(pkg: &str) {

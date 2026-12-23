@@ -316,6 +316,8 @@ pub fn maybe_run(ui: &AppWindow) {
                 "gcal" => st.invoke_gcal_select(arg.parse().unwrap_or(0)),
                 "gcalmonth" => st.invoke_gcal_mode(arg == "1"),
                 "study" => st.invoke_study_start(),
+                // «Hai studiato tutto il tempo?» sull'ultima sessione
+                "worked" => crate::app::demo_worked(),
                 // esami dell'agenda: ag:N apre l'N-esimo, agnew uno nuovo, agname:…, agcall (nuovo
                 // appello), agin:N (tra N giorni), agkind:1, agend:1, agsave:1 (parte), agplay:N,
                 // agchoose (foglio della materia; :0 lo chiude), agpickone:N, agwhole:N (tutta la
