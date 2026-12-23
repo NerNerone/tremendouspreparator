@@ -159,6 +159,9 @@ pub struct Settings {
     /// all'esame)
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sim_instant: bool,
+    /// simulazioni senza limite di tempo
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sim_untimed: bool,
     /// quiz del piano, delle unità, degli argomenti e personalizzato: gruppi di fonti spenti
     /// (vuoto = tutte accese)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -265,6 +268,7 @@ impl Default for Settings {
             quiz_off_sources: vec![],
             pause_after_wrong: true,
             sim_instant: false,
+            sim_untimed: false,
             sim_unseen_first: true,
             sim_fill_others: true,
             sim_weights: Default::default(),
@@ -546,6 +550,11 @@ impl Store {
     /// Completamenti contestati e non respinti (vedi `contest.rs`).
     pub fn accepted(&self) -> crate::contest::Accepted {
         crate::contest::Accepted::from_feedback(&self.feedbacks(), &self.feedback_status())
+    }
+
+    /// Completamenti contestati e respinti al controllo.
+    pub fn rejected(&self) -> crate::contest::Accepted {
+        crate::contest::Accepted::rejected_in(&self.feedbacks(), &self.feedback_status())
     }
 
     pub fn is_pending(&self, repo_path: &str) -> bool {

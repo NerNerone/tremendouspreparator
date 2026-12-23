@@ -309,6 +309,8 @@ pub enum Prim {
     Ell(f64, f64, f64, f64, u32, f64),
     /// segmento (x0, y0, x1, y1, colore, opacità, tratteggiato)
     Line(f64, f64, f64, f64, u32, f64, bool),
+    /// ritaglio già colorato (angolo in alto a sinistra, larghezza, pixel; 0 = vuoto)
+    Toppa(i64, i64, usize, Vec<u32>),
 }
 
 /// Un elemento da ordinare per profondità.
@@ -327,6 +329,17 @@ impl Item {
     pub fn fx(d: f64, p: Vec<Prim>) -> Item {
         Item { d, what: What::Fx(p) }
     }
+}
+
+/// Il fotogramma dell'andatura (0..8) al tempo `t` di chi è sfasato di `i`.
+pub fn fotogramma(skin: &str, t: f64, i: u32) -> u32 {
+    ((t * crate::models::cadence(skin) + i as f64 * 3.0).floor() as i64).rem_euclid(8) as u32
+}
+
+/// Da dove lo sprite di chi sta in (x, y, z) girato di `hd` è visto: azimut ed elevazione, a
+/// passi, ognuno col suo numero.
+pub(crate) fn vista(c: &Camera, x: f64, y: f64, z: f64, hd: f64) -> ((i32, f64), (i32, f64)) {
+    (qa(c.cam_az(x, y) - hd), qe(c.spr_e(x, y, z)))
 }
 
 /// Quello che è stato disegnato di una skin: per i nomi e le foto sopra, e per le ombre altrui.
@@ -415,6 +428,20 @@ pub fn prop_items(w_: &World, c: &Camera, items: &mut Vec<Item>, t: f64) {
     }
 }
 
+/// Toglie dalla scena guardrail, lampioni e alberi che cadono nel rettangolo di centro (x, y)
+/// girato di `h`: `a` avanti e indietro, `b` di lato. Lì c'è una piazzola.
+pub fn sgombra(w: &World, items: &mut Vec<Item>, x: f64, y: f64, h: f64, a: f64, b: f64) {
+    let (sh, ch) = h.sin_cos();
+    items.retain(|it| match it.what {
+        What::Prop(i, _) => {
+            let o = &w.props[i as usize];
+            let (dx, dy) = (o.x - x, o.y - y);
+            (dx * ch + dy * sh).abs() > a || (dy * ch - dx * sh).abs() > b
+        }
+        _ => true,
+    });
+}
+
 /// Disegna tutto, dal più lontano. Restituisce le skin disegnate.
 pub fn draw_all(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, items: &mut [Item], t: f64) -> Vec<Drawn> {
     items.sort_by(|a, b| b.d.total_cmp(&a.d));
@@ -430,6 +457,7 @@ pub fn draw_all(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, items:
             What::Fx(ps) => {
                 for p in ps {
                     match *p {
+                        Prim::Toppa(x, y, w, ref px) => fr.img(px, w.max(1), x, y),
                         Prim::Dot(x, y, c, a) => fr.put_a(round(x) as i64, round(y) as i64, c, a),
                         Prim::Ell(x, y, rx, ry, c, a) => fr.pell(x, y, rx, ry, c, a, None),
                         Prim::Line(x0, y0, x1, y1, c, a, dot) => fr.line(x0, y0, x1, y1, c, a, dot),
@@ -464,10 +492,8 @@ fn draw_skin(
     }
     let (p, g) = (it.p, it.g);
     let s = o.s.unwrap_or(if o.big { lod2(p.s) } else { lod(p.s) });
-    let az = qa(c.cam_az(it.x, it.y) - it.hd - o.yaw);
-    let eq = qe(c.spr_e(it.x, it.y, it.z));
-    let fps = crate::models::cadence(o.skin);
-    let f = o.fr.unwrap_or_else(|| ((t * fps + o.i as f64 * 3.0).floor() as i64).rem_euclid(8) as u32);
+    let (az, eq) = vista(c, it.x, it.y, it.z, it.hd + o.yaw);
+    let f = o.fr.unwrap_or_else(|| fotogramma(o.skin, t, o.i));
     let spr = cache
         .sprite(o.skin, o.c, f, az, eq, s, w.sky, o.v)
         .or_else(|| cache.sprite("mono", o.c, f, az, eq, s, w.sky, o.v))?;

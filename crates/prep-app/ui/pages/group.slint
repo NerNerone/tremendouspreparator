@@ -1956,13 +1956,11 @@ export component FocusSheet inherits Rectangle {
                     }
                 }
             }
-            if root.app-search: LineEdit {
-                // con pochi risultati lo spazio va all'elenco, non al campo
-                vertical-stretch: 0;
-                max-height: 56px;
-                placeholder-text: "Cerca un'app per nome";
+            if root.app-search: OutlinedField {
+                pencil: false;
+                placeholder: "Cerca un'app per nome";
                 init => {
-                    self.focus();
+                    self.write();
                 }
                 edited(t) => {
                     AppState.focus-search(t);
@@ -3298,8 +3296,8 @@ export component GroupPage inherits Page {
                                     wrap: word-wrap;
                                 }
                             }
-                            // in pista senza concentrazione: si attiva da qui, senza fermarsi
-                            if !AppState.focus-active && AppState.focus-available && AppState.study-state == 1: VerticalLayout {
+                            // la concentrazione si attiva da qui, da fermo o in pista senza fermarsi
+                            if !AppState.focus-active && AppState.focus-available && AppState.study-state != 2: VerticalLayout {
                                 alignment: center;
                                 Rectangle {
                                     width: fcr2.preferred-width + 20px;
@@ -3737,10 +3735,11 @@ export component GroupPage inherits Page {
                     }
                     HorizontalLayout {
                         spacing: 8px;
-                        new-name := LineEdit {
+                        new-name := OutlinedField {
                             horizontal-stretch: 1;
+                            pencil: false;
                             text <=> AppState.group-new-name;
-                            placeholder-text: "Nome, es. Anatomia 2026";
+                            placeholder: "Nome, es. Anatomia 2026";
                         }
                         M3Button {
                             text: "Crea";
@@ -3758,12 +3757,13 @@ export component GroupPage inherits Page {
                     }
                     HorizontalLayout {
                         spacing: 8px;
-                        join := LineEdit {
+                        join := OutlinedField {
                             horizontal-stretch: 1;
+                            pencil: false;
                             text <=> AppState.group-join-text;
-                            placeholder-text: "Es. K7QM-4TZP-9WXR-2HDA";
-                            accepted => {
-                                AppState.group-join(self.text);
+                            placeholder: "Es. K7QM-4TZP-9WXR-2HDA";
+                            accepted(t) => {
+                                AppState.group-join(t);
                             }
                         }
                         M3Button {
@@ -3776,10 +3776,8 @@ export component GroupPage inherits Page {
                     }
                 }
             }
-            // spazio per il pulsante della gara (e «Termina» sopra) nell'angolo in basso, o per
-            // la plancia della concentrazione
             Rectangle {
-                height: AppState.focus-active ? 88px : AppState.study-state != 0 ? 148px : 84px;
+                height: 16px;
             }
         }
     }

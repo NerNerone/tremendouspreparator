@@ -5,11 +5,16 @@ l'aggiornamento che lo porta.
 
 ## 23 dicembre 2026
 
-- Quiz, dopo un errore: il conto alla rovescia su «Avanti» resta, ma con un tocco vai avanti subito. Le spiegazioni saltate restano segnate e si contano a fine quiz; se torni indietro a leggerle, non contano più.
+- «Studia ora»: in fondo a Oggi c'è una barra che con un tocco fa partire quello che c'è scritto sotto, in un giro corto: 5 domande del piano, 5 carte da ripassare o 5 errori da rivedere. Niente più menu, e niente più ▶ coperti.
+- Squadra, la stessa barra: «Scendi in pista» parte subito; in pista e ai box ha «Pit stop» o «Riparti» e il quadrato rosso per terminare. «Concentrazione» sta nella scheda del tempo, anche da fermo.
+- Squadra, pit stop nuovo: il mezzo entra ai box, arrivano meccanici e attrezzi, si lavora finché sei in pausa e poi si riparte. Ognuno ha il suo: gomme e martinetti per le ruote, fieno e coccole per gli animali, schiuma per chi galleggia, manichetta per chi vola.
+- Quiz ridisegnato: la spiegazione sta dentro la risposta giusta, accanto alla tua, e i pulsanti stanno sempre in basso.
+- Quiz, dopo un errore: il conto alla rovescia su «Avanti» resta, ma con un tocco vai avanti subito. Le spiegazioni saltate si contano a fine quiz; se torni indietro a leggerle, non contano più.
 - Quiz, domanda precedente: la freccia accanto ad «Avanti» riporta alle domande di prima. Rivedi la correzione, o rispondi a quelle saltate.
-- Simulazioni, «Domande e tempo»: scegli quante domande a risposta multipla, quante da completare e quanti minuti. Di base valgono quelli dell'esame; la soglia per passare segue il numero di domande. Funziona anche con i pacchetti senza regole d'esame.
-- Simulazioni, più materie insieme: tocca quelle che vuoi, anche solo due su tre, e vengono una dopo l'altra. Non c'è più il pulsante «Tutte»: sono accese tutte finché non ne togli una.
-- «Simulazione d'esame» dal pulsante + usa le stesse scelte della pagina Simulazioni: domande, tempo, fonti e peso delle unità.
+- Quiz, «Era giusta»: se hai scritto la risposta giusta in un modo che l'app non riconosce, un tocco la conta giusta, un altro ci ripensa. Vale da «Avanti» in poi, anche per le prossime volte.
+- Risultati ridisegnati: le domande da rivedere e quelle giuste in due elenchi, i punti fatti con il quiz e «Rifai queste N», che ora c'è anche dopo una simulazione (il voto non cambia).
+- Simulazioni e quiz personalizzato ridisegnati, con le materie in griglia: ne accendi quante ne vuoi, anche solo due su tre, e vengono una dopo l'altra. Non c'è più il pulsante «Tutte».
+- Simulazioni, «Domande e tempo»: scegli quante domande a risposta multipla, quante da completare e quanti minuti, o nessun limite. Di base valgono quelli dell'esame; la soglia per passare segue il numero di domande. Funziona anche con i pacchetti senza regole d'esame.
 - Quiz, flashcard e libri nell'app fanno punti da soli: il cronometro parte quando li apri e si ferma quando esci. Contano i minuti per il moltiplicatore, come sempre, non quante domande fai. Dopo 5 minuti senza toccare niente si ferma.
 - Così in pista non ti vede nessuno: agli altri arrivano solo i punti, e niente scia. Per farti vedere, «Scendi in pista» come sempre: il ritmo già fatto resta e il tempo non conta due volte.
 - «Oggi» e i promemoria contano anche il tempo del cronometro: basta «non hai ancora studiato» dopo ore in pista.

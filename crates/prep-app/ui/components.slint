@@ -2,7 +2,7 @@
 // movimento a molla (curve "expressive spatial/effects"), indicatori ondulati.
 import { ScrollView } from "std-widgets.slint";
 import { M3, Icons, Type, Shape, Motion } from "theme.slint";
-import { AppState, SubjectVM } from "state.slint";
+import { AppState, SubjectVM, QzOptVM } from "state.slint";
 
 export component Icon inherits Image {
     in property <color> tint: M3.on-surface;
@@ -1128,9 +1128,6 @@ export component FullScroll {
 }
 
 export component Scroller inherits FullScroll {
-    changed content-y => {
-        AppState.fab-mini = self.content-y < -24px;
-    }
     in property <length> pad: 0px;
     in property <length> pad-top: root.pad;
     in property <length> pad-bottom: root.pad;
@@ -1222,329 +1219,6 @@ export component LlmCopy inherits Rectangle {
                 kind: 2;
                 clicked => {
                     root.share();
-                }
-            }
-        }
-    }
-}
-
-// Traguardo: una voce del menu di «Studia ora» (pillola tonale con simbolo, titolo e riga sotto)
-component FabMenuItem inherits Rectangle {
-    in property <image> icon;
-    in property <string> title;
-    in property <string> sub;
-    callback clicked;
-    height: 56px;
-    border-radius: 28px;
-    background: ta.pressed ? M3.primary-container.darker(8%) : M3.primary-container;
-    drop-shadow-blur: 6px;
-    drop-shadow-offset-y: 2px;
-    drop-shadow-color: #00000030;
-    HorizontalLayout {
-        padding-left: 18px;
-        padding-right: 22px;
-        spacing: 12px;
-        alignment: start;
-        Icon {
-            source: root.icon;
-            tint: M3.on-primary-container;
-            y: (parent.height - self.height) / 2;
-        }
-        VerticalLayout {
-            alignment: center;
-            Text {
-                text: root.title;
-                font-size: 15px;
-                font-weight: 700;
-                color: M3.on-primary-container;
-            }
-            if root.sub != "": Text {
-                text: root.sub;
-                font-size: Type.label;
-                color: M3.on-primary-container;
-            }
-        }
-    }
-    ta := TouchArea {
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
-// Traguardo: pulsante d'azione «Studia ora» con il suo menu (quiz, ripasso, simulazione,
-// concentrazione). Esteso nella Home, solo simbolo nelle altre schede.
-export component FabMenu inherits Rectangle {
-    in property <bool> extended: true;
-    // Squadra (proposta A): il pulsante è il comando della gara. Tocco: «Scendi in pista»,
-    // «Pit stop» o «Riparti»; tenuto premuto: il menu delle attività (anche la concentrazione)
-    in property <bool> race: false;
-    property <int> rs: AppState.study-state;
-    property <string> label: !root.race ? "Studia ora" : AppState.study-elsewhere ? "Sessione altrove" : root.rs == 1 ? "Pit stop" : root.rs == 2 ? "Riparti" : "Scendi in pista";
-    property <bool> tonal: root.race && root.rs == 1;
-    property <bool> long-pressed: false;
-    VerticalLayout {
-        alignment: end;
-        spacing: 8px;
-        // gara: sessione libera e concentrazione (durata dell'ultima volta, o da scegliere)
-        if AppState.fab-open && root.race && root.rs == 0 && !AppState.study-elsewhere: HorizontalLayout {
-            alignment: end;
-            FabMenuItem {
-                icon: Icons.play;
-                title: "Scendi in pista";
-                clicked => {
-                    AppState.fab-open = false;
-                    AppState.study-start();
-                }
-            }
-        }
-        // sessione aperta su un altro proprio dispositivo: la si chiude anche da qui
-        if AppState.fab-open && root.race && AppState.study-elsewhere: HorizontalLayout {
-            alignment: end;
-            FabMenuItem {
-                icon: Icons.stop;
-                title: "Termina la sessione";
-                sub: "anche sull'altro dispositivo";
-                clicked => {
-                    AppState.fab-open = false;
-                    AppState.study-stop();
-                }
-            }
-        }
-        // concentrazione già attiva su un altro proprio dispositivo: ci si unisce (stessa fine)
-        if AppState.fab-open && AppState.focus-available && !AppState.focus-active && AppState.focus-join-label != "": HorizontalLayout {
-            alignment: end;
-            FabMenuItem {
-                icon: Icons.focus;
-                title: "Unisciti alla concentrazione";
-                sub: AppState.focus-join-label;
-                clicked => {
-                    AppState.fab-open = false;
-                    AppState.focus-join();
-                }
-            }
-        }
-        // unirsi scegliendo le app permesse e l'interruttore dei box (la fine resta quella di là)
-        if AppState.fab-open && AppState.focus-available && !AppState.focus-active && AppState.focus-join-label != "": HorizontalLayout {
-            alignment: end;
-            FabMenuItem {
-                icon: Icons.tune;
-                title: "Unisciti scegliendo le app…";
-                clicked => {
-                    AppState.fab-open = false;
-                    AppState.focus-setup(true);
-                }
-            }
-        }
-        if AppState.fab-open && root.race && AppState.focus-available && !AppState.focus-active && !AppState.study-elsewhere: HorizontalLayout {
-            alignment: end;
-            FabMenuItem {
-                icon: Icons.focus;
-                title: "Concentrazione " + (AppState.focus-minutes >= 60 && Math.mod(AppState.focus-minutes, 60) == 0 ? (AppState.focus-minutes / 60) + " h" : AppState.focus-minutes + " min");
-                clicked => {
-                    AppState.fab-open = false;
-                    AppState.focus-start();
-                }
-            }
-        }
-        if AppState.fab-open && root.race && AppState.focus-available && !AppState.focus-active && !AppState.study-elsewhere: HorizontalLayout {
-            alignment: end;
-            FabMenuItem {
-                icon: Icons.tune;
-                title: "Scegli durata e app…";
-                clicked => {
-                    AppState.fab-open = false;
-                    AppState.focus-setup(true);
-                }
-            }
-        }
-        if AppState.fab-open: HorizontalLayout {
-            alignment: end;
-            FabMenuItem {
-                icon: Icons.quiz;
-                title: "Quiz";
-                clicked => {
-                    AppState.fab-open = false;
-                    AppState.open-sub(6);
-                }
-            }
-        }
-        if AppState.fab-open: HorizontalLayout {
-            alignment: end;
-            FabMenuItem {
-                icon: Icons.cards;
-                title: "Ripasso flashcard";
-                sub: AppState.due-count > 0 ? AppState.due-count + " oggi" : "";
-                clicked => {
-                    AppState.fab-open = false;
-                    AppState.start-cards("all", "");
-                }
-            }
-        }
-        if AppState.fab-open && AppState.sim-ready: HorizontalLayout {
-            alignment: end;
-            FabMenuItem {
-                icon: Icons.timer;
-                title: "Simulazione d'esame";
-                clicked => {
-                    AppState.fab-open = false;
-                    AppState.start-exam(AppState.current-subject);
-                }
-            }
-        }
-        // concentrazione: solo dove c'è (Android e computer Linux; nella web app non c'è)
-        if AppState.fab-open && !root.race && AppState.focus-available && !AppState.study-elsewhere: HorizontalLayout {
-            alignment: end;
-            FabMenuItem {
-                icon: Icons.focus;
-                title: "Concentrazione";
-                clicked => {
-                    AppState.fab-open = false;
-                    AppState.go-tab(2);
-                    AppState.focus-setup(true);
-                }
-            }
-        }
-        // gara in corso: «Termina» piccolo e rosso sopra il pulsante
-        if root.race && root.rs != 0 && !AppState.fab-open: HorizontalLayout {
-            alignment: end;
-            Rectangle {
-                width: 48px;
-                height: 48px;
-                border-radius: 16px;
-                background: tta.pressed ? M3.error-container.darker(0.08) : M3.error-container;
-                Rectangle {
-                    x: 17px;
-                    y: 17px;
-                    width: 14px;
-                    height: 14px;
-                    border-radius: 3px;
-                    background: M3.error;
-                }
-                tta := TouchArea {
-                    clicked => {
-                        AppState.study-stop();
-                    }
-                }
-            }
-        }
-        HorizontalLayout {
-            alignment: end;
-            fab := Rectangle {
-                // misura della scritta, fuori dal layout (una scritta nascosta occupa comunque spazio)
-                measure := Text {
-                    visible: false;
-                    text: root.label;
-                    font-size: 17px;
-                    font-weight: 700;
-                }
-                property <bool> wide: root.extended && !AppState.fab-open;
-                height: AppState.fab-open ? 56px : 64px;
-                width: AppState.fab-open ? 56px : self.wide ? measure.preferred-width + 20px + (root.race ? 40px : 28px) + 12px + 24px : 64px;
-                border-radius: AppState.fab-open ? 28px : 20px;
-                // la scritta si scopre mentre il pulsante si allarga (prima usciva dai bordi)
-                clip: true;
-                background: root.tonal ? (fta.pressed ? M3.primary-container.darker(8%) : M3.primary-container) : fta.pressed ? M3.primary.darker(10%) : M3.primary;
-                drop-shadow-blur: 12px;
-                drop-shadow-offset-y: 4px;
-                drop-shadow-color: M3.primary.with-alpha(0.35);
-                animate width, height, border-radius {
-                    duration: Motion.fast-spatial;
-                    easing: cubic-bezier(0.42, 1.67, 0.21, 0.9);
-                }
-                // chiuso nella Home: simbolo e scritta; aperto (o nelle altre schede): solo il
-                // simbolo, al centro esatto del cerchio
-                // in Squadra il tuo mezzo, nel tuo colore, al posto del simbolo
-                if !fab.wide && root.race && !AppState.fab-open: Image {
-                    source: AppState.car-skin-img;
-                    image-rendering: pixelated;
-                    image-fit: contain;
-                    width: 44px;
-                    height: 30px;
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                }
-                if !fab.wide && !(root.race && !AppState.fab-open): Icon {
-                    source: AppState.fab-open ? Icons.close : Icons.play-arrow;
-                    tint: root.tonal ? M3.on-primary-container : M3.on-primary;
-                    width: AppState.fab-open ? 24px : 28px;
-                    height: self.width;
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                }
-                if fab.wide: HorizontalLayout {
-                    padding-left: 20px;
-                    padding-right: 24px;
-                    spacing: 12px;
-                    if root.race: Image {
-                        source: AppState.car-skin-img;
-                        image-rendering: pixelated;
-                        image-fit: contain;
-                        width: 40px;
-                        height: 28px;
-                        y: (parent.height - self.height) / 2;
-                    }
-                    if !root.race: Icon {
-                        source: root.tonal ? Icons.pause : Icons.play-arrow;
-                        tint: root.tonal ? M3.on-primary-container : M3.on-primary;
-                        width: 28px;
-                        height: 28px;
-                        y: (parent.height - self.height) / 2;
-                    }
-                    Text {
-                        text: root.label;
-                        font-size: 17px;
-                        font-weight: 700;
-                        color: root.tonal ? M3.on-primary-container : M3.on-primary;
-                        vertical-alignment: center;
-                        overflow: clip;
-                        opacity: clamp((fab.width - 64px) / max(1px, measure.preferred-width), 0, 1);
-                    }
-                }
-                // tenuto premuto (in Squadra): il menu delle attività invece del comando della gara
-                lp := Timer {
-                    interval: 450ms;
-                    running: false;
-                    triggered => {
-                        self.running = false;
-                        if (fta.pressed && root.race) {
-                            root.long-pressed = true;
-                            AppState.fab-open = true;
-                        }
-                    }
-                }
-                fta := TouchArea {
-                    pointer-event(ev) => {
-                        if (ev.kind == PointerEventKind.down) {
-                            root.long-pressed = false;
-                            lp.running = true;
-                        }
-                    }
-                    clicked => {
-                        lp.running = false;
-                        if (root.long-pressed) {
-                            root.long-pressed = false;
-                        } else if (root.race && !AppState.fab-open) {
-                            if (AppState.study-elsewhere) {
-                                AppState.fab-open = true;
-                            } else if (root.rs == 1) {
-                                AppState.study-pause();
-                            } else if (root.rs == 2) {
-                                AppState.study-start();
-                            } else if (AppState.focus-active) {
-                                // concentrazione già attiva: si parte subito e si sceglie cosa fare
-                                AppState.study-start();
-                                AppState.fab-open = true;
-                            } else if (AppState.focus-available) {
-                                // partenza: si sceglie tra sessione libera e concentrazione
-                                AppState.fab-open = true;
-                            } else {
-                                AppState.study-start();
-                            }
-                        } else {
-                            AppState.fab-open = !AppState.fab-open;
-                        }
-                    }
                 }
             }
         }
@@ -1919,6 +1593,241 @@ export component SegButtons inherits HorizontalLayout {
             clicked => {
                 root.picked(i);
             }
+        }
+    }
+}
+
+// una scelta sola: pulsanti uniti, senza icona. `equal`: tutti larghi uguali; altrimenti
+// quanto la scritta, dividendosi lo spazio che resta. `off` = voce spenta (-1 nessuna)
+export component Seg inherits HorizontalLayout {
+    in property <[string]> labels;
+    in property <int> selected: -1;
+    in property <int> off: -1;
+    in property <bool> equal: true;
+    in property <length> size: 14px;
+    callback picked(int);
+    spacing: 3px;
+    for lab[i] in root.labels: Rectangle {
+        horizontal-stretch: 1;
+        min-width: root.equal ? 0px : sgt.preferred-width + 12px;
+        preferred-width: root.equal ? 0px : sgt.preferred-width + 28px;
+        height: 44px;
+        property <bool> sel: i == root.selected;
+        border-top-left-radius: self.sel || i == 0 ? 22px : 8px;
+        border-bottom-left-radius: self.sel || i == 0 ? 22px : 8px;
+        border-top-right-radius: self.sel || i == root.labels.length - 1 ? 22px : 8px;
+        border-bottom-right-radius: self.sel || i == root.labels.length - 1 ? 22px : 8px;
+        background: self.sel ? M3.primary : M3.surface-container-highest;
+        animate background { duration: Motion.effects; }
+        opacity: i == root.off ? 0.38 : 1;
+        sgt := Text {
+            x: root.equal ? 4px : (parent.width - self.width) / 2;
+            width: root.equal ? parent.width - 8px : self.preferred-width;
+            height: parent.height;
+            text: lab;
+            font-size: root.size;
+            font-weight: sel ? 800 : 600;
+            color: sel ? M3.on-primary : M3.on-surface;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        TouchArea {
+            enabled: i != root.off;
+            clicked => {
+                root.picked(i);
+            }
+        }
+    }
+}
+
+// più scelte insieme: caselle larghe uguali con la spunta a sinistra (la scritta non si sposta);
+// nomi lunghi su due righe, sotto il numero se c'è
+export component TickGrid inherits Rectangle {
+    in property <[QzOptVM]> items;
+    in property <int> cols: 2;
+    // colore pieno (sulla card delle simulazioni) o tonale
+    in property <bool> strong;
+    callback toggled(int);
+    property <length> cell: (self.width - (root.cols - 1) * 6px) / root.cols;
+    height: max(0px, ceil(root.items.length / root.cols) * 50px - 6px);
+    for it[i] in root.items: Rectangle {
+        x: mod(i, root.cols) * (root.cell + 6px);
+        y: floor(i / root.cols) * 50px;
+        width: root.cell;
+        height: 44px;
+        border-radius: it.sel ? 22px : 12px;
+        animate border-radius { duration: Motion.fast-effects; }
+        property <color> fg: !it.sel ? M3.on-surface : root.strong ? M3.on-primary : M3.on-secondary-container;
+        background: it.sel ? (root.strong ? M3.primary : M3.secondary-container) : root.strong ? M3.surface.with-alpha(0.6) : M3.surface-container;
+        if it.sel: Icon {
+            x: 9px;
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            source: Icons.check;
+            tint: fg;
+        }
+        VerticalLayout {
+            x: 27px;
+            width: parent.width - 36px;
+            height: parent.height;
+            alignment: center;
+            Text {
+                text: it.name;
+                font-size: 14px;
+                font-weight: it.sel ? 800 : 600;
+                color: fg;
+                horizontal-alignment: center;
+                wrap: it.count > 0 ? no-wrap : word-wrap;
+                overflow: elide;
+                height: min(self.preferred-height, it.count > 0 ? 18px : 36px);
+            }
+            if it.count > 0: Text {
+                text: it.count;
+                font-size: 12px;
+                color: fg;
+                horizontal-alignment: center;
+            }
+        }
+        TouchArea {
+            clicked => {
+                root.toggled(i);
+            }
+        }
+    }
+}
+
+// riga con un numero da scegliere: − numero +, il numero si può anche scrivere
+export component NumRow inherits Rectangle {
+    in property <string> label;
+    in property <string> sub;
+    in property <bool> warn;
+    in property <int> value;
+    in property <int> step: 1;
+    in property <bool> first;
+    in property <bool> last;
+    callback set(int);
+    background: M3.surface-container;
+    border-top-left-radius: root.first ? 18px : 6px;
+    border-top-right-radius: root.first ? 18px : 6px;
+    border-bottom-left-radius: root.last ? 18px : 6px;
+    border-bottom-right-radius: root.last ? 18px : 6px;
+    min-height: 64px;
+    // il testo segue il valore, ma non mentre lo si sta scrivendo (campo vuoto = 0)
+    changed value => {
+        if (ni.text.to-float() != root.value) {
+            ni.text = root.value;
+        }
+    }
+    HorizontalLayout {
+        padding: 10px;
+        padding-left: 14px;
+        spacing: 8px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: root.label;
+                font-size: 15px;
+                font-weight: 600;
+                color: M3.on-surface;
+                overflow: elide;
+            }
+            if root.sub != "": Text {
+                text: root.sub;
+                font-size: 12px;
+                font-weight: root.warn ? 700 : 400;
+                color: root.warn ? M3.warn : M3.on-surface-variant;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 148px;
+                height: 44px;
+                border-radius: 22px;
+                background: M3.surface;
+                HorizontalLayout {
+                    Rectangle {
+                        width: 44px;
+                        Text {
+                            text: "−";
+                            font-size: 20px;
+                            font-weight: 700;
+                            color: M3.primary;
+                        }
+                        TouchArea {
+                            clicked => {
+                                // al multiplo prima
+                                root.set(max(0, (ceil(root.value / root.step) - 1) * root.step));
+                            }
+                        }
+                    }
+                    ni := TextInput {
+                        horizontal-stretch: 1;
+                        text: root.value;
+                        input-type: number;
+                        single-line: true;
+                        font-size: 17px;
+                        font-weight: 800;
+                        color: M3.on-surface;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        edited => {
+                            root.set(self.text.to-float());
+                        }
+                        accepted => {
+                            self.clear-focus();
+                        }
+                        changed has-focus => {
+                            if (self.has-focus) {
+                                self.select-all();
+                            } else {
+                                self.text = root.value;
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: 44px;
+                        Text {
+                            text: "+";
+                            font-size: 20px;
+                            font-weight: 700;
+                            color: M3.primary;
+                        }
+                        TouchArea {
+                            clicked => {
+                                root.set((floor(root.value / root.step) + 1) * root.step);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// freccia tonda della barra in basso (domanda di prima), sempre a sinistra
+export component BackRound inherits Rectangle {
+    in property <bool> enabled: true;
+    callback clicked;
+    width: 48px;
+    height: 48px;
+    border-radius: brt.pressed ? 16px : 24px;
+    animate border-radius { duration: Motion.fast-effects; }
+    background: root.enabled ? M3.secondary-container : M3.on-surface.with-alpha(0.08);
+    Icon {
+        width: 22px;
+        height: 22px;
+        source: Icons.chevron-left;
+        tint: root.enabled ? M3.on-secondary-container : M3.on-surface.with-alpha(0.38);
+    }
+    brt := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
         }
     }
 }

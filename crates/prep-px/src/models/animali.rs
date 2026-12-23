@@ -15,6 +15,23 @@ pub(super) fn get(id: &str) -> Option<Model> {
     })
 }
 
+/// Quanto si muove il corpo: tutto in corsa, appena (respira) fermo ai box ([`abiti::IN_PIEDI`]).
+fn moto(v: u64) -> f64 {
+    if v & abiti::IN_PIEDI != 0 {
+        0.22
+    } else {
+        1.0
+    }
+}
+/// [`falcata`], o la zampa ferma a terra sotto l'anca se il mezzo è ai box.
+fn passo_o_fermo(v: u64, ph: f64, st: f64, lungo: f64, alto: f64) -> (f64, f64) {
+    if v & abiti::IN_PIEDI != 0 {
+        (0.0, 0.0)
+    } else {
+        falcata(ph, st, lungo, alto)
+    }
+}
+
 const LE: Pal = p3(0xa8764a, 0x7a5030, 0x3e2716);
 /// pilota con la tuta chiara, per chi cavalca un animale con la sella colorata
 const PIL: u32 = 0xf4f6f8;
@@ -203,7 +220,8 @@ fn mucca(C: u32, f: u32, v: u64) -> Vec<Prim> {
     let Cp = pal(C);
     let q = f as f64 / 8.0;
     let a = q * TAU;
-    let onda = |x: f64| (a - x * TAU).cos();
+    let m = moto(v);
+    let onda = |x: f64| m * (a - x * TAU).cos();
     let body_t = [0.0, 0.0, 2.1 * onda(0.91) - 0.4];
     let pitch = 0.075 * onda(0.6);
     let flex = 0.08 * onda(0.42);
@@ -359,7 +377,7 @@ fn mucca(C: u32, f: u32, v: u64) -> Vec<Prim> {
             .enumerate()
     {
         let hip = corpo([hx, y, 18.0]);
-        let (fw, up) = falcata(q + ph, 0.34, 20.0, if fore { 6.5 } else { 6.0 });
+        let (fw, up) = passo_o_fermo(v, q + ph, 0.34, 20.0, if fore { 6.5 } else { 6.0 });
         let ft = [hx + if fore { 1.6 } else { -0.6 } + fw, y, 1.2 + up];
         let k = ik(hip, ft, 9.6, 9.4, if fore { [1.0, 0.0, 0.0] } else { [-1.0, 0.0, 0.0] });
         let coscia = if fore { [3.7, 4.3] } else { [5.4, 4.6] };
@@ -396,7 +414,8 @@ fn horse(BR: Pal, MN: Pal, uni: bool, C: u32, f: u32, v: u64) -> Vec<Prim> {
     // la schiena quasi dritta: è il corpo intero che dondola (muso su quando spinge dietro, giù quando
     // appoggia davanti); collo e testa annuiscono in ritardo, criniera e coda fanno un'onda verso la punta
     let a = q * TAU;
-    let onda = |x: f64| (a - x * TAU).cos();
+    let m = moto(v);
+    let onda = |x: f64| m * (a - x * TAU).cos();
     let body_t = [0.0, 0.0, 1.8 * onda(0.87)];
     let (pitch, flex) = (0.07 * onda(0.58), 0.035 * onda(0.42));
     let (yaw, roll) = (0.015 * a.sin(), 0.025 * a.sin());
@@ -515,7 +534,7 @@ fn horse(BR: Pal, MN: Pal, uni: bool, C: u32, f: u32, v: u64) -> Vec<Prim> {
             .enumerate()
     {
         let hip = corpo([hx, y, 23.0]);
-        let (fw, up) = falcata(q + ph, 0.3, 20.0, if fore { 9.0 } else { 8.0 });
+        let (fw, up) = passo_o_fermo(v, q + ph, 0.3, 20.0, if fore { 9.0 } else { 8.0 });
         let ft = [hx + if fore { 2.0 } else { -1.8 } + fw, y, 1.2 + up];
         let k = ik(hip, ft, 11.5, 11.5, if fore { [1.0, 0.0, 0.0] } else { [-1.0, 0.0, 0.0] });
         zampa(
@@ -624,12 +643,14 @@ fn drago(C: u32, f: u32, v: u64) -> Vec<Prim> {
     // verso la coda, a tempo con le zampe: quando un piede si posa davanti, da quel lato la spalla (o l'anca)
     // è tutta avanti, e il passo si allunga. Il corpo cede a metà di ogni appoggio, due volte a giro
     let a = q * TAU;
-    let onda = |x: f64| (a - x * TAU).cos();
-    let su = -0.7 * (2.0 * (a - 0.23 * TAU)).cos();
-    let wig = move |x: f64| sin(x * 0.09 - a + 1.5) * 4.2;
+    let m = moto(v);
+    let onda = |x: f64| m * (a - x * TAU).cos();
+    let su = -0.7 * m * (2.0 * (a - 0.23 * TAU)).cos();
+    let wig = move |x: f64| sin(x * 0.09 - a + 1.5) * 4.2 * (0.3 + 0.7 * m);
     // la bocca: socchiusa, spalancata, si richiude
     let bocca = [0.0f64, 0.12, 0.32, 0.24][f as usize % 4];
-    let apre = f % 4 >= 2;
+    // ai box mastica: niente fiamma
+    let apre = f % 4 >= 2 && v & abiti::IN_PIEDI == 0;
     // pancia chiara a grandi placche
     let pancia = move |z: f64| {
         move |L: V3, _: &Hit| {
@@ -739,7 +760,7 @@ fn drago(C: u32, f: u32, v: u64) -> Vec<Prim> {
             .enumerate()
     {
         let g = 30 + i as i32;
-        let (fw, up) = falcata(ph, 0.46, 11.0, 3.2);
+        let (fw, up) = passo_o_fermo(v, ph, 0.46, 11.0, 3.2);
         let hip = [x0, wig(x0) + 4.4 * sg, 9.6 + su];
         let ft = [x0 + fw + if fore { 3.6 } else { -0.6 }, 13.6 * sg, 1.2 + up];
         // il ginocchio resta in alto e in fuori; coscia e stinco non si allungano
@@ -903,7 +924,8 @@ fn orsogufo(C: u32, f: u32, v: u64) -> Vec<Prim> {
     // avanti di `AV` per restare al centro
     const LU: f64 = 17.0;
     const AV: f64 = LU * 0.45;
-    let onda = |x: f64| (a - x * TAU).cos();
+    let m = moto(v);
+    let onda = |x: f64| m * (a - x * TAU).cos();
     const QUOTA: f64 = 1.8;
     let body_t = [AV, 0.0, 1.6 * onda(0.9) + QUOTA];
     let body_r = rot_ypr(0.03 * a.sin(), 0.055 * onda(0.6), 0.04 * a.sin());
@@ -1225,7 +1247,7 @@ fn orsogufo(C: u32, f: u32, v: u64) -> Vec<Prim> {
     {
         let g = 30 + i as i32;
         let hip = corpo([hx, y, 14.0]);
-        let (fw, up) = falcata(q + ph, 0.33, 25.0, if fore { 7.0 } else { 6.5 });
+        let (fw, up) = passo_o_fermo(v, q + ph, 0.33, 25.0, if fore { 7.0 } else { 6.5 });
         let ft = [hx + AV + if fore { 0.4 } else { 0.0 } + fw, y * 1.05, 1.6 + up];
         let (l1, l2) = if fore { (10.9, 10.5) } else { (10.3, 9.9) };
         let k = ik(hip, ft, l1, l2, if fore { [-1.0, 0.0, 0.0] } else { [1.0, 0.0, 0.0] });

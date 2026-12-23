@@ -1,7 +1,7 @@
 import { ScrollView, LineEdit, Spinner, TextEdit, Switch } from "std-widgets.slint";
 import { M3, Icons, Type, Shape } from "../theme.slint";
 import { AppState, CarVM, CrewVM, FocusAppVM, RankVM, GroupVM, GoalVM, SubjectVM, UnitVM, TopicVM, OptionVM, NavRowVM, ResultItemVM, FlagVM, QzOptVM, BlockVM, TocVM, FeedbackVM } from "../state.slint";
-import { Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, RingProgress, WavyProgress, MorphLoader, Card, Section, Hint, SectionTitle, TopBar, ListRow, OptionTile, Pill, RefBox, StarRating, Scroller } from "../components.slint";
+import { Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, RingProgress, WavyProgress, MorphLoader, Card, Section, Hint, SectionTitle, BigHeader, ListRow, OptionTile, Pill, RefBox, StarRating, Scroller, Seg, TickGrid, NumRow } from "../components.slint";
 
 // riga «insicura/sbagliata» (domanda o flashcard) con la bandierina per toglierla
 component FlagRow inherits Rectangle {
@@ -138,7 +138,10 @@ component CheckRow inherits Rectangle {
 
 export component DecksPage inherits Page {
     VerticalLayout {
-        TopBar {
+        BigHeader {
+            back => {
+                AppState.back();
+            }
             title: "Flashcard";
             subtitle: AppState.due-count + " da ripassare oggi";
         }
@@ -350,7 +353,10 @@ export component DecksPage inherits Page {
 
 export component QuizHubPage inherits Page {
     VerticalLayout {
-        TopBar {
+        BigHeader {
+            back => {
+                AppState.back();
+            }
             title: "Quiz";
             subtitle: AppState.qz-available + " domande";
         }
@@ -362,9 +368,12 @@ export component QuizHubPage inherits Page {
             pad-top: 4px;
             gap: 10px;
             SectionTitle { text: "Materie"; }
-            ChipStrip {
-                opts: AppState.qz-subjects;
-                kind: "subject";
+            TickGrid {
+                items: AppState.qz-subjects;
+                cols: AppState.qz-cols;
+                toggled(i) => {
+                    AppState.qz-toggle("subject", AppState.qz-subjects[i].id);
+                }
             }
 
             SectionTitle { text: "Unità"; }
@@ -427,70 +436,41 @@ export component QuizHubPage inherits Page {
             }
 
             SectionTitle { text: "Fonti"; }
-            ChipStrip {
-                opts: AppState.qz-sources;
-                kind: "source";
+            TickGrid {
+                items: AppState.qz-sources;
+                toggled(i) => {
+                    AppState.qz-toggle("source", AppState.qz-sources[i].id);
+                }
             }
 
             SectionTitle { text: "Tipo di domanda"; }
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: start;
-                Chip {
-                    text: "Risposta multipla";
-                    selected: AppState.qz-mcq;
-                    has-icon: AppState.qz-mcq;
-                    icon: Icons.check;
-                    clicked => {
-                        AppState.qz-toggle("kind", "mcq");
-                    }
-                }
-                Chip {
-                    text: "Completamento";
-                    selected: AppState.qz-fill;
-                    has-icon: AppState.qz-fill;
-                    icon: Icons.check;
-                    clicked => {
-                        AppState.qz-toggle("kind", "fill");
-                    }
+            TickGrid {
+                items: [
+                    { id: "mcq", name: "Risposta multipla", sel: AppState.qz-mcq },
+                    { id: "fill", name: "Completamento", sel: AppState.qz-fill },
+                ];
+                toggled(i) => {
+                    AppState.qz-toggle("kind", i == 0 ? "mcq" : "fill");
                 }
             }
 
-            SectionTitle { text: "Numero di domande"; }
-            HorizontalLayout {
-                spacing: 8px;
-                alignment: start;
-                IconButton {
-                    icon: Icons.remove;
-                    clicked => {
-                        AppState.qz-set-n(AppState.qz-n - (AppState.qz-n > 20 ? 5 : 1));
-                    }
-                }
-                Text {
-                    text: AppState.qz-n;
-                    font-size: Type.headline;
-                    font-weight: 700;
-                    vertical-alignment: center;
-                    horizontal-alignment: center;
-                    min-width: 56px;
-                    color: M3.on-surface;
-                }
-                IconButton {
-                    icon: Icons.add;
-                    clicked => {
-                        AppState.qz-set-n(AppState.qz-n + (AppState.qz-n >= 20 ? 5 : 1));
-                    }
+            NumRow {
+                first: true;
+                last: true;
+                label: "Numero di domande";
+                value: AppState.qz-n;
+                step: AppState.qz-n >= 20 ? 5 : 1;
+                set(v) => {
+                    AppState.qz-set-n(v);
                 }
             }
-            ChipStrip {
-                opts: [
-                    { id: "10", name: "10", sel: AppState.qz-n == 10 },
-                    { id: "20", name: "20", sel: AppState.qz-n == 20 },
-                    { id: AppState.exam-n, name: AppState.exam-n + " (come l'esame)", sel: AppState.qz-n == AppState.exam-n },
-                    { id: "50", name: "50", sel: AppState.qz-n == 50 },
-                    { id: "100", name: "100", sel: AppState.qz-n == 100 },
-                ];
-                kind: "n";
+            Seg {
+                equal: false;
+                labels: ["10", "20", AppState.exam-n + ", esame", "50", "100"];
+                selected: AppState.qz-n == 10 ? 0 : AppState.qz-n == 20 ? 1 : AppState.qz-n == AppState.exam-n ? 2 : AppState.qz-n == 50 ? 3 : AppState.qz-n == 100 ? 4 : -1;
+                picked(i) => {
+                    AppState.qz-set-n(i == 0 ? 10 : i == 1 ? 20 : i == 2 ? AppState.exam-n : i == 3 ? 50 : 100);
+                }
             }
 
             M3Button {

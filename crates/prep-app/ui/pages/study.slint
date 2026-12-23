@@ -93,7 +93,10 @@ export component StudyPage inherits Page {
                 property <bool> sel: AppState.current-subject == s.id;
                 property <bool> first: i == 0;
                 property <bool> last: i == AppState.subjects.length - 1;
+                // tutte larghe uguali: con un nome lungo le altre si riducevano a due lettere
                 horizontal-stretch: 1;
+                min-width: 0px;
+                preferred-width: 0px;
                 height: 48px;
                 border-top-left-radius: self.sel || self.first ? 24px : 8px;
                 border-bottom-left-radius: self.sel || self.first ? 24px : 8px;
@@ -142,7 +145,7 @@ export component StudyPage inherits Page {
                 handle-swipe-left: true;
                 handle-swipe-right: true;
                 property <length> dx: self.swiping ? self.current-position.x - self.pressed-position.x : 0px;
-                height: content-end.y + 88px;
+                height: content-end.y + 16px;
                 swiped => {
                     if (self.current-position.x - self.pressed-position.x < -60px) {
                         AppState.step-subject(1);
@@ -152,6 +155,7 @@ export component StudyPage inherits Page {
                 }
                 content := VerticalLayout {
                     x: swipe.dx * 0.35;
+                    y: 0px;
                     width: parent.width;
                     // preferred-height sottostima i testi a capo nelle righe orizzontali: i figli
                     // «sbordano» ma restano nelle posizioni giuste, quindi la fine reale è content-end.y
@@ -361,9 +365,11 @@ export component StudyPage inherits Page {
                     }
 
                     // registro delle simulazioni (media, andamento, da rivedere)
-                    if AppState.sim-ready || AppState.sim-count > 0: ListRow {
+                    if AppState.sim-ready || AppState.sim-count > 0: GRow {
+                        icon: Icons.timer;
+                        trail: 1;
                         title: "Registro simulazioni";
-                        subtitle: AppState.sim-count > 0 ? AppState.sim-count + " fatte · media " + AppState.sim-avg : AppState.exam-rules;
+                        sub: AppState.sim-count > 0 ? AppState.sim-count + " fatte · media " + AppState.sim-avg : AppState.exam-rules;
                         clicked => {
                             AppState.open-simlog();
                         }

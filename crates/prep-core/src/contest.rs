@@ -38,10 +38,19 @@ pub struct Accepted(pub BTreeMap<String, Vec<String>>);
 
 impl Accepted {
     pub fn from_feedback(list: &[Feedback], status: &FeedbackStatus) -> Self {
+        Self::collect(list, status, false)
+    }
+
+    /// Le risposte contestate e respinte al controllo: non si possono contestare di nuovo.
+    pub fn rejected_in(list: &[Feedback], status: &FeedbackStatus) -> Self {
+        Self::collect(list, status, true)
+    }
+
+    fn collect(list: &[Feedback], status: &FeedbackStatus, no: bool) -> Self {
         let mut map: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for f in list.iter().filter(|f| f.kind == KIND) {
             let (Some(id), Some(given)) = (&f.item, &f.given) else { continue };
-            if given.trim().is_empty() || status.items.get(&f.id).is_some_and(|r| rejected(&r.status)) {
+            if given.trim().is_empty() || status.items.get(&f.id).is_some_and(|r| rejected(&r.status)) != no {
                 continue;
             }
             let v = map.entry(id.clone()).or_default();
@@ -298,5 +307,16 @@ mod tests {
         acc.apply_to_sessions(&mut v, &c, &rules);
         assert_eq!(v[0].score.as_ref().unwrap().passed, None);
         assert_eq!(v[0].score.as_ref().unwrap().correct, 1);
+    }
+
+    #[test]
+    fn rejected_answers_are_kept_apart() {
+        let list = [fb("a", "f1", "ibrido"), fb("b", "f1", "innesto")];
+        let mut st = FeedbackStatus::default();
+        st.items
+            .insert("b".into(), FeedbackReply { status: "respinto".into(), reply: String::new(), updated_at: None });
+        let (yes, no) = (Accepted::from_feedback(&list, &st), Accepted::rejected_in(&list, &st));
+        assert!(yes.accepts("f1", "Ibrido") && !yes.accepts("f1", "innesto"));
+        assert!(no.accepts("f1", "innesto") && !no.accepts("f1", "ibrido"));
     }
 }

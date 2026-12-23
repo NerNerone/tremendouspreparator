@@ -42,6 +42,11 @@ impl Ctrl {
                 .map(|s| s.id.clone()),
             _ => None,
         };
+        self.run_cards(ids, subject);
+    }
+
+    /// Fa partire proprio queste carte.
+    pub(super) fn run_cards(&mut self, ids: Vec<String>, subject: Option<String>) {
         self.cards = Some(CardRun {
             subject,
             terms: false,

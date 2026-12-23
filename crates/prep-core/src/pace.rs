@@ -56,8 +56,8 @@ pub fn wait_after_wrong(explanation_chars: usize) -> f64 {
 pub fn skipped_line(n: usize) -> Option<String> {
     match n {
         0 => None,
-        1 => Some("1 spiegazione saltata dopo un errore".into()),
-        _ => Some(format!("{n} spiegazioni saltate dopo un errore")),
+        1 => Some("1 spiegazione saltata: è qui sotto".into()),
+        _ => Some(format!("{n} spiegazioni saltate: sono qui sotto")),
     }
 }
 
@@ -94,25 +94,24 @@ pub fn banner(n: usize) -> String {
     format!("Stai andando veloce: {n} errori su {WINDOW}. Rileggi con calma il testo e le opzioni.")
 }
 
-/// Riga del riepilogo: «N risposte date in meno di X s, di cui M sbagliate» (X = la soglia più
-/// alta tra quelle date di fretta). `None` se non ce ne sono.
+/// Riga del riepilogo: «2 risposte veloci, tutte e 2 sbagliate». `None` se non ce ne sono.
 pub fn summary(answers: &[(f64, bool, f64)]) -> Option<String> {
     let rushed: Vec<&(f64, bool, f64)> = answers.iter().filter(|(s, _, t)| s < t).collect();
     if rushed.is_empty() {
         return None;
     }
-    let x = rushed.iter().map(|a| a.2).fold(0.0, f64::max).ceil() as u32;
     let wrong = rushed.iter().filter(|a| !a.1).count();
     // tutte giuste: veloce ma bene, niente da segnalare
     if wrong == 0 {
         return None;
     }
     let n = rushed.len();
-    Some(format!(
-        "{n} {} in meno di {x} s, di cui {wrong} {}",
-        if n == 1 { "risposta data" } else { "risposte date" },
-        if wrong == 1 { "sbagliata" } else { "sbagliate" }
-    ))
+    Some(match (n, wrong) {
+        (1, _) => "1 risposta veloce, sbagliata".into(),
+        (n, 1) => format!("{n} risposte veloci, 1 sbagliata"),
+        (n, w) if n == w => format!("{n} risposte veloci, tutte e {n} sbagliate"),
+        (n, w) => format!("{n} risposte veloci, {w} sbagliate"),
+    })
 }
 
 #[cfg(test)]
@@ -203,7 +202,11 @@ mod tests {
         assert_eq!(summary(&[(5.0, true, 12.0)]), None);
         assert_eq!(
             summary(&[(5.0, false, 12.0), (8.0, true, 14.2), (40.0, false, 12.0)]).as_deref(),
-            Some("2 risposte date in meno di 15 s, di cui 1 sbagliata")
+            Some("2 risposte veloci, 1 sbagliata")
         );
+        let fast = (5.0, false, 12.0);
+        assert_eq!(summary(&[fast]).as_deref(), Some("1 risposta veloce, sbagliata"));
+        assert_eq!(summary(&[fast, fast]).as_deref(), Some("2 risposte veloci, tutte e 2 sbagliate"));
+        assert_eq!(summary(&[fast, fast, (5.0, true, 12.0)]).as_deref(), Some("3 risposte veloci, 2 sbagliate"));
     }
 }

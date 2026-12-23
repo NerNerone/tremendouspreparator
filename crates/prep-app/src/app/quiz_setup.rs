@@ -15,6 +15,8 @@ impl Ctrl {
             qz.init = true;
         }
         let qz = &self.qz;
+        let short = |s: &prep_core::model::Subject| if s.short.is_empty() { s.name.clone() } else { s.short.clone() };
+        let cols = simshape::subject_cols(&syl.subjects);
         // conteggi in un solo passaggio
         let mut per_subject: BTreeMap<String, usize> = BTreeMap::new();
         let mut per_unit: BTreeMap<String, usize> = BTreeMap::new();
@@ -42,7 +44,7 @@ impl Ctrl {
             .iter()
             .map(|s| QzOptVM {
                 id: ss(&s.id),
-                name: ss(&s.name),
+                name: ss(short(s)),
                 group: ss(""),
                 sel: qz.subjects.contains(&s.id),
                 count: *per_subject.get(&s.id).unwrap_or(&0) as i32,
@@ -56,7 +58,7 @@ impl Ctrl {
             let open = qz.open.contains(&s.id);
             units.push(QzOptVM {
                 id: ss(&s.id),
-                name: ss(&s.name),
+                name: ss(short(s)),
                 group: ss(if chosen == 0 {
                     "tutte le unità".to_string()
                 } else {
@@ -99,6 +101,7 @@ impl Ctrl {
             .collect();
         let ui = self.ui();
         let st = ui.global::<AppState>();
+        st.set_qz_cols(cols);
         st.set_qz_subjects(model(subjects));
         st.set_qz_units(model(units));
         st.set_qz_sources(model(sources));

@@ -77,6 +77,7 @@ impl Ctrl {
             hurried: q.hurried.clone(),
             minutes: q.minutes,
             instant: q.instant,
+            far: q.far,
         };
         if let Ok(j) = serde_json::to_string(&saved) {
             if vfs::write(&self.saved_quiz_path(), j.as_bytes()).is_err() {
@@ -101,6 +102,7 @@ impl Ctrl {
             return;
         }
         self.close_dialog();
+        self.contest_flush();
         self.autosave_quiz();
         self.quiz = None;
         self.tick.stop();
@@ -139,11 +141,14 @@ impl Ctrl {
         let mut why = Vec::new();
         let mut typo = Vec::new();
         let mut term = Vec::new();
-        let mut idx = 0;
+        let (mut idx, mut far) = (0, 0);
         for (k, id) in sq.ids.iter().enumerate() {
             if let Some(q) = self.content.question(id) {
                 if k == sq.idx {
                     idx = questions.len();
+                }
+                if k <= sq.far {
+                    far = questions.len();
                 }
                 questions.push(q.clone());
                 given.push(decode_given(&sq.given[k]));
@@ -200,6 +205,7 @@ impl Ctrl {
             checked,
             secs,
             idx,
+            far: far.max(idx),
             started: sq.started,
             shown_at: Instant::now(),
             deadline: sq.remaining_secs.map(|r| Instant::now() + Duration::from_secs(r)),
@@ -208,6 +214,7 @@ impl Ctrl {
             pace,
             banner: None,
             next_at: None,
+            next_len: 0.0,
             hurried,
             minutes: sq.minutes,
             typo_warn: vec![None; dontknow.len()],
@@ -216,6 +223,7 @@ impl Ctrl {
             typo,
             term,
             instant: sq.instant && sq.kind == SessionKind::Exam,
+            contest: None,
         });
         self.tick.start(TimerMode::Repeated, Duration::from_millis(500), || {
             with_ctrl(|c| c.on_tick());
@@ -420,6 +428,7 @@ impl Ctrl {
             checked: vec![false; n],
             secs: vec![0.0; n],
             idx: 0,
+            far: 0,
             started: Utc::now(),
             shown_at: Instant::now(),
             deadline,
@@ -428,6 +437,7 @@ impl Ctrl {
             pace: Default::default(),
             banner: None,
             next_at: None,
+            next_len: 0.0,
             hurried: vec![false; n],
             minutes: (kind == SessionKind::Exam).then_some(minutes as u32),
             dontknow: vec![false; n],
@@ -436,6 +446,7 @@ impl Ctrl {
             typo_warn: vec![None; n],
             typo: vec![false; n],
             term: vec![false; n],
+            contest: None,
         });
         // cronometro: per domanda in tutte le modalità, tempo residuo in simulazione
         self.tick.start(TimerMode::Repeated, Duration::from_millis(500), || {
@@ -490,11 +501,15 @@ impl Ctrl {
     /// spiegazione.
     fn update_next_wait(&mut self) {
         let Some(q) = &mut self.quiz else { return };
-        let left = q.next_at.map(|t| t.saturating_duration_since(Instant::now()).as_secs_f64().ceil() as i32);
-        if left == Some(0) {
+        let secs = q.next_at.map_or(0.0, |t| t.saturating_duration_since(Instant::now()).as_secs_f64());
+        if secs == 0.0 {
             q.next_at = None;
         }
-        self.ui().global::<AppState>().set_q_next_wait(left.unwrap_or(0));
+        let frac = if q.next_len > 0.0 { (secs / q.next_len).min(1.0) } else { 0.0 };
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_q_next_wait(secs.ceil() as i32);
+        st.set_q_next_frac(frac as f32);
     }
 
     pub(super) fn render_question(&mut self) {
@@ -515,6 +530,8 @@ impl Ctrl {
         });
         st.set_quiz_title(ss(&q.title));
         st.set_q_index(i as i32);
+        // in simulazione la griglia salta avanti e indietro: la linea segue la domanda aperta
+        st.set_q_far(if exam { i } else { q.far } as i32);
         st.set_q_total(q.questions.len() as i32);
         st.set_q_text(tx(&question.text));
         let fig = self.figure_image(&question.figure);
@@ -599,10 +616,14 @@ impl Ctrl {
             Given::Text(t) => t.trim(),
             _ => "",
         };
+        // già respinta al controllo: non si contesta all'infinito
+        let no = answered && !correct && self.rejected.accepts(&question.id, typed);
+        st.set_q_contest_no(no);
         st.set_q_can_contest(
-            answered && !correct && prep_core::contest::can_contest(&self.content, &question.id, typed),
+            answered && !correct && !no && prep_core::contest::can_contest(&self.content, &question.id, typed),
         );
-        st.set_q_contested(answered && correct && self.accepted.accepts(&question.id, typed));
+        st.set_q_contest_undo(answered && q.contest.is_some());
+        st.set_q_contested(answered && correct && (q.contest.is_some() || self.accepted.accepts(&question.id, typed)));
         let correct_text = match (question.kind, question.answer) {
             (QKind::Mcq, Some(a)) => match perm.iter().position(|&k| k == a) {
                 Some(d) => format!(
@@ -782,10 +803,12 @@ impl Ctrl {
         if !q.checked[i] || q.is_sim() || i >= q.term.len() {
             return;
         }
+        // sbagliata o «Non lo so»: ci entra già da sola
+        if !is_correct(&q.questions[i], &q.given[i]) {
+            return;
+        }
         q.term[i] = !q.term[i];
-        let on = q.term[i];
         self.render_question();
-        self.toast(if on { "Aggiunta ai termini da fissare" } else { "Tolta dai termini da fissare" });
     }
 
     fn check(&mut self, dontknow: bool) {
@@ -813,18 +836,21 @@ impl Ctrl {
         // in simulazione no: l'attesa mangerebbe il tempo della prova
         if wrong && !q.is_sim() && self.store.settings().pause_after_wrong && !demo {
             let wait = prep_core::pace::wait_after_wrong(question.explanation.chars().count());
+            q.next_len = wait;
             q.next_at = Some(Instant::now() + Duration::from_secs_f64(wait));
         }
         self.render_question();
     }
 
     pub(super) fn goto(&mut self, k: usize) {
-        let Some(q) = &mut self.quiz else { return };
-        if k >= q.questions.len() {
+        if self.quiz.as_ref().is_none_or(|q| k >= q.questions.len()) {
             return;
         }
+        self.contest_flush();
+        let Some(q) = &mut self.quiz else { return };
         q.leave();
         q.idx = k;
+        q.far = q.far.max(k);
         self.render_question();
     }
 
@@ -884,13 +910,16 @@ impl Ctrl {
 
     pub(super) fn finish_quiz(&mut self) {
         self.tick.stop();
+        self.contest_flush();
         self.clear_saved_quiz();
         // il tempo del quiz entra subito nel registro (serie e punti dei risultati)
+        let auto = self.study_auto;
         self.auto_end(Self::now_secs());
         let Some(mut q) = self.quiz.take() else {
             return;
         };
         q.leave();
+        self.quiz_pts = self.quiz_points(auto, &q);
         self.result_perm = q.questions.iter().map(|x| x.id.clone()).zip(q.perm.iter().cloned()).collect();
         let rules = self.content.syllabus().exam.clone();
         // simulazione (anche con la correzione a ogni domanda): si registrano tutte le domande
@@ -904,10 +933,8 @@ impl Ctrl {
             })
             .collect();
         let skipped = (0..q.questions.len()).filter(|&k| q.skipped_read(k)).count();
-        self.rush_line = [prep_core::pace::summary(&answers), prep_core::pace::skipped_line(skipped)]
-            .into_iter()
-            .flatten()
-            .reduce(|a, b| format!("{a}\n{b}"));
+        self.rush_line = prep_core::pace::summary(&answers);
+        self.skip_line = prep_core::pace::skipped_line(skipped);
         let mut items = Vec::new();
         for (k, question) in q.questions.iter().enumerate() {
             if !sim && !q.checked[k] {
@@ -974,6 +1001,7 @@ impl Ctrl {
     pub(super) fn show_results(&mut self, s: &Session, title: &str) {
         self.results_title = title.to_string();
         self.results_score(s, title);
+        self.show_quiz_points();
         let ui = self.ui();
         let st = ui.global::<AppState>();
         st.set_r_rating(0);
@@ -992,72 +1020,121 @@ impl Ctrl {
         self.render_results();
     }
 
+    /// Punti del quiz appena finito, presi dal registro del cronometro (che è partito da solo:
+    /// `auto`); in una sessione vera il tempo è già nel suo conto.
+    fn quiz_points(&self, auto: bool, q: &Quiz) -> Option<(String, String, bool)> {
+        use prep_core::group::State;
+        if !auto {
+            let secs: f64 = q.secs.iter().chain(&q.read_secs).sum();
+            return (self.study_state == State::Studying && secs >= 1.0)
+                .then(|| (format!("{} in pista", hm(secs as u64)), "Già nel conto della sessione".into(), false));
+        }
+        // il quiz può essere stato ripreso: i suoi tratti sono quelli con lo stesso nome
+        let what = self.study_log.past.last()?.segs.last()?.what.clone();
+        let from = q.started.timestamp();
+        let (mut secs, mut pts) = (0, 0.0);
+        for g in self.study_log.past.iter().flat_map(|l| &l.segs).filter(|g| g.start >= from && g.what == what) {
+            secs += g.end - g.start;
+            pts += (g.end - g.start) as f64 * g.mult;
+        }
+        if secs <= 0 {
+            return None;
+        }
+        let laps = (pts / prep_core::score::LAP_PTS) as u64;
+        let mut top = format!("{} punti", group::fmt_pts(pts));
+        match laps {
+            0 => {}
+            1 => top.push_str(" · 1 giro"),
+            n => top.push_str(&format!(" · {n} giri")),
+        }
+        Some((top, format!("{} × {}", hm(secs as u64), it1(pts / secs as f64)), true))
+    }
+
+    /// Striscia dei punti nei risultati, con il proprio mezzo che la attraversa; di notte
+    /// (23:00–7:30) solo i punti.
+    fn show_quiz_points(&mut self) {
+        let pts = self.quiz_pts.clone().filter(|_| !self.results_from_log);
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        let now = Local::now().time();
+        use chrono::Timelike;
+        let night = now.hour() >= 23 || now.hour() < 7 || (now.hour() == 7 && now.minute() < 30);
+        let mut frames = Vec::new();
+        if pts.as_ref().is_some_and(|p| p.2) && !night {
+            let set = self.store.settings();
+            let c = self.my_color() & 0xff_ffff;
+            frames = group::side_frames(&set.car_skin, c, &set.car_abiti);
+        }
+        st.set_r_run_frames(model(frames));
+        let (a, b, _) = pts.unwrap_or_default();
+        st.set_r_pts_sub(ss(b));
+        st.set_r_pts(ss(a));
+    }
+
     fn results_score(&mut self, s: &Session, title: &str) {
         let ui = self.ui();
         let st = ui.global::<AppState>();
         let sc = s.score.clone().unwrap_or_default();
         let exam = s.kind == SessionKind::Exam;
         st.set_r_title(ss(match s.kind {
-            SessionKind::Exam => format!("Simulazione · {title}"),
             SessionKind::Drill => format!("Ripetizione · {title}"),
             _ => title.to_string(),
         }));
-        // «Rifai le N sbagliate ora»: appena finito un allenamento, un ripasso o una ripetizione
+        // «Rifai queste N»: appena finiti (una simulazione rifatta non cambia il suo voto)
         let again = s.items.iter().filter(|i| i.kind == "q" && i.correct != Some(true)).count();
-        let drillable = matches!(s.kind, SessionKind::Practice | SessionKind::Review | SessionKind::Drill);
+        let drillable =
+            matches!(s.kind, SessionKind::Practice | SessionKind::Review | SessionKind::Drill | SessionKind::Exam);
         st.set_r_drill_n(if drillable && !self.results_from_log { again as i32 } else { 0 });
         st.set_r_is_exam(exam);
         let timed: Vec<u32> = s.items.iter().map(|i| i.secs).filter(|x| *x > 0).collect();
         let avg = if timed.is_empty() { 0.0 } else { timed.iter().sum::<u32>() as f64 / timed.len() as f64 };
-        let pace = exam_pace(self.content.syllabus().exam.minutes, self.content.syllabus().exam.questions);
-        let time_line = if timed.is_empty() {
-            String::new()
-        } else {
-            format!(
-                "\nTempo medio {} a domanda (ritmo d'esame {}) · {} oltre il ritmo",
-                mmss(avg),
-                mmss(pace),
-                timed.iter().filter(|x| **x as f64 > pace).count()
-            )
-        };
         // più materie: ognuna con i suoi punti e la sua soglia (anche nelle prove salvate prima,
         // che avevano solo il totale)
         let rules = self.content.syllabus().exam.clone();
-        let subjects = self.subject_rows(s);
+        let subjects = self.subject_rows(s, false);
         let passed = s.exam_passed(&self.content, &rules);
         st.set_r_passed(passed.unwrap_or(false));
         let why = prep_core::session::why_counts(&s.items);
         st.set_r_why(ss(if exam || why.iter().all(|n| *n == 0) {
             String::new()
         } else {
-            let parts: Vec<String> = prep_core::session::WHY
+            // nell'ordine di `prep_core::session::WHY`
+            let names = [
+                ("distrazione", "distrazioni"),
+                ("che non sapevi", "che non sapevi"),
+                ("errore di calcolo", "errori di calcolo"),
+                ("tranello", "tranelli"),
+            ];
+            let parts: Vec<String> = names
                 .iter()
                 .zip(why)
                 .filter(|(_, n)| *n > 0)
-                .map(|((_, label), n)| format!("{label} {n}"))
+                .map(|((one, many), n)| format!("{n} {}", if n == 1 { one } else { many }))
                 .collect();
-            format!("Perché hai sbagliato: {}", parts.join(" · "))
+            format!("Perché: {}", parts.join(" · "))
         }));
-        st.set_r_rush(ss(match (&self.rush_line, self.results_from_log || exam) {
-            (Some(l), false) => l.as_str(),
-            _ => "",
+        let fresh = !self.results_from_log;
+        let line = |l: &Option<String>| ss(l.as_deref().filter(|_| fresh && !exam).unwrap_or(""));
+        st.set_r_rush(line(&self.rush_line));
+        st.set_r_skip_read(line(&self.skip_line));
+        // completamenti a parole sbagliati, «Non lo so» o fissati: sono nei termini
+        let terms = s
+            .items
+            .iter()
+            .filter(|i| i.kind == "q" && (i.correct != Some(true) || i.term))
+            .filter(|i| prep_core::contest::contestable(&self.content, &i.id))
+            .count();
+        st.set_r_terms(ss(match terms {
+            n if n == 0 || !fresh || exam || s.kind == SessionKind::Drill => String::new(),
+            1 => "1 parola nei termini da fissare".into(),
+            n => format!("{n} parole nei termini da fissare"),
         }));
-        if exam {
-            st.set_r_points(ss(format!("{} / {}", it1(sc.points), it1(sc.max))));
-            st.set_r_summary(ss(format!(
-                "{} corrette · {} errate · {} omesse · {} insicure{time_line}",
-                sc.correct, sc.wrong, sc.omitted, sc.unsure
-            )));
-        } else {
-            st.set_r_points(ss(format!("{}/{}", sc.correct, sc.correct + sc.wrong + sc.omitted)));
-            st.set_r_summary(ss(format!("{} errate · {} insicure{time_line}", sc.wrong, sc.unsure)));
-        }
         // Traguardo: anello, quattro riquadri, piano e serie
         let total = sc.correct + sc.wrong + sc.omitted;
         st.set_r_right(sc.correct as i32);
         st.set_r_wrong(sc.wrong as i32);
         st.set_r_skipped(sc.omitted as i32);
-        st.set_r_avg(ss(if timed.is_empty() { "—".to_string() } else { format!("{}″", avg.round()) }));
+        st.set_r_avg(ss(if timed.is_empty() { "—".to_string() } else { mmss(avg) }));
         let multi = subjects.len() > 1;
         if multi {
             let ok = subjects.iter().filter(|r| r.passed).count();
@@ -1104,18 +1181,29 @@ impl Ctrl {
             .enumerate()
             .map(|(k, it)| {
                 let q = self.content.question(&it.id);
+                // la risposta data senza la lettera: qui le opzioni non ci sono
+                let plain = |g: Option<&str>| {
+                    let full = self.shown_answer(q, g);
+                    match q {
+                        Some(q) if q.kind == QKind::Mcq => {
+                            full.split_once(") ").map(|x| x.1.to_string()).unwrap_or(full)
+                        }
+                        _ => full,
+                    }
+                };
                 ResultItemVM {
                     n: k as i32 + 1,
                     text: tx(&q.map(|q| q.text.clone()).unwrap_or(it.id.clone())),
-                    // «Non lo so» è un errore (torna in ripasso), non un'omessa
+                    // «Non lo so» ha il trattino, come le saltate: non è una risposta sbagliata
                     status: match (&it.given, it.correct) {
-                        _ if it.dontknow => 1,
+                        _ if it.dontknow => 2,
                         (None, _) => 2,
                         (_, Some(true)) => 0,
                         _ => 1,
                     },
                     unsure: self.history.flagged.contains(&it.id),
                     can_contest: it.correct != Some(true)
+                        && !it.given.as_deref().is_some_and(|g| self.rejected.accepts(&it.id, g))
                         && it
                             .given
                             .as_deref()
@@ -1134,6 +1222,13 @@ impl Ctrl {
                             _ => q.correct_text(),
                         })
                         .unwrap_or_default()),
+                    given_short: tx(&plain(it.given.as_deref())),
+                    correct_short: tx(&q
+                        .map(|q| match q.answer {
+                            Some(a) if q.kind == QKind::Mcq => q.options.get(a).cloned().unwrap_or_default(),
+                            _ => q.correct_text(),
+                        })
+                        .unwrap_or_default()),
                     explanation: tx(&q
                         .map(|q| match self.result_perm.get(&q.id) {
                             Some(p) => prep_core::model::remap_explanation(&q.explanation, p, &q.options),
@@ -1149,7 +1244,10 @@ impl Ctrl {
                 }
             })
             .collect();
-        st.set_r_items(model(items));
+        // prima quelle da rivedere, poi le giuste
+        let (good, bad): (Vec<_>, Vec<_>) = items.into_iter().partition(|i| i.status == 0);
+        st.set_r_items(model(bad));
+        st.set_r_good(model(good));
         st.set_r_sync(ss(sync::status_line(&self.store)));
     }
 

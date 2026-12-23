@@ -147,6 +147,9 @@ export struct ResultItemVM {
     unsure: bool,
     given: string,
     correct-text: string,
+    // senza la lettera
+    given-short: string,
+    correct-short: string,
     explanation: string,
     ref-label: string,
     secs: string,
@@ -843,6 +846,8 @@ export global AppState {
     in property <int> q-why: -1;
     in property <bool> q-can-contest;
     in property <bool> q-contested;
+    in property <bool> q-contest-undo;
+    in property <bool> q-contest-no;
     in property <string> q-correct-text;
     in property <string> q-explanation;
     // testo di provenienza della domanda (libro, eserciziario, prova ufficiale)
@@ -854,6 +859,10 @@ export global AppState {
     // «Stai andando veloce…» (allenamento e ripasso) e conto alla rovescia su «Avanti» (premerlo prima salta la spiegazione)
     in property <string> q-rush;
     in property <int> q-next-wait;
+    // quanto ne resta (1 → 0)
+    in property <float> q-next-frac;
+    // la domanda più avanti a cui si è arrivati
+    in property <int> q-far;
     // Impostazioni › Studio › Allenamento
     in property <bool> pause-after-wrong: true;
     callback set-pause-after-wrong(bool);
@@ -869,7 +878,6 @@ export global AppState {
 
     // risultati
     in property <string> r-title;
-    in property <string> r-points;
     // risultati (Traguardo): numero grande nell'anello, quattro riquadri
     in property <string> r-big;
     in property <string> r-big-sub;
@@ -878,16 +886,24 @@ export global AppState {
     in property <int> r-wrong;
     in property <int> r-skipped;
     in property <string> r-avg;
-    in property <string> r-summary;
-    // allenamento appena finito: «N risposte date in meno di X s, di cui M sbagliate»
+    // allenamento appena finito: «2 risposte veloci, tutte e 2 sbagliate», spiegazioni saltate,
+    // parole nei termini
     in property <string> r-rush;
+    in property <string> r-skip-read;
+    in property <string> r-terms;
+    // punti del quiz («240 punti · 4 giri», «4 min × 1,0»); fotogrammi del mezzo, fermo l'ultimo
+    in property <string> r-pts;
+    in property <string> r-pts-sub;
+    in property <[image]> r-run-frames;
     // conteggio dei tipi di errore segnati («Perché hai sbagliato: Distrazione 2 · …»)
     in property <string> r-why;
     in property <bool> r-is-exam;
     // simulazione con più materie: una riga per materia (punti e soglia di ciascuna)
     in property <[SimRowVM]> r-subjects;
     in property <bool> r-passed;
+    // da rivedere e giuste
     in property <[ResultItemVM]> r-items;
+    in property <[ResultItemVM]> r-good;
     in property <string> r-sync;
     in-out property <int> r-rating;
     in-out property <string> r-feedback;
@@ -1048,6 +1064,8 @@ export global AppState {
     in property <[RankVM]> ranking;
     in property <int> study-state;
     in property <string> study-today;
+    // «7 s oggi»
+    in property <string> study-short;
     in property <float> study-lap;
     in property <int> lap-flash;
     in-out property <int> group-period;
@@ -1271,8 +1289,6 @@ export global AppState {
     in-out property <int> refocus;
     // avviso con un solo pulsante (niente «Annulla»)
     in-out property <bool> dialog-single;
-    // la pagina è stata fatta scorrere in giù: il pulsante «Studia ora» resta solo simbolo
-    in-out property <bool> fab-mini;
     callback group-ping(string);
     in property <image> my-photo;
     in property <bool> my-has-photo;
@@ -1403,6 +1419,7 @@ export global AppState {
 
     // quiz personalizzato
     in property <[QzOptVM]> qz-subjects;
+    in property <int> qz-cols: 2;
     in property <[QzOptVM]> qz-units;
     in property <[QzOptVM]> qz-sources;
     // repository GitHub dei dati (spento di default): rami, ramo dell'esame aperto
@@ -1457,8 +1474,9 @@ export global AppState {
     // Traguardo: pagine di Studia (quiz, flashcard) e sezioni delle Opzioni aperte da «Tu»
     callback open-sub(int);
     callback open-setting(int);
-    // menu del pulsante «Studia ora»
-    in-out property <bool> fab-open;
+    // «Studia ora»: che cosa parte («5 domande · Ottica»; vuoto: niente)
+    in property <string> now-sub;
+    callback study-now();
     callback back() -> bool;
     // animazioni ridotte (Impostazioni › Aspetto; di base come «Rimuovi animazioni» di Android)
     in property <bool> reduce-motion;
@@ -1483,11 +1501,11 @@ export global AppState {
     in property <string> sim-sid;
     callback sim-toggle-subject(int);
     in property <string> sim-hero;
-    in property <string> sim-timed-label;
     in property <[QzOptVM]> sim-officials;
     // fonti delle simulazioni: riga della card e foglio
     in property <string> sim-src-label;
-    in property <string> sim-src-sub;
+    in property <string> sim-hero-sub;
+    in property <bool> sim-untimed;
     in-out property <bool> sim-src-open;
     in property <string> sim-src-scope;
     in property <[SimSrcVM]> sim-src-rows;
@@ -1502,13 +1520,13 @@ export global AppState {
     callback sim-src-close(bool);
     // peso delle unità nelle simulazioni: riga della card (materie scelte) e foglio
     in property <string> sw-label;
-    in property <string> sw-sub;
     in-out property <bool> sw-open;
-    in property <string> sw-title-sub;
     in property <[SwSubVM]> sw-subjects;
+    in property <[string]> sw-names;
+    in property <[QzOptVM]> sw-grid;
+    in property <int> sw-cur;
     in property <int> sw-mode;
     in property <bool> sw-pkg;
-    in property <string> sw-hint;
     in property <[SwRowVM]> sw-rows;
     // «Stessi pesi per crocette e completamenti» (a mano) e schede per tipo
     in property <bool> sw-same: true;
@@ -1517,8 +1535,6 @@ export global AppState {
     in property <[string]> sw-kind-labels;
     // «Domande e tempo» delle simulazioni: riga della card e foglio
     in property <bool> sim-ready;
-    in property <string> sh-label;
-    in property <string> sh-sub;
     in-out property <bool> sh-open;
     in property <int> sh-mcq;
     in property <string> sh-mcq-sub;
@@ -1533,6 +1549,10 @@ export global AppState {
     in property <bool> sh-package;
     in property <bool> sh-per;
     in property <string> sh-total;
+    in property <string> sh-pass;
+    in property <bool> sh-untimed;
+    // domande o tempo diversi da quelli dell'esame (salvati)
+    in property <bool> sh-mine;
     in property <bool> sh-ok;
     callback sh-show(string);
     callback sh-set(int, int);

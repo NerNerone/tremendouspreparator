@@ -14,6 +14,7 @@ use prep_px::griglia::{Scivola, Segui};
 use prep_px::intro;
 use prep_px::scene::{background, Camera, World, AZ0, EL0};
 use prep_px::sol::Sky;
+use prep_px::sosta::{sosta, sosta_mezzo, Fermo, Mezzo, Sosta, RIPARTE};
 use prep_px::track::Env;
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use std::collections::HashMap;
@@ -22,6 +23,28 @@ use std::collections::HashMap;
 const CAP: f64 = 46_000.0;
 /// quadri riusciti dopo i quali si spegne il segnale di ripiego
 const GOOD: u32 = 45;
+
+/// A che punto è la sosta di chi c'era già aprendo la vista (secondi): attrezzi a posto, si lavora.
+const GIA_AI_BOX: f64 = 20.0;
+
+/// Il pit stop di un mezzo: l'entrata si vede solo se si stava guardando mentre si fermava.
+struct AiBox {
+    dal: Instant,
+    /// secondi di sosta già passati a `dal`
+    base: f64,
+    /// da quando è ripartito
+    via: Option<Instant>,
+    /// dove sono i suoi box, in unità di pista
+    strada: f64,
+}
+
+impl AiBox {
+    /// Secondi dall'inizio della sosta e, se è ripartito, dalla ripartenza.
+    fn tempi(&self, now: Instant) -> (f64, Option<f64>) {
+        let s = |t: Instant| now.duration_since(t).as_secs_f64();
+        (self.base + s(self.dal), self.via.map(s))
+    }
+}
 
 pub(super) struct Px {
     env: Env,
@@ -34,6 +57,8 @@ pub(super) struct Px {
     cars: HashMap<String, Segui>,
     /// di quanto ognuna è disegnata più indietro per non toccare chi ha davanti (unità di pista)
     gap: HashMap<String, Scivola>,
+    /// chi è ai box, o ne sta uscendo
+    soste: HashMap<String, AiBox>,
     cam: Option<Segui>,
     cam_h: Option<f64>,
     /// quanto la telecamera è spostata di lato rispetto al centro della pista (ai box)
@@ -280,6 +305,7 @@ impl Ctrl {
                 tags,
                 cars: HashMap::new(),
                 gap: HashMap::new(),
+                soste: HashMap::new(),
                 cam: None,
                 cam_h: None,
                 cam_lato: None,
@@ -358,22 +384,53 @@ impl Ctrl {
         // ai box il mezzo sta di lato alla pista: la telecamera ci si sposta, invece di guardare
         // la strada vuota
         let (mut lato, mut lato_me) = (0.0, 0.0);
-        let ai_box = |c: &crate::CarVM| if c.pit { c.side as f64 * (tr.hw + 20.0) } else { 0.0 };
+        let box_d = |c: &crate::CarVM| c.side as f64 * (tr.hw + 20.0);
+        // come sta il mezzo di chi è ai box o ne sta uscendo
+        let mut fermi: HashMap<String, Mezzo> = HashMap::new();
         for i in 0..cars_m.row_count() {
             let Some(c) = cars_m.row_data(i) else { continue };
             if c.parked || c.offline {
                 continue;
             }
             let id = c.id.to_string();
+            let visto = p.cars.contains_key(&id);
             let slot = p.cars.entry(id.clone()).or_insert_with(|| Segui::new(c.f as f64, c.v as f64, dato, secs));
             let f = slot.passo(c.f as f64, c.v as f64, dato, secs);
+            if c.pit {
+                let b = p.soste.entry(id.clone()).or_insert_with(|| AiBox {
+                    dal: now,
+                    base: if visto { 0.0 } else { GIA_AI_BOX },
+                    via: None,
+                    strada: 0.0,
+                });
+                // rientrato mentre stava ripartendo: si rifà l'entrata
+                if b.via.take().is_some() {
+                    (b.dal, b.base) = (now, 0.0);
+                }
+                // animazioni ridotte: la scena ferma, a lavoro in corso
+                if reduce {
+                    (b.dal, b.base) = (now, GIA_AI_BOX);
+                }
+                b.strada = f * tr.l;
+            } else if let Some(b) = p.soste.get_mut(&id) {
+                let via = *b.via.get_or_insert(now);
+                if reduce || now.duration_since(via).as_secs_f64() >= RIPARTE {
+                    p.soste.remove(&id);
+                }
+            }
+            if let Some(b) = p.soste.get(&id) {
+                let (da, via) = b.tempi(now);
+                let m = sosta_mezzo(prep_px::draw::skin_id(&c.skin), abiti_v(&c.abiti), da, via);
+                fermi.insert(id.clone(), m);
+            }
+            let ai_box = fermi.get(&id).map_or(0.0, |m| m.dentro * box_d(&c));
             if cam_other.as_deref() == Some(id.as_str()) {
                 cam_id = Some(id.clone());
-                lato = ai_box(&c);
+                lato = ai_box;
             }
             if c.me {
                 my_id = Some(id.clone());
-                lato_me = ai_box(&c);
+                lato_me = ai_box;
             }
             if !c.pit {
                 let (lungo, largo) = prep_px::models::ingombro(prep_px::draw::skin_id(&c.skin));
@@ -405,6 +462,7 @@ impl Ctrl {
             }
         }
         p.gap.retain(|k, _| pos.contains_key(k));
+        p.soste.retain(|k, _| pos.contains_key(k));
         // telecamera: la stessa posizione che segue la gara (la propria o quella scelta)
         let raw =
             p.cam.get_or_insert_with(|| Segui::new(cam_f, cam_v, dato, secs)).passo(cam_f, cam_v, dato, secs) * tr.l;
@@ -438,7 +496,9 @@ impl Ctrl {
         // scendi in pista: quando la propria entra in gara mentre si guarda (non con le
         // animazioni ridotte, non aprendo la vista a gara già partita)
         let racing = my.as_ref().is_some_and(|c| c.racing && !c.pit && !c.parked);
-        if !reduce && (req || (racing && (go || p.was_racing == Some(false)))) {
+        // chi riparte dai box non rifà il semaforo: si vede l'uscita dalla sosta
+        let dai_box = my.as_ref().is_some_and(|c| fermi.contains_key(c.id.as_str()));
+        if !reduce && (req || (racing && !dai_box && (go || p.was_racing == Some(false)))) {
             p.intro = Some(now);
             p.intro_end = None;
         }
@@ -482,24 +542,46 @@ impl Ctrl {
             }
             let id = c.id.to_string();
             let f = pos.get(&id).copied().unwrap_or(c.f as f64);
-            let d = if c.pit { c.side as f64 * (tr.hw + 20.0) } else { c.lane as f64 * tr.hw * 0.55 };
+            let corsia = c.lane as f64 * tr.hw * 0.55;
+            let m = fermi.get(&id);
+            let d = m.map_or(corsia, |m| m.dentro * box_d(&c) + (1.0 - m.dentro) * corsia);
             let back = p.gap.get(&id).map_or(0.0, |g| g.g);
             let a = tr.pt(f * tr.l + back, d);
             let tag = ids.len() as u32 + 1;
             let col = rgb_of(c.color);
+            let (skin, v) = (prep_px::draw::skin_id(&c.skin), abiti_v(&c.abiti));
+            // la propria a grandezza fissa solo quando la cinepresa segue lei: seguendo un
+            // altro va in prospettiva come tutti (prima restava enorme anche lontana)
+            let s = (c.me && segui_me).then_some(1.0);
+            if let Some(b) = p.soste.get(&id) {
+                let (da, via) = b.tempi(now);
+                let q = tr.pt(b.strada, box_d(&c));
+                let car = Fermo {
+                    skin,
+                    i: i as u32,
+                    v,
+                    s,
+                    x: q.x,
+                    y: q.y,
+                    h: q.h,
+                    c: col,
+                    seed: i as u32,
+                    ..Default::default()
+                };
+                sosta(&cam, w, &Sosta { car, da, via }, &mut items);
+            }
             let o = SkinOpt {
-                skin: prep_px::draw::skin_id(&c.skin),
+                skin,
                 c: col,
-                v: abiti_v(&c.abiti),
+                v: m.map_or(v, |m| m.v),
+                fr: m.and_then(|m| m.fr),
                 i: i as u32,
-                // la propria a grandezza fissa solo quando la cinepresa segue lei: seguendo un
-                // altro va in prospettiva come tutti (prima restava enorme anche lontana)
-                s: (c.me && segui_me).then_some(1.0),
+                s,
                 shade: if c.zap { fx::zap_shade(t, i as u32) } else { 0.0 },
                 tag,
                 ..Default::default()
             };
-            if let Some(it) = skin_item(&cam, a.x, a.y, 0.0, a.h, o) {
+            if let Some(it) = skin_item(&cam, a.x, a.y, m.map_or(0.0, |m| m.z), a.h, o) {
                 items.push(it);
                 ids.push((
                     id,

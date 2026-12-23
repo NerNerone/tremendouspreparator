@@ -142,26 +142,14 @@ impl Ctrl {
         let draft = self.sim_src_draft.clone();
         let off = draft.as_ref().map(|d| d.off.clone()).unwrap_or_else(|| self.sim_off_now());
         let on: Vec<&String> = groups.iter().map(|g| &g.0).filter(|g| !off.contains(g)).collect();
-        let label = if on.len() == groups.len() {
-            "Fonti: tutte".to_string()
-        } else if on.is_empty() {
-            "Fonti: nessuna".to_string()
-        } else if on.len() <= 2 {
-            format!("Fonti: {}", on.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "))
-        } else {
-            format!("Fonti: {}, {} e altre {}", on[0], on[1], on.len() - 2)
+        let label = match on.len() {
+            n if n == groups.len() => "Tutte".to_string(),
+            0 => "Nessuna".to_string(),
+            n => format!("{n} di {}", groups.len()),
         };
-        let official_off = groups.iter().any(|g| g.1) && groups.iter().filter(|g| g.1).all(|g| off.contains(&g.0));
-        let sub = format!(
-            "{} di {}{}",
-            on.len(),
-            groups.len(),
-            if official_off { " · prove ufficiali tenute da parte" } else { "" }
-        );
         let ui = self.ui();
         let st = ui.global::<AppState>();
         st.set_sim_src_label(ss(label));
-        st.set_sim_src_sub(ss(sub));
         let Some(d) = draft else { return };
         // conteggi per le materie scelte: risposta multipla, completamento, già viste
         let subjects = self.sim_subjects(&self.sim_src_sid);

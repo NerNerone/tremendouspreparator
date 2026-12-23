@@ -14,5 +14,6 @@ pub mod models;
 pub mod regia;
 pub mod scene;
 pub mod sol;
+pub mod sosta;
 pub mod track;
 pub mod vittoria;

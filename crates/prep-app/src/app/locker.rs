@@ -134,7 +134,6 @@ impl Ctrl {
         let ui = self.ui();
         ui.global::<AppState>().set_tab(3);
         ui.global::<AppState>().set_lk_tab(0);
-        ui.global::<AppState>().set_fab_open(false);
         self.set_page(P_LOCKER);
     }
 

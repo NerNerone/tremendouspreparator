@@ -94,9 +94,22 @@ impl Frame {
 
     /// Immagine già con la luce (pixel abgr, 0 = vuoto) con l'angolo in alto a sinistra in (x, y).
     pub fn img(&mut self, px: &[u32], w: usize, x: i64, y: i64) {
-        for (i, &v) in px.iter().enumerate() {
-            if v != 0 {
-                self.put(x + (i % w) as i64, y + (i / w) as i64, v);
+        let (fw, fh) = (self.w as i64, self.h as i64);
+        // colonne del ritaglio dentro il quadro
+        let (a, b) = ((-x).clamp(0, w as i64), (fw - x).clamp(0, w as i64));
+        if a >= b {
+            return;
+        }
+        for (j, r) in px.chunks_exact(w).enumerate() {
+            let yy = y + j as i64;
+            if yy < 0 || yy >= fh {
+                continue;
+            }
+            let i = (yy * fw + x + a) as usize;
+            for (o, &v) in self.px[i..i + (b - a) as usize].iter_mut().zip(&r[a as usize..b as usize]) {
+                if v != 0 {
+                    *o = v;
+                }
             }
         }
     }

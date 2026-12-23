@@ -15,7 +15,9 @@ pub(crate) use pilota::rider;
 pub(crate) use solidi::*;
 
 pub mod abiti;
+pub mod agganci;
 mod animali;
+mod attrezzi;
 mod capelli;
 mod piccoli;
 pub mod pilota;
@@ -263,7 +265,11 @@ pub fn name(id: &str) -> &'static str {
 
 /// Il modello con questo nome, se c'è.
 pub fn model(id: &str) -> Option<Model> {
-    ruote::get(id).or_else(|| piccoli::get(id)).or_else(|| animali::get(id)).or_else(|| scena::get(id))
+    ruote::get(id)
+        .or_else(|| piccoli::get(id))
+        .or_else(|| animali::get(id))
+        .or_else(|| scena::get(id))
+        .or_else(|| attrezzi::get(id))
 }
 
 pub(crate) const TY: Pal = p3(0x43464d, 0x22252a, 0x101114);

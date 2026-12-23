@@ -11,11 +11,6 @@ fn current(set: &prep_core::store::Settings, sub: &prep_core::model::Subject) ->
     sw::current(sub, set.sim_weights.get(&sub.id))
 }
 
-/// «3 · 2 · 2 · 1»
-fn list(sub: &prep_core::model::Subject, w: &BTreeMap<String, f64>) -> String {
-    sub.units.iter().map(|u| num(w.get(&u.id).copied().unwrap_or(0.0))).collect::<Vec<_>>().join(" · ")
-}
-
 fn num(x: f64) -> String {
     if x.fract() == 0.0 {
         format!("{x:.0}")
@@ -26,9 +21,9 @@ fn num(x: f64) -> String {
 
 fn mode_word(m: Mode) -> &'static str {
     match m {
-        Mode::Pacchetto => "dal pacchetto",
-        Mode::Caso => "a caso",
-        Mode::Mano => "a mano",
+        Mode::Pacchetto => "Dal pacchetto",
+        Mode::Caso => "A caso",
+        Mode::Mano => "A mano",
     }
 }
 
@@ -41,39 +36,14 @@ impl Ctrl {
         let on = self.sim_selected();
         let sel: Vec<_> = subs.iter().filter(|s| on.contains(&s.id)).collect();
         let modes: Vec<Mode> = sel.iter().map(|s| current(&set, s).mode).collect();
-        let (label, sub_txt) = match sel.as_slice() {
-            [] => (String::new(), String::new()),
-            [s] => {
-                let w = current(&set, s);
-                let txt = match w.mode {
-                    Mode::Pacchetto => format!("{} unità · secondo i CFU", s.units.len()),
-                    Mode::Caso => format!("da {} a {}, nuovo a ogni prova", sw::RANDOM_MIN, sw::RANDOM_MAX),
-                    Mode::Mano if w.split() => format!(
-                        "crocette {} · completamenti {}",
-                        list(s, &sw::manual(s, &w.units, QKind::Mcq)),
-                        list(s, &sw::manual(s, &w.fill, QKind::Fill))
-                    ),
-                    Mode::Mano => list(s, &sw::manual(s, &w.units, QKind::Mcq)),
-                };
-                (mode_word(w.mode).to_string(), txt)
-            }
-            _ if modes.iter().all(|m| *m == modes[0]) => {
-                (mode_word(modes[0]).to_string(), "in ogni materia".to_string())
-            }
-            // una parola per materia
-            _ => (
-                "per materia".to_string(),
-                sel.iter()
-                    .zip(&modes)
-                    .map(|(s, m)| format!("{} {}", if s.short.is_empty() { &s.name } else { &s.short }, mode_word(*m)))
-                    .collect::<Vec<_>>()
-                    .join(" · "),
-            ),
+        let label = match modes.as_slice() {
+            [] => "",
+            [m, rest @ ..] if rest.iter().all(|x| x == m) => mode_word(*m),
+            _ => "Per materia",
         };
         let ui = self.ui();
         let st = ui.global::<AppState>();
-        st.set_sw_label(ss(format!("Peso delle unità: {label}")));
-        st.set_sw_sub(ss(sub_txt));
+        st.set_sw_label(ss(label));
         let Some((sid, drafts)) = self.sim_w.clone() else { return };
         let Some(sub) = self.content.subject(&sid).cloned() else { return };
         let rules = self.sim_rules();
@@ -118,39 +88,16 @@ impl Ctrl {
                     }),
                     share: if w.mode == Mode::Caso { 0.0 } else { (x / max) as f32 },
                     count: ss(match (w.mode, n) {
+                        // un tipo solo: si dice solo quello
                         (Mode::Caso, _) if !sub.units.is_empty() => format!("in media ≈ {per_unit_avg}"),
                         (_, 0) => "nessuna domanda".to_string(),
-                        _ if !tabs => format!("≈ {a} + {b}"),
+                        _ if !tabs && a > 0 && b > 0 => format!("≈ {a} crocette + {b} da completare"),
                         (_, 1) => "≈ 1 domanda".to_string(),
                         (_, n) => format!("≈ {n} domande"),
                     }),
                 }
             })
             .collect();
-        let pkg_list = |k: QKind| list(&sub, &sw::package(&sub, k));
-        let pkg_txt = if sw::package_split(&sub) {
-            format!("crocette {} e completamenti {}", pkg_list(QKind::Mcq), pkg_list(QKind::Fill))
-        } else {
-            pkg_list(QKind::Mcq)
-        };
-        let legend = if tabs { "" } else { " «≈ 7 + 4»: crocette + completamenti." };
-        let hint = match w.mode {
-            Mode::Pacchetto => format!("Dal pacchetto: {pkg_txt}.{legend}"),
-            Mode::Caso if pkg => format!(
-                "Ogni prova ha pesi diversi, da {} a {} per unità. Restano nel registro.",
-                sw::RANDOM_MIN,
-                sw::RANDOM_MAX
-            ),
-            Mode::Caso => format!(
-                "Il pacchetto non dà pesi: ogni prova ne ha di diversi, da {} a {} per unità. Restano nel registro.",
-                sw::RANDOM_MIN,
-                sw::RANDOM_MAX
-            ),
-            Mode::Mano if pkg => {
-                format!("Dal pacchetto: {pkg_txt}. Peso 0 esclude l'unità.{legend}")
-            }
-            Mode::Mano => format!("Si parte da 1. Peso 0 esclude l'unità.{legend}"),
-        };
         let all_subs: Vec<SwSubVM> = subs
             .iter()
             .map(|s| SwSubVM {
@@ -159,10 +106,14 @@ impl Ctrl {
                 on: s.id == sid,
             })
             .collect();
-        st.set_sw_title_sub(ss(format!(
-            "{} · {} a risposta multipla + {} da completare",
-            sub.name, rules.mcq, rules.fill
-        )));
+        st.set_sw_names(model(all_subs.iter().map(|s| s.name.clone()).collect::<Vec<_>>()));
+        st.set_sw_cur(all_subs.iter().position(|s| s.on).map_or(-1, |i| i as i32));
+        st.set_sw_grid(model(
+            all_subs
+                .iter()
+                .map(|s| QzOptVM { id: s.id.clone(), name: s.name.clone(), sel: s.on, ..Default::default() })
+                .collect::<Vec<_>>(),
+        ));
         st.set_sw_subjects(model(all_subs));
         st.set_sw_mode(match w.mode {
             Mode::Pacchetto => 0,
@@ -177,7 +128,6 @@ impl Ctrl {
             ss(format!("Crocette · {}", rules.mcq)),
             ss(format!("Completamenti · {}", rules.fill)),
         ]));
-        st.set_sw_hint(ss(hint));
         st.set_sw_rows(model(rows));
     }
 

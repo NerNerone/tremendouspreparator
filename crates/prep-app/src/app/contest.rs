@@ -5,17 +5,38 @@ use super::*;
 use prep_core::contest;
 
 impl Ctrl {
-    /// Nel quiz, dopo la conferma di un completamento giudicato sbagliato.
-    pub(super) fn contest_quiz_ask(&mut self) {
-        let Some(q) = &self.quiz else { return };
+    /// «Era giusta» su un completamento sbagliato del quiz: conta giusta subito, senza finestre;
+    /// di nuovo, si annulla. Si salva solo lasciando la domanda (vedi [`Self::contest_flush`]).
+    pub(super) fn contest_quiz_toggle(&mut self) {
+        let Some(q) = &mut self.quiz else { return };
         if q.is_exam() {
             return;
         }
-        let question = &q.questions[q.idx];
-        let Given::Text(given) = &q.given[q.idx] else { return };
-        let (id, given, answer) = (question.id.clone(), given.trim().to_string(), question.correct_text());
-        if contest::can_contest(&self.content, &id, &given) {
-            self.contest_ask(id, given, answer, None);
+        let i = q.idx;
+        if let Some((id, given)) = q.contest.take() {
+            for question in q.questions.iter_mut().filter(|x| x.id == id) {
+                question.answers.retain(|a| *a != given);
+            }
+        } else {
+            let Given::Text(given) = &q.given[i] else { return };
+            let (id, given) = (q.questions[i].id.clone(), given.trim().to_string());
+            if !q.checked[i] || self.rejected.accepts(&id, &given) || !contest::can_contest(&self.content, &id, &given)
+            {
+                return;
+            }
+            q.questions[i].answers.push(given.clone());
+            q.contest = Some((id, given));
+            // niente da rileggere e niente da spiegare
+            q.next_at = None;
+            q.why[i] = None;
+        }
+        self.render_question();
+    }
+
+    /// Si lascia la domanda: «Era giusta» si salva.
+    pub(super) fn contest_flush(&mut self) {
+        if let Some((id, given)) = self.quiz.as_mut().and_then(|q| q.contest.take()) {
+            self.contest_save(id, given, None);
         }
     }
 
@@ -24,22 +45,30 @@ impl Ctrl {
         let Some(s) = &self.results else { return };
         let Some(it) = s.items.get(k) else { return };
         let Some(given) = it.given.as_deref().map(str::trim).filter(|g| !g.is_empty()) else { return };
-        if it.correct == Some(true) || !contest::can_contest(&self.content, &it.id, given) {
+        if it.correct == Some(true)
+            || self.rejected.accepts(&it.id, given)
+            || !contest::can_contest(&self.content, &it.id, given)
+        {
             return;
         }
-        let answer = self.content.question(&it.id).map(|q| q.correct_text()).unwrap_or_default();
-        let (id, given, sid) = (it.id.clone(), given.to_string(), s.id.clone());
-        self.contest_ask(id, given, answer, Some(sid));
-    }
-
-    fn contest_ask(&mut self, id: String, given: String, answer: String, session: Option<String>) {
-        let text = format!(
-            "«{given}» al posto di «{answer}».\n\nConta giusta nelle sessioni già salvate e d'ora in poi, su tutti i tuoi dispositivi; viene segnalata per il pacchetto.\n\nSe alla revisione viene respinta, torna sbagliata."
+        let (id, given, session) = (it.id.clone(), given.to_string(), Some(s.id.clone()));
+        self.open_dialog(
+            Dialog::Contest { id, given, session },
+            "La tua risposta era giusta?",
+            "Conta giusta da ora, anche nelle prove già fatte. Se al controllo non va bene, torna sbagliata.",
+            "Conta giusta",
         );
-        self.open_dialog(Dialog::Contest { id, given, session }, "La tua risposta era giusta?", &text, "Contesta");
     }
 
     pub(super) fn contest_confirm(&mut self, id: String, given: String, session: Option<String>) {
+        // «N risposte veloci, sbagliate» contava anche questa
+        self.rush_line = None;
+        if self.contest_save(id, given.clone(), session) {
+            self.toast(format!("«{given}» accettata: conta giusta"));
+        }
+    }
+
+    fn contest_save(&mut self, id: String, given: String, session: Option<String>) -> bool {
         let now = Utc::now();
         let answer = self.content.question(&id).map(|q| q.correct_text()).unwrap_or_default();
         let fb = Feedback {
@@ -57,13 +86,15 @@ impl Ctrl {
             app_version: APP_VERSION.into(),
         };
         if let Err(e) = self.store.record_feedback(&fb) {
-            self.toast(format!("Contestazione non salvata: {e}"));
-            return;
+            self.toast(format!("Risposta non salvata: {e}"));
+            return false;
         }
         // il quiz in corso ha una copia delle domande: la risposta vale subito anche lì
         if let Some(q) = &mut self.quiz {
             for question in q.questions.iter_mut().filter(|x| x.id == id) {
-                question.answers.push(given.clone());
+                if !question.answers.contains(&given) {
+                    question.answers.push(given.clone());
+                }
             }
         }
         self.reload_progress();
@@ -79,6 +110,6 @@ impl Ctrl {
         self.refresh_feedback();
         self.refresh_all();
         self.start_sync(false);
-        self.toast(format!("«{given}» accettata: conta giusta"));
+        true
     }
 }

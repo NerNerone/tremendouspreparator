@@ -8,10 +8,10 @@ import "../fonts/DejaVuSans-Bold.ttf";
 import { M3, Icons, Type, Motion } from "theme.slint";
 import { Palette } from "std-widgets.slint";
 import { AppState } from "state.slint";
-import { NavItem, M3Button, Scroller, FabMenu, SessionBar, WavyProgress, Icon, OutlinedField } from "components.slint";
+import { NavItem, M3Button, Scroller, SessionBar, WavyProgress, Icon, OutlinedField } from "components.slint";
 import { CropDialog } from "crop.slint";
 import { FocusPill } from "focuspill.slint";
-import { FocusDock, FocusDockSheet } from "focusdock.slint";
+import { ActionBar, FocusDock, FocusDockSheet } from "focusdock.slint";
 import { StudyChoiceSheet } from "choice.slint";
 import { FileSheet } from "filesheet.slint";
 import { ViaFileSheet } from "viafile.slint";
@@ -37,10 +37,12 @@ export component AppWindow inherits Window {
     // laterale si apre un'altra scheda accanto. Il foglio della concentrazione sta sopra a tutto
     // (non nasconde più la barra: su schermo largo questo toglieva anche la seconda scheda)
     property <bool> show-nav: AppState.page == 0 || AppState.page == 1 || AppState.page == 2 || AppState.page == 6 || AppState.page == 8 || AppState.page == 11 || AppState.page == 13 || AppState.page == 18 || AppState.page == 19
-        || (root.width >= 840px && (AppState.page == 9 || AppState.page == 12));
-    // «Studia ora»: esteso in Oggi, solo simbolo nelle altre schede principali
-    // durante lo studio di gruppo i comandi della sessione stanno in basso: niente pulsante
-    property <bool> show-fab: root.show-nav && AppState.page != 18 && AppState.page != 19 && AppState.page != 11 && AppState.page != 9 && AppState.page != 12 && AppState.car-sel == "" && !AppState.sheet-open && !AppState.inv-open && !AppState.profile-open && !AppState.focus-open && !root.px-full-here;
+        || (root.width >= 840px && (AppState.page == 7 || AppState.page == 9 || AppState.page == 12));
+    // comando in fondo, solo in Oggi («Studia ora») e in Squadra («Scendi in pista»): non con la
+    // concentrazione attiva (ha la sua plancia), un foglio aperto o la tastiera; in Oggi nemmeno
+    // senza un esame o con un quiz in pausa (si riprende quello)
+    property <bool> show-action: root.show-nav && (AppState.page == 13 || (AppState.page == 0 && !AppState.no-exam && AppState.paused-title == "" && (AppState.now-sub != "" || AppState.study-state != 0)))
+        && !AppState.focus-active && AppState.car-sel == "" && !AppState.sheet-open && !AppState.inv-open && !AppState.profile-open && !AppState.focus-open && !root.px-full-here && root.virtual-keyboard-size.height == 0;
     property <bool> show-bar: root.show-nav && AppState.paused-title != "";
     // cambiando scheda il foglio della plancia si chiude
     function close-dock() {
@@ -53,7 +55,7 @@ export component AppWindow inherits Window {
     // Squadra fa anche da comando della gara (al posto del pulsante in basso)
     property <bool> show-dock: root.show-nav && AppState.focus-active && AppState.car-sel == "" && !AppState.profile-open && !AppState.focus-open && !root.px-full-here;
     // spazio in fondo occupato da plancia e sessione in pausa (per le pagine con comandi in fondo)
-    property <length> bottom-inset: (root.show-dock && !AppState.sheet-open ? 72px : 0px) + (root.show-bar ? 72px : 0px);
+    property <length> bottom-inset: (root.show-dock && !AppState.sheet-open ? 72px : 0px) + (root.show-bar ? 72px : 0px) + (root.show-action ? 72px : 0px);
     // Traguardo, schermo largo (da 840 px): barra laterale al posto di quella in basso e, se
     // scelta, una seconda scheda principale aperta accanto (a sinistra) a quella in uso
     property <bool> wide: root.width >= 840px && root.show-nav;
@@ -182,7 +184,6 @@ export component AppWindow inherits Window {
                     beside: root.split && AppState.side-page == it.pg;
                     badge: it.tab == 1 ? AppState.due-count : it.tab == 2 && AppState.study-state == 1 ? 1 : 0;
                     clicked => {
-                        AppState.fab-open = false;
                         // la scheda aperta accanto diventa la principale: le due si scambiano
                         // (prima la seconda spariva e restava una sola scheda)
                         if (root.split && AppState.side-page == it.pg) {
@@ -235,7 +236,11 @@ export component AppWindow inherits Window {
                         Motion.cascade = false;
                     }
                 }
-                if AppState.page == 0: HomePage { }
+                // Oggi e Squadra finiscono sopra le barre in fondo: niente resta coperto
+                if AppState.page == 0: HomePage {
+                    y: 0px;
+                    height: parent.height - root.bottom-inset;
+                }
                 if AppState.page == 1: StudyPage { }
                 if AppState.page == 2 || AppState.leaving-page == 2: UnitPage {
                     exiting: AppState.leaving-page == 2;
@@ -287,7 +292,10 @@ export component AppWindow inherits Window {
                     y: 0px;
                     height: parent.height - root.bottom-inset;
                 }
-                if AppState.page == 13: GroupPage { }
+                if AppState.page == 13: GroupPage {
+                    y: 0px;
+                    height: parent.height - root.bottom-inset;
+                }
                 if AppState.page == 14 || AppState.leaving-page == 14: ContentsPage {
                     exiting: AppState.leaving-page == 14;
                     z: AppState.leaving-page == 14 ? 1 : 0;
@@ -309,14 +317,6 @@ export component AppWindow inherits Window {
                     exiting: AppState.leaving-page == 19;
                     z: AppState.leaving-page == 19 ? 1 : 0;
                 }
-                if root.show-fab && AppState.fab-open: Rectangle {
-                    background: #000000.with-alpha(0.32);
-                    TouchArea {
-                        clicked => {
-                            AppState.fab-open = false;
-                        }
-                    }
-                }
                 // sessione in pausa (da Notturno): sempre sopra la barra, si riprende con un tocco
                 if root.show-bar: SessionBar {
                     x: 8px;
@@ -329,12 +329,11 @@ export component AppWindow inherits Window {
                     width: parent.width - 16px;
                     y: parent.height - self.height - 8px - (root.show-bar ? 72px : 0px);
                 }
-                if root.show-fab && !(root.show-dock && AppState.page == 13): FabMenu {
-                    x: parent.width - self.width - 16px;
-                    y: parent.height - self.height - 16px - (root.show-bar ? 72px : 0px) - (root.show-dock ? 72px : 0px);
-                    // scorrendo in giù si riduce al solo simbolo
-                    extended: (AppState.page == 0 || AppState.page == 13) && !AppState.fab-mini;
+                if root.show-action: ActionBar {
                     race: AppState.page == 13;
+                    width: min(parent.width - 16px, 560px);
+                    x: (parent.width - self.width) / 2;
+                    y: parent.height - self.height - 8px - (root.show-bar ? 72px : 0px);
                 }
                 if root.show-dock: FocusDockSheet {
                     width: parent.width;
@@ -381,7 +380,6 @@ export component AppWindow inherits Window {
                         label: "Oggi";
                         active: AppState.tab == 0;
                         clicked => {
-                            AppState.fab-open = false;
                             root.close-dock();
                             AppState.go-tab(0);
                         }
@@ -393,7 +391,6 @@ export component AppWindow inherits Window {
                         active: AppState.tab == 1;
                         badge: AppState.due-count;
                         clicked => {
-                            AppState.fab-open = false;
                             root.close-dock();
                             AppState.go-tab(1);
                         }
@@ -405,7 +402,6 @@ export component AppWindow inherits Window {
                         active: AppState.tab == 2;
                         badge: AppState.study-state == 1 ? 1 : 0;
                         clicked => {
-                            AppState.fab-open = false;
                             root.close-dock();
                             AppState.go-tab(2);
                         }
@@ -416,7 +412,6 @@ export component AppWindow inherits Window {
                         label: "Tu";
                         active: AppState.tab == 3;
                         clicked => {
-                            AppState.fab-open = false;
                             root.close-dock();
                             AppState.go-tab(3);
                         }
@@ -555,7 +550,7 @@ export component AppWindow inherits Window {
         opacity: self.k;
         x: root.main-x + 16px;
         width: root.main-w - 32px;
-        y: root.height - max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height) - (root.show-nav && !root.wide ? 80px : 72px) - self.height - 8px + (Motion.reduce ? 0px : (1 - self.k) * 24px);
+        y: root.height - max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height) - (root.show-nav && !root.wide ? 80px : 72px) - root.bottom-inset - self.height - 8px + (Motion.reduce ? 0px : (1 - self.k) * 24px);
         height: max(48px, tt.preferred-height + 24px);
         border-radius: 8px;
         background: M3.inverse-surface;

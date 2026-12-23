@@ -15,6 +15,25 @@ fn of_minutes(m: u32) -> String {
     }
 }
 
+/// «18 giuste · 2 sbagliate · 11 saltate», solo le parti che ci sono.
+fn outcome(sc: &prep_core::session::Score) -> String {
+    [(sc.correct, "giusta", "giuste"), (sc.wrong, "sbagliata", "sbagliate"), (sc.omitted, "saltata", "saltate")]
+        .iter()
+        .filter(|x| x.0 > 0)
+        .map(|&(n, one, many)| format!("{n} {}", if n == 1 { one } else { many }))
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// Tempo di una prova, mai vuoto.
+fn time_of(secs: f64) -> String {
+    if secs < 30.0 {
+        "0 min".into()
+    } else {
+        hm(secs)
+    }
+}
+
 impl Ctrl {
     /// Simulazioni dell'esame in uso, dalla più recente.
     fn exam_sessions(&self) -> Vec<&Session> {
@@ -48,7 +67,8 @@ impl Ctrl {
 
     /// Simulazione con più materie: una riga per materia, con i suoi punti, la sua soglia e il
     /// tempo usato sulle sue domande (le materie non si sommano). Vuoto con una materia sola.
-    pub(super) fn subject_rows(&self, s: &Session) -> Vec<SimRowVM> {
+    /// Nel registro (`log`) il titolo dice anche di che prova è.
+    pub(super) fn subject_rows(&self, s: &Session, log: bool) -> Vec<SimRowVM> {
         let rules = self.content.syllabus().exam.clone();
         let v = s.by_subject(&self.content, &rules);
         if v.len() < 2 {
@@ -64,7 +84,9 @@ impl Ctrl {
                 SimRowVM {
                     id: ss(&s.id),
                     date: ss(at.format("%d/%m/%Y · %H:%M").to_string()),
-                    title: ss(if v.len() < total {
+                    title: ss(if !log {
+                        name
+                    } else if v.len() < total {
                         format!("{name} · prova di {} materie", v.len())
                     } else {
                         format!("{name} · prova completa")
@@ -75,11 +97,9 @@ impl Ctrl {
                     passed: sc.passed == Some(true),
                     sources: ss(""),
                     detail: ss(format!(
-                        "{} corrette · {} errate · {} omesse · {}{}",
-                        sc.correct,
-                        sc.wrong,
-                        sc.omitted,
-                        hm(x.secs as f64),
+                        "{} · {}{}",
+                        outcome(sc),
+                        time_of(x.secs as f64),
                         // le materie hanno lo stesso tempo; prima di `minutes` era quello d'esame
                         of_minutes(s.minutes.map_or(rules.minutes, |m| m / v.len().max(1) as u32))
                     )),
@@ -110,7 +130,7 @@ impl Ctrl {
                     scores.push((x.score.points, x.score.max.max(1.0)));
                     passed += usize::from(x.score.passed == Some(true));
                 }
-                rows.extend(self.subject_rows(s));
+                rows.extend(self.subject_rows(s, true));
                 continue;
             }
             let sc = s.score.clone().unwrap_or_default();
@@ -127,11 +147,9 @@ impl Ctrl {
                 passed: sc.passed == Some(true),
                 sources: ss(self.sim_sources_of(s)),
                 detail: ss(format!(
-                    "{} corrette · {} errate · {} omesse · {}{}{}",
-                    sc.correct,
-                    sc.wrong,
-                    sc.omitted,
-                    hm((s.ended_at - s.started_at).num_seconds().max(0) as f64),
+                    "{} · {}{}{}",
+                    outcome(&sc),
+                    time_of((s.ended_at - s.started_at).num_seconds().max(0) as f64),
                     of_minutes(s.minutes.unwrap_or(0)),
                     sim_weights_note(s)
                 )),

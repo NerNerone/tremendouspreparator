@@ -1,8 +1,8 @@
 import { ScrollView, LineEdit, Spinner, TextEdit, Switch } from "std-widgets.slint";
-import { M3, Icons, Type, Shape } from "../theme.slint";
-import { AppState, CarVM, CrewVM, FocusAppVM, RankVM, GroupVM, GoalVM, SubjectVM, UnitVM, TopicVM, OptionVM, NavRowVM, ResultItemVM, FlagVM, QzOptVM, BlockVM, TocVM, FeedbackVM } from "../state.slint";
-import { SimRow } from "simlog.slint";
-import { Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, RingProgress, WavyProgress, MorphLoader, Card, Section, Hint, SectionTitle, TopBar, ListRow, OptionTile, Pill, RefBox, StarRating, Scroller, FigureBox, FullScroll } from "../components.slint";
+import { M3, Icons, Type, Shape, Motion } from "../theme.slint";
+import { AppState, CarVM, CrewVM, FocusAppVM, RankVM, GroupVM, GoalVM, SubjectVM, UnitVM, TopicVM, OptionVM, NavRowVM, ResultItemVM, SimRowVM, FlagVM, QzOptVM, BlockVM, TocVM, FeedbackVM } from "../state.slint";
+import { PlColor } from "plan.slint";
+import { Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, RingProgress, WavyProgress, MorphLoader, Card, Section, Hint, SectionTitle, TopBar, ListRow, OptionTile, Pill, RefBox, StarRating, Scroller, FigureBox, FullScroll, Seg, BackRound, GRow } from "../components.slint";
 
 component NavCell inherits Rectangle {
     in property <int> n;
@@ -24,6 +24,135 @@ component NavCell inherits Rectangle {
     }
 
     TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// correzione di un completamento, come la casella di una crocetta: segno, parola, che cosa si può
+// fare a destra; sotto la spiegazione e il libro
+component FixRow inherits Rectangle {
+    in property <bool> good;
+    in property <string> text;
+    in property <string> note;
+    in property <string> detail;
+    in property <string> ref-label;
+    callback open-ref;
+    property <color> fg: root.good ? M3.on-success-container : M3.on-error-container;
+    min-height: max(60px, fxl.preferred-height);
+    border-radius: 20px;
+    background: root.good ? M3.success-container : M3.error-container;
+    animate background { duration: Motion.effects; }
+    fxl := VerticalLayout {
+        padding: 12px;
+        padding-left: 14px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 14px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 36px;
+                    height: 36px;
+                    border-radius: 18px;
+                    background: root.good ? M3.success : M3.error;
+                    Icon {
+                        width: 22px;
+                        height: 22px;
+                        source: root.good ? Icons.check : Icons.close;
+                        tint: M3.surface;
+                    }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: root.text;
+                    font-size: 17px;
+                    font-weight: 700;
+                    color: root.fg;
+                    wrap: word-wrap;
+                }
+                if root.note != "": Text {
+                    text: root.note;
+                    font-size: 13px;
+                    color: root.fg;
+                    wrap: word-wrap;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                @children
+            }
+        }
+        if root.detail != "": Text {
+            text: root.detail;
+            font-size: 14.5px;
+            color: root.fg;
+            wrap: word-wrap;
+        }
+        if root.ref-label != "": RefBox {
+            label: root.ref-label;
+            open => {
+                root.open-ref();
+            }
+        }
+    }
+}
+
+// attesa dopo un errore: l'anellino si svuota con i secondi dentro (fermo con le animazioni ridotte)
+component WaitButton inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+    property <float> left: Motion.reduce ? 1 : AppState.q-next-frac;
+    animate left { duration: 500ms; }
+    property <float> f: clamp(root.left, 0, 0.999);
+    property <angle> a: 360deg * root.f;
+    min-height: 48px;
+    border-radius: wta.pressed ? Shape.md : 24px;
+    background: M3.primary-container;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 26px;
+                height: 26px;
+                Path {
+                    viewbox-width: 26;
+                    viewbox-height: 26;
+                    stroke: M3.on-primary-container.with-alpha(0.25);
+                    stroke-width: 3px;
+                    commands: "M 13 2 A 11 11 0 1 1 12.99 2";
+                }
+                if root.f > 0.01: Path {
+                    viewbox-width: 26;
+                    viewbox-height: 26;
+                    stroke: M3.on-primary-container;
+                    stroke-width: 3px;
+                    commands: "M 13 2 A 11 11 0 " + (root.f > 0.5 ? "1" : "0") + " 1 " + (13 + 11 * sin(root.a)) + " " + (13 - 11 * cos(root.a));
+                }
+                Text {
+                    text: AppState.q-next-wait;
+                    font-size: 12px;
+                    font-weight: 800;
+                    color: M3.on-primary-container;
+                }
+            }
+        }
+        Text {
+            text: root.text;
+            font-size: Type.body-large;
+            font-weight: 600;
+            color: M3.on-primary-container;
+            vertical-alignment: center;
+        }
+    }
+    wta := TouchArea {
         clicked => {
             root.clicked();
         }
@@ -72,6 +201,8 @@ export component QuizPage inherits Page {
         HorizontalLayout {
             padding-left: 4px;
             padding-right: 8px;
+            padding-top: 6px;
+            padding-bottom: 6px;
             height: 60px;
             spacing: 6px;
             IconButton {
@@ -197,7 +328,8 @@ export component QuizPage inherits Page {
                 horizontal-stretch: 1;
                 WavyProgress {
                     intro: false;
-                    value: AppState.q-total > 0 ? (AppState.q-index + 1) / AppState.q-total : 0;
+                    // tornando indietro la linea resta al punto più avanti
+                    value: AppState.q-total > 0 ? (AppState.q-far + 1) / AppState.q-total : 0;
                     amp: 3px;
                     wavelength: 20px;
                     thickness: 4px;
@@ -259,7 +391,7 @@ export component QuizPage inherits Page {
                     font-size: 12px;
                     font-weight: 800;
                     letter-spacing: 0.6px;
-                    color: M3.success;
+                    color: AppState.q-subject >= 0 ? PlColor.of(AppState.q-subject) : M3.primary;
                     wrap: word-wrap;
                 }
 
@@ -299,7 +431,7 @@ export component QuizPage inherits Page {
                 }
 
                 // completamento: la risposta in un campo grande, in evidenza come lo spazio vuoto
-                if !AppState.q-is-mcq: Rectangle {
+                if !AppState.q-is-mcq && !(AppState.q-answered && AppState.quiz-mode != 1): Rectangle {
                     height: 64px;
                     border-radius: 16px;
                     background: AppState.q-typo ? M3.warn-container : fill-in.has-focus ? M3.primary-container : M3.surface-container;
@@ -385,77 +517,76 @@ export component QuizPage inherits Page {
                     }
                 }
 
-                if AppState.q-answered && AppState.quiz-mode != 1 && !AppState.q-is-mcq: Card {
-                    bg: AppState.q-correct ? M3.success-container : M3.error-container;
-                    VerticalLayout {
-                        padding: 16px;
-                        spacing: 6px;
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Icon {
-                                source: AppState.q-correct ? Icons.check : Icons.close;
-                                tint: AppState.q-correct ? M3.on-success-container : M3.on-error-container;
+                // completamento corretto come le crocette: rossa la tua, verde la giusta
+                if AppState.q-answered && AppState.quiz-mode != 1 && !AppState.q-is-mcq: VerticalLayout {
+                    spacing: 10px;
+                    if !AppState.q-dontknow && AppState.q-fill != "" && (!AppState.q-correct || AppState.q-contested): FixRow {
+                        good: AppState.q-contested;
+                        text: AppState.q-fill;
+                        note: AppState.q-contested ? "Conta giusta. Sarà ricontrollata." : AppState.q-contest-no ? "Già controllata: resta sbagliata." : "";
+                        if AppState.q-can-contest: M3Button {
+                            kind: 1;
+                            small: true;
+                            text: "Era giusta";
+                            has-icon: true;
+                            icon: Icons.gavel;
+                            accessible-role: button;
+                            accessible-label: "La mia risposta era giusta";
+                            clicked => {
+                                AppState.contest-quiz();
                             }
-
+                        }
+                        if AppState.q-contest-undo: M3Button {
+                            kind: 1;
+                            small: true;
+                            text: "Annulla";
+                            clicked => {
+                                AppState.contest-quiz();
+                            }
+                        }
+                    }
+                    FixRow {
+                        good: true;
+                        text: AppState.q-correct-text;
+                        note: AppState.q-typo-fixed ? "Refuso corretto" : "";
+                        detail: AppState.q-explanation;
+                        ref-label: AppState.q-ref;
+                        open-ref => {
+                            AppState.open-ref-quiz();
+                        }
+                        // sbagliate e «Non lo so» entrano da sole nei termini da fissare; una giusta
+                        // la si può fissare
+                        if AppState.q-term-shown && !AppState.q-correct: HorizontalLayout {
+                            spacing: 6px;
+                            VIcon {
+                                source: Icons.bookmark-added;
+                                size: 16px;
+                                tint: M3.on-success-container;
+                            }
                             Text {
-                                text: AppState.q-correct ? "Corretto" : AppState.q-dontknow ? "Da imparare" : "Sbagliato";
-                                font-size: Type.title;
+                                text: "Nei termini";
+                                font-size: 12px;
                                 font-weight: 700;
+                                color: M3.on-success-container;
                                 vertical-alignment: center;
-                                color: AppState.q-correct ? M3.on-success-container : M3.on-error-container;
-                            }
-                            if AppState.q-typo-fixed: VerticalLayout {
-                                alignment: center;
-                                Rectangle {
-                                    height: 20px;
-                                    width: typo-tag.preferred-width + 14px;
-                                    border-radius: 8px;
-                                    background: M3.warn-container;
-                                    typo-tag := Text {
-                                        text: "refuso corretto";
-                                        font-size: 11px;
-                                        font-weight: 700;
-                                        color: M3.on-warn-container;
-                                    }
-                                }
                             }
                         }
-
-                        Text {
-                            text: "Risposta: " + AppState.q-correct-text;
-                            wrap: word-wrap;
-                            font-weight: 600;
-                            color: AppState.q-correct ? M3.on-success-container : M3.on-error-container;
+                        if AppState.q-term-shown && AppState.q-correct: M3Button {
+                            kind: 1;
+                            small: true;
+                            has-icon: true;
+                            icon: AppState.q-term ? Icons.bookmark-added : Icons.bookmark;
+                            text: AppState.q-term ? "Nei termini" : "Fissa";
+                            clicked => {
+                                AppState.term-toggle();
+                            }
                         }
-                        if AppState.q-contested: Text {
-                            text: "Accettata dopo la tua contestazione";
+                        if !AppState.q-term-shown: Text {
+                            text: "giusta";
                             font-size: 12px;
+                            font-weight: 700;
                             color: M3.on-success-container;
-                        }
-                        if AppState.q-can-contest: HorizontalLayout {
-                            alignment: start;
-                            M3Button {
-                                kind: 1;
-                                small: true;
-                                text: "La mia risposta era giusta";
-                                has-icon: true;
-                                icon: Icons.gavel;
-                                clicked => {
-                                    AppState.contest-quiz();
-                                }
-                            }
-                        }
-
-                        if AppState.q-explanation != "": Text {
-                            text: AppState.q-explanation;
-                            wrap: word-wrap;
-                            color: AppState.q-correct ? M3.on-success-container : M3.on-error-container;
-                        }
-                        if AppState.q-ref != "": RefBox {
-                            label: AppState.q-ref;
-                            open => {
-                                AppState.open-ref-quiz();
-                            }
+                            vertical-alignment: center;
                         }
                     }
                 }
@@ -470,47 +601,13 @@ export component QuizPage inherits Page {
                         font-weight: 600;
                         color: M3.on-surface-variant;
                     }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        alignment: start;
-                        Chip {
-                            text: "Distrazione";
-                            selected: AppState.q-why == 0;
-                            clicked => { AppState.set-why(0); }
-                        }
-                        Chip {
-                            text: "Non lo sapevo";
-                            selected: AppState.q-why == 1;
-                            clicked => { AppState.set-why(1); }
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        alignment: start;
-                        Chip {
-                            text: "Errore di calcolo";
-                            selected: AppState.q-why == 2;
-                            clicked => { AppState.set-why(2); }
-                        }
-                        Chip {
-                            text: "Domanda a tranello";
-                            selected: AppState.q-why == 3;
-                            clicked => { AppState.set-why(3); }
-                        }
-                    }
-                }
-
-                // completamento a parole: nei termini da fissare, anche se giusto
-                if AppState.q-term-shown: HorizontalLayout {
-                    alignment: start;
-                    padding-top: 4px;
-                    M3Button {
-                        kind: 2;
-                        has-icon: true;
-                        icon: AppState.q-term ? Icons.bookmark-added : Icons.bookmark;
-                        text: AppState.q-term ? "Nei termini da fissare" : "Aggiungi ai termini";
-                        clicked => {
-                            AppState.term-toggle();
+                    Seg {
+                        labels: ["Distrazione", "Non lo sapevo", "Calcolo", "Tranello"];
+                        equal: false;
+                        size: 13px;
+                        selected: AppState.q-why;
+                        picked(i) => {
+                            AppState.set-why(i);
                         }
                     }
                 }
@@ -519,7 +616,7 @@ export component QuizPage inherits Page {
                     height: 0px;
                 }
 
-                if AppState.q-source != "" && !(AppState.q-answered && AppState.quiz-mode != 1): Text {
+                if AppState.q-source != "": Text {
                     text: "Fonte: " + AppState.q-source;
                     wrap: word-wrap;
                     font-size: Type.label;
@@ -558,130 +655,187 @@ export component QuizPage inherits Page {
         }
         }
 
-        // barra in basso: «Non sono sicuro», Salta e sotto «Non lo so», Conferma (poi fonte, Avanti)
+        // barra in basso, uguale in quiz e simulazione: sopra le cose minori, sotto la freccia per
+        // tornare indietro sempre a sinistra e il pulsante principale sempre a destra
         VerticalLayout {
             padding: 14px;
             padding-top: 8px;
             spacing: 8px;
-        HorizontalLayout {
-            spacing: 10px;
-            if (!AppState.q-answered || AppState.quiz-mode == 1) && AppState.quiz-mode != 3: Rectangle {
-                height: 36px;
-                width: urow.preferred-width + 20px;
-                border-radius: 10px;
-                background: AppState.q-unsure ? M3.primary-container : M3.surface-container-high;
-                urow := HorizontalLayout {
-                    x: 10px;
-                    spacing: 6px;
-                    VIcon {
-                        source: AppState.q-unsure ? Icons.check : Icons.flag-outline;
-                        size: 16px;
-                        tint: AppState.q-unsure ? M3.on-primary-container : M3.on-surface;
+            property <bool> exam: AppState.quiz-mode == 1;
+            property <bool> done: AppState.q-answered && !self.exam;
+            property <bool> behind: !self.exam && AppState.q-far > AppState.q-index;
+            property <bool> final: AppState.q-index + 1 >= AppState.q-total;
+            if !(done && !behind): HorizontalLayout {
+                spacing: 10px;
+                if !done && AppState.quiz-mode != 3: Rectangle {
+                    height: 36px;
+                    width: urow.preferred-width + 20px;
+                    border-radius: 10px;
+                    background: AppState.q-unsure ? M3.primary-container : M3.surface-container-high;
+                    urow := HorizontalLayout {
+                        x: 10px;
+                        spacing: 6px;
+                        VIcon {
+                            source: AppState.q-unsure ? Icons.check : Icons.flag-outline;
+                            size: 16px;
+                            tint: AppState.q-unsure ? M3.on-primary-container : M3.on-surface;
+                        }
+                        Text {
+                            text: "Non sono sicuro";
+                            font-size: 13px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            color: AppState.q-unsure ? M3.on-primary-container : M3.on-surface;
+                        }
                     }
-                    Text {
-                        text: "Non sono sicuro";
-                        font-size: 13px;
-                        font-weight: 600;
-                        vertical-alignment: center;
-                        color: AppState.q-unsure ? M3.on-primary-container : M3.on-surface;
+                    TouchArea {
+                        clicked => {
+                            AppState.toggle-unsure();
+                        }
                     }
                 }
-                TouchArea {
+                if done: Text {
+                    text: "Già risposta";
+                    font-size: 13px;
+                    color: M3.on-surface-variant;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: 36px;
+                }
+                if behind: M3Button {
+                    kind: 1;
+                    small: true;
+                    text: "Torna alla " + (AppState.q-far + 1);
                     clicked => {
-                        AppState.toggle-unsure();
+                        AppState.goto(AppState.q-far);
+                    }
+                }
+                if !done && !behind && !(exam && final): VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 36px;
+                        width: skt.preferred-width + 24px;
+                        border-radius: 18px;
+                        background: ska.pressed ? M3.primary.with-alpha(0.12) : transparent;
+                        skt := Text {
+                            text: exam ? "Consegna" : "Salta";
+                            font-size: 14px;
+                            font-weight: 700;
+                            color: M3.primary;
+                        }
+                        ska := TouchArea {
+                            clicked => {
+                                if (exam) {
+                                    AppState.finish();
+                                } else {
+                                    AppState.skip();
+                                }
+                            }
+                        }
                     }
                 }
             }
-            if AppState.q-answered && AppState.quiz-mode != 1: Text {
-                text: AppState.q-source;
-                font-size: 12px;
-                color: M3.on-surface-variant;
-                wrap: word-wrap;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-                max-width: 170px;
-            }
-
-            Rectangle {
-                horizontal-stretch: 1;
-            }
-
-            // alla domanda di prima: nei quiz si rivede la correzione, o si risponde se era saltata
-            if AppState.quiz-mode == 1 || AppState.q-index > 0: IconButton {
-                icon: Icons.chevron-left;
-                enabled: AppState.q-index > 0;
-                clicked => {
-                    AppState.prev();
+            HorizontalLayout {
+                spacing: 10px;
+                BackRound {
+                    enabled: AppState.q-index > 0;
+                    clicked => {
+                        AppState.prev();
+                    }
                 }
-            }
-            if AppState.quiz-mode == 1 && AppState.q-index + 1 < AppState.q-total: IconButton {
-                icon: Icons.chevron;
-                filled: true;
-                clicked => {
-                    AppState.next();
+                // lacuna dichiarata: mostra subito risposta e spiegazione, anche senza risposta
+                if !exam && !done: M3Button {
+                    text: "Non lo so";
+                    kind: 1;
+                    compact: true;
+                    horizontal-stretch: 1;
+                    clicked => {
+                        AppState.dont-know();
+                    }
                 }
-            }
-            if AppState.quiz-mode == 1: M3Button {
-                compact: true;
-                min-width: 104px;
-                text: "Consegna";
-                clicked => {
-                    AppState.finish();
+                if !exam && !done: M3Button {
+                    text: "Conferma";
+                    has-icon: true;
+                    icon: Icons.check;
+                    compact: true;
+                    horizontal-stretch: 1;
+                    enabled: AppState.q-can-confirm;
+                    clicked => {
+                        AppState.confirm();
+                    }
                 }
-            }
-            if AppState.quiz-mode != 1 && !AppState.q-answered: M3Button {
-                text: "Salta";
-                kind: 3;
-                compact: true;
-                clicked => {
-                    AppState.skip();
-                }
-            }
-            if AppState.quiz-mode != 1 && AppState.q-answered: M3Button {
                 // dopo un errore c'è il conto alla rovescia: prima si legge la spiegazione, ma un
                 // tocco passa oltre lo stesso (e nel registro resta che è stata saltata)
-                text: (AppState.q-index + 1 < AppState.q-total ? "Avanti" : "Fine") + (AppState.q-next-wait > 0 ? " (" + AppState.q-next-wait + ")" : "");
-                kind: AppState.q-next-wait > 0 ? 1 : 0;
-                has-icon: true;
-                icon: Icons.chevron;
-                clicked => {
-                    AppState.next();
+                if done && AppState.q-next-wait > 0: WaitButton {
+                    horizontal-stretch: 1;
+                    text: final ? "Fine lo stesso" : "Avanti lo stesso";
+                    clicked => {
+                        AppState.next();
+                    }
+                }
+                if done && AppState.q-next-wait == 0: M3Button {
+                    text: final ? "Fine" : "Avanti";
+                    has-icon: true;
+                    icon: Icons.chevron;
+                    horizontal-stretch: 1;
+                    clicked => {
+                        AppState.next();
+                    }
+                }
+                if exam: M3Button {
+                    text: final ? "Consegna" : "Avanti";
+                    has-icon: true;
+                    icon: final ? Icons.check : Icons.chevron;
+                    horizontal-stretch: 1;
+                    clicked => {
+                        if (final) {
+                            AppState.finish();
+                        } else {
+                            AppState.next();
+                        }
+                    }
                 }
             }
-        }
-        if AppState.quiz-mode != 1 && !AppState.q-answered: HorizontalLayout {
-            spacing: 10px;
-            // lacuna dichiarata: mostra subito risposta e spiegazione, anche senza risposta
-            M3Button {
-                text: "Non lo so";
-                kind: 1;
-                horizontal-stretch: 1;
-                clicked => {
-                    AppState.dont-know();
-                }
-            }
-            M3Button {
-                text: "Conferma";
-                has-icon: true;
-                icon: Icons.check;
-                horizontal-stretch: 1;
-                enabled: AppState.q-can-confirm;
-                clicked => {
-                    AppState.confirm();
-                }
-            }
-        }
         }
     }
 }
 
+component AnswerLine inherits HorizontalLayout {
+    in property <bool> good;
+    in property <string> text;
+    spacing: 6px;
+    VerticalLayout {
+        alignment: start;
+        padding-top: 1px;
+        Icon {
+            width: 14px;
+            height: 14px;
+            source: root.good ? Icons.check : Icons.close;
+            tint: root.good ? M3.success : M3.error;
+        }
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.text;
+        font-size: 13px;
+        color: M3.on-surface-variant;
+        wrap: word-wrap;
+    }
+}
+
+// una domanda dei risultati: sotto il testo la tua (✕) e la giusta (✓); toccandola si apre la
+// spiegazione
 component ResultTile inherits Rectangle {
     in property <ResultItemVM> item;
-    callback toggle-flag;
-    callback open-ref;
-    callback report;
-    callback contest;
+    in property <bool> first;
+    in property <bool> last;
     property <bool> expanded: false;
+    border-top-left-radius: root.first ? 24px : 6px;
+    border-top-right-radius: root.first ? 24px : 6px;
+    border-bottom-left-radius: root.last ? 24px : 6px;
+    border-bottom-right-radius: root.last ? 24px : 6px;
     background: rta.pressed ? M3.surface-container-high : M3.surface-container;
     height: rcol.preferred-height;
     rta := TouchArea {
@@ -691,22 +845,22 @@ component ResultTile inherits Rectangle {
     }
 
     rcol := VerticalLayout {
-        padding: 14px;
+        padding: 12px;
+        padding-left: 14px;
+        padding-right: 6px;
         spacing: 8px;
         HorizontalLayout {
-            spacing: 14px;
+            spacing: 12px;
             VerticalLayout {
                 alignment: start;
                 Rectangle {
-                    width: 40px;
-                    height: 40px;
-                    border-radius: 14px;
+                    width: 36px;
+                    height: 36px;
+                    border-radius: 12px;
                     background: root.item.status == 0 ? M3.success-container : root.item.status == 1 ? M3.error-container : M3.surface-container-highest;
                     Icon {
-                        x: 9px;
-                        y: 9px;
-                        width: 22px;
-                        height: 22px;
+                        width: 20px;
+                        height: 20px;
                         source: root.item.status == 0 ? Icons.check : root.item.status == 1 ? Icons.close : Icons.remove;
                         tint: root.item.status == 0 ? M3.success : root.item.status == 1 ? M3.error : M3.on-surface-variant;
                     }
@@ -714,29 +868,55 @@ component ResultTile inherits Rectangle {
             }
             VerticalLayout {
                 horizontal-stretch: 1;
-                spacing: 2px;
+                alignment: start;
+                spacing: 4px;
                 Text {
                     text: root.item.text;
                     color: M3.on-surface;
                     font-size: 15px;
+                    font-weight: 500;
                     wrap: word-wrap;
                     overflow: elide;
                     height: root.expanded ? self.preferred-height : min(self.preferred-height, 40px);
                 }
-                Text {
-                    text: (root.item.status == 3 ? "" : "tua: " + (root.item.given == "" ? "—" : root.item.given) + " · ") + "giusta: " + root.item.correct-text + (root.item.contested ? " · contestata" : "") + (root.item.secs != "" ? " · " + root.item.secs : "");
-                    color: root.item.slow ? M3.error : M3.on-surface-variant;
-                    font-size: 12px;
-                    wrap: word-wrap;
+                if root.item.status == 1 && root.item.given-short != "": AnswerLine {
+                    good: false;
+                    text: root.expanded ? root.item.given : root.item.given-short;
+                }
+                AnswerLine {
+                    good: true;
+                    text: root.expanded ? root.item.correct-text : root.item.correct-short;
+                }
+                if root.item.contested: Text {
+                    text: "accettata";
+                    font-size: 13px;
+                    color: M3.on-surface-variant;
                 }
             }
             VerticalLayout {
                 alignment: start;
+                width: 48px;
                 IconButton {
                     icon: root.item.unsure ? Icons.flag : Icons.flag-outline;
                     tint: root.item.unsure ? M3.error : M3.on-surface-variant;
                     clicked => {
-                        root.toggle-flag();
+                        AppState.result-toggle-flag(root.item.n - 1);
+                    }
+                }
+                if root.item.secs != "": Text {
+                    text: root.item.secs;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    color: root.item.slow ? M3.error : M3.on-surface-variant;
+                }
+                Rectangle {
+                    height: 18px;
+                    Icon {
+                        width: 16px;
+                        height: 16px;
+                        source: Icons.chevron;
+                        tint: M3.on-surface-variant;
+                        transform-rotation: root.expanded ? -90deg : 90deg;
                     }
                 }
             }
@@ -751,7 +931,7 @@ component ResultTile inherits Rectangle {
         if root.expanded && root.item.ref-label != "": RefBox {
             label: root.item.ref-label;
             open => {
-                root.open-ref();
+                AppState.open-ref-result(root.item.n - 1);
             }
         }
         if root.expanded && (AppState.sync-configured || root.item.can-contest): HorizontalLayout {
@@ -759,22 +939,175 @@ component ResultTile inherits Rectangle {
             spacing: 8px;
             if root.item.can-contest: M3Button {
                 kind: 1;
+                small: true;
                 text: "Era giusta";
                 has-icon: true;
                 icon: Icons.gavel;
+                accessible-role: button;
+                accessible-label: "La mia risposta era giusta";
                 clicked => {
-                    root.contest();
+                    AppState.contest-result(root.item.n - 1);
                 }
             }
             if AppState.sync-configured: M3Button {
                 kind: 3;
+                small: true;
                 text: "Segnala";
                 has-icon: true;
                 icon: Icons.flag-outline;
                 clicked => {
-                    root.report();
+                    AppState.report-result(root.item.n - 1);
                 }
             }
+        }
+    }
+}
+
+// una materia della simulazione: punti, soglia e che cosa è successo
+component SubjectScore inherits Rectangle {
+    in property <SimRowVM> r;
+    border-radius: 16px;
+    background: M3.surface-container;
+    height: scl.preferred-height;
+    scl := VerticalLayout {
+        padding: 12px;
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                horizontal-stretch: 1;
+                text: root.r.title;
+                font-size: 15px;
+                font-weight: 700;
+                color: M3.on-surface;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+            if root.r.has-pass: Text {
+                text: root.r.passed ? "superata" : "non superata";
+                font-size: 12px;
+                font-weight: 700;
+                color: root.r.passed ? M3.success : M3.error;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.r.points;
+                font-size: 16px;
+                font-weight: 700;
+                color: M3.on-surface;
+                vertical-alignment: center;
+            }
+        }
+        Rectangle {
+            height: 6px;
+            border-radius: 3px;
+            background: M3.surface-container-highest;
+            Rectangle {
+                x: 0px;
+                width: parent.width * root.r.frac;
+                border-radius: 3px;
+                background: root.r.has-pass && !root.r.passed ? M3.error : M3.primary;
+            }
+        }
+        Text {
+            text: root.r.detail;
+            font-size: 12px;
+            color: M3.on-surface-variant;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// riga grigia dei risultati: icona e una frase
+component NoteLine inherits HorizontalLayout {
+    in property <image> icon;
+    in property <string> text;
+    spacing: 12px;
+    VerticalLayout {
+        alignment: start;
+        Icon {
+            width: 20px;
+            height: 20px;
+            source: root.icon;
+            tint: M3.on-surface-variant;
+        }
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.text;
+        font-size: 14px;
+        color: M3.on-surface;
+        wrap: word-wrap;
+        vertical-alignment: center;
+    }
+}
+
+// punti del quiz: il proprio mezzo attraversa la strada in 2 secondi, solo qui (mai durante le
+// domande) e mai di notte o con le animazioni ridotte
+component PointsStrip inherits Rectangle {
+    property <bool> go: !Motion.reduce && AppState.r-run-frames.length > 1;
+    // 0 → 1 in due secondi
+    property <float> k: 0;
+    property <duration> t0;
+    init => {
+        root.t0 = animation-tick();
+        root.k = root.go ? 0 : 1;
+    }
+    Timer {
+        interval: 33ms;
+        running: root.go && root.k < 1;
+        triggered => {
+            root.k = min(1, (animation-tick() - root.t0) / 2s);
+        }
+    }
+    property <int> nf: max(1, AppState.r-run-frames.length - 1);
+    // di notte, o con la sessione già aperta, solo la scritta
+    property <bool> road: AppState.r-run-frames.length > 0;
+    height: root.road ? 104px : 58px;
+    border-radius: 24px;
+    clip: true;
+    background: M3.primary-container;
+    if root.road: Rectangle {
+        y: parent.height - 34px;
+        height: 34px;
+        background: #3b3e44;
+        for i in 14: Rectangle {
+            x: i * 36px + 8px;
+            y: 17px;
+            width: 18px;
+            height: 2px;
+            background: #dfe1e5;
+        }
+    }
+    if root.road: Image {
+        // arriva da sinistra rallentando e si ferma a destra
+        property <float> e: 1 - (1 - root.k) * (1 - root.k);
+        source: AppState.r-run-frames[root.k >= 1 ? AppState.r-run-frames.length - 1 : mod(floor(root.k * 2000 / 90), root.nf)];
+        image-rendering: pixelated;
+        image-fit: contain;
+        vertical-alignment: bottom;
+        width: 120px;
+        height: 58px;
+        x: -120px + (root.width - 16px) * self.e;
+        y: parent.height - self.height - 10px;
+    }
+    VerticalLayout {
+        x: 16px;
+        y: 10px;
+        width: parent.width - 32px;
+        height: self.preferred-height;
+        Text {
+            text: AppState.r-pts;
+            font-size: 16px;
+            font-weight: 800;
+            color: M3.on-primary-container;
+        }
+        Text {
+            text: AppState.r-pts-sub;
+            font-size: 13px;
+            color: M3.on-primary-container;
         }
     }
 }
@@ -786,14 +1119,14 @@ component StatBox inherits Rectangle {
     in property <color> bg;
     in property <color> fg;
     horizontal-stretch: 1;
-    height: 72px;
+    height: 64px;
     border-radius: 20px;
     background: root.bg;
     VerticalLayout {
         alignment: center;
         Text {
             text: root.value;
-            font-size: 26px;
+            font-size: 24px;
             font-weight: 900;
             color: root.fg;
             horizontal-alignment: center;
@@ -807,20 +1140,51 @@ component StatBox inherits Rectangle {
     }
 }
 
+component ResultList inherits VerticalLayout {
+    in property <string> title;
+    in property <[ResultItemVM]> items;
+    spacing: 8px;
+    Text {
+        text: root.title;
+        font-size: 15px;
+        font-weight: 800;
+        color: M3.primary;
+    }
+    VerticalLayout {
+        spacing: 3px;
+        for it[i] in root.items: ResultTile {
+            item: it;
+            first: i == 0;
+            last: i == root.items.length - 1;
+        }
+    }
+}
+
 export component ResultsPage inherits Page {
     VerticalLayout {
         HorizontalLayout {
             padding-left: 4px;
-            height: 56px;
-            IconButton {
-                icon: Icons.close;
-                tint: M3.on-surface;
-                clicked => {
-                    AppState.results-close();
+            padding-right: 52px;
+            height: 60px;
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.close;
+                    tint: M3.on-surface;
+                    clicked => {
+                        AppState.results-close();
+                    }
                 }
             }
-            Rectangle {
+            Text {
                 horizontal-stretch: 1;
+                text: AppState.r-title;
+                font-size: 17px;
+                font-weight: 800;
+                color: M3.on-surface;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
             }
         }
 
@@ -830,76 +1194,68 @@ export component ResultsPage inherits Page {
             pad: 16px;
             pad-top: 0px;
             gap: 12px;
-            Text {
-                text: AppState.r-title + " · fatto";
-                font-size: 15px;
-                font-weight: 700;
-                color: M3.on-surface-variant;
-                horizontal-alignment: center;
-                overflow: elide;
-            }
-            // anello grande con il risultato al centro
+            // anello con il risultato al centro
             HorizontalLayout {
                 alignment: center;
                 Rectangle {
-                    width: 210px;
-                    height: 210px;
+                    width: 160px;
+                    height: 160px;
                     RingProgress {
                         width: parent.width;
                         height: parent.height;
-                        thickness: 18px;
+                        thickness: 14px;
                         value: AppState.r-frac;
                         fill: AppState.r-is-exam && !AppState.r-passed ? M3.error : M3.success;
-                        // traccia neutra: con 0 giuste l'anello non sembra pieno e verde
-                        track: AppState.r-is-exam && !AppState.r-passed ? M3.error-container : M3.surface-container-highest;
+                        // traccia neutra: con 0 giuste l'anello non sembra pieno
+                        track: M3.surface-container-highest;
                     }
                     VerticalLayout {
                         alignment: center;
                         Text {
                             text: AppState.r-big;
-                            font-size: 64px;
+                            font-size: 52px;
                             font-weight: 900;
                             color: M3.on-surface;
                             horizontal-alignment: center;
                         }
                         Text {
                             text: AppState.r-big-sub;
-                            font-size: 14px;
+                            font-size: 13px;
                             color: M3.on-surface-variant;
                             horizontal-alignment: center;
                         }
                     }
                 }
             }
-            if AppState.r-is-exam: Text {
-                text: AppState.r-passed ? "Prova superata" : AppState.r-subjects.length > 1 ? "Sotto la soglia in almeno una materia" : "Sotto la soglia";
+            // con più materie l'esito è scritto in ciascuna
+            if AppState.r-is-exam && AppState.r-subjects.length < 2: Text {
+                text: AppState.r-passed ? "Prova superata" : "Sotto la soglia";
                 horizontal-alignment: center;
                 font-weight: 700;
                 color: AppState.r-passed ? M3.success : M3.error;
             }
             // una riga per materia: ognuna con i suoi punti e la sua soglia, mai sommate
-            for r in AppState.r-subjects: SimRow {
+            for r in AppState.r-subjects: SubjectScore {
                 r: r;
-                tap: false;
             }
             HorizontalLayout {
                 spacing: 6px;
                 StatBox {
                     value: AppState.r-right;
-                    label: "giuste";
+                    label: AppState.r-right == 1 ? "giusta" : "giuste";
                     bg: M3.success-container;
                     fg: M3.on-success-container;
                 }
                 StatBox {
                     value: AppState.r-wrong;
-                    label: "sbagliate";
+                    label: AppState.r-wrong == 1 ? "sbagliata" : "sbagliate";
                     bg: M3.error-container;
                     fg: M3.on-error-container;
                 }
                 StatBox {
                     value: AppState.r-skipped;
                     // nell'allenamento le senza risposta sono solo le «Non lo so»
-                    label: AppState.r-is-exam ? "saltate" : "non lo so";
+                    label: !AppState.r-is-exam ? "non lo so" : AppState.r-skipped == 1 ? "saltata" : "saltate";
                     bg: M3.surface-container-high;
                     fg: M3.on-surface;
                 }
@@ -910,89 +1266,60 @@ export component ResultsPage inherits Page {
                     fg: M3.on-primary-container;
                 }
             }
+            if AppState.r-pts != "": PointsStrip { }
 
-            // tipi di errore segnati dopo le risposte sbagliate
-            if AppState.r-why != "": Rectangle {
-                border-radius: 24px;
-                background: M3.surface-container-high;
-                height: rwl.preferred-height;
-                rwl := HorizontalLayout {
-                    padding: 16px;
-                    spacing: 14px;
-                    VIcon {
-                        source: Icons.lightbulb;
-                        tint: M3.on-surface-variant;
-                    }
-                    Text {
-                        horizontal-stretch: 1;
-                        text: AppState.r-why;
-                        font-size: 14px;
-                        color: M3.on-surface;
-                        wrap: word-wrap;
-                    }
-                }
-            }
-            // risposte date di fretta (solo l'allenamento appena finito)
-            if AppState.r-rush != "": Rectangle {
-                border-radius: 24px;
-                background: M3.warn-container;
-                height: rrl.preferred-height;
-                rrl := HorizontalLayout {
-                    padding: 16px;
-                    spacing: 14px;
-                    VIcon {
-                        source: Icons.timer;
-                        tint: M3.on-warn-container;
-                    }
-                    Text {
-                        horizontal-stretch: 1;
-                        text: AppState.r-rush;
-                        vertical-alignment: center;
-                        font-size: 14px;
-                        color: M3.on-warn-container;
-                        wrap: word-wrap;
-                    }
-                }
-            }
-            // piano di oggi e serie
-            if AppState.goals-confirmed: Rectangle {
-                border-radius: 24px;
-                background: M3.success-container;
-                height: gpl.preferred-height;
-                gpl := HorizontalLayout {
-                    padding: 16px;
-                    spacing: 14px;
-                    VIcon {
-                        source: Icons.today;
-                        tint: M3.success;
-                    }
-                    Text {
-                        horizontal-stretch: 1;
-                        text: "Piano di oggi: " + AppState.goals-status;
-                        font-size: 14px;
-                        color: M3.on-success-container;
-                        wrap: word-wrap;
-                    }
-                }
-            }
-            if AppState.streak-days > 0: Rectangle {
+            // com'è andata, in righe grigie: perché, ritmo, spiegazioni saltate, termini, piano, serie
+            if AppState.r-why != "" || AppState.r-rush != "" || AppState.r-skip-read != "" || AppState.r-terms != "" || AppState.goals-confirmed || AppState.streak-days > 0: Rectangle {
                 border-radius: 24px;
                 background: M3.surface-container;
-                height: srl.preferred-height;
-                srl := HorizontalLayout {
-                    padding: 16px;
-                    spacing: 14px;
-                    VIcon {
-                        source: Icons.today;
-                        tint: M3.error;
+                height: nol.preferred-height;
+                nol := VerticalLayout {
+                    padding: 14px;
+                    padding-left: 16px;
+                    spacing: 10px;
+                    if AppState.r-why != "": NoteLine {
+                        icon: Icons.lightbulb;
+                        text: AppState.r-why;
                     }
-                    Text {
-                        horizontal-stretch: 1;
-                        text: (AppState.streak-today ? "Serie salva: " : "Studia oggi per non perdere la serie: ") + AppState.streak-days + (AppState.streak-days == 1 ? " giorno" : " giorni") + "." + (AppState.home-race-sub != "" ? " " + AppState.home-race-sub + " in classifica." : "");
-                        font-size: 14px;
-                        color: M3.on-surface;
-                        wrap: word-wrap;
+                    if AppState.r-rush != "": NoteLine {
+                        icon: Icons.timer;
+                        text: AppState.r-rush;
                     }
+                    if AppState.r-skip-read != "": NoteLine {
+                        icon: Icons.book;
+                        text: AppState.r-skip-read;
+                    }
+                    if AppState.r-terms != "": NoteLine {
+                        icon: Icons.bookmark-added;
+                        text: AppState.r-terms;
+                    }
+                    if AppState.goals-confirmed: NoteLine {
+                        icon: Icons.calendar-month;
+                        text: "Piano di oggi: " + AppState.goals-status;
+                    }
+                    if AppState.streak-days > 0: NoteLine {
+                        icon: Icons.today;
+                        text: (AppState.streak-today ? "Serie salva: " : "Studia oggi per non perdere la serie: ") + AppState.streak-days + (AppState.streak-days == 1 ? " giorno" : " giorni");
+                    }
+                }
+            }
+
+            if AppState.r-items.length > 0: ResultList {
+                title: "Da rivedere";
+                items: AppState.r-items;
+            }
+            if AppState.r-good.length > 0: ResultList {
+                title: "Giuste";
+                items: AppState.r-good;
+            }
+            // il ripasso di sempre, non solo di questo quiz
+            if AppState.flagged-count + AppState.wrong-count > 0: GRow {
+                icon: Icons.history;
+                title: "Ripasso generale";
+                sub: "Insicure e sbagliate di sempre";
+                trail: 1;
+                clicked => {
+                    AppState.start-review("");
                 }
             }
 
@@ -1031,36 +1358,6 @@ export component ResultsPage inherits Page {
                     }
                 }
             }
-
-            if AppState.r-items.length > 0: Text {
-                text: AppState.r-wrong + AppState.r-skipped > 0 ? "Da rivedere" : "Le domande";
-                font-size: 17px;
-                font-weight: 700;
-                color: M3.primary;
-            }
-            if AppState.r-items.length > 0: Rectangle {
-                border-radius: 24px;
-                clip: true;
-                height: rlist.preferred-height;
-                rlist := VerticalLayout {
-                    spacing: 3px;
-                    for it[i] in AppState.r-items: ResultTile {
-                        item: it;
-                        toggle-flag => {
-                            AppState.result-toggle-flag(i);
-                        }
-                        open-ref => {
-                            AppState.open-ref-result(i);
-                        }
-                        report => {
-                            AppState.report-result(i);
-                        }
-                        contest => {
-                            AppState.contest-result(i);
-                        }
-                    }
-                }
-            }
             if AppState.r-sync != "" && AppState.sync-configured: Text {
                 text: AppState.r-sync;
                 font-size: 12px;
@@ -1069,42 +1366,34 @@ export component ResultsPage inherits Page {
             }
         }
 
-        if AppState.r-drill-n > 0: HorizontalLayout {
-            padding-left: 14px;
-            padding-right: 14px;
-            padding-top: 8px;
-            M3Button {
-                text: AppState.r-drill-n == 1 ? "Rifai la sbagliata ora" : "Rifai le " + AppState.r-drill-n + " sbagliate ora";
-                has-icon: true;
-                icon: Icons.history;
-                horizontal-stretch: 1;
-                clicked => {
-                    AppState.results-drill();
-                }
-            }
-        }
+        // «Rifai queste N» rifà l'elenco che si vede qui sopra
         HorizontalLayout {
             padding: 14px;
             padding-top: 8px;
             spacing: 10px;
-            if AppState.r-wrong + AppState.r-skipped > 0: M3Button {
-                text: "Rivedi gli errori";
-                kind: AppState.r-drill-n > 0 ? 2 : 1;
-                has-icon: true;
-                icon: Icons.history;
-                horizontal-stretch: 1;
-                clicked => {
-                    AppState.start-review("");
-                }
-            }
             M3Button {
                 text: "Fatto";
                 kind: AppState.r-drill-n > 0 ? 1 : 0;
                 has-icon: true;
                 icon: Icons.check;
-                horizontal-stretch: 1;
+                compact: true;
+                horizontal-stretch: 2;
+                min-width: 0px;
+                preferred-width: 0px;
                 clicked => {
                     AppState.results-close();
+                }
+            }
+            if AppState.r-drill-n > 0: M3Button {
+                text: AppState.r-drill-n == 1 ? "Rifai questa" : "Rifai queste " + AppState.r-drill-n;
+                has-icon: true;
+                icon: Icons.history;
+                compact: true;
+                horizontal-stretch: 3;
+                min-width: 0px;
+                preferred-width: 0px;
+                clicked => {
+                    AppState.results-drill();
                 }
             }
         }

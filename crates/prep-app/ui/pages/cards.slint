@@ -275,7 +275,10 @@ export component CardsPage inherits Page {
                 spacing: 10px;
                 M3Button {
                     text: "Non lo so";
-                    kind: 3;
+                    kind: 1;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    preferred-width: 0px;
                     clicked => {
                         if (!AppState.c-unsure) {
                             AppState.card-toggle-unsure();
@@ -283,11 +286,11 @@ export component CardsPage inherits Page {
                         AppState.card-flip();
                     }
                 }
-                Rectangle {
-                    horizontal-stretch: 1;
-                }
                 M3Button {
                     text: "Gira la carta";
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    preferred-width: 0px;
                     has-icon: true;
                     icon: Icons.sync;
                     clicked => {

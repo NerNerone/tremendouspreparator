@@ -42,6 +42,102 @@ component DockButton inherits Rectangle {
     }
 }
 
+// comando in fondo a Oggi e Squadra: un tocco, una cosa sola, senza menu. Da fermo fa partire
+// quello che c'è scritto; in sessione «Termina» e «Pit stop» / «Riparti»
+export component ActionBar inherits Rectangle {
+    in property <bool> race;
+    property <int> rs: AppState.study-state;
+    property <bool> away: root.race && root.rs == 0 && AppState.study-elsewhere;
+    property <bool> live: root.rs != 0 || root.away;
+    property <string> title: root.away ? "Sessione altrove" : root.rs == 1 ? "In pista" : root.rs == 2 ? "Pit stop" + (AppState.pit-left != "" && AppState.pit-frac > 0 ? " · " + AppState.pit-left : "") : root.race ? "Scendi in pista" : "Studia ora";
+    property <string> sub: root.away ? "su un altro tuo dispositivo" : root.rs == 1 ? AppState.study-short : root.rs == 2 ? (AppState.pit-left != "" && AppState.pit-frac > 0 ? "rientra per il ×1,2" : "") : root.race ? "parte il cronometro" : AppState.now-sub;
+    property <color> bg: root.live ? M3.primary-container : M3.primary;
+    property <color> fg: root.live ? M3.on-primary-container : M3.on-primary;
+    height: 64px;
+    border-radius: 22px;
+    background: ata.pressed ? root.bg.darker(8%) : root.bg;
+    animate background {
+        duration: Motion.effects;
+    }
+    drop-shadow-blur: 14px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: #00000038;
+    accessible-role: button;
+    accessible-enabled: !root.live;
+    accessible-label: root.title + (root.sub != "" ? ": " + root.sub : "");
+    ata := TouchArea {
+        enabled: !root.live;
+        clicked => {
+            if (root.race) {
+                AppState.study-start();
+            } else {
+                AppState.study-now();
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: root.live || root.race ? 18px : 20px;
+        padding-right: 10px;
+        spacing: 12px;
+        if root.race || root.live: Image {
+            source: AppState.car-skin-img;
+            image-rendering: pixelated;
+            image-fit: contain;
+            width: 40px;
+            height: 28px;
+            y: (parent.height - self.height) / 2;
+        }
+        if !root.race && !root.live: Icon {
+            source: Icons.play-arrow;
+            tint: root.fg;
+            width: 28px;
+            height: 28px;
+            y: (parent.height - self.height) / 2;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                font-size: root.live ? 15px : 17px;
+                font-weight: 800;
+                color: root.fg;
+                overflow: elide;
+            }
+            if root.sub != "": Text {
+                text: root.sub;
+                font-size: root.live ? 12px : 13px;
+                color: root.fg;
+                overflow: elide;
+            }
+        }
+        if root.live: DockButton {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.stop;
+            text: root.away ? "Termina" : "";
+            tone: M3.error-container;
+            on-tone: M3.error;
+            clicked => {
+                AppState.study-stop();
+            }
+        }
+        if root.rs != 0: DockButton {
+            y: (parent.height - self.height) / 2;
+            icon: root.rs == 1 ? Icons.pause : Icons.play-arrow;
+            text: root.rs == 1 ? "Pit stop" : "Riparti";
+            tone: M3.primary;
+            on-tone: M3.on-primary;
+            clicked => {
+                if (root.rs == 1) {
+                    AppState.study-pause();
+                } else {
+                    AppState.study-start();
+                }
+            }
+        }
+    }
+}
+
 export component FocusDock inherits Rectangle {
     property <int> rs: AppState.study-state;
     height: 64px;

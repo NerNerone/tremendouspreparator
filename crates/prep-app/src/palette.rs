@@ -96,6 +96,19 @@ pub fn tones_from_seed(seed: u32) -> Vec<u32> {
     out
 }
 
+/// Contrasto del bianco su un colore (WCAG).
+fn white_contrast(c: u32) -> f32 {
+    let l = |s: u32| {
+        let v = ((c >> s) & 0xff) as f32 / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    1.05 / (0.2126 * l(16) + 0.7152 * l(8) + 0.0722 * l(0) + 0.05)
+}
+
 /// Ruoli per il tema chiaro e quello scuro (ARGB); `None` se le tonalità non sono complete.
 pub fn dyn_roles(tones: &[u32]) -> Option<(Vec<u32>, Vec<u32>)> {
     if tones.len() < 65 {
@@ -103,8 +116,12 @@ pub fn dyn_roles(tones: &[u32]) -> Option<(Vec<u32>, Vec<u32>)> {
     }
     use Pal::*;
     let t = |p, s| at(tones, p, s);
+    // il bianco sul colore principale si legge (4,5:1): verde acqua, verde e arancio al tono 40 sono
+    // ancora troppo chiari
+    let primary =
+        [600, 700, 800].map(|x| t(A1, x)).into_iter().find(|c| white_contrast(*c) >= 4.5).unwrap_or(t(A1, 800));
     let light = vec![
-        t(A1, 600),                      // primary (tono 40)
+        primary,                         // primary (tono 40, o più scuro)
         t(A1, 0),                        // on-primary
         t(A1, 100),                      // primary-container (90)
         t(A1, 900),                      // on-primary-container (10)
@@ -165,6 +182,14 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn white_reads_on_every_seed() {
+        for s in SEEDS {
+            let (light, _) = dyn_roles(&tones_from_seed(s)).unwrap();
+            assert!(white_contrast(light[0]) >= 4.5, "{s:x}: {}", white_contrast(light[0]));
+        }
+    }
 
     #[test]
     fn roles_from_tones() {

@@ -241,7 +241,7 @@ impl Prim {
         self.cut = Some(Rc::new(f));
         self
     }
-    fn bound(&self) -> (V3, f64) {
+    pub(crate) fn bound(&self) -> (V3, f64) {
         let r = self.r;
         match &self.shape {
             Shape::H { rad, .. } => (self.c, *rad),
@@ -359,7 +359,7 @@ pub fn pr(prof: &[[f64; 2]], hw: f64, p: Pal, o: PrOpt) -> Prim {
     prim(Shape::H { planes, rad }, c, [0.0; 3], p)
 }
 
-fn hit(p: &Prim, o: V3, d: V3) -> Option<Hit> {
+pub(crate) fn hit(p: &Prim, o: V3, d: V3) -> Option<Hit> {
     if let Shape::H { planes, .. } = &p.shape {
         let (mut t0, mut t1, mut bn) = (f64::NEG_INFINITY, f64::INFINITY, None);
         for &(n, dd) in planes {

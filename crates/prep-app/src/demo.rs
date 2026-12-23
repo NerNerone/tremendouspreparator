@@ -180,7 +180,7 @@ pub fn maybe_run(ui: &AppWindow) {
                     st.set_offer_branch_name("semestre-aperto".into());
                     st.set_offer_branch(true);
                 }
-                "fab" => st.set_fab_open(!st.get_fab_open()),
+                "now" => st.invoke_study_now(),
                 "setting" => st.invoke_open_setting(arg.parse().unwrap_or(0)),
                 // sincronizzazione tra dispositivi: user:nome; p2prelay:ws://…; p2p:password; p2pget
                 "user" => st.invoke_save_username(arg.into()),

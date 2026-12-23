@@ -889,6 +889,10 @@ impl Ctrl {
                 return;
             }
         }
+        // già ai box: un secondo «Pit stop» (notifica, tocco doppio) non fa ripartire il conto
+        if state == State::Pause && self.study_state == State::Pause {
+            return;
+        }
         // una sola sessione per account: se è aperta su un altro proprio dispositivo, si
         // continua lì
         if self.study_state == State::Idle && state != State::Idle && self.twin_active(now) {
@@ -2203,6 +2207,7 @@ impl Ctrl {
         } else {
             format!("Oggi {} · {} punti", fmt_secs(t), fmt_pts(my_pts[0]))
         }));
+        st.set_study_short(ss(format!("{} oggi", fmt_secs(t))));
         st.set_study_lap((my_pts[0] % LAP_PTS / LAP_PTS) as f32);
         // card della gara: tempo grande, punti e moltiplicatore sul tabellone della scena
         st.set_race_time(ss(fmt_secs(t)));
@@ -4051,6 +4056,25 @@ impl Ctrl {
                 !png.is_empty() && prep_core::store::write_atomic_private(&dir.join(name), &png).is_ok()
             })
     }
+}
+
+/// Il mezzo di lato in corsa, più quello fermo in fondo, per la striscia dei punti a fine quiz.
+pub(super) fn side_frames(skin: &str, c: u32, abiti: &str) -> Vec<slint::Image> {
+    let skin = prep_px::draw::skin_id(skin);
+    let (w, h, fr) = prep_px::models::ritaglia(
+        &prep_px::models::di_lato(skin, c, abiti_v(abiti), NOTIFY_FRAMES, NOTIFY_SIDE),
+        NOTIFY_SIDE,
+    );
+    fr.iter()
+        .filter(|f| w > 0 && f.len() == w * h)
+        .map(|f| {
+            let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(w as u32, h as u32);
+            for (o, p) in buf.make_mut_slice().iter_mut().zip(f) {
+                *o = slint::Rgba8Pixel::new((p >> 16) as u8, (p >> 8) as u8, *p as u8, (p >> 24) as u8);
+            }
+            slint::Image::from_rgba8(buf)
+        })
+        .collect()
 }
 
 /// Immagine PNG da pixel ARGB (0 = trasparente), larga `w` e alta `h`; vuota se non riesce.

@@ -214,6 +214,8 @@ struct Quiz {
     checked: Vec<bool>,
     secs: Vec<f64>,
     idx: usize,
+    /// la domanda più avanti a cui si è arrivati (si può tornare indietro)
+    far: usize,
     started: DateTime<Utc>,
     shown_at: Instant,
     deadline: Option<Instant>,
@@ -227,6 +229,8 @@ struct Quiz {
     banner: Option<(String, usize)>,
     /// dopo un errore: fine dell'attesa per leggere la spiegazione («Avanti» prima la salta)
     next_at: Option<Instant>,
+    /// durata intera di quell'attesa (secondi), per l'anellino
+    next_len: f64,
     /// passati oltre durante l'attesa (nel registro solo se poi non la si legge tornando indietro)
     hurried: Vec<bool>,
     /// simulazioni: minuti dati per tutta la prova (0 = senza limite)
@@ -245,6 +249,9 @@ struct Quiz {
     typo: Vec<bool>,
     /// «Aggiungi ai termini» premuto dopo la risposta
     term: Vec<bool>,
+    /// «Era giusta» sulla domanda aperta: (id, risposta), si salva andando avanti e fino ad
+    /// allora si annulla
+    contest: Option<(String, String)>,
 }
 
 /// «Prima la teoria»: sotto questa padronanza un argomento senza domande oggi parte dalla lettura…
@@ -337,6 +344,8 @@ struct SavedQuiz {
     minutes: Option<u32>,
     #[serde(default)]
     instant: bool,
+    #[serde(default)]
+    far: usize,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     weights: BTreeMap<String, prep_core::simweights::Weights>,
 }
@@ -533,7 +542,8 @@ pub struct Ctrl {
     /// foglio «Fonti della simulazione»: bozza e materia (vuota = tutte)
     sim_src_draft: Option<simsrc::SimSrcDraft>,
     /// foglio «Domande e tempo»: materia scelta ("" = tutte) e bozza
-    sim_shape: Option<(String, prep_core::simshape::Shape)>,
+    /// bozza del foglio: materie, domande e minuti, senza limite di tempo
+    sim_shape: Option<(String, prep_core::simshape::Shape, bool)>,
     /// foglio dei file aperto (esporta, backup, ripristino) e generazione del calcolo della dimensione
     fsheet: Option<filesheet::FileSheet>,
     fs_gen: u64,
@@ -706,10 +716,15 @@ pub struct Ctrl {
     results_from_log: bool,
     /// riepilogo dell'allenamento appena finito: risposte date di fretta (vedi `pace`)
     rush_line: Option<String>,
+    skip_line: Option<String>,
+    /// punti del quiz appena finito: («240 punti · 4 giri», «4 min × 1,0», con il mezzo)
+    quiz_pts: Option<(String, String, bool)>,
     /// titolo dei risultati mostrati (per ricalcolarli dopo una contestazione)
     results_title: String,
     /// completamenti contestati e non respinti
     accepted: prep_core::contest::Accepted,
+    /// contestati e respinti al controllo
+    rejected: prep_core::contest::Accepted,
     /// tratto di studio in corso e suoi effetti (punteggio, vedi prep_core::score)
     run: prep_core::score::Run,
     /// concentrazione attiva (scia blu) e altri membri in pista (scia di gruppo)
@@ -1278,6 +1293,7 @@ impl Ctrl {
         let (mut sessions, _errs) = self.store.sessions();
         // contestazioni arrivate da un altro dispositivo o appena fatte: valgono subito
         self.accepted = self.store.accepted();
+        self.rejected = self.store.rejected();
         self.accepted.apply_to_content(&mut self.content);
         self.accepted.apply_to_sessions(&mut sessions, &self.content, &self.content.syllabus().exam.clone());
         self.sessions = sessions;
@@ -1339,14 +1355,12 @@ impl Ctrl {
         if (page == P_QUIZ || page == P_CARDS) && !matches!(cur, P_QUIZ | P_CARDS | P_RESULTS) && !back_to_quiz {
             self.session_return = Some(cur);
         }
-        ui.global::<AppState>().set_fab_mini(false);
         ui.global::<AppState>().set_page(page);
     }
 
     fn go_tab(&mut self, tab: i32) {
         let ui = self.ui();
         ui.global::<AppState>().set_tab(tab);
-        ui.global::<AppState>().set_fab_open(false);
         self.studia_sub = None;
         self.set_page(tab_page(tab));
     }
@@ -1379,7 +1393,6 @@ impl Ctrl {
     fn open_sub(&mut self, page: i32) {
         let ui = self.ui();
         ui.global::<AppState>().set_tab(1);
-        ui.global::<AppState>().set_fab_open(false);
         self.studia_sub = Some(page);
         self.set_page(page);
     }
@@ -1589,8 +1602,6 @@ impl Ctrl {
             self.fs_close(false);
         } else if st.get_side_menu() >= 0 {
             st.set_side_menu(-1);
-        } else if st.get_fab_open() {
-            st.set_fab_open(false);
         } else if st.get_gp_open() {
             st.set_gp_open(false);
             st.set_sheet_open(page == P_GOALS && st.get_pl_day_open());
@@ -1975,8 +1986,11 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         ocr_stop: Default::default(),
         results_from_log: false,
         rush_line: None,
+        skip_line: None,
+        quiz_pts: None,
         results_title: String::new(),
         accepted: Default::default(),
+        rejected: Default::default(),
         groups_sig: String::new(),
         session_start: 0,
         twin: None,
@@ -2247,6 +2261,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
             c.start_quiz(SessionKind::Review, ids, "Ripasso insicure e sbagliate".into(), None, None);
         })
     });
+    st.on_study_now(|| with_ctrl(|c| c.study_now()));
     st.on_start_cards(|kind, id| with_ctrl(|c| c.start_cards(&kind, &id)));
     st.on_qz_toggle(|kind, id| with_ctrl(|c| c.qz_toggle(&kind, &id)));
     st.on_gp_src_show(|| with_ctrl(|c| c.gp_src_show()));
@@ -2390,7 +2405,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     });
     st.on_report_result(|k| with_ctrl(|c| c.report_result(k.max(0) as usize)));
     st.on_contest_result(|k| with_ctrl(|c| c.contest_result_ask(k.max(0) as usize)));
-    st.on_contest_quiz(|| with_ctrl(|c| c.contest_quiz_ask()));
+    st.on_contest_quiz(|| with_ctrl(|c| c.contest_quiz_toggle()));
     st.on_clear_fb_item(|| {
         with_ctrl(|c| {
             c.fb_item = None;

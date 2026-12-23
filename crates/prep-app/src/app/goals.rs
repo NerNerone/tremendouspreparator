@@ -17,6 +17,13 @@ pub(super) const MESI_IT: [&str; 12] = [
     "dicembre",
 ];
 
+/// Che cosa fa partire «Studia ora».
+enum Now {
+    /// tipo, domande, titolo, argomento del piano
+    Quiz(SessionKind, Vec<String>, String, Option<String>),
+    Cards(Vec<String>),
+}
+
 impl Ctrl {
     // ---------- obiettivi del giorno ----------
 
@@ -145,6 +152,12 @@ impl Ctrl {
     }
 
     pub(super) fn refresh_goals(&mut self) {
+        self.refresh_goals_page();
+        // «Studia ora» dice sempre la prossima cosa del piano
+        self.refresh_now();
+    }
+
+    fn refresh_goals_page(&mut self) {
         use prep_core::plan;
         self.refresh_review_goals();
         let today = Local::now().date_naive();
@@ -497,6 +510,60 @@ impl Ctrl {
         let r = self.gp_refs.get(i.max(0) as usize).cloned();
         self.ui().global::<AppState>().set_gp_open(false);
         self.open_ref(r);
+    }
+
+    /// La prossima cosa da fare con «Studia ora», in un giro corto: la prima che c'è tra piano di
+    /// oggi, carte in scadenza, errori e domande miste. La riga della barra e il tocco passano
+    /// da qui: parte quello che c'è scritto.
+    fn next_now(&self) -> Option<(String, Now)> {
+        /// domande o carte di un giro
+        const N: usize = 5;
+        self.content.syllabus.as_ref()?;
+        let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+        let done = prep_core::plan::done_on(&self.content, &self.history, Local::now().date_naive());
+        if let Some(g) = self.today_goals() {
+            for (t, target) in g.topics.iter().zip(&g.targets) {
+                let left = target.saturating_sub(done.get(t).copied().unwrap_or(0)) as usize;
+                if left == 0 {
+                    continue;
+                }
+                let ids = select::practice(&self.content, &self.history, &Scope::Topic(t.clone()), left.min(N));
+                let name = self.content.topic(t).map(|x| x.name.clone()).unwrap_or_default();
+                if !ids.is_empty() {
+                    let text = format!("{} · {name}", count(ids.len(), "domanda", "domande"));
+                    return Some((text, Now::Quiz(SessionKind::Practice, ids, name, Some(t.clone()))));
+                }
+            }
+        }
+        let due = select::flashcards(&self.content, &self.history, &Scope::All, Utc::now(), N, 0);
+        if !due.is_empty() {
+            return Some((count(due.len(), "carta da ripassare", "carte da ripassare"), Now::Cards(due)));
+        }
+        let ids = select::review(&self.content, &self.history, &Scope::All, N);
+        if !ids.is_empty() {
+            let text = count(ids.len(), "errore da rivedere", "errori da rivedere");
+            return Some((text, Now::Quiz(SessionKind::Review, ids, "Errori da rivedere".into(), None)));
+        }
+        let ids = select::practice(&self.content, &self.history, &Scope::All, N);
+        let text = count(ids.len(), "domanda mista", "domande miste");
+        (!ids.is_empty()).then(|| (text, Now::Quiz(SessionKind::Practice, ids, "Quiz misto".into(), None)))
+    }
+
+    pub(super) fn refresh_now(&self) {
+        let text = self.next_now().map(|x| x.0).unwrap_or_default();
+        self.ui().global::<AppState>().set_now_sub(ss(text));
+    }
+
+    /// «Studia ora»: un tocco e si parte.
+    pub(super) fn study_now(&mut self) {
+        match self.next_now() {
+            Some((_, Now::Quiz(kind, ids, title, topic))) => {
+                let subject = topic.and_then(|t| self.content.subject_of_topic(&t).map(|s| s.id.clone()));
+                self.start_quiz(kind, ids, title, subject, None);
+            }
+            Some((_, Now::Cards(ids))) => self.run_cards(ids, None),
+            None => {}
+        }
     }
 
     pub(super) fn goals_toggle(&mut self, i: i32) {

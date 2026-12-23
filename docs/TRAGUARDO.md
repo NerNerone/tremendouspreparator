@@ -6,9 +6,9 @@ prese, perché il codice le segua anche quando la tela non è a portata di mano.
 ## Struttura
 
 - Barra di navigazione con quattro destinazioni: **Oggi** · **Studia** · **Squadra** · **Tu**.
-- Pulsante d'azione esteso **«Studia ora»** (in basso a destra, sopra la barra) che apre il menu:
-  quiz rapido, ripasso flashcard, simulazione d'esame, concentrazione. Nelle schede che scorrono
-  si riduce al solo simbolo.
+- Barra d'azione sopra la navigazione, solo in Oggi e in Squadra: un tocco, una cosa sola, nessun
+  menu. In Oggi **«Studia ora»** fa partire quello che c'è scritto sotto; in Squadra **«Scendi in
+  pista»**, poi «Pit stop» / «Riparti» e il quadrato rosso. La pagina finisce sopra la barra.
 - **Opzioni dentro «Tu»**, in quattro gruppi: Tu e l'aspetto (profilo, aspetto) · Dispositivi
   (dispositivi, condividi) · Studio (esame e barra, promemoria) · App (pacchetto contenuti, GitHub e
   aggiornamenti, novità, note legali; feedback nella versione privata).

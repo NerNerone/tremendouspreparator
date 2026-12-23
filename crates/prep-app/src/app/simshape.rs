@@ -13,6 +13,21 @@ fn num(x: f64) -> String {
     it1(x).trim_end_matches(",0").to_string()
 }
 
+/// Caselle delle materie per riga: due se i nomi sono lunghi, o se tre lascerebbero l'ultima da sola.
+pub(super) fn subject_cols(subs: &[prep_core::model::Subject]) -> i32 {
+    let long = subs.iter().any(|s| if s.short.is_empty() { &s.name } else { &s.short }.chars().count() > 12);
+    if subs.len() == 4 || long { 2 } else { 3 }.min(subs.len().max(1) as i32)
+}
+
+/// «89 domande, 2 h 15 min»: totale vero della prova, `mins` a materia (`None`: senza limite).
+fn total_line(n: usize, mins: Option<u32>, subjects: usize) -> String {
+    let what = if n == 1 { "domanda" } else { "domande" };
+    match mins {
+        Some(m) => format!("{n} {what}, {}", hm(m as u64 * 60 * subjects.max(1) as u64)),
+        None => format!("{n} {what}, senza limite"),
+    }
+}
+
 impl Ctrl {
     fn sim_shape_chosen(&self) -> Option<Shape> {
         self.store.settings().sim_shape.get(&self.content.syllabus().id).copied()
@@ -98,27 +113,26 @@ impl Ctrl {
         self.ui().global::<AppState>().set_sim_officials(model(all));
     }
 
-    /// Materie, titolo della card, etichetta del tempo e riga «Domande e tempo».
+    /// Materie, titolo della card (il totale vero) e riga sotto.
     pub(super) fn refresh_sim_hero(&self) {
         use chrono::Datelike;
         let chosen = self.sim_shape_chosen().is_some();
         let exam = &self.content.syllabus().exam;
         let rules = self.sim_rules();
         let selected = self.sim_selected();
-        let per = if selected.len() > 1 { " a materia" } else { "" };
         let today = Local::now().date_naive();
         let next =
             exam.dates.iter().filter_map(|d| NaiveDate::parse_from_str(&d.date, "%Y-%m-%d").ok()).find(|d| *d >= today);
-        let like_exam = !chosen && exam.questions > 0;
+        let untimed = self.store.settings().sim_untimed;
+        let like_exam = !chosen && !untimed && exam.questions > 0;
+        let have = self.sim_counts(&selected, &rules);
         let n = rules.questions;
         let what = if n == 1 { "domanda" } else { "domande" };
         let ui = self.ui();
         let st = ui.global::<AppState>();
         let subs = &self.content.syllabus().subjects;
         let label = |s: &prep_core::model::Subject| if s.short.is_empty() { s.name.clone() } else { s.short.clone() };
-        // due per riga se i nomi sono lunghi, o se tre lascerebbero l'ultima da sola
-        let long = subs.iter().any(|s| label(s).chars().count() > 12);
-        st.set_sim_cols(if subs.len() == 4 || long { 2 } else { 3 }.min(subs.len().max(1) as i32));
+        st.set_sim_cols(subject_cols(subs));
         st.set_sim_subs(model(
             subs.iter()
                 .map(|s| QzOptVM {
@@ -131,25 +145,47 @@ impl Ctrl {
         ));
         st.set_sim_sid(ss(if selected.len() == subs.len() { String::new() } else { selected.join(",") }));
         self.refresh_sim_officials(&selected);
-        st.set_sim_hero(ss(match next {
-            Some(d) if like_exam => format!("{n} {what}{per}, come il {} {}", d.day(), MESI_IT[d.month0() as usize]),
-            None if like_exam => format!("{n} {what}{per}, come all'esame"),
-            _ => format!("{n} {what}{per}"),
-        }));
-        st.set_sim_timed_label(ss(if !chosen && exam.minutes > 0 {
-            format!("Tempo come all'esame ({} min{per})", rules.minutes)
+        let mins = if untimed { None } else { Some(rules.minutes) };
+        st.set_sim_hero(ss(total_line(have.iter().map(|x| x.0).sum(), mins, selected.len())));
+        let when = match next {
+            Some(d) if like_exam => format!("come il {} {}", d.day(), MESI_IT[d.month0() as usize]),
+            None if like_exam => "come all'esame".to_string(),
+            _ => String::new(),
+        };
+        // le materie che non arrivano al numero scelto
+        let less: Vec<String> = have.iter().filter(|x| x.0 < n).map(|(k, name)| format!("{k} in {name}")).collect();
+        st.set_sim_hero_sub(ss(if selected.len() > 1 {
+            let each = match mins {
+                Some(m) => format!("{n} {what} e {m} min a materia"),
+                None => format!("{n} {what} a materia"),
+            };
+            let tail = if less.is_empty() { when } else { less.join(" e ") };
+            if tail.is_empty() {
+                each
+            } else {
+                format!("{each}, {tail}")
+            }
+        } else if have.first().is_some_and(|x| x.0 < n) {
+            format!("Meno delle {n} scelte: dalle fonti accese non ce ne sono altre")
         } else {
-            format!("Tempo: {} min{per}", rules.minutes)
+            let mut c = when.chars();
+            c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
         }));
-        st.set_sh_label(ss(format!("{n} {what} · {} min", rules.minutes)));
-        let mut parts = Vec::new();
-        if rules.mcq > 0 {
-            parts.push(format!("{} a risposta multipla", rules.mcq));
-        }
-        if rules.fill > 0 {
-            parts.push(format!("{} da completare", rules.fill));
-        }
-        st.set_sh_sub(ss(parts.join(" + ")));
+        st.set_sim_untimed(untimed);
+        st.set_sh_mine(chosen || untimed);
+        st.set_sh_package(exam.questions > 0 || exam.minutes > 0);
+    }
+
+    /// Quante domande avrà davvero ogni materia con le fonti accese, con il suo nome corto.
+    fn sim_counts(&self, subjects: &[String], rules: &ExamRules) -> Vec<(usize, String)> {
+        subjects
+            .iter()
+            .map(|s| {
+                let one = std::slice::from_ref(s);
+                let (mcq, name) = self.sim_available(QKind::Mcq, one);
+                (rules.mcq.min(mcq) + rules.fill.min(self.sim_available(QKind::Fill, one).0), name)
+            })
+            .collect()
     }
 
     /// Quante domande di un tipo ci sono, nella materia che ne ha meno (con il suo nome).
@@ -175,7 +211,7 @@ impl Ctrl {
     /// La card e, se aperto, il foglio.
     pub(super) fn refresh_sim_shape(&self) {
         self.refresh_sim_hero();
-        let Some((sid, d)) = &self.sim_shape else { return };
+        let Some((sid, d, untimed)) = &self.sim_shape else { return };
         let subjects = self.sim_subjects(sid);
         let exam = &self.content.syllabus().exam;
         let package = Shape::package(exam);
@@ -208,25 +244,29 @@ impl Ctrl {
             String::new()
         }));
         st.set_sh_preset(match (d.mcq, d.fill) {
-            _ if *d == package => 0,
+            _ if *d == package && !untimed => 0,
             (_, 0) if n > 0 => 1,
             (0, _) if n > 0 => 2,
             _ => -1,
         });
-        st.set_sh_package(exam.questions > 0 || exam.minutes > 0);
+        st.set_sh_untimed(*untimed);
         st.set_sh_per(subjects.len() > 1);
-        st.set_sh_total(ss(match exam.pass_for(n) {
+        let have = self.sim_counts(&subjects, &simshape::rules(exam, Some(*d)));
+        let total = total_line(have.iter().map(|x| x.0).sum(), (!untimed).then_some(d.minutes), subjects.len());
+        st.set_sh_total(ss(format!("In tutto {total}")));
+        st.set_sh_pass(ss(match exam.pass_for(n) {
             Some(p) if n > 0 => {
-                format!("{n} domande · si passa con {} punti su {}", num(p), num(n as f64 * exam.right()))
+                let each = if subjects.len() > 1 { ", materia per materia" } else { "" };
+                format!("Si passa con {} su {}{each}", num(p), num(n as f64 * exam.right()))
             }
-            _ => format!("{n} domande"),
+            _ => String::new(),
         }));
-        st.set_sh_ok(n > 0 && d.minutes > 0);
+        st.set_sh_ok(n > 0 && (*untimed || d.minutes > 0));
     }
 
     pub(super) fn sim_shape_show(&mut self, sid: &str) {
         let d = self.sim_shape_chosen().unwrap_or_else(|| Shape::package(&self.content.syllabus().exam));
-        self.sim_shape = Some((sid.to_string(), d));
+        self.sim_shape = Some((sid.to_string(), d, self.store.settings().sim_untimed));
         self.refresh_sim_shape();
         let ui = self.ui();
         let st = ui.global::<AppState>();
@@ -234,15 +274,16 @@ impl Ctrl {
         st.set_sheet_open(true);
     }
 
-    /// 0 risposta multipla, 1 da completare, 2 minuti. Zero resta ammesso mentre si scrive:
+    /// 0 risposta multipla, 1 da completare, 2 minuti, 3 limite di tempo (0/1). Zero resta ammesso mentre si scrive:
     /// «Salva» si spegne se non resta niente.
     pub(super) fn sim_shape_set(&mut self, kind: i32, v: i32) {
-        if let Some((_, d)) = self.sim_shape.as_mut() {
+        if let Some((_, d, untimed)) = self.sim_shape.as_mut() {
             let v = v.max(0) as usize;
             match kind {
                 0 => d.mcq = v.min(MAX_QUESTIONS),
                 1 => d.fill = v.min(MAX_QUESTIONS),
-                _ => d.minutes = (v as u32).min(MAX_MINUTES),
+                2 => d.minutes = (v as u32).min(MAX_MINUTES),
+                _ => *untimed = v == 0,
             }
         }
         self.refresh_sim_shape();
@@ -251,13 +292,13 @@ impl Ctrl {
     /// 0 come il pacchetto, 1 solo risposta multipla, 2 solo da completare (stesso totale).
     pub(super) fn sim_shape_preset(&mut self, p: i32) {
         let package = Shape::package(&self.content.syllabus().exam);
-        if let Some((_, d)) = self.sim_shape.as_mut() {
+        if let Some((_, d, untimed)) = self.sim_shape.as_mut() {
             let n = match d.questions() {
                 0 => package.questions(),
                 n => n.min(MAX_QUESTIONS),
             };
             match p {
-                0 => *d = package,
+                0 => (*d, *untimed) = (package, false),
                 1 => (d.mcq, d.fill) = (n, 0),
                 _ => (d.mcq, d.fill) = (0, n),
             }
@@ -266,9 +307,10 @@ impl Ctrl {
     }
 
     pub(super) fn sim_shape_close(&mut self, save: bool) {
-        if let Some((_, d)) = self.sim_shape.take().filter(|_| save) {
+        if let Some((_, d, untimed)) = self.sim_shape.take().filter(|_| save) {
             let syl = self.content.syllabus();
             let mut s = self.store.settings();
+            s.sim_untimed = untimed;
             // uguale al pacchetto: niente da ricordare, si segue il pacchetto
             if d.valid() == Shape::package(&syl.exam) {
                 s.sim_shape.remove(&syl.id);

@@ -94,11 +94,12 @@ fn patrick(C: u32, f: u32, v: u64) -> Vec<Prim> {
     let a = q * TAU;
     let mut P = vec![];
     // 1 = tutto allungato (in volo), 0 = raccolto con la schiena ad arco
-    let ex = 0.5 + 0.5 * (a - 0.25 * TAU).cos();
+    let fermo = v & abiti::IN_PIEDI != 0;
+    let ex = if fermo { 0.3 + 0.05 * a.cos() } else { 0.5 + 0.5 * (a - 0.25 * TAU).cos() };
     // i due voli: quello lungo, disteso, e quello corto, raccolto; ognuno un arco
     let arco = |da: f64, dura: f64| {
         let t = modp(q - da, 1.0) / dura;
-        if t < 1.0 {
+        if t < 1.0 && !fermo {
             (PI * t).sin()
         } else {
             0.0
@@ -106,7 +107,7 @@ fn patrick(C: u32, f: u32, v: u64) -> Vec<Prim> {
     };
     let fly = arco(0.0, 0.48);
     let zc = 16.0 + 4.8 * fly + 1.2 * arco(0.62, 0.26);
-    let pitch = 0.17 * (a - 0.04 * TAU).cos();
+    let pitch = if fermo { 0.05 } else { 0.17 * (a - 0.04 * TAU).cos() };
     let d = 12.0 + 5.0 * ex;
     let (sp, cp) = pitch.sin_cos();
     let pv = [-1.0 - d / 2.0 * cp, 0.0, zc - d / 2.0 * sp];
@@ -201,16 +202,18 @@ fn patrick(C: u32, f: u32, v: u64) -> Vec<Prim> {
     P.push(Q.fr(0.6, [2.9, 2.8, 0.0], 3.0, [1.6, 1.6, 0.0], 1.0, BK).g(10));
     // dove sta un piede: appoggiato da `q0` per `sd` del giro (trascinato indietro dal suolo che
     // scorre), poi in aria ad arco fino al prossimo appoggio. Ritorna (punta, quanto ha spinto 0..1, in aria)
-    let v = 50.0;
+    let suolo = 50.0;
     // `tardi`: in aria il piede resta indietro (dietro, allungate in volo) o va subito avanti
     // (davanti, che cercano terra)
     let piede = |q0: f64, sd: f64, xl: f64, h: f64, tardi: bool| -> (V3, f64, bool) {
         let dq = modp(q - q0, 1.0);
-        if dq < sd {
-            ([xl - v * dq, 0.0, 0.0], dq / sd, false)
+        if fermo {
+            ([xl - suolo * sd * 0.4, 0.0, 0.0], 0.0, false)
+        } else if dq < sd {
+            ([xl - suolo * dq, 0.0, 0.0], dq / sd, false)
         } else {
             let t = (dq - sd) / (1.0 - sd);
-            let lv = xl - v * sd;
+            let lv = xl - suolo * sd;
             let u = if tardi { ((t - 0.4) / 0.6).clamp(0.0, 1.0) } else { (t / 0.7).clamp(0.0, 1.0) };
             let s = u * u * (3.0 - 2.0 * u);
             let back = if tardi { 4.0 * (PI * (t / 0.5).min(1.0)).sin() } else { 0.0 };
@@ -293,9 +296,13 @@ fn signorina(C: u32, f: u32, v: u64) -> Vec<Prim> {
     const CAM: Pal = p3(0xe8eefa, 0xc2cce2, 0x8590ac);
     const CAL: Pal = p3(0x6c6c84, 0x484858, 0x2a2a36);
     let z0 = 17.0;
-    let bob = -0.7 * (2.0 * a).cos();
-    let rl = 0.08 * a.sin();
-    let tw = 0.14 * a.sin();
+    // ferma ai box: mani e piedi a terra, respira appena
+    let fermo = v & abiti::IN_PIEDI != 0;
+    let m = if fermo { 0.3 } else { 1.0 };
+    let cammina = |ph: f64| if fermo { (0.0, 0.0) } else { passo(ph, 0.6, 5.0, 3.0) };
+    let bob = -0.7 * m * (2.0 * a).cos();
+    let rl = 0.08 * m * a.sin();
+    let tw = 0.14 * m * a.sin();
     // dal corpo fermo al corpo che si muove (torsione lungo x, rollio, su e giù)
     let tf = move |p: V3| -> V3 {
         let (x, y, z) = (p[0], p[1], p[2] - z0);
@@ -400,7 +407,7 @@ fn signorina(C: u32, f: u32, v: u64) -> Vec<Prim> {
     for sg in [1.0, -1.0] {
         let ph = if sg > 0.0 { 0.0 } else { 0.5 };
         // braccio
-        let (fw, up) = passo(a / TAU + ph, 0.6, 5.0, 3.0);
+        let (fw, up) = cammina(a / TAU + ph);
         let s0 = tf([7.0, 4.4 * sg, z0 - 1.0]);
         let hd = [16.0 + fw, 13.0 * sg, 0.9 + up];
         let el = ik(s0, hd, 13.0, 24.0, [0.2, 0.4 * sg, 1.0]);
@@ -410,7 +417,7 @@ fn signorina(C: u32, f: u32, v: u64) -> Vec<Prim> {
         P.push(osso(el, hd, [0.95, 0.95], [0.9, 0.9], [0.0, 0.3], SK).g(g));
         P.push(rif(hd, AX).fr(-0.9, [2.5, 1.6, 0.9], 1.3, [1.5, 1.2, 0.2], 0.6, SK).g(g));
         // gamba (in diagonale col braccio dell'altro lato)
-        let (fw, up) = passo(a / TAU + ph + 0.5, 0.6, 5.0, 3.0);
+        let (fw, up) = cammina(a / TAU + ph + 0.5);
         let h0 = add(hip, rot3(tf, [0.0, 4.0 * sg, -1.0]));
         let ft = [-10.0 + fw, 12.5 * sg, 0.9 + up];
         let kn = ik(h0, ft, 13.5, 25.0, [-0.2, 0.4 * sg, 1.0]);
@@ -471,7 +478,9 @@ fn tartaruga(C: u32, f: u32, v: u64) -> Vec<Prim> {
     // terra. Il guscio, pesante, cede due volte a giro, rolla verso le zampe che spingono e gira di poco; la
     // testa si sporge a ogni spinta e tiene l'orizzonte, coda e pilota arrivano dopo
     let a = q * TAU;
-    let onda = |n: f64, x: f64| (n * (a - x * TAU)).cos();
+    let fermo = v & abiti::IN_PIEDI != 0;
+    let m = if fermo { 0.4 } else { 1.0 };
+    let onda = |n: f64, x: f64| m * (n * (a - x * TAU)).cos();
     let su = -0.6 * onda(2.0, 0.2);
     let W = rif(
         [0.3 * onda(2.0, 0.4), 0.0, su],
@@ -546,7 +555,7 @@ fn tartaruga(C: u32, f: u32, v: u64) -> Vec<Prim> {
         let sg = if i % 2 == 1 { 1.0 } else { -1.0 };
         // davanti sinistra con dietro destra; il piede dietro si posa un attimo dopo
         let ph = q + if sx * sg > 0.0 { 0.0 } else { 0.5 } + if sx < 0.0 { 0.96 } else { 0.0 };
-        let (fw, up) = passo(ph, 0.54, 9.0, 3.0);
+        let (fw, up) = if fermo { (0.0, 0.0) } else { passo(ph, 0.54, 9.0, 3.0) };
         let pie = [11.2 * sx + fw + 0.4, 11.2 * sg, 3.0 + up];
         // in aria la pianta si gira indietro, poi si raddrizza per posarsi
         let Z = rif(pie, rot_y(0.12 * up));
