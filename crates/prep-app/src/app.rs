@@ -2368,6 +2368,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_start_cards(|kind, id| with_ctrl(|c| c.start_cards(&kind, &id)));
     st.on_qz_toggle(|kind, id| with_ctrl(|c| c.qz_toggle(&kind, &id)));
     st.on_gp_src_show(|| with_ctrl(|c| c.gp_src_show()));
+    st.on_map_sources(|id| with_ctrl(|c| c.map_sources(&id)));
     st.on_set_pause_after_wrong(|v| with_ctrl(|c| c.set_pause_after_wrong(v)));
     st.on_set_sim_instant(|v| with_ctrl(|c| c.set_sim_instant(v)));
     st.on_gp_src_close(|| with_ctrl(|c| c.gp_src_close()));

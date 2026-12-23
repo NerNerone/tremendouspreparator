@@ -1981,6 +1981,9 @@ export global AppState {
     in property <string> gp-src-foot;
     in property <bool> gp-src-empty;
     callback gp-src-show();
+    // dalla mappa a tappe: stesso foglio, chiuso da «Corri»
+    in-out property <bool> gp-src-map;
+    callback map-sources(string);
     callback gp-src-close();
     callback gp-src-set-preset(int);
     // Obiettivi: vista (0 oggi, 1 settimana, 2 mese) e piano giorno per giorno

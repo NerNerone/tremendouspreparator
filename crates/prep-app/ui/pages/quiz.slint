@@ -1545,18 +1545,29 @@ export component ResultsPage inherits Page {
                     AppState.results-drill();
                 }
             }
-            if more: M3Button {
-                text: AppState.r-more;
-                kind: drill ? 1 : 0;
-                clicked => {
-                    AppState.results-more();
+            if more: HorizontalLayout {
+                spacing: 10px;
+                M3Button {
+                    text: "Basta così";
+                    kind: 1;
+                    compact: true;
+                    horizontal-stretch: 2;
+                    min-width: 0px;
+                    preferred-width: 0px;
+                    clicked => {
+                        AppState.results-close();
+                    }
                 }
-            }
-            if more: M3Button {
-                text: "Basta così";
-                kind: 1;
-                clicked => {
-                    AppState.results-close();
+                M3Button {
+                    text: AppState.r-more;
+                    kind: drill ? 1 : 0;
+                    compact: true;
+                    horizontal-stretch: 3;
+                    min-width: 0px;
+                    preferred-width: 0px;
+                    clicked => {
+                        AppState.results-more();
+                    }
                 }
             }
             if !more: HorizontalLayout {

@@ -509,6 +509,7 @@ impl Ctrl {
         }
         st.set_gp_books(model(books));
         st.set_gp_src_open(false);
+        st.set_gp_src_map(false);
         self.refresh_gp_src();
     }
 

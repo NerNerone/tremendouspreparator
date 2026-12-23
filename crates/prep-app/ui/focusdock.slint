@@ -43,25 +43,30 @@ component DockButton inherits Rectangle {
 }
 
 // un pezzo del pulsantino: raggio 20 sui lati esterni, 6 verso gli altri pezzi
-component FabPart inherits Rectangle {
+export component FabPart inherits Rectangle {
     in property <bool> first;
     in property <bool> last;
     in property <bool> round;
     in property <color> tone: M3.primary;
     in property <string> label;
+    in property <bool> enabled: true;
     callback clicked;
     height: 56px;
     border-top-left-radius: root.round ? 28px : root.first ? 20px : 6px;
     border-bottom-left-radius: self.border-top-left-radius;
     border-top-right-radius: root.round ? 28px : root.last ? 20px : 6px;
     border-bottom-right-radius: self.border-top-right-radius;
-    background: pta.pressed ? root.tone.darker(10%) : root.tone;
+    background: !root.enabled ? M3.on-surface.with-alpha(0.12) : pta.pressed ? root.tone.darker(10%) : root.tone;
     accessible-role: button;
     accessible-label: root.label;
+    accessible-enabled: root.enabled;
     accessible-action-default => {
-        root.clicked();
+        if (root.enabled) {
+            root.clicked();
+        }
     }
     pta := TouchArea {
+        enabled: root.enabled;
         clicked => {
             root.clicked();
         }

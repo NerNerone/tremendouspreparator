@@ -314,8 +314,24 @@ impl Ctrl {
         self.refresh_gp_src();
     }
 
+    /// Mappa a tappe, freccia di «Corri»: le stesse fonti, poi si parte dal foglio.
+    pub(super) fn map_sources(&mut self, topic: &str) {
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_gp_topic(ss(topic));
+        st.set_gp_src_map(true);
+        st.set_sheet_open(true);
+        self.gp_src_show();
+    }
+
     pub(super) fn gp_src_close(&mut self) {
-        self.ui().global::<AppState>().set_gp_src_open(false);
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        st.set_gp_src_open(false);
+        if st.get_gp_src_map() {
+            st.set_gp_src_map(false);
+            st.set_sheet_open(false);
+        }
     }
 
     pub(super) fn gp_src_preset(&mut self, p: i32) {

@@ -367,7 +367,7 @@ export component StudyChoiceSheet inherits Rectangle {
     }
 
     // «Fonti delle domande»: sopra il foglio dell'argomento; vale subito ed è salvata
-    if AppState.gp-src-open && AppState.gp-open: Rectangle {
+    if AppState.gp-src-open && (AppState.gp-open || AppState.gp-src-map): Rectangle {
         background: M3.scrim.with-alpha(0.4);
         TouchArea {
             clicked => {
@@ -456,9 +456,16 @@ export component StudyChoiceSheet inherits Rectangle {
                             horizontal-stretch: 1;
                         }
                         M3Button {
-                            text: "Fatto";
+                            text: AppState.gp-src-map ? "Corri" : "Fatto";
+                            has-icon: AppState.gp-src-map;
+                            icon: Icons.play;
                             clicked => {
-                                AppState.gp-src-close();
+                                if (AppState.gp-src-map) {
+                                    AppState.gp-src-close();
+                                    AppState.start-practice("topic", AppState.gp-topic);
+                                } else {
+                                    AppState.gp-src-close();
+                                }
                             }
                         }
                     }

@@ -3,7 +3,8 @@
 // (`prep_px::nastro`).
 import { M3, Icons, Motion } from "../theme.slint";
 import { AppState, RibbonAt, TopicVM } from "../state.slint";
-import { Icon, VIcon, IconButton, M3Button, LinearProgress, Scroller, WavyProgress } from "../components.slint";
+import { FabPart } from "../focusdock.slint";
+import { Icon, VIcon, IconButton, LinearProgress, Scroller, WavyProgress } from "../components.slint";
 
 component Stars inherits HorizontalLayout {
     in property <int> stars;
@@ -166,18 +167,64 @@ component Tag inherits Rectangle {
     }
 }
 
-component RunButton inherits M3Button {
+// «Corri» parte subito; la freccia fa scegliere prima le fonti delle domande (nel gran finale no:
+// è una simulazione)
+component RunButton inherits HorizontalLayout {
     in property <int> sel;
-    height: 56px;
-    text: "Corri";
-    has-icon: true;
-    icon: Icons.play;
-    enabled: root.sel >= AppState.topics.length || AppState.topics[root.sel].questions > 0;
-    clicked => {
-        if (root.sel >= AppState.topics.length) {
-            AppState.map-finale();
-        } else {
-            AppState.start-practice("topic", AppState.topics[root.sel].id);
+    in property <bool> narrow;
+    property <bool> fin: root.sel >= AppState.topics.length;
+    property <bool> on: root.fin || AppState.topics[root.sel].questions > 0;
+    property <bool> arrow: !root.fin && root.on && AppState.unit-sources.length > 1;
+    property <color> fg: root.on ? M3.on-primary : M3.on-surface.with-alpha(0.38);
+    spacing: 2px;
+    FabPart {
+        horizontal-stretch: 1;
+        min-width: rl.preferred-width;
+        first: true;
+        last: !root.arrow;
+        enabled: root.on;
+        label: "Corri";
+        clicked => {
+            if (root.fin) {
+                AppState.map-finale();
+            } else {
+                AppState.start-practice("topic", AppState.topics[root.sel].id);
+            }
+        }
+        rl := HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 18px;
+            spacing: 8px;
+            alignment: center;
+            if !root.narrow: VIcon {
+                source: Icons.play;
+                tint: root.fg;
+                size: 18px;
+            }
+            Text {
+                text: "Corri";
+                font-size: 16px;
+                font-weight: 600;
+                color: root.fg;
+                vertical-alignment: center;
+            }
+        }
+    }
+    if root.arrow: FabPart {
+        width: root.narrow ? 40px : 48px;
+        last: true;
+        label: "Scegli le fonti e corri";
+        clicked => {
+            AppState.map-sources(AppState.topics[root.sel].id);
+        }
+        Icon {
+            source: Icons.chevron;
+            tint: M3.on-primary;
+            width: 24px;
+            height: 24px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            transform-rotation: -90deg;
         }
     }
 }
@@ -187,6 +234,7 @@ component StageCard inherits VerticalLayout {
     in property <color> tone;
     in property <int> sel;
     in property <bool> wide;
+    in property <bool> narrow;
     property <int> n: AppState.topics.length;
     property <bool> fin: root.sel >= root.n;
     property <TopicVM> t: AppState.topics[min(root.sel, root.n - 1)];
@@ -258,6 +306,7 @@ component StageCard inherits VerticalLayout {
             alignment: center;
             RunButton {
                 sel: root.sel;
+                narrow: root.narrow;
             }
         }
     }
@@ -604,6 +653,7 @@ export component StageMap inherits Rectangle {
         card := StageCard {
             tone: root.tone;
             sel: root.sel;
+            narrow: root.width < 380px;
         }
     }
     if root.wide: VerticalLayout {
