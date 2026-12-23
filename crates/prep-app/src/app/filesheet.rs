@@ -616,6 +616,7 @@ impl Ctrl {
                 if p.groups_added > 0 {
                     let _ = self.groups.save(&base);
                 }
+                self.agenda = prep_core::agenda::Agenda::load(&base);
                 if p.days_added > 0 {
                     let _ = self.study_log.save(&base);
                 }

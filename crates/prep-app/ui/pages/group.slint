@@ -1,4 +1,5 @@
 import { ScrollView, LineEdit, Spinner, TextEdit, Switch } from "std-widgets.slint";
+import { AgSubjectChip } from "agenda.slint";
 import { M3, Icons, Type, Shape, Motion } from "../theme.slint";
 import { AppState, CarVM, CrewVM, FocusAppVM, RankVM, HeatVM, GHeatVM, GroupVM, GoalVM, SubjectVM, UnitVM, TopicVM, OptionVM, NavRowVM, ResultItemVM, FlagVM, QzOptVM, BlockVM, TocVM, FeedbackVM } from "../state.slint";
 import { Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, RingProgress, WavyProgress, MorphLoader, Card, Section, Hint, SectionTitle, TopBar, ListRow, OptionTile, Pill, RefBox, StarRating, Scroller, BigHeader, GroupLabel, OutlinedField, M3Switch, SheetDrag } from "../components.slint";
@@ -3254,6 +3255,11 @@ export component GroupPage inherits Page {
                         padding-top: 2px;
                         padding-bottom: AppState.paddock-n > 0 ? 0px : 12px;
                         spacing: 6px;
+                        // la materia del cronometro (con un solo esame non c'è da scegliere)
+                        if AppState.ag-light-n > 0 || AppState.ag-exams.length > 1: HorizontalLayout {
+                            alignment: start;
+                            AgSubjectChip { }
+                        }
                         HorizontalLayout {
                             spacing: 10px;
                             // pit stop: i 10′ delle gomme nuove

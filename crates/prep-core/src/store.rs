@@ -162,6 +162,9 @@ pub struct Settings {
     /// simulazioni senza limite di tempo
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sim_untimed: bool,
+    /// materia del cronometro (voce dell'agenda); vuota: l'esame aperto
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub subject: String,
     /// quiz del piano, delle unità, degli argomenti e personalizzato: gruppi di fonti spenti
     /// (vuoto = tutte accese)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -269,6 +272,7 @@ impl Default for Settings {
             pause_after_wrong: true,
             sim_instant: false,
             sim_untimed: false,
+            subject: String::new(),
             sim_unseen_first: true,
             sim_fill_others: true,
             sim_weights: Default::default(),

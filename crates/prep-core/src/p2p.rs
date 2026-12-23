@@ -421,6 +421,10 @@ pub struct Profile {
     /// mezzo e abiti (assente nelle versioni precedenti)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locker: Option<Locker>,
+    /// esami, appelli e ore libere (vedi [`crate::agenda`]). Assente vuol dire «non lo so»
+    /// (versione precedente), non «vuota»
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agenda: Option<crate::agenda::Agenda>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -2139,6 +2143,64 @@ mod tests {
         // Stesso contenuto ri-impacchettato dal relay con nuovo event_id: va scartato
         let _ = dst.receive(&mut host, "ev-rewrapped", &legacy, 5001);
         assert!(dst.events.is_empty(), "una copia ri-firmata dal relay non deve essere rieseguita");
+    }
+
+    /// La scheda per i propri dispositivi ha un limite e, se lo supera, non parte: con tre anni di
+    /// studio tutti i giorni e un'agenda piena deve starci con margine.
+    #[test]
+    fn own_card_with_years_of_study_fits() {
+        use crate::agenda::{Agenda, Call, Exam, Task, Topic};
+        let day0 = chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
+        // numeri senza regolarità, come quelli veri
+        let mut x = 88_172_645_463_325_252u64;
+        let mut rnd = |n: u64| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x % n
+        };
+        let mut study = crate::group::DevLog::default();
+        for d in 0..3 * 365u64 {
+            let key = (day0 + chrono::Duration::days(d as i64)).format("%Y-%m-%d").to_string();
+            let e = study.by_exam.entry(key.clone()).or_default();
+            for _ in 0..3 {
+                e.insert(format!("p-esame-{}", rnd(8)), 600 + rnd(7200));
+            }
+            let secs: u64 = e.values().sum();
+            study.days.insert(key.clone(), secs);
+            study.pts.insert(key.clone(), secs as f64 * (1.0 + rnd(1000) as f64 / 700.0));
+            if d >= 3 * 365 - 49 {
+                study.what.insert(key, (0..5).map(|i| (format!("Quiz · Argomento {i}"), rnd(3600))).collect());
+            }
+        }
+        let mut agenda = Agenda::default();
+        for i in 0..12 {
+            let at = 1_800_000_000 + rnd(9_000_000) as i64;
+            let mut e = Exam { name: format!("Esame numero {i}"), at, ..Default::default() };
+            for c in 0..4 {
+                e.calls.insert(
+                    format!("{:x}", rnd(1 << 40)),
+                    Call { date: format!("2027-0{}-11", c + 1), at, ..Default::default() },
+                );
+            }
+            for t in 0..40 {
+                e.topics.insert(
+                    format!("{:x}", rnd(1 << 40)),
+                    Topic { name: format!("Capitolo {t}"), at, ..Default::default() },
+                );
+                let day = format!("2027-01-{:02}", 1 + t % 28);
+                e.tasks.insert(format!("{:x}", rnd(1 << 40)), Task { day, minutes: 60, at, ..Default::default() });
+            }
+            agenda.exams.insert(format!("{:x}", rnd(1 << 40)), e);
+        }
+        let size = |p: &Profile| deflate(&serde_json::to_vec(p).unwrap()).len();
+        let p = Profile { study: Some(study.clone()), agenda: Some(agenda), ..Default::default() };
+        let bare = Profile {
+            study: Some(crate::group::DevLog { by_exam: Default::default(), ..study }),
+            ..Default::default()
+        };
+        println!("scheda: {} byte, senza agenda né esami {}", size(&p), size(&bare));
+        assert!(size(&p) < MAX_OWN_CARD * 3 / 4, "{} byte", size(&p));
     }
 }
 

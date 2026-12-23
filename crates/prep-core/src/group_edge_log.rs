@@ -1358,3 +1358,82 @@ fn combine_still_sums_own_devices_that_studied_at_different_times() {
     let (out3, _) = combine(&[near, (b3, true)], &c);
     assert!(out3.pts[0] < 100.0 + 300.0 - 50.0, "{}", out3.pts[0]);
 }
+
+// ---------- ore per esame ----------
+
+fn exam_sum(log: &StudyLog, day: &str) -> u64 {
+    log.by_exam.get(day).map(|m| m.values().sum()).unwrap_or(0)
+}
+
+#[test]
+fn hours_per_exam_follow_the_day_through_every_undo() {
+    let tz = Rome;
+    let t0 = rome(2026, 11, 12, 23, 0);
+    let (d1, d2) = (key(nd(2026, 11, 12)), key(nd(2026, 11, 13)));
+    let mut log = StudyLog::default();
+    log.sess_begin(t0);
+    log.add_exam_seg(t0, t0 + 1800, "Quiz", "x", 1.5, 0.0, &tz);
+    // stesso esame e attività: un tratto solo; altro esame: un altro tratto, anche se il resto è uguale
+    log.add_exam_seg(t0 + 1800, t0 + 3000, "Quiz", "x", 1.5, 0.0, &tz);
+    log.add_exam_seg(t0 + 3000, t0 + 5400, "Quiz", "y", 1.5, 0.0, &tz);
+    assert_eq!(log.sess.as_ref().unwrap().segs.len(), 2);
+    assert_eq!((exam_sum(&log, &d1), exam_sum(&log, &d2)), (3600, 1800));
+    assert_eq!(log.days[&d1], 3600);
+    assert_eq!((log.by_exam[&d1]["x"], log.by_exam[&d1]["y"], log.by_exam[&d2]["y"]), (3000, 600, 1800));
+    // un altro dispositivo aveva già i primi 40 minuti
+    let mut cut = log.clone();
+    assert_eq!(cut.overlap_undo("A", "B", t0 - 60, t0 + 2400, &tz), 2400);
+    assert_eq!(cut.by_exam[&d1]["x"], 600);
+    for d in [&d1, &d2] {
+        assert_eq!(exam_sum(&cut, d), cut.days[d]);
+    }
+    // o tutta la sessione
+    assert!(log.sess_undo(t0, &tz));
+    assert!(log.by_exam.is_empty() && log.days.is_empty());
+}
+
+#[test]
+fn changing_the_exam_of_a_session_moves_hours_not_points() {
+    let tz = Rome;
+    let t0 = rome(2026, 11, 12, 10, 0);
+    let d = key(nd(2026, 11, 12));
+    let mut log = StudyLog::default();
+    log.sess_begin(t0);
+    log.add_exam_seg(t0, t0 + 600, "Studio", "x", 2.0, 600.0, &tz);
+    log.add_exam_seg(t0 + 600, t0 + 900, "Studio", "", 1.0, 0.0, &tz);
+    log.add_exam_seg(t0 + 900, t0 + 1000, "Quiz · Chimica", "x", 1.0, 0.0, &tz);
+    let before = log.clone();
+    log.sess_exam("y", "Studio", "Diritto", &tz);
+    // il quiz fatto nel mezzo resta del suo esame
+    assert_eq!(log.by_exam[&d], [("x".to_string(), 100), ("y".to_string(), 900)].into());
+    assert_eq!(log.what[&d], [("Diritto".to_string(), 900), ("Quiz · Chimica".to_string(), 100)].into());
+    assert_eq!((&log.days, &log.pts), (&before.days, &before.pts));
+    // e l'annullo toglie dall'esame giusto
+    assert!(log.sess_undo(t0, &tz));
+    assert!(log.by_exam.is_empty() && log.what.is_empty());
+}
+
+#[test]
+fn hours_per_exam_never_exceed_the_day_and_add_up_across_devices() {
+    let tz = Rome;
+    let t0 = rome(2026, 11, 12, 10, 0);
+    let day = nd(2026, 11, 12);
+    let mut a = StudyLog::default();
+    a.sess_begin(t0);
+    a.add_exam_seg(t0, t0 + 1000, "Studio", "x", 1.0, 0.0, &tz);
+    a.add_span(t0 + 1000, t0 + 1500, "Studio", &tz); // senza esame (versione di prima)
+    a.sub_span(t0, t0 + 300, 1.0, &tz);
+    assert_eq!(exam_sum(&a, &key(day)), 1000, "ci stanno ancora");
+    a.sub_span(t0, t0 + 700, 1.0, &tz);
+    assert_eq!((exam_sum(&a, &key(day)), a.days[&key(day)]), (500, 500));
+    let mut b = StudyLog::default();
+    b.add_exam_seg(t0 + 9000, t0 + 9100, "Studio", "x", 1.0, 0.0, &tz);
+    b.add_exam_seg(t0 + 9100, t0 + 9130, "Studio", "y", 1.0, 0.0, &tz);
+    a.set_other("b", b.own());
+    let all = a.combined();
+    assert_eq!(all.exam_secs(day, day), [("x".to_string(), 600), ("y".to_string(), 30)].into());
+    assert!(all.exam_secs(day + Duration::days(1), day).is_empty());
+    // un registro di prima si legge, e senza ore per esame il campo non si scrive
+    let old: StudyLog = serde_json::from_str(r#"{"days":{"2026-11-12":60}}"#).unwrap();
+    assert!(!serde_json::to_string(&old).unwrap().contains("by_exam"));
+}

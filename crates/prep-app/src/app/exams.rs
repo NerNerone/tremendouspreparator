@@ -81,6 +81,8 @@ impl Ctrl {
     // ---------- esami installati ----------
 
     pub(super) fn refresh_exams(&mut self) {
+        self.agenda_packs();
+        self.refresh_agenda();
         let base = self.store.base.clone();
         let v: Vec<ExamVM> = self
             .exams
@@ -116,11 +118,9 @@ impl Ctrl {
                 ExamVM { id: ss(&e.id), name: ss(&e.name), initials: ss(initials), active, info: ss(info) }
             })
             .collect();
-        let name = self.exams.get(&self.exams.active).map(|e| e.name.clone()).unwrap_or_else(|| "Nessun esame".into());
         let ui = self.ui();
         let st = ui.global::<AppState>();
         st.set_exams(model(v));
-        st.set_exam_name(ss(name));
     }
 
     /// Passa a un altro esame: archivio, contenuti e progressi sono quelli suoi.

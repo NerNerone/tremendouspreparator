@@ -278,6 +278,33 @@ export struct FsRowVM {
     last: bool,
 }
 
+// esame dell'agenda (col solo nome o di un pacchetto)
+export struct AgExamVM {
+    id: string,
+    name: string,
+    info: string,
+    color: color,
+    pack: bool,
+    // è la materia del cronometro
+    on: bool,
+}
+
+export struct AgCallVM {
+    id: string,
+    text: string,
+    sub: string,
+    past: bool,
+}
+
+export struct AgCellVM {
+    key: string,
+    day: int,
+    inside: bool,
+    today: bool,
+    past: bool,
+    sel: bool,
+}
+
 export struct ExamVM {
     id: string,
     name: string,
@@ -791,6 +818,50 @@ export global AppState {
     in property <string> content-info;
     // nessun esame installato (la Home invita a importare un pacchetto)
     in property <bool> no-exam;
+    // esami dell'agenda: elenco, quanti senza pacchetto, materia del cronometro
+    in property <[AgExamVM]> ag-exams;
+    in property <int> ag-light-n;
+    out property <bool> ag-light: root.no-exam && root.ag-light-n > 0;
+    in property <string> ag-subject;
+    in property <color> ag-subject-color;
+    // testata di Oggi senza pacchetto
+    in property <string> ag-head-kicker;
+    in property <string> ag-head-num;
+    in property <string> ag-head-unit;
+    in property <string> ag-head-name;
+    in property <string> ag-head-sub;
+    // scelta della materia, da Squadra
+    in-out property <bool> ag-choosing;
+    // foglio di un esame
+    in property <bool> ag-open;
+    in property <bool> ag-new;
+    in property <bool> ag-pack;
+    in-out property <string> ag-name;
+    in property <[color]> ag-colors;
+    in property <int> ag-color-i;
+    in property <bool> ag-show;
+    in property <[AgCallVM]> ag-calls;
+    in property <[QzOptVM]> ag-links;
+    in property <bool> ag-call-open;
+    in property <bool> ag-call-new;
+    in property <bool> ag-call-ok;
+    in property <int> ag-kind;
+    in property <string> ag-month;
+    in property <[AgCellVM]> ag-cells;
+    callback ag-edit(string);
+    callback ag-close();
+    callback ag-save(bool);
+    callback ag-delete();
+    callback ag-color-pick(int);
+    callback ag-show-set(bool);
+    callback ag-call(string);
+    callback ag-call-end(int);
+    callback ag-month-by(int);
+    callback ag-pick(string);
+    callback ag-kind-set(int);
+    callback ag-link(string);
+    callback ag-play(string);
+    callback ag-choose(string, bool);
     in property <[ExamSectionVM]> exam-sections;
     // prove ufficiali della materia scelta (tag, etichetta)
     in property <[QzOptVM]> official-tests;

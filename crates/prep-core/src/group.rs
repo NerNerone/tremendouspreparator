@@ -3052,6 +3052,7 @@ impl From<DevLog> for StudyLog {
             days: d.days,
             pts: d.pts,
             what: d.what,
+            by_exam: d.by_exam,
             debuff_until: d.debuff_until,
             focus_broken: d.focus_broken,
             ..Default::default()
@@ -3069,6 +3070,10 @@ pub struct StudyLog {
     /// su cosa si è studiato, per giorno: attività → secondi (solo le ultime settimane)
     #[serde(default)]
     pub what: BTreeMap<String, BTreeMap<String, u64>>,
+    /// ore per esame (voce dell'agenda, vedi [`crate::agenda`]), per giorno: restano per sempre. Solo
+    /// il tempo di cui si sa l'esame: la somma di un giorno non supera mai `days`
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub by_exam: BTreeMap<String, BTreeMap<String, u64>>,
     /// punti per giorno (vedi [`crate::score`])
     #[serde(default)]
     pub pts: BTreeMap<String, f64>,
@@ -3129,6 +3134,9 @@ pub struct StudySeg {
     pub what: String,
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub bonus: f64,
+    /// voce dell'agenda (vuoto: non si sa)
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub exam: String,
 }
 
 /// Sessioni finite che si ricordano (per confrontarle con quelle degli altri propri dispositivi).
@@ -3217,6 +3225,9 @@ pub struct DevLog {
     /// su cosa (solo le ultime settimane)
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub what: BTreeMap<String, BTreeMap<String, u64>>,
+    /// ore per esame (vedi [`StudyLog::by_exam`])
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub by_exam: BTreeMap<String, BTreeMap<String, u64>>,
     /// malus in corso (vedi [`StudyLog::debuff_until`]): vale per tutti i propri dispositivi
     #[serde(default, skip_serializing_if = "is_zero")]
     pub debuff_until: i64,
@@ -3257,6 +3268,7 @@ impl StudyLog {
             days: self.days.clone(),
             pts: self.pts.clone(),
             what: self.what.clone(),
+            by_exam: self.by_exam.clone(),
             debuff_until: self.debuff_until,
             focus_broken: self.focus_broken,
             sessions: self.past.iter().filter(|l| l.end > l.start).map(|l| (l.start, l.end)).collect(),
@@ -3293,6 +3305,79 @@ impl StudyLog {
                     *e.entry(k.clone()).or_default() += v;
                 }
             }
+            for (d, m) in &o.by_exam {
+                let e = out.by_exam.entry(d.clone()).or_default();
+                for (k, v) in m {
+                    *e.entry(k.clone()).or_default() += v;
+                }
+            }
+        }
+        out
+    }
+
+    /// Mette (o toglie, con `add` falso) il tratto `start..end` alle ore dell'esame `exam`, diviso
+    /// alle mezzanotti. Il tempo e i punti non cambiano.
+    fn exam_span<Tz: TimeZone>(&mut self, start: i64, end: i64, exam: &str, add: bool, tz: &Tz) {
+        if exam.is_empty() {
+            return;
+        }
+        let mut cur = start;
+        while cur < end {
+            let day = Clock::new(cur, tz).today;
+            let next = midnight(tz, day + Duration::days(1));
+            let stop = if next > cur { end.min(next) } else { end };
+            let (key, secs) = (day.format("%Y-%m-%d").to_string(), (stop - cur) as u64);
+            let m = self.by_exam.entry(key.clone()).or_default();
+            let v = m.entry(exam.to_string()).or_default();
+            *v = if add { *v + secs } else { v.saturating_sub(secs) };
+            m.retain(|_, v| *v > 0);
+            if m.is_empty() {
+                self.by_exam.remove(&key);
+            }
+            cur = stop;
+        }
+    }
+
+    /// La sessione aperta era di un altro esame: le sue ore passano a `exam`, e l'attività `old`
+    /// (il nome di prima) diventa `new`. Quiz, flashcard e libri fatti nella sessione restano del
+    /// loro esame. Tempo e punti restano identici.
+    pub fn sess_exam<Tz: TimeZone>(&mut self, exam: &str, old: &str, new: &str, tz: &Tz) {
+        let Some(mut l) = self.sess.take() else { return };
+        let tidy = |s: &str| if s.trim().is_empty() { "Studio".to_string() } else { s.trim().to_string() };
+        let (old, new) = (tidy(old), tidy(new));
+        for g in l.segs.iter_mut().filter(|g| g.what == old) {
+            self.exam_span(g.start, g.end, &g.exam, false, tz);
+            self.exam_span(g.start, g.end, exam, true, tz);
+            g.exam = exam.to_string();
+            let mut cur = g.start;
+            while cur < g.end {
+                let day = Clock::new(cur, tz).today;
+                let next = midnight(tz, day + Duration::days(1));
+                let stop = if next > cur { g.end.min(next) } else { g.end };
+                if let Some(m) = self.what.get_mut(&day.format("%Y-%m-%d").to_string()) {
+                    let secs = m.get(&old).copied().unwrap_or(0).min((stop - cur) as u64);
+                    if let Some(v) = m.get_mut(&old) {
+                        *v -= secs;
+                    }
+                    *m.entry(new.clone()).or_default() += secs;
+                    m.retain(|_, v| *v > 0);
+                }
+                cur = stop;
+            }
+            g.what = new.clone();
+        }
+        self.sess = Some(l);
+    }
+
+    /// Secondi per esame tra due giorni compresi.
+    pub fn exam_secs(&self, from: NaiveDate, to: NaiveDate) -> BTreeMap<String, u64> {
+        let key = |d: NaiveDate| d.format("%Y-%m-%d").to_string();
+        let mut out = BTreeMap::new();
+        if from > to {
+            return out;
+        }
+        for (e, s) in self.by_exam.range(key(from)..=key(to)).flat_map(|(_, m)| m) {
+            *out.entry(e.clone()).or_default() += s;
         }
         out
     }
@@ -3357,10 +3442,26 @@ impl StudyLog {
     /// Tratto di studio `start..end` della sessione aperta: tempo, attività, punti con `mult` e
     /// bonus della concentrazione `bonus` nel registro, e il tratto annotato nella sessione.
     pub fn add_seg<Tz: TimeZone>(&mut self, start: i64, end: i64, what: &str, mult: f64, bonus: f64, tz: &Tz) {
+        self.add_exam_seg(start, end, what, "", mult, bonus, tz);
+    }
+
+    /// Come [`StudyLog::add_seg`], per l'esame `exam` (voce dell'agenda; vuoto: non si sa).
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_exam_seg<Tz: TimeZone>(
+        &mut self,
+        start: i64,
+        end: i64,
+        what: &str,
+        exam: &str,
+        mult: f64,
+        bonus: f64,
+        tz: &Tz,
+    ) {
         if end <= start {
             return;
         }
         self.add_span(start, end, what, tz);
+        self.exam_span(start, end, exam, true, tz);
         self.add_points(start, end, mult, tz);
         let before = self.focus.as_ref().map(|b| b.bonus).unwrap_or(0.0);
         self.focus_bonus(bonus);
@@ -3369,11 +3470,11 @@ impl StudyLog {
         if let Some(l) = self.sess.as_mut() {
             match l.segs.last_mut() {
                 // continua il tratto di prima (stesso moltiplicatore e attività)
-                Some(x) if x.end == start && x.what == what && (x.mult - mult).abs() < 1e-12 => {
+                Some(x) if x.end == start && x.what == what && x.exam == exam && (x.mult - mult).abs() < 1e-12 => {
                     x.end = end;
                     x.bonus += bonus;
                 }
-                _ => l.segs.push(StudySeg { start, end, mult, what: what.to_string(), bonus }),
+                _ => l.segs.push(StudySeg { start, end, mult, what: what.to_string(), bonus, exam: exam.to_string() }),
             }
         }
     }
@@ -3399,6 +3500,7 @@ impl StudyLog {
         if b <= a {
             return;
         }
+        self.exam_span(a, b, &g.exam, false, tz);
         let mut cur = a;
         while cur < b {
             let day = Clock::new(cur, tz).today;
@@ -3546,6 +3648,21 @@ impl StudyLog {
                 m.retain(|_, v| *v > 0);
                 if m.is_empty() {
                     self.what.remove(&key);
+                }
+            }
+            if let Some(m) = self.by_exam.get_mut(&key) {
+                // qui l'esame non si sa: solo quanto serve perché la somma non superi il giorno
+                let mut extra =
+                    m.values().sum::<u64>().saturating_sub(self.days.get(&key).copied().unwrap_or_default());
+                while extra > 0 {
+                    let Some((_, v)) = m.iter_mut().max_by_key(|(_, v)| **v).filter(|(_, v)| **v > 0) else { break };
+                    let cut = extra.min(*v);
+                    *v -= cut;
+                    extra -= cut;
+                }
+                m.retain(|_, v| *v > 0);
+                if m.is_empty() {
+                    self.by_exam.remove(&key);
                 }
             }
             cur = stop;

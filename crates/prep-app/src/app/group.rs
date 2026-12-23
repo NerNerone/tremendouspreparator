@@ -325,11 +325,12 @@ impl Ctrl {
             _ => None,
         };
         if let Some(d) = now {
-            self.last_doing = d;
+            self.last_doing = self.active_label(d);
         }
         if self.last_doing.is_empty() {
-            // nessuna attività nell'app da quando si studia (libro di carta, appunti…): l'esame
-            return self.exams.get(&self.exams.active).map(|e| e.name.clone()).unwrap_or_default();
+            // nessuna attività nell'app da quando si studia (libro di carta, appunti…): la materia
+            self.last_exam = self.subject();
+            return self.subject_label(&self.last_exam);
         }
         self.last_doing.clone()
     }
@@ -347,7 +348,7 @@ impl Ctrl {
                 let (mult, plain) = self.study_seg.unwrap_or_else(|| self.seg_mults(now));
                 // con la parte dovuta al bonus della concentrazione (per la bandiera gialla)
                 let bonus = (mult - plain).max(0.0) * (end - start) as f64;
-                self.study_log.add_seg(start, end, &what, mult, bonus, &Local);
+                self.study_log.add_exam_seg(start, end, &what, &self.last_exam, mult, bonus, &Local);
                 let _ = self.study_log.save(&self.store.base);
             }
             let studying = self.study_state == prep_core::group::State::Studying;
@@ -1607,6 +1608,9 @@ impl Ctrl {
         }
         if let Some(l) = p.locker.as_ref() {
             self.locker_in(l);
+        }
+        if let Some(a) = p.agenda.as_ref() {
+            self.agenda_in(a);
         }
         let mut s = self.store.settings();
         let mine = if s.photo_at == 0 && !s.photo.is_empty() { 1 } else { s.photo_at };

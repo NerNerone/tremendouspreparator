@@ -1,6 +1,7 @@
 //! Nucleo di Tremendous Preparator: contenuti, progressi, sincronizzazione tra dispositivi,
 //! studio di gruppo (nessuna dipendenza dall'interfaccia).
 
+pub mod agenda;
 pub mod answer;
 pub mod autorun;
 pub mod backup;

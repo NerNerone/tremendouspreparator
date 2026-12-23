@@ -2,6 +2,7 @@ import { ScrollView, LineEdit, Spinner, TextEdit, Switch } from "std-widgets.sli
 import { M3, Icons, Type, Shape, Motion } from "../theme.slint";
 import { AppState, CarVM, CrewVM, FocusAppVM, RankVM, GroupVM, GoalVM, SubjectVM, UnitVM, TopicVM, OptionVM, NavRowVM, ResultItemVM, FlagVM, QzOptVM, BlockVM, TocVM, FeedbackVM } from "../state.slint";
 import { ChipStrip } from "hub.slint";
+import { AgSubjects } from "agenda.slint";
 import { GRow, SubjectIcon, Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, RingProgress, WavyProgress, MorphLoader, Card, Section, Hint, SectionTitle, TopBar, ListRow, OptionTile, Pill, RefBox, StarRating, Scroller, SheetDrag } from "../components.slint";
 
 // riquadro di uno strumento della materia (Traguardo: simbolo sopra, nome sotto)
@@ -253,13 +254,14 @@ export component StudyPage inherits Page {
                     }
 
                     // nessun esame: da dove cominciare
+                    if AppState.ag-light: AgSubjects { }
                     if AppState.subjects.length == 0: Card {
                         bg: M3.surface-container;
                         VerticalLayout {
                             padding: 16px;
                             spacing: 10px;
                             Text {
-                                text: "Nessun esame";
+                                text: AppState.ag-light ? "Quiz e flashcard" : "Nessun esame";
                                 font-size: Type.title;
                                 font-weight: 700;
                                 color: M3.on-surface;
@@ -272,14 +274,14 @@ export component StudyPage inherits Page {
                             HorizontalLayout {
                                 spacing: 8px;
                                 M3Button {
-                                    text: "Importa pacchetto";
+                                    text: "Importa";
                                     horizontal-stretch: 1;
                                     clicked => {
                                         AppState.import-pack();
                                     }
                                 }
                                 M3Button {
-                                    text: "Crea un pacchetto";
+                                    text: "Crea con l'AI";
                                     kind: 1;
                                     horizontal-stretch: 1;
                                     clicked => {

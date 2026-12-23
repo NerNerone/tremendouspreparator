@@ -2,6 +2,7 @@ import { ScrollView, LineEdit, Spinner, TextEdit, Switch } from "std-widgets.sli
 import { M3, Icons, Type, Shape, Motion } from "../theme.slint";
 import { AppState, CarVM, CrewVM, FocusAppVM, RankVM, GroupVM, GoalVM, SubjectVM, UnitVM, TopicVM, OptionVM, NavRowVM, ResultItemVM, FlagVM, QzOptVM, BlockVM, TocVM, FeedbackVM } from "../state.slint";
 import { Avatar } from "group.slint";
+import { AgSubjects } from "agenda.slint";
 import { SubjectIcon, Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, RingProgress, WavyProgress, MorphLoader, Card, Section, Hint, SectionTitle, TopBar, ListRow, OptionTile, Pill, RefBox, StarRating, Scroller, OutlinedField, SheetDrag } from "../components.slint";
 
 // riga della lista «da fare» in Oggi: simbolo in un riquadro tonale, titolo e dettaglio
@@ -308,7 +309,7 @@ export component HomePage inherits Page {
     // testata della preparazione: alta top-h in cima, scorrendo si restringe fino a 84 px.
     // t va da 0 (grande) a 1 (compatta); percentuale, giorni e barra ondulata si spostano e si
     // rimpiccioliscono con continuità (niente fascia compatta che compare all'improvviso)
-    property <length> top-h: 196px;
+    property <length> top-h: AppState.ag-light ? 164px : 196px;
     property <length> head-h: max(84px, root.top-h + sv.content-y);
     property <float> t: clamp(-sv.content-y / (root.top-h - 84px), 0, 1);
     // fin dove si può scorrere (per le prove: «scrollend» del demo)
@@ -342,7 +343,8 @@ export component HomePage inherits Page {
                 Rectangle {
                     height: root.top-h - 4px;
                 }
-                Rectangle {
+                // (senza pacchetto non c'è una preparazione da misurare)
+                if !AppState.ag-light: Rectangle {
                     height: 22px;
                     Text {
                         x: 0px;
@@ -367,7 +369,7 @@ export component HomePage inherits Page {
                         color: M3.on-primary-container;
                     }
                 }
-                HorizontalLayout {
+                if !AppState.ag-light: HorizontalLayout {
                     padding-top: 4px;
                     padding-bottom: 12px;
                     Text {
@@ -474,7 +476,7 @@ export component HomePage inherits Page {
             }
 
             // nessun esame installato: da dove cominciare
-            if AppState.no-exam: Card {
+            if AppState.no-exam && AppState.ag-light-n == 0: Card {
                 bg: M3.primary-container;
                 VerticalLayout {
                     padding: 18px;
@@ -515,8 +517,17 @@ export component HomePage inherits Page {
                             AppState.open-creator(true);
                         }
                     }
+                    // cronometro, squadra e appelli non hanno bisogno di domande
+                    M3Button {
+                        text: "Parti senza pacchetto";
+                        kind: 3;
+                        clicked => {
+                            AppState.ag-edit("");
+                        }
+                    }
                 }
             }
+            if AppState.ag-light: AgSubjects { }
 
             // piano di oggi: anello, stato, caselle
             if !AppState.no-exam: Card {
@@ -706,8 +717,10 @@ export component HomePage inherits Page {
                 }
             }
 
+            if !AppState.no-exam && AppState.ag-light-n > 0: AgSubjects { }
+
             // questa settimana: una barra per giorno, oggi pieno
-            if !AppState.no-exam: Card {
+            if !AppState.no-exam || AppState.ag-light: Card {
                 VerticalLayout {
                     padding: 16px;
                     spacing: 12px;
@@ -891,7 +904,16 @@ export component HomePage inherits Page {
                 }
             }
 
-            Text {
+            if AppState.ag-light: Card {
+                NextRow {
+                    icon: Icons.inventory-2;
+                    title: "Ho un pacchetto d'esame";
+                    clicked => {
+                        AppState.exam-menu = true;
+                    }
+                }
+            }
+            if !AppState.no-exam: Text {
                 text: AppState.content-info;
                 color: M3.on-surface-variant;
                 font-size: Type.label;
@@ -986,7 +1008,7 @@ export component HomePage inherits Page {
         Text {
             x: 20px + root.t * 4px;
             y: 58px - root.t * 38px;
-            text: "PREPARAZIONE";
+            text: AppState.ag-light ? AppState.ag-head-kicker : "PREPARAZIONE";
             font-size: 12px;
             font-weight: 800;
             letter-spacing: 1px;
@@ -996,7 +1018,7 @@ export component HomePage inherits Page {
         Text {
             x: 20px + root.t * 4px;
             y: 52px - root.t * 33px;
-            text: "Preparazione";
+            text: !AppState.ag-light ? "Preparazione" : AppState.ag-head-name != "" ? AppState.ag-head-name : "Studio di oggi";
             font-size: 16px;
             font-weight: 700;
             color: M3.on-primary-container;
@@ -1006,14 +1028,40 @@ export component HomePage inherits Page {
         pct := Text {
             x: 20px + root.t * (root.width - 44px - self.width);
             y: 72px - root.t * 60px;
-            text: round(AppState.overall * 100) + "%";
+            text: !AppState.ag-light ? round(AppState.overall * 100) + "%" : AppState.ag-head-num + (AppState.ag-head-unit != "" && root.t > 0.7 ? " g" : "");
             font-size: 88px - root.t * 62px;
             font-weight: 900;
             letter-spacing: -3px + root.t * 3px;
             color: M3.on-primary-container;
         }
+        // senza pacchetto: accanto al numero, di quale appello si parla
+        if AppState.ag-light && AppState.ag-head-name != "": VerticalLayout {
+            x: pct.x + pct.width + 18px;
+            y: 92px - root.t * 40px;
+            width: root.width - self.x - 20px;
+            height: self.preferred-height;
+            opacity: max(0, 1 - root.t * 3);
+            if AppState.ag-head-unit != "": Text {
+                text: AppState.ag-head-unit;
+                font-size: 20px;
+                font-weight: 800;
+                color: M3.on-primary-container;
+            }
+            Text {
+                text: AppState.ag-head-name;
+                font-size: 16px;
+                color: M3.on-primary-container;
+                overflow: elide;
+            }
+            Text {
+                text: AppState.ag-head-sub;
+                font-size: 14px;
+                color: M3.on-primary-container;
+                overflow: elide;
+            }
+        }
         // giorni al prossimo appello: grandi a destra, poi «21 g» accanto alla percentuale
-        if AppState.hero-days >= 0: VerticalLayout {
+        if AppState.hero-days >= 0 && !AppState.ag-light: VerticalLayout {
             // misura propria: senza, il blocco prende l'altezza della fascia e le righe si
             // allargano fino a finire sotto la barra
             width: self.preferred-width;
@@ -1041,7 +1089,7 @@ export component HomePage inherits Page {
                 color: M3.on-primary-container;
             }
         }
-        if AppState.hero-days >= 0: Text {
+        if AppState.hero-days >= 0 && !AppState.ag-light: Text {
             x: pct.x - 10px - self.width;
             y: 21px;
             text: AppState.hero-days + " g";
@@ -1050,7 +1098,7 @@ export component HomePage inherits Page {
             opacity: clamp(root.t * 3 - 2, 0, 1);
         }
         // barra ondulata con la soglia: sale e si assottiglia
-        Rectangle {
+        if !AppState.ag-light: Rectangle {
             x: 20px + root.t * 4px;
             y: 175px - root.t * 123px;
             width: root.width - 40px - root.t * 8px;
@@ -1105,7 +1153,7 @@ export component HomePage inherits Page {
                 padding: 10px;
                 padding-bottom: 14px;
                 spacing: 3px;
-                Text {
+                if AppState.exams.length > 0: Text {
                     text: "I tuoi esami";
                     font-size: 13px;
                     font-weight: 600;
@@ -1273,6 +1321,14 @@ export component HomePage inherits Page {
                         clicked => {
                             AppState.exam-menu = false;
                             AppState.open-creator(true);
+                        }
+                    }
+                    AddTile {
+                        icon: Icons.timer;
+                        title: "Solo il nome";
+                        clicked => {
+                            AppState.exam-menu = false;
+                            AppState.ag-edit("");
                         }
                     }
                     // con GitHub collegato: un ramo del repository già esistente

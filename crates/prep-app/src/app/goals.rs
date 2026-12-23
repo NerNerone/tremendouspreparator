@@ -138,6 +138,7 @@ impl Ctrl {
 
     /// Barra «Oggi 1 h 10′ su 4 h» in cima agli obiettivi.
     pub(super) fn refresh_today_time(&self) {
+        self.refresh_agenda();
         use prep_core::reminder::hm_min;
         let (done, goal) = self.today_minutes();
         let ui = self.ui();
@@ -550,12 +551,19 @@ impl Ctrl {
     }
 
     pub(super) fn refresh_now(&self) {
-        let text = self.next_now().map(|x| x.0).unwrap_or_default();
+        // senza pacchetto: il cronometro sulla materia scelta
+        let bare = self.content.syllabus().is_empty();
+        let text = if bare { self.subject_label_mine() } else { self.next_now().map(|x| x.0).unwrap_or_default() };
         self.ui().global::<AppState>().set_now_sub(ss(text));
     }
 
     /// «Studia ora»: un tocco e si parte.
     pub(super) fn study_now(&mut self) {
+        if self.content.syllabus().is_empty() {
+            let id = self.subject();
+            self.subject_play(&id);
+            return;
+        }
         match self.next_now() {
             Some((_, Now::Quiz(kind, ids, title, topic))) => {
                 let subject = topic.and_then(|t| self.content.subject_of_topic(&t).map(|s| s.id.clone()));
@@ -1065,7 +1073,9 @@ impl Ctrl {
             // «Tu»: tempo, risposte date e percentuale di giuste (domande, non flashcard)
             let all: Vec<&prep_core::progress::Attempt> = self.history.questions.values().flatten().collect();
             let right = all.iter().filter(|a| a.score >= 0.999).count();
-            let secs = self.progress.total_secs;
+            // il cronometro conta tutto lo studio; prima che partisse da solo c'erano solo i tempi
+            // delle domande
+            let secs = self.progress.total_secs.max(self.study_log.combined().total());
             st.set_tu_time(ss(if secs >= 3600 {
                 format!("{} h {:02}", secs / 3600, (secs % 3600) / 60)
             } else {

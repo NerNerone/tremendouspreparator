@@ -6,7 +6,8 @@
 //! { "format": "tremendous-preparator-backup", "version": 1, "created": "…",
 //!   "exams": [ { "id": "…", "name": "…", "contents": { "content/…": "…" }, "progress": { "progress/…": "…" } } ],
 //!   "settings": { …preferenze… }, "identity": { …profilo e chiavi… },
-//!   "groups": { …groups.json… }, "history": { …storico di studio… } }
+//!   "groups": { …groups.json… }, "history": { …storico di studio… },
+//!   "agenda": { …esami e appelli… } }
 //! ```
 //!
 //! Il file arriva dall'esterno (selettore, «Apri con»): tutto si controlla come per i
@@ -110,6 +111,8 @@ pub struct History {
     pub pits: BTreeMap<String, Vec<u64>>,
     #[serde(default)]
     pub what: BTreeMap<String, BTreeMap<String, u64>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub by_exam: BTreeMap<String, BTreeMap<String, u64>>,
     #[serde(default)]
     pub pts: BTreeMap<String, f64>,
 }
@@ -132,6 +135,8 @@ pub struct Backup {
     pub groups: Option<Groups>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub history: Option<History>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agenda: Option<crate::agenda::Agenda>,
 }
 
 /// Cosa c'è in un backup (per il foglio di ripristino).
@@ -220,8 +225,9 @@ pub fn create(base: &Path, parts: Parts, app_version: &str) -> Result<Vec<u8>, S
         groups: parts.identity.then(|| Groups::load(base)),
         history: parts.identity.then(|| {
             let log = StudyLog::load(base);
-            History { days: log.days, pits: log.pits, what: log.what, pts: log.pts }
+            History { days: log.days, pits: log.pits, what: log.what, by_exam: log.by_exam, pts: log.pts }
         }),
+        agenda: parts.identity.then(|| crate::agenda::Agenda::load(base)),
     };
     let json = serde_json::to_vec(&b).map_err(|e| e.to_string())?;
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
@@ -440,6 +446,13 @@ pub fn restore_profile(
                 groups.active = g.active.clone();
             }
         }
+        // esami e appelli: vince la modifica più recente, voce per voce
+        if let Some(a) = &b.agenda {
+            let mut mine = crate::agenda::Agenda::load(base);
+            if mine.merge(a, chrono::Utc::now().timestamp()) {
+                mine.save(base).map_err(|e| e.to_string())?;
+            }
+        }
         if let Some(h) = &b.history {
             for (d, s) in &h.days {
                 if !log.days.contains_key(d) {
@@ -453,6 +466,9 @@ pub fn restore_profile(
                     }
                     if let Some(w) = h.what.get(d) {
                         log.what.insert(d.clone(), w.clone());
+                    }
+                    if let Some(w) = h.by_exam.get(d) {
+                        log.by_exam.insert(d.clone(), w.clone());
                     }
                 }
             }
@@ -521,7 +537,16 @@ mod tests {
         log.days.insert("2026-12-01".into(), 3600);
         log.pts.insert("2026-12-01".into(), 4000.0);
         log.focus = Some(crate::group::FocusBlock { start: 1, until: i64::MAX, ..Default::default() });
+        log.by_exam.insert("2026-12-01".into(), [("x1".to_string(), 3600)].into());
         log.save(&base).unwrap();
+        let mut agenda = crate::agenda::Agenda::default();
+        agenda.edit(
+            "x1",
+            &Default::default(),
+            &crate::agenda::Exam { name: "Diritto".into(), ..Default::default() },
+            9,
+        );
+        agenda.save(&base).unwrap();
         base
     }
 
@@ -578,6 +603,8 @@ mod tests {
         assert!(s.token.is_empty());
         let log = StudyLog::load(&b);
         assert_eq!(log.days.get("2026-12-01"), Some(&3600));
+        assert_eq!(log.by_exam["2026-12-01"]["x1"], 3600);
+        assert_eq!(crate::agenda::Agenda::load(&b).exams["x1"].name, "Diritto");
         assert!(log.focus.is_none());
         assert_eq!(Groups::load(&b).groups.len(), 1);
 

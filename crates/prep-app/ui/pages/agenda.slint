@@ -1,0 +1,629 @@
+// Esami dell'agenda: la scheda «Materie» in Oggi, il foglio di un esame (nome, colore, appelli)
+// e la scelta della materia del cronometro.
+import { M3, Icons, Type, Motion } from "../theme.slint";
+import { AppState, AgExamVM } from "../state.slint";
+import { Icon, VIcon, IconButton, M3Button, M3Switch, Card, Chip, OutlinedField, SheetDrag, Seg } from "../components.slint";
+
+// pallino del colore di un esame, più chiaro nel tema scuro
+export component AgDot inherits Rectangle {
+    in property <color> c;
+    width: 12px;
+    height: 12px;
+    border-radius: self.width / 2;
+    background: M3.dark ? root.c.brighter(45%) : root.c;
+}
+
+component AgRow inherits Rectangle {
+    in property <AgExamVM> e;
+    min-height: arl.preferred-height;
+    border-radius: 16px;
+    background: ata.pressed ? M3.surface-container-high : transparent;
+    ata := TouchArea {
+        clicked => {
+            AppState.ag-edit(root.e.id);
+        }
+    }
+    arl := HorizontalLayout {
+        spacing: 14px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        VerticalLayout {
+            alignment: center;
+            AgDot {
+                c: root.e.color;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.e.name;
+                font-size: 16px;
+                font-weight: 600;
+                color: M3.on-surface;
+                overflow: elide;
+            }
+            Text {
+                text: root.e.info;
+                font-size: 13px;
+                color: M3.on-surface-variant;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 48px;
+                height: 48px;
+                border-radius: 24px;
+                background: pta.pressed ? M3.primary.darker(10%) : M3.primary;
+                accessible-role: button;
+                accessible-label: "Studia " + root.e.name;
+                Icon {
+                    x: 12px;
+                    y: 12px;
+                    width: 24px;
+                    height: 24px;
+                    source: Icons.play-arrow;
+                    tint: M3.on-primary;
+                }
+                pta := TouchArea {
+                    clicked => {
+                        AppState.ag-play(root.e.id);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// in Oggi quando c'è almeno un esame senza pacchetto
+export component AgSubjects inherits Card {
+    VerticalLayout {
+        padding: 16px;
+        spacing: 4px;
+        HorizontalLayout {
+            Text {
+                horizontal-stretch: 1;
+                text: "Materie";
+                font-size: 20px;
+                font-weight: 700;
+                color: M3.on-surface;
+                vertical-alignment: center;
+            }
+            IconButton {
+                icon: Icons.add;
+                tint: M3.primary;
+                clicked => {
+                    AppState.ag-edit("");
+                }
+            }
+        }
+        for e in AppState.ag-exams: AgRow {
+            e: e;
+        }
+    }
+}
+
+// fondo scuro e foglio dal basso, col contenuto che scorre se non ci sta
+component AgSheetBox inherits Rectangle {
+    in property <string> title;
+    in property <bool> shown;
+    callback close();
+    // foglio: 400 ms entrando (decelerata), 200 ms uscendo (accelerata)
+    property <float> k: 0;
+    states [
+        k-open when root.shown: {
+            k: 1;
+            in {
+                animate k {
+                    duration: Motion.reduce ? 150ms : 400ms;
+                    easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+                }
+            }
+            out {
+                animate k {
+                    duration: Motion.reduce ? 100ms : 200ms;
+                    easing: cubic-bezier(0.3, 0.0, 0.8, 0.15);
+                }
+            }
+        }
+    ]
+    visible: root.k > 0.01;
+    background: M3.scrim.with-alpha(0.5 * root.k);
+    TouchArea {
+        clicked => {
+            root.close();
+        }
+    }
+    Rectangle {
+        width: min(parent.width, 640px);
+        x: (parent.width - self.width) / 2;
+        height: min(parent.height - 40px, box.preferred-height);
+        y: parent.height - self.height * root.k + sd.offset;
+        border-top-left-radius: 28px;
+        border-top-right-radius: 28px;
+        background: M3.surface-container-low;
+        clip: true;
+        TouchArea { }
+        Flickable {
+            content-height: box.preferred-height;
+            box := VerticalLayout {
+                width: parent.width;
+                padding: 20px;
+                padding-top: 10px;
+                padding-bottom: 20px;
+                spacing: 14px;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 32px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: M3.outline-variant;
+                    }
+                }
+                Text {
+                    text: root.title;
+                    font-size: 21px;
+                    font-weight: 800;
+                    color: M3.on-surface;
+                }
+                @children
+            }
+        }
+        // trascinato giù dall'alto si chiude
+        sd := SheetDrag {
+            shown: root.shown;
+            x: 56px;
+            width: parent.width - 112px;
+            dismiss => {
+                root.close();
+            }
+        }
+    }
+}
+
+component AgLabel inherits Text {
+    font-size: 13px;
+    font-weight: 700;
+    color: M3.on-surface-variant;
+}
+
+// griglia di un mese: si tocca il giorno
+component AgMonth inherits VerticalLayout {
+    spacing: 6px;
+    HorizontalLayout {
+        height: 48px;
+        IconButton {
+            icon: Icons.chevron-left;
+            clicked => {
+                AppState.ag-month-by(-1);
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: AppState.ag-month;
+            font-size: 16px;
+            font-weight: 700;
+            color: M3.on-surface;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        IconButton {
+            icon: Icons.chevron;
+            clicked => {
+                AppState.ag-month-by(1);
+            }
+        }
+    }
+    grid := Rectangle {
+        property <length> cw: self.width / 7;
+        height: 20px + 6 * 44px;
+        for l[k] in ["L", "M", "M", "G", "V", "S", "D"]: Text {
+            x: k * grid.cw;
+            y: 0px;
+            width: grid.cw;
+            text: l;
+            font-size: 12px;
+            color: M3.on-surface-variant;
+            horizontal-alignment: center;
+        }
+        for c[k] in AppState.ag-cells: Rectangle {
+            x: mod(k, 7) * grid.cw;
+            y: 20px + floor(k / 7) * 44px;
+            width: grid.cw;
+            height: 44px;
+            Rectangle {
+                width: 40px;
+                height: 40px;
+                x: (parent.width - self.width) / 2;
+                y: 2px;
+                border-radius: 20px;
+                background: c.sel ? M3.primary : cta.pressed ? M3.surface-container-highest : transparent;
+                border-width: c.today && !c.sel ? 1px : 0px;
+                border-color: M3.primary;
+                Text {
+                    text: c.day;
+                    font-size: 15px;
+                    font-weight: c.sel || c.today ? 800 : 500;
+                    color: c.sel ? M3.on-primary : M3.on-surface;
+                    opacity: !c.inside ? 0.3 : c.past ? 0.55 : 1;
+                }
+            }
+            cta := TouchArea {
+                clicked => {
+                    AppState.ag-pick(c.key);
+                }
+            }
+        }
+    }
+}
+
+// foglio di un esame: nome, colore, appelli
+export component AgSheet inherits AgSheetBox {
+    title: AppState.ag-call-open ? (AppState.ag-call-new ? "Nuovo appello" : "Appello") : AppState.ag-new ? "Nuovo esame" : AppState.ag-pack ? AppState.ag-name : "Esame";
+    shown: AppState.ag-open;
+    close => {
+        AppState.ag-close();
+    }
+    if !AppState.ag-call-open: VerticalLayout {
+        spacing: 14px;
+        // il nome di un pacchetto è il suo
+        if !AppState.ag-pack: OutlinedField {
+            label: "Nome";
+            placeholder: "Es. Diritto privato";
+            pencil: false;
+            text <=> AppState.ag-name;
+        }
+        HorizontalLayout {
+            spacing: 0px;
+            alignment: space-between;
+            for c[i] in AppState.ag-colors: Rectangle {
+                width: 40px;
+                height: 48px;
+                accessible-role: button;
+                accessible-label: "Colore " + (i + 1);
+                Rectangle {
+                    width: 34px;
+                    height: 34px;
+                    border-radius: 17px;
+                    background: M3.dark ? c.brighter(45%) : c;
+                    if i == AppState.ag-color-i: Icon {
+                        width: 20px;
+                        height: 20px;
+                        source: Icons.check;
+                        tint: M3.dark ? #000000 : #ffffff;
+                    }
+                }
+                TouchArea {
+                    clicked => {
+                        AppState.ag-color-pick(i);
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: 3px;
+            for c[i] in AppState.ag-calls: Rectangle {
+                height: 56px;
+                border-top-left-radius: i == 0 ? 20px : 6px;
+                border-top-right-radius: i == 0 ? 20px : 6px;
+                border-bottom-left-radius: 6px;
+                border-bottom-right-radius: 6px;
+                background: crta.pressed ? M3.surface-container-highest : M3.surface-container;
+                opacity: c.past ? 0.65 : 1;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 14px;
+                    spacing: 14px;
+                    VIcon {
+                        source: Icons.flag;
+                        tint: M3.on-surface-variant;
+                        size: 20px;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: c.text;
+                            font-size: 15px;
+                            font-weight: 600;
+                            color: M3.on-surface;
+                            overflow: elide;
+                        }
+                        if c.sub != "": Text {
+                            text: c.sub;
+                            font-size: 12.5px;
+                            color: M3.on-surface-variant;
+                            overflow: elide;
+                        }
+                    }
+                    VIcon {
+                        source: Icons.chevron;
+                        tint: M3.on-surface-variant;
+                        size: 20px;
+                    }
+                }
+                crta := TouchArea {
+                    clicked => {
+                        AppState.ag-call(c.id);
+                    }
+                }
+            }
+            Rectangle {
+                height: 52px;
+                border-top-left-radius: AppState.ag-calls.length == 0 ? 20px : 6px;
+                border-top-right-radius: AppState.ag-calls.length == 0 ? 20px : 6px;
+                border-bottom-left-radius: 20px;
+                border-bottom-right-radius: 20px;
+                background: nta.pressed ? M3.surface-container-highest : M3.surface-container;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    spacing: 14px;
+                    VIcon {
+                        source: Icons.add;
+                        tint: M3.primary;
+                        size: 20px;
+                    }
+                    Text {
+                        text: "Appello";
+                        font-size: 15px;
+                        font-weight: 700;
+                        color: M3.primary;
+                        vertical-alignment: center;
+                    }
+                }
+                nta := TouchArea {
+                    clicked => {
+                        AppState.ag-call("");
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                text: "I compagni vedono il nome";
+                font-size: 15px;
+                color: M3.on-surface;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
+            VerticalLayout {
+                alignment: center;
+                M3Switch {
+                    checked: AppState.ag-show;
+                    toggled(v) => {
+                        AppState.ag-show-set(v);
+                    }
+                }
+            }
+        }
+        // è arrivato il pacchetto di questo esame
+        if AppState.ag-links.length > 0: AgLabel {
+            text: "Collega un pacchetto";
+        }
+        for l in AppState.ag-links: M3Button {
+            text: l.name;
+            kind: 1;
+            clicked => {
+                AppState.ag-link(l.id);
+            }
+        }
+        if AppState.ag-new: VerticalLayout {
+            spacing: 6px;
+            M3Button {
+                text: "Studia";
+                has-icon: true;
+                icon: Icons.play-arrow;
+                enabled: AppState.ag-name != "";
+                clicked => {
+                    AppState.ag-save(true);
+                }
+            }
+            M3Button {
+                text: "Salva e basta";
+                kind: 2;
+                enabled: AppState.ag-name != "";
+                clicked => {
+                    AppState.ag-save(false);
+                }
+            }
+        }
+        if !AppState.ag-new: HorizontalLayout {
+            spacing: 8px;
+            if !AppState.ag-pack: M3Button {
+                text: "Elimina";
+                kind: 2;
+                clicked => {
+                    AppState.ag-delete();
+                }
+            }
+            M3Button {
+                horizontal-stretch: 1;
+                text: "Salva";
+                enabled: AppState.ag-name != "";
+                clicked => {
+                    AppState.ag-save(false);
+                }
+            }
+        }
+    }
+    if AppState.ag-call-open: VerticalLayout {
+        spacing: 14px;
+        AgMonth { }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            for t[i] in ["Scritto", "Orale", "Parziale"]: Chip {
+                text: t;
+                selected: AppState.ag-kind == i + 1;
+                clicked => {
+                    AppState.ag-kind-set(i + 1);
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            M3Button {
+                text: AppState.ag-call-new ? "Annulla" : "Togli";
+                kind: 2;
+                clicked => {
+                    AppState.ag-call-end(AppState.ag-call-new ? 0 : 2);
+                }
+            }
+            M3Button {
+                horizontal-stretch: 1;
+                text: AppState.ag-call-ok ? "Fatto" : "Non so ancora il giorno";
+                clicked => {
+                    AppState.ag-call-end(1);
+                }
+            }
+        }
+    }
+}
+
+// materia del cronometro, da Squadra
+export component AgChoose inherits AgSheetBox {
+    title: "Cosa studi?";
+    shown: AppState.ag-choosing;
+    property <bool> whole;
+    function end() {
+        AppState.ag-choosing = false;
+        AppState.sheet-open = false;
+        root.whole = false;
+    }
+    close => {
+        root.end();
+    }
+    VerticalLayout {
+        spacing: 3px;
+        for e[i] in AppState.ag-exams: Rectangle {
+            height: 60px;
+            border-top-left-radius: i == 0 ? 20px : 6px;
+            border-top-right-radius: i == 0 ? 20px : 6px;
+            border-bottom-left-radius: i == AppState.ag-exams.length - 1 ? 20px : 6px;
+            border-bottom-right-radius: i == AppState.ag-exams.length - 1 ? 20px : 6px;
+            background: e.on ? M3.primary-container : eta.pressed ? M3.surface-container-highest : M3.surface-container;
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 14px;
+                VerticalLayout {
+                    alignment: center;
+                    AgDot {
+                        c: e.color;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: e.name;
+                        font-size: 16px;
+                        font-weight: 600;
+                        color: e.on ? M3.on-primary-container : M3.on-surface;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: e.info;
+                        font-size: 12.5px;
+                        color: e.on ? M3.on-primary-container : M3.on-surface-variant;
+                        overflow: elide;
+                    }
+                }
+                if e.on: VIcon {
+                    source: Icons.check;
+                    tint: M3.on-primary-container;
+                    size: 22px;
+                }
+            }
+            eta := TouchArea {
+                clicked => {
+                    AppState.ag-choose(e.id, root.whole);
+                    root.end();
+                }
+            }
+        }
+    }
+    // cronometro acceso: di norma si cambia da adesso
+    if AppState.study-state != 0: HorizontalLayout {
+        spacing: 12px;
+        Text {
+            text: "Anche il tempo già fatto";
+            font-size: 15px;
+            color: M3.on-surface;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        VerticalLayout {
+            alignment: center;
+            M3Switch {
+                checked <=> root.whole;
+                toggled(v) => {
+                    root.whole = v;
+                }
+            }
+        }
+    }
+    M3Button {
+        text: "Nuovo esame";
+        kind: 2;
+        clicked => {
+            root.end();
+            AppState.ag-edit("");
+        }
+    }
+}
+
+// la materia nel piede della gara: un tocco e si cambia
+export component AgSubjectChip inherits Rectangle {
+    height: 32px;
+    width: min(scl.preferred-width, 240px);
+    border-radius: 16px;
+    background: sta.pressed ? M3.surface-container-highest : M3.surface-container-high;
+    accessible-role: button;
+    accessible-label: "Materia: " + AppState.ag-subject;
+    scl := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            AgDot {
+                width: 10px;
+                height: 10px;
+                c: AppState.ag-subject-color;
+            }
+        }
+        Text {
+            text: AppState.ag-subject != "" ? AppState.ag-subject : "Scegli la materia";
+            font-size: 13px;
+            font-weight: 700;
+            color: M3.on-surface;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        VerticalLayout {
+            alignment: center;
+            padding-right: 4px;
+            Path {
+                width: 10px;
+                height: 6px;
+                viewbox-width: 14;
+                viewbox-height: 8;
+                commands: "M 1 1 L 7 7 L 13 1";
+                stroke: M3.on-surface-variant;
+                stroke-width: 2px;
+            }
+        }
+    }
+    sta := TouchArea {
+        clicked => {
+            AppState.ag-choosing = true;
+            AppState.sheet-open = true;
+        }
+    }
+}

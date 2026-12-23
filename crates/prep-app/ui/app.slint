@@ -13,6 +13,7 @@ import { CropDialog } from "crop.slint";
 import { FocusPill } from "focuspill.slint";
 import { ActionBar, FocusDock, FocusDockSheet } from "focusdock.slint";
 import { StudyChoiceSheet } from "choice.slint";
+import { AgSheet, AgChoose } from "pages/agenda.slint";
 import { FileSheet } from "filesheet.slint";
 import { ViaFileSheet } from "viafile.slint";
 import { InviteSheet } from "invitesheet.slint";
@@ -41,7 +42,7 @@ export component AppWindow inherits Window {
     // comando in fondo, solo in Oggi («Studia ora») e in Squadra («Scendi in pista»): non con la
     // concentrazione attiva (ha la sua plancia), un foglio aperto o la tastiera; in Oggi nemmeno
     // senza un esame o con un quiz in pausa (si riprende quello)
-    property <bool> show-action: root.show-nav && (AppState.page == 13 || (AppState.page == 0 && !AppState.no-exam && AppState.paused-title == "" && (AppState.now-sub != "" || AppState.study-state != 0)))
+    property <bool> show-action: root.show-nav && (AppState.page == 13 || (AppState.page == 0 && (!AppState.no-exam || AppState.ag-light) && AppState.paused-title == "" && (AppState.now-sub != "" || AppState.study-state != 0)))
         && !AppState.focus-active && AppState.car-sel == "" && !AppState.sheet-open && !AppState.inv-open && !AppState.profile-open && !AppState.focus-open && !root.px-full-here && root.virtual-keyboard-size.height == 0;
     property <bool> show-bar: root.show-nav && AppState.paused-title != "";
     // cambiando scheda il foglio della plancia si chiude
@@ -336,6 +337,15 @@ export component AppWindow inherits Window {
                     y: parent.height - self.height - 8px - (root.show-bar ? 72px : 0px);
                 }
                 if root.show-dock: FocusDockSheet {
+                    width: parent.width;
+                    height: parent.height;
+                }
+                // esame dell'agenda e materia del cronometro
+                AgSheet {
+                    width: parent.width;
+                    height: parent.height;
+                }
+                AgChoose {
                     width: parent.width;
                     height: parent.height;
                 }

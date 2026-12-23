@@ -316,6 +316,43 @@ pub fn maybe_run(ui: &AppWindow) {
                 "gcal" => st.invoke_gcal_select(arg.parse().unwrap_or(0)),
                 "gcalmonth" => st.invoke_gcal_mode(arg == "1"),
                 "study" => st.invoke_study_start(),
+                // esami dell'agenda: ag:N apre l'N-esimo, agnew uno nuovo, agname:…, agcall (nuovo
+                // appello), agin:N (tra N giorni), agkind:1, agend:1, agsave:1 (parte), agplay:N,
+                // agchoose (foglio della materia; :0 lo chiude), agpickone:N, agwhole:N (tutta la
+                // sessione)
+                "ag" | "agplay" | "agpickone" | "agwhole" => {
+                    if let Some(e) = slint::Model::row_data(&st.get_ag_exams(), arg.parse().unwrap_or(0)) {
+                        match op {
+                            "ag" => st.invoke_ag_edit(e.id),
+                            "agplay" => st.invoke_ag_play(e.id),
+                            "agwhole" => st.invoke_ag_choose(e.id, true),
+                            _ => st.invoke_ag_choose(e.id, false),
+                        }
+                    }
+                }
+                "agnew" => st.invoke_ag_edit("".into()),
+                "agname" => st.set_ag_name(arg.into()),
+                "agcolor" => st.invoke_ag_color_pick(arg.parse().unwrap_or(0)),
+                "agcall" => st.invoke_ag_call(arg.into()),
+                "agdel" => st.invoke_ag_delete(),
+                "agmonth" => st.invoke_ag_month_by(arg.parse().unwrap_or(1)),
+                "agin" => {
+                    let d = chrono::Local::now().date_naive() + chrono::Duration::days(arg.parse().unwrap_or(0));
+                    st.invoke_ag_pick(d.format("%Y-%m-%d").to_string().into());
+                }
+                "agkind" => st.invoke_ag_kind_set(arg.parse().unwrap_or(1)),
+                "agend" => st.invoke_ag_call_end(arg.parse().unwrap_or(1)),
+                "agsave" => st.invoke_ag_save(arg == "1"),
+                "agshow" => st.invoke_ag_show_set(arg == "1"),
+                "aglink" => {
+                    if let Some(p) = slint::Model::row_data(&st.get_ag_links(), arg.parse().unwrap_or(0)) {
+                        st.invoke_ag_link(p.id);
+                    }
+                }
+                "agchoose" => {
+                    st.set_ag_choosing(arg != "0");
+                    st.set_sheet_open(arg != "0");
+                }
                 "pit" => st.invoke_study_pause(),
                 "stop" => st.invoke_study_stop(),
                 "cartap" => st.invoke_car_tap(arg.into()),

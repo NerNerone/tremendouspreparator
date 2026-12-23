@@ -32,6 +32,7 @@ use std::time::Duration;
 use web_time::Instant;
 
 /// Versione delle note legali: aumentandola l'app le richiede di nuovo.
+mod agenda;
 mod books;
 mod cards;
 mod contents;
@@ -407,6 +408,8 @@ enum Dialog {
     /// un altro quiz con uno già in pausa: quello nuovo (ok) o riprendere (alt)
     ReplacePaused(Box<quiz::NextQuiz>),
     RemoveExam(String),
+    /// esame dell'agenda (senza pacchetto)
+    RemoveSubject(String),
     LeaveGroup(String),
     Kick(String),
     /// rapporto di un errore della sessione precedente, da segnalare
@@ -511,6 +514,14 @@ pub struct Ctrl {
     group: Option<P2p>,
     groups: prep_core::group::Groups,
     study_log: prep_core::group::StudyLog,
+    /// esami (anche senza pacchetto), appelli e ore libere
+    agenda: prep_core::agenda::Agenda,
+    /// materia scelta per il cronometro (voce dell'agenda)
+    ag_subject: String,
+    /// esame aperto nel foglio
+    ag_draft: Option<agenda::Draft>,
+    /// esame dell'attività in `last_doing`
+    last_exam: String,
     study_state: prep_core::group::State,
     /// sessione partita da sola (quiz, flashcard, libro): solo punti, agli altri si è al paddock
     study_auto: bool,
@@ -1024,6 +1035,7 @@ impl p2p::Host for Ctrl {
             left: self.groups.left.clone(),
             study: Some(self.study_log.own()),
             device: Self::device_label().to_string(),
+            agenda: Some(self.agenda.clone()),
         })
     }
 }
@@ -1608,6 +1620,13 @@ impl Ctrl {
         } else if st.get_focus_dock_open() {
             st.set_focus_dock_open(false);
             st.set_sheet_open(false);
+        } else if st.get_ag_call_open() && st.get_ag_open() {
+            self.ag_call_end(0);
+        } else if st.get_ag_open() {
+            self.ag_close();
+        } else if st.get_ag_choosing() {
+            st.set_ag_choosing(false);
+            st.set_sheet_open(false);
         } else if page == P_HOME && st.get_ai_open() {
             st.set_ai_open(false);
             st.set_sheet_open(false);
@@ -1686,6 +1705,7 @@ impl Ctrl {
             Some(Dialog::DropPaused) => self.close_paused(),
             Some(Dialog::ReplacePaused(next)) => self.replace_paused(*next),
             Some(Dialog::RemoveExam(id)) => self.remove_exam_now(&id),
+            Some(Dialog::RemoveSubject(id)) => self.ag_delete_now(&id),
             Some(Dialog::LeaveGroup(code)) => self.group_leave_now(&code),
             Some(Dialog::Kick(uid)) => self.group_kick_now(&uid),
             Some(Dialog::Crash) => self.crash_report(),
@@ -1835,6 +1855,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     let store = Store::open_in(&data_dir, prep_core::exams::dir(&data_dir, &exams.active)).expect("cartella dati");
     let progress = compute(&content, &History::default(), None);
     let qz = QuizSetup::with_sources(&store.settings());
+    let ag_subject = store.settings().subject;
     let ctrl = Rc::new(RefCell::new(Ctrl {
         ui: ui.as_weak(),
         store,
@@ -1889,6 +1910,10 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         group: None,
         groups: prep_core::group::Groups::load(&data_dir),
         study_log: prep_core::group::StudyLog::load(&data_dir),
+        agenda: prep_core::agenda::Agenda::load(&data_dir),
+        ag_subject,
+        ag_draft: None,
+        last_exam: String::new(),
         study_state: prep_core::group::State::Idle,
         study_auto: false,
         auto: Default::default(),
@@ -2500,6 +2525,20 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_focus_search(|q| with_ctrl(|c| c.focus_search(&q)));
     st.on_open_pdf_tools(|| with_ctrl(|c| c.open_pdf_tools()));
     st.on_open_creator(|new| with_ctrl(|c| c.open_creator(new)));
+    st.on_ag_edit(|id| with_ctrl(|c| c.ag_open(&id)));
+    st.on_ag_close(|| with_ctrl(|c| c.ag_close()));
+    st.on_ag_save(|start| with_ctrl(|c| c.ag_save(start)));
+    st.on_ag_delete(|| with_ctrl(|c| c.ag_delete()));
+    st.on_ag_color_pick(|i| with_ctrl(|c| c.ag_color_pick(i)));
+    st.on_ag_show_set(|v| with_ctrl(|c| c.ag_show_set(v)));
+    st.on_ag_call(|id| with_ctrl(|c| c.ag_call(&id)));
+    st.on_ag_call_end(|w| with_ctrl(|c| c.ag_call_end(w)));
+    st.on_ag_month_by(|d| with_ctrl(|c| c.ag_month(d)));
+    st.on_ag_pick(|k| with_ctrl(|c| c.ag_pick(&k)));
+    st.on_ag_kind_set(|k| with_ctrl(|c| c.ag_kind(k)));
+    st.on_ag_link(|p| with_ctrl(|c| c.ag_link(&p)));
+    st.on_ag_play(|id| with_ctrl(|c| c.subject_play(&id)));
+    st.on_ag_choose(|id, whole| with_ctrl(|c| c.set_subject(&id, whole)));
     st.on_open_simlog(|| with_ctrl(|c| c.open_simlog()));
     st.on_notify(|m| with_ctrl(|c| c.toast(m.to_string())));
     st.on_simlog_open(|id| with_ctrl(|c| c.simlog_open(&id)));
