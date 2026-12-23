@@ -3400,7 +3400,8 @@ impl Ctrl {
             let d = today - Duration::days(i);
             let refs = all.iter().map(|(id, s, _, _)| (id.as_str(), s));
             let order = prep_core::group::day_standings(refs, ck, i as usize);
-            let (on, off): (Vec<_>, Vec<_>) = order.into_iter().partition(|r| r.2 >= 0.5 || r.3 > 0);
+            // chi non ha studiato non si nomina
+            let on: Vec<_> = order.into_iter().filter(|r| r.2 >= 0.5 || r.3 > 0).collect();
             let total: u64 = on.iter().map(|r| r.3).sum();
             rank_title = format!(
                 "{}{} {} {} · {}",
@@ -3413,10 +3414,6 @@ impl Ctrl {
             let mut notes = Vec::new();
             let names =
                 |v: &[&prep_core::group::Status]| v.iter().map(|s| s.name.clone()).collect::<Vec<_>>().join(", ");
-            let idle: Vec<&prep_core::group::Status> = off.iter().map(|r| r.1).collect();
-            if !idle.is_empty() && !on.is_empty() {
-                notes.push(format!("Non ha studiato: {}", names(&idle)));
-            }
             let unknown: Vec<&prep_core::group::Status> = all
                 .iter()
                 .filter(|(id, s, _, _)| i > 0 && s.hist.is_none() && !on.iter().any(|r| r.0 == id.as_str()))
