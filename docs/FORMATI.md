@@ -82,7 +82,8 @@ Ogni pacchetto contenuti descrive **un esame**. L'app tiene un archivio separato
 - `id` univoco e **stabile** (le sessioni lo referenziano): `<materia>-u<n>-q<NNN>`; i generati da un libro possono
   usare un suffisso, es. `fis-u3-b012`.
 - `topic`: id di un argomento di `content/syllabus.json`.
-- `mcq`: 5 opzioni, `answer` = indice 0-based.
+- `mcq`: 5 opzioni, `answer` = indice 0-based. Opzioni di lunghezza simile: `prep check` avvisa se in una
+  fonte la giusta è troppo spesso la più lunga o la più corta (oltre il 35%, da 10 domande in su).
 - `fill` testuale: `answers` = varianti accettate (confronto senza maiuscole, accenti e punteggiatura ai bordi).
 - `ref` (facoltativo) = rimando "Se vuoi approfondire":
   `{"book": "fis-giancoli", "file": "books/fisica/giancoli/09-fluidi.md", "section": "9.3", "page": 245}`.

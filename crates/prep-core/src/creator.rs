@@ -190,8 +190,15 @@ const RULES: &str = "REGOLE OBBLIGATORIE (valgono più di qualunque altra indica
 1. Fonte unica: usa SOLO il materiale che ti allego o incollo. Non aggiungere fatti, numeri, esempi o citazioni che non ci sono; le tue conoscenze servono solo a controllare e correggere.
 2. Niente invenzioni: se manca qualcosa scrivi [MANCA: cosa] o chiedimelo.
 3. Formato esatto: rispetta alla lettera campi, nomi e tipi qui sotto, senza aggiungerne né toglierne. JSON valido (virgolette doppie, nessun commento, nessuna virgola finale).
-4. Risposta: SOLO un blocco di codice con il file, poi una riga «DUBBI:» con l'elenco di cose incerte (o «DUBBI: nessuno»). Nessun altro testo.
+4. Risposta: SOLO un blocco di codice con il file, poi una riga «DUBBI:» con l'elenco di cose incerte (o «DUBBI: nessuno»). Nessun altro testo, salvo quello chiesto espressamente qui sotto.
 5. Lingua: italiano corretto, terminologia della materia, simboli e unità corretti (m/s², 10⁻³, °C).";
+
+/// Spiegazione per chi studia, tra il file e i «DUBBI:» (l'app la salta: serve a leggerla in chat).
+const CHECKS: &str = "SPIEGAZIONE PER CHI STUDIA, dopo il blocco e prima di «DUBBI:», in parole semplici, un paragrafo breve per ogni argomento:
+- cosa chiedono le domande di quell'argomento e quali punti del materiale restano fuori;
+- le 2-3 domande da controllare per prime (id e perché: calcolo, eccezione, distinzione sottile), con il punto del materiale dove verificarle e come rifare il conto o il ragionamento;
+- come accorgersi che una domanda è fatta male: due opzioni difendibili, dati mancanti, risposta che si indovina senza sapere.
+Chiudi invitando a dirti gli id che non convincono: correggi solo quelli, con lo stesso id.";
 
 /// Come si muove la barra di preparazione (anche per chi crea i contenuti).
 pub const BAR: &str = "Servono almeno 6 domande diverse per argomento: con meno la barra non arriva in fondo.";
@@ -285,6 +292,7 @@ pub fn prompt_questions(topics: &str, n: u32, notes: bool, prefix: &str, start: 
 
 {RULES}
 6. Correttezza: per ogni domanda risolvi tu il quesito PRIMA di scrivere la chiave; una sola opzione corretta; ricontrolla calcoli, unità e ordini di grandezza.
+7. Lunghezza delle opzioni: prima di rispondere confronta la giusta con le altre in ogni domanda e riscrivi quelle in cui spicca perché è la più lunga o la più corta.
 
 FORMATO (un solo blocco ```json):
 {{ \"schema\": 1, \"questions\": [
@@ -303,6 +311,7 @@ ISTRUZIONI:
 {topics}
 - Distribuisci le domande sugli argomenti che il materiale tratta; per ognuno punta ad almeno 6 domande diverse (la barra di preparazione conta fino a 6 domande diverse per argomento).
 - \"mcq\": esattamente 5 opzioni, una sola corretta; le altre plausibili e basate su errori tipici (unità sbagliata, formula invertita, segno, concetti vicini). Niente \"tutte/nessuna delle precedenti\". \"answer\" è la posizione della giusta CONTANDO DA 0; varia la posizione.
+- La giusta NON si deve riconoscere dalla lunghezza: le 5 opzioni hanno lunghezza, struttura e grado di dettaglio simili (la più lunga supera la più corta al massimo di un quarto, salvo numeri, formule e nomi). Tutte insieme, la giusta è la più lunga in circa 1 domanda su 5 e la più corta in circa 1 su 5. Se la giusta è più lunga perché più precisa, accorciala oppure rendi altrettanto precise le sbagliate, senza renderle vere.
 - \"fill\": risposta breve e non ambigua (parola, nome o numero). Numeri: \"numeric\" con unità e \"tolerance\" relativa (0.02 = 2%); parole: \"answers\" con sinonimi e grafie alternative.
 - \"difficulty\": 1 facile, 2 media, 3 difficile (circa 30% / 50% / 20%).
 - {expl}
@@ -310,6 +319,8 @@ ISTRUZIONI:
 - Nel testo i numeri con la virgola decimale; nel campo \"value\" con il punto.
 - Figure: di norma nessuna, il testo deve bastare. Solo se una domanda non si capisce senza (grafico da leggere, schema o struttura da riconoscere) aggiungi \"figure\": \"content/figure/{prefix}-q<numero>.svg\" e \"figure_alt\" con la didascalia, e in «DUBBI:» elenca ogni figura da disegnare (nome del file e cosa deve mostrare).
 - \"source\" e \"group\": lasciali come nell'esempio. \"group\" è il nome della fonte con cui chi studia sceglie da dove pescare le domande nei quiz (personalizzato, di unità e di argomento): uguale per tutte le domande di questo materiale. In \"source\" puoi aggiungere dopo una virgola il punto preciso (capitolo, pagina, numero dell'esercizio).
+
+{CHECKS}
 
 MATERIALE: [allega il capitolo, gli appunti o le slide]",
         n2 = start + 1,
@@ -400,12 +411,14 @@ pub fn prompt_review(json: &str) -> String {
 CONTROLLI, per ogni domanda:
 1. Correttezza: risolvila tu da zero PRIMA di guardare \"answer\"/\"answers\"/\"numeric\"; la chiave deve coincidere. Rifai i conti; controlla unità e ordini di grandezza.
 2. Univocità: una sola opzione corretta, nessuna sbagliata difendibile. Nei completamenti, \"answers\" con le varianti accettabili.
-3. Chiarezza: dati sufficienti, nessuna ambiguità, nessun indizio sulla risposta, opzioni di forma simile.
+3. Chiarezza: dati sufficienti, nessuna ambiguità, nessun indizio sulla risposta. Lunghezza: confronta la giusta con le altre opzioni; se spicca perché è la più lunga o la più corta, riscrivi le opzioni con lunghezza e dettaglio simili, senza cambiare il significato né la chiave.
 4. Spiegazione corretta e coerente con la chiave; nelle righe \"• X) …\" ogni lettera corrisponde all'opzione giusta.
 5. Lingua: grammatica, ortografia, punteggiatura, accenti, terminologia, simboli e unità.
 6. Formato: JSON valido; \"answer\" da 0 a 4; 5 opzioni. NON cambiare id e topic.
 
-Rispondi con il JSON completo corretto (stessa struttura e stessi id; togli le domande irrecuperabili) in un solo blocco ```json, poi «DUBBI:» con l'elenco delle modifiche «id — cosa e perché», scrivendo CHIAVE quando cambi la risposta corretta.
+{CHECKS}
+
+Rispondi con il JSON completo corretto (stessa struttura e stessi id; togli le domande irrecuperabili) in un solo blocco ```json, poi la spiegazione, poi «DUBBI:» con l'elenco delle modifiche «id — cosa e perché», scrivendo CHIAVE quando cambi la risposta corretta.
 
 DOMANDE:
 ```json
@@ -471,5 +484,13 @@ mod tests {
         let p = prompt_questions("fis-u1-t1: Moto", 30, true, "cin", 8, "Dispense");
         assert!(p.contains("ESATTAMENTE 30 domande: 20 a risposta multipla e 10 a completamento"));
         assert!(p.contains("cin-q008") && p.contains("• B)"));
+        assert!(p.contains("la più lunga in circa 1 domanda su 5") && p.contains("SPIEGAZIONE PER CHI STUDIA"));
+        assert!(prompt_review("{}").contains("se spicca perché è la più lunga o la più corta"));
+        // la spiegazione tra il file e i dubbi non finisce né nel file né nei dubbi
+        let r = read_reply(
+            "```json\n{\"questions\":[]}\n```\nMoto: controlla per prima cin-q003.\n\nDUBBI: p. 4 poco chiara",
+        );
+        assert_eq!(r.blocks, vec!["{\"questions\":[]}"]);
+        assert_eq!(r.doubts, "p. 4 poco chiara");
     }
 }

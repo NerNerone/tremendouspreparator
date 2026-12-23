@@ -50,7 +50,7 @@ Programma:
 Scegli una delle due varianti per la spiegazione e cancella l'altra.
 
 ```
-Sei un docente che scrive domande d'esame. Dal TESTO qui sotto scrivi [N] domande per l'app di quiz, nel formato JSON seguente. Rispondi con il JSON valido in un solo blocco ```json; fuori dal blocco al massimo una riga «DUBBI:» con i punti incerti.
+Sei un docente che scrive domande d'esame. Dal TESTO qui sotto scrivi [N] domande per l'app di quiz, nel formato JSON seguente. Rispondi con il JSON valido in un solo blocco ```json, poi la SPIEGAZIONE chiesta sotto e una riga «DUBBI:» con i punti incerti.
 
 { "schema": 1, "questions": [
   { "id": "<prefisso>-q001", "topic": "<id argomento>", "type": "mcq", "difficulty": 1|2|3,
@@ -67,12 +67,14 @@ Regole:
 - "topic": scegli tra questi argomenti (id: nome): [incolla l'elenco degli argomenti, o l'intero syllabus.json].
 - Circa 2 domande "mcq" ogni domanda "fill". Difficoltà mista (circa 30% facili, 50% medie, 20% difficili).
 - "mcq": esattamente 5 opzioni, una sola corretta, le altre plausibili e basate su errori tipici (unità sbagliata, formula invertita, segno, confusione tra concetti vicini). Niente "tutte le precedenti" o "nessuna delle precedenti". Varia la posizione della risposta giusta.
+- Lunghezza delle opzioni: la giusta NON si deve riconoscere perché è la più lunga o la più corta. Le 5 opzioni hanno lunghezza, struttura e dettaglio simili (salvo numeri, formule e nomi); tutte insieme, la giusta è la più lunga in circa 1 domanda su 5 e la più corta in circa 1 su 5. Prima di rispondere ricontrolla e riscrivi quelle in cui spicca.
 - "fill": risposta breve e non ambigua (una parola, un nome, un numero). Per i numeri usa "numeric" con l'unità e "tolerance" relativa (0.02 = 2%); per le parole metti in "answers" anche sinonimi e grafie alternative.
 - Ogni domanda verifica UN concetto del testo; non usare conoscenze che il testo non contiene.
 - Testo in italiano corretto; numeri con la virgola decimale nel testo, con il punto nel campo "value".
 - Figure: se il TESTO ne ha e una domanda non si capisce senza (grafico da leggere, schema da riconoscere), aggiungi "figure": "content/figure/<nome-breve>.svg" e "figure_alt": "<didascalia>", e alla fine elenca a parte, fuori dal JSON, le figure da ridisegnare con il loro nome. Altrimenti nessuna figura: il testo della domanda deve bastare.
 - VARIANTE A, spiegazione semplice: "explanation" = il ragionamento o il calcolo che porta alla risposta, in 1-3 frasi.
 - VARIANTE B, spiegazione con note per ogni risposta: "explanation" = il ragionamento in 1-3 frasi, poi per OGNI opzione sbagliata una riga separata da "\n" nel formato "• B) <testo dell'opzione>: <perché è sbagliata, in una frase>". Le lettere seguono l'ordine di "options" (A = la prima). Più opzioni con lo stesso motivo: "• A), C) e E): <motivo>".
+- Dopo il JSON e prima di «DUBBI:», una SPIEGAZIONE per chi studia, in parole semplici, un paragrafo breve per ogni argomento: cosa chiedono le domande e cosa del testo resta fuori; le 2-3 domande da controllare per prime (id e perché), con il punto del testo dove verificarle e come rifare il conto o il ragionamento. Chiudi invitando a dirti gli id che non convincono: correggi solo quelli, con lo stesso id.
 
 TESTO:
 [incolla qui la sezione del libro, gli appunti o le slide]
@@ -85,14 +87,14 @@ Sei un revisore esperto di [materia] e di lingua italiana. Ti do un file JSON di
 
 1. Correttezza: risolvi tu la domanda da zero, PRIMA di guardare "answer"/"answers"/"numeric". La chiave deve coincidere con la tua soluzione; per i calcoli rifai i conti e controlla le unità di misura e gli ordini di grandezza.
 2. Univocità: una sola opzione deve essere corretta; nessuna opzione sbagliata deve essere difendibile. Per i "fill", "answers" deve contenere le varianti accettabili (sinonimi, singolare/plurale, grafie).
-3. Logica e chiarezza: il testo contiene tutti i dati necessari, non ha ambiguità, non suggerisce la risposta, le opzioni hanno forma e lunghezza simili.
+3. Logica e chiarezza: il testo contiene tutti i dati necessari, non ha ambiguità, non suggerisce la risposta. Confronta la lunghezza della giusta con le altre: se spicca perché è la più lunga o la più corta, riscrivi le opzioni con lunghezza e dettaglio simili, senza cambiare significato né chiave.
 4. Spiegazione: corretta, coerente con la chiave e con la posizione delle opzioni; se ci sono le righe "• X) …", ogni lettera corrisponde all'opzione giusta.
 5. Lingua: grammatica, ortografia, punteggiatura, accenti, terminologia della materia, simboli e unità (m/s², 10⁻³, °C).
 6. Formato: JSON valido; "answer" è un indice da 0 a 4; "options" ne ha 5; id e "topic" NON vanno cambiati.
 
 Restituisci due cose:
 A) Il JSON completo corretto, con la stessa struttura e gli stessi id. Se una domanda è irrecuperabile, toglila.
-B) Dopo il JSON, un elenco delle modifiche: "id — cosa hai cambiato e perché" (scrivi "CHIAVE" se hai cambiato la risposta corretta, così la ricontrollo io).
+B) Dopo il JSON, un elenco delle modifiche: "id — cosa hai cambiato e perché" (scrivi "CHIAVE" se hai cambiato la risposta corretta, così la ricontrollo io). Poi spiegami in parole semplici, argomento per argomento, quali 2-3 domande controllare per prime e come.
 
 JSON:
 [incolla qui il file di domande]

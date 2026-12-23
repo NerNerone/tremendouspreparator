@@ -6,6 +6,7 @@ l'aggiornamento che lo porta.
 ## 23 dicembre 2026
 
 - Gara: motore grafico rifinito. Mezzi, nomi e cartelli non si coprono più, le ruote restano a terra e la visuale è ferma e dritta.
+- «Crea con l'AI»: la risposta giusta non si riconosce più dalla lunghezza (l'app controlla e avvisa) e l'AI ti spiega quali domande verificare e come.
 - Con la concentrazione attiva «Corri», «Continua» e «Conferma» non finiscono più sotto la barra in basso.
 - Schermi stretti: niente più scritte tagliate o pulsanti fuori dal bordo in Squadra, inviti, obiettivi e simulazioni.
 - Fine quiz: pulsanti della misura giusta e riepilogo di nuovo leggibile.

@@ -314,6 +314,16 @@ impl Ctrl {
                         a.warnings.iter().take(4).cloned().collect::<Vec<_>>().join("; ")
                     ));
                 }
+                if kind == 2 {
+                    if let Some(w) = serde_json::from_str::<prep_core::model::QuestionFile>(&body)
+                        .ok()
+                        .and_then(|f| prep_core::quality::length_giveaway(f.questions.iter()))
+                    {
+                        msg.push_str(&format!(
+                            "\nAttenzione: {w}. Falle correggere all'AI con «Copia il prompt di verifica»."
+                        ));
+                    }
+                }
                 if !reply.doubts.is_empty() {
                     msg.push_str(&format!("\nDubbi dell'AI: {}", reply.doubts.chars().take(400).collect::<String>()));
                 }

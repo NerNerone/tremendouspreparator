@@ -3,7 +3,7 @@
 //! in fondo). Lo usano `prep check` e la pagina Contenuti dell'app.
 
 use crate::content::Content;
-use crate::model::QKind;
+use crate::model::{QKind, Question};
 
 /// Esito del controllo.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -24,6 +24,29 @@ impl Report {
 
 /// Domande diverse per argomento che servono alla barra per arrivare in fondo.
 const COVER: usize = 6;
+
+/// La risposta giusta si indovina dalla lunghezza? Conta le domande a risposta multipla in cui
+/// spicca (almeno un decimo e 3 caratteri di differenza) come la più lunga o la più corta: per caso
+/// succede in una su cinque, qui si avvisa da un terzo abbondante in su, con almeno 10 domande.
+pub fn length_giveaway<'a>(qs: impl Iterator<Item = &'a Question>) -> Option<String> {
+    let (mut n, mut chance, mut long, mut short) = (0usize, 0.0f64, 0usize, 0usize);
+    for q in qs.filter(|q| q.kind == QKind::Mcq && q.options.len() > 1) {
+        let len = |o: &String| o.trim().chars().count();
+        let Some(right) = q.answer.and_then(|a| q.options.get(a)).map(len) else { continue };
+        let others = || q.options.iter().enumerate().filter(|(i, _)| Some(*i) != q.answer);
+        let (min, max) = others().map(|(_, o)| len(o)).fold((usize::MAX, 0), |(a, b), l| (a.min(l), b.max(l)));
+        let beats = |big: usize, small: usize| big >= small + 3 && big * 10 >= small * 11;
+        n += 1;
+        chance += 1.0 / q.options.len() as f64;
+        long += beats(right, max) as usize;
+        short += beats(min, right) as usize;
+    }
+    // oltre il caso (due scarti) e comunque più del 35%
+    let limit = (chance + 2.0 * (chance * (1.0 - chance / n.max(1) as f64)).sqrt()).max(n as f64 * 0.35);
+    let (k, what) = if long >= short { (long, "lunga") } else { (short, "corta") };
+    (n >= 10 && k as f64 > limit)
+        .then(|| format!("in {k} domande su {n} la risposta giusta è la più {what}: si indovina senza sapere"))
+}
 
 /// Controlla i contenuti; `read` legge un file del pacchetto (capitoli, figure) se c'è.
 pub fn check(c: &Content, read: &dyn Fn(&str) -> Option<String>) -> Report {
@@ -114,6 +137,16 @@ pub fn check(c: &Content, read: &dyn Fn(&str) -> Option<String>) -> Report {
             if !n.value.is_finite() || n.tolerance < 0.0 || n.tolerance > 0.5 {
                 r.warnings.push(format!("{}: risposta numerica o tolleranza strana", q.id));
             }
+        }
+    }
+
+    // risposta giusta riconoscibile dalla lunghezza, fonte per fonte
+    let mut groups: Vec<&str> = c.questions.iter().map(|q| q.group.as_str()).collect();
+    groups.sort_unstable();
+    groups.dedup();
+    for g in groups {
+        if let Some(m) = length_giveaway(c.questions.iter().filter(|q| q.group == g)) {
+            r.warnings.push(format!("{}: {m}", if g.is_empty() { "domande senza fonte" } else { g }));
         }
     }
 
@@ -255,6 +288,35 @@ mod tests {
         assert!(r.summary().contains("avvisi"));
         let empty = check(&Content::default(), &|_| None);
         assert_eq!(empty.errors.len(), 1);
+    }
+
+    #[test]
+    fn spots_the_right_answer_by_its_length() {
+        let set = |right: &str, odd: usize, n: usize| -> Vec<Question> {
+            (0..n)
+                .map(|i| {
+                    let a = i % 5;
+                    let mut o = vec!["una risposta normale"; 5];
+                    if i < odd {
+                        o[a] = right;
+                    }
+                    serde_json::from_value(serde_json::json!({"id": format!("q{i}"), "topic": "t", "type": "mcq",
+                        "text": "domanda", "options": o, "answer": a}))
+                    .unwrap()
+                })
+                .collect()
+        };
+        let long = "una risposta molto più lunga e precisa delle altre";
+        assert_eq!(
+            length_giveaway(set(long, 14, 20).iter()).unwrap(),
+            "in 14 domande su 20 la risposta giusta è la più lunga: si indovina senza sapere"
+        );
+        assert!(length_giveaway(set("breve", 14, 20).iter()).unwrap().contains("la più corta"));
+        // una su cinque è il caso; poche domande non bastano per dirlo; due caratteri non si notano
+        assert_eq!(length_giveaway(set(long, 4, 20).iter()), None);
+        assert_eq!(length_giveaway(set(long, 9, 9).iter()), None);
+        assert_eq!(length_giveaway(set("una risposta normale..", 20, 20).iter()), None);
+        assert_eq!(length_giveaway(std::iter::empty()), None);
     }
 
     #[test]
