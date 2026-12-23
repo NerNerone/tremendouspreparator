@@ -6,6 +6,7 @@ l'aggiornamento che lo porta.
 ## 23 dicembre 2026
 
 - Mappa a tappe ridisegnata: ogni stella cambia la strada davanti alla tappa, da puntini a tratteggio, poi riga intera e riga d'oro. Il tuo mezzo aspetta alla prossima tappa e, quando la superi, corre a quella dopo. In basso vedi cosa manca e «Corri».
+- Profilo dei compagni: tocca un cartellino, la figura in classifica o un membro e lo vedi vestito accanto al suo mezzo, sul circuito. Trascina per girargli attorno, tocca per avvicinarti, «In corsa» lo fa partire. «Stai seguendo» apre il profilo; per smettere c'è la ✕.
 - Fiammella viva in «Oggi»: cresce coi giorni di fila, il cuore si riempie col piano di oggi e diventa arancione quando la giornata conta. Se la premi si piega sotto il dito.
 - Calendario di tutti gli esami: l'icona in alto in Oggi apre il mese con gli appelli e lo studio di ogni giorno, un colore per esame. Prende il posto della vista «Mese» del piano.
 - Un giorno con troppe ore si vede subito: «Alleggerisci» sposta un argomento, o metà, in un giorno con più posto. «Lascia così» toglie l'avviso.

@@ -11,7 +11,7 @@ use slint::Color;
 /// Colori degli esami: leggibili come pallino su chiaro e su scuro, col testo bianco sopra.
 const COLORS: [u32; 8] = [0x1565C0, 0xB3432F, 0x00796B, 0x2E7D32, 0x9A5B00, 0x7B4FB5, 0xAD1457, 0x546E7A];
 /// Attività di chi non mostra il nome della materia ai compagni.
-const HIDDEN: &str = "Studio";
+pub(super) const HIDDEN: &str = "Studio";
 const WEEKDAYS: [&str; 7] = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"];
 
 /// Esame aperto nel foglio: com'era e com'è adesso (si salva solo ciò che è cambiato).

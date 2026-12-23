@@ -57,6 +57,7 @@ mod pdftools;
 mod pixel;
 mod planner;
 mod podium;
+mod profile;
 mod quiz;
 mod quiz_setup;
 mod relaysync;
@@ -543,8 +544,6 @@ pub struct Ctrl {
     study_seg: Option<(f64, f64)>,
     /// inizio del pit stop in corso
     pit_since: Option<i64>,
-    /// monoposto toccata sul circuito (id del membro), per la scheda dei dettagli
-    car_sel: String,
     /// ultima attività di studio riconosciuta (per «cosa sta studiando»)
     last_doing: String,
     /// circuito mostrato (indice), per non ricalcolarlo a ogni secondo
@@ -708,6 +707,8 @@ pub struct Ctrl {
     px_fallback: bool,
     /// profilo aperto (id utente)
     profile_sel: Option<String>,
+    /// il suo palco: pilota e mezzo in posa
+    posa: Option<profile::Posa>,
     /// strumento PDF in attesa del file scelto
     pdf_pick: Option<pdftools::PdfTool>,
     pdf_return: i32,
@@ -1716,9 +1717,6 @@ impl Ctrl {
         } else if page == P_GROUP && st.get_profile_open() {
             self.profile_sel = None;
             self.refresh_group();
-        } else if page == P_GROUP && !st.get_car_sel().is_empty() {
-            self.car_sel.clear();
-            self.refresh_group();
         } else if page == P_GROUP && st.get_grp_cal_open() {
             st.set_grp_cal_open(false);
         } else {
@@ -1984,7 +1982,6 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         study_since: None,
         study_seg: None,
         pit_since: None,
-        car_sel: String::new(),
         last_doing: String::new(),
         circuit_shown: None,
         race_view: None,
@@ -2071,6 +2068,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         cam_me_on: false,
         px_fallback: false,
         profile_sel: None,
+        posa: None,
         pdf_pick: None,
         pdf_return: P_HOME,
         studia_sub: None,
@@ -2664,13 +2662,12 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_pdf_ocr(|| with_ctrl(|c| c.pdf_pick(pdftools::PdfTool::Ocr)));
     st.on_pdf_stop(|| with_ctrl(|c| c.ocr_stop.store(true, std::sync::atomic::Ordering::SeqCst)));
     st.set_ocr_available(cfg!(not(target_arch = "wasm32")));
-    st.on_open_profile(|id| {
-        with_ctrl(|c| {
-            c.profile_sel = if id.is_empty() { None } else { Some(id.to_string()) };
-            c.heat_back[2] = 0;
-            c.refresh_group();
-        })
-    });
+    st.on_open_profile(|id| with_ctrl(|c| c.profile_open(&id)));
+    st.on_pf_size(|| with_ctrl(|c| c.posa_draw(false)));
+    st.on_pf_tick(|| with_ctrl(|c| c.posa_draw(false)));
+    st.on_pf_turn(|dx, dy| with_ctrl(|c| c.posa_turn(dx, dy)));
+    st.on_pf_tap(|x, y| with_ctrl(|c| c.posa_tap(x, y)));
+    st.on_pf_mode(|corre| with_ctrl(|c| c.posa_mode(corre)));
     st.on_heat_shift(|which, d| {
         with_ctrl(|c| {
             if let Some(b) = c.heat_back.get_mut(which as usize) {
@@ -2679,14 +2676,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
             c.refresh_group();
         })
     });
-    // scheda della monoposto chiusa: la telecamera continua a seguire chi si è scelto di seguire
-    st.on_car_close(|| {
-        with_ctrl(|c| {
-            c.car_sel.clear();
-            c.refresh_group();
-        })
-    });
-    // «Segui»: la scheda si chiude e la telecamera segue la monoposto sul circuito (finché è in
+    // «Segui»: la telecamera segue la monoposto sul circuito (finché è in
     // pista, o fino a «Tutto il circuito» o alla ✕ dell'etichetta)
     st.on_car_follow(|id| {
         with_ctrl(|c| {
@@ -2698,7 +2688,6 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
             c.cam_follow = (!id.is_empty()).then(|| id.to_string());
             c.cam_other = None;
             c.px_fallback = false;
-            c.car_sel.clear();
             c.race_view = None;
             c.refresh_group();
         })
@@ -2714,7 +2703,6 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_show_in_circuit(|id| {
         with_ctrl(|c| {
             c.profile_sel = None;
-            c.car_sel.clear();
             c.race_view = None;
             c.cam_follow = Some(id.to_string());
             c.refresh_group();
@@ -2845,16 +2833,6 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     });
     st.on_study_pause(|| with_ctrl(|c| c.study_set(prep_core::group::State::Pause)));
     st.on_study_stop(|| with_ctrl(|c| c.study_set(prep_core::group::State::Idle)));
-    st.on_car_tap(|id| {
-        with_ctrl(|c| {
-            if c.car_sel == id.as_str() {
-                c.car_sel.clear();
-            } else {
-                c.car_sel = id.to_string();
-            }
-            c.refresh_group();
-        })
-    });
     st.on_group_set_period(|p| {
         with_ctrl(|c| {
             c.group_period = match p {

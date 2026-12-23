@@ -43,7 +43,7 @@ export component AppWindow inherits Window {
     // concentrazione attiva (ha la sua plancia), un foglio aperto o la tastiera; in Oggi nemmeno
     // senza un esame o con un quiz in pausa (si riprende quello)
     property <bool> show-action: root.show-nav && ((AppState.page == 13 && !AppState.grp-pit-open) || (AppState.page == 0 && (!AppState.no-exam || AppState.ag-light) && AppState.paused-title == "" && (AppState.now-sub != "" || AppState.study-state != 0)))
-        && !AppState.focus-active && AppState.car-sel == "" && !AppState.sheet-open && !AppState.inv-open && !AppState.profile-open && !AppState.focus-open && !root.px-full-here && root.virtual-keyboard-size.height == 0;
+        && !AppState.focus-active && !AppState.sheet-open && !AppState.inv-open && !AppState.profile-open && !AppState.focus-open && !root.px-full-here && root.virtual-keyboard-size.height == 0;
     property <bool> show-bar: root.show-nav && AppState.paused-title != "";
     // cambiando scheda il foglio della plancia si chiude
     function close-dock() {
@@ -54,7 +54,7 @@ export component AppWindow inherits Window {
     }
     // concentrazione attiva (proposta B): una plancia sopra la barra, su tutte le schede; in
     // Squadra fa anche da comando della gara (al posto del pulsante in basso)
-    property <bool> show-dock: root.show-nav && AppState.focus-active && AppState.car-sel == "" && !AppState.profile-open && !AppState.focus-open && !root.px-full-here;
+    property <bool> show-dock: root.show-nav && AppState.focus-active && !AppState.profile-open && !AppState.focus-open && !root.px-full-here;
     // spazio in fondo occupato da plancia e sessione in pausa (per le pagine con comandi in fondo)
     property <length> bottom-inset: (root.show-dock && !AppState.sheet-open ? 72px : 0px) + (root.show-bar ? 72px : 0px);
     changed show-action => {

@@ -369,9 +369,18 @@ pub fn maybe_run(ui: &AppWindow) {
                 }
                 "pit" => st.invoke_study_pause(),
                 "stop" => st.invoke_study_stop(),
-                "cartap" => st.invoke_car_tap(arg.into()),
-                "cartapme" => st.invoke_car_tap(st.get_my_user_id()),
-                "carclose" => st.invoke_car_close(),
+                // profilo di un compagno: profile:demo-A, pftap:x,y (tocco sul palco), pfrun:1
+                "profile" => st.invoke_open_profile(arg.into()),
+                "pftap" | "pfturn" => {
+                    let (x, y) = arg.split_once(',').unwrap_or(("0", "0"));
+                    let (x, y) = (x.parse().unwrap_or(0.0), y.parse().unwrap_or(0.0));
+                    if op == "pftap" {
+                        st.invoke_pf_tap(x, y);
+                    } else {
+                        st.invoke_pf_turn(x, y);
+                    }
+                }
+                "pfrun" => st.invoke_pf_mode(arg != "0"),
                 "theme" => st.invoke_theme_color(arg.parse::<u32>().unwrap_or(0) as i32),
                 // chiaro/scuro: mode:1, mode:2 (0 = come il sistema)
                 "mode" => st.invoke_theme_set_mode(arg.parse().unwrap_or(0)),

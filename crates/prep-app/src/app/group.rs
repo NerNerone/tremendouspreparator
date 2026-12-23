@@ -2545,122 +2545,8 @@ impl Ctrl {
             })
             .unwrap_or_default();
         st.set_cam_follow_name(ss(fname));
+        st.set_cam_follow_id(ss(self.cam_other.as_deref().unwrap_or_default()));
         st.set_cam_follow_color(fcolor);
-        let fx_of = |id: &str| cars.iter().find(|c| c.id.as_str() == id).map(fx_text).unwrap_or_default();
-        // scheda della macchina toccata
-        match all.iter().find(|(id, _, _, _)| *id == self.car_sel) {
-            Some((id, s, on, seen)) => {
-                let (t_day, t_week, t_month, _) = live(s, &ck);
-                let short = |x: u64| if x < 60 { format!("{x} s") } else { fmt_secs(x) };
-                let mut lines = Vec::new();
-                lines.push(match (*on, s.state) {
-                    (false, _) => format!(
-                        "Non collegato · visto l'ultima volta {}",
-                        chrono::DateTime::from_timestamp(*seen, 0)
-                            .map(|d| d.with_timezone(&Local).format("%d/%m alle %H:%M").to_string())
-                            .unwrap_or_else(|| "—".into())
-                    ),
-                    (true, State::Studying) => {
-                        format!("In pista · giro {}", (prep_core::group::live_pts(s, &ck)[0] / LAP_PTS) as u64 + 1)
-                    }
-                    (true, State::Pause) if s.pit_since > 0 => {
-                        format!("Pit stop da {}", short((now - s.pit_since).max(0) as u64))
-                    }
-                    (true, State::Pause) => "Pit stop".to_string(),
-                    (true, State::Idle) => "Sessione terminata".to_string(),
-                });
-                lines.push(format!(
-                    "Studio: oggi {} · settimana {} · mese {}",
-                    fmt_secs(t_day),
-                    fmt_secs(t_week),
-                    fmt_secs(t_month)
-                ));
-                let same_day = s.day == today.format("%Y-%m-%d").to_string();
-                let pits: Vec<u64> = if same_day { s.pits.clone() } else { Vec::new() };
-                if pits.is_empty() {
-                    lines.push("Nessun pit stop finito oggi".to_string());
-                } else {
-                    let tot: u64 = pits.iter().sum();
-                    let list: Vec<String> = pits.iter().rev().take(6).map(|x| short(*x)).collect();
-                    lines.push(format!(
-                        "Pit stop oggi: {} ({} in tutto) · ultimi: {}",
-                        pits.len(),
-                        short(tot),
-                        list.join(", ")
-                    ));
-                }
-                if !s.doing.is_empty() {
-                    lines.push(format!("Sta studiando: {}", s.doing));
-                }
-                let fx = fx_of(id);
-                if !fx.is_empty() {
-                    lines.push(fx);
-                }
-                let me = *id == me_id;
-                st.set_car_info_kind(match (*on, s.state) {
-                    (false, _) => 0,
-                    (true, State::Studying) => 1,
-                    (true, State::Pause) => 2,
-                    (true, State::Idle) => 3,
-                });
-                st.set_car_info_state(ss(match (*on, s.state) {
-                    (false, _) => "Non collegato",
-                    (true, State::Studying) => "In pista",
-                    (true, State::Pause) => "Pit stop",
-                    (true, State::Idle) => "Al paddock",
-                }));
-                st.set_car_info_today(ss(fmt_tile(t_day)));
-                st.set_car_info_week(ss(fmt_tile(t_week)));
-                st.set_car_info_month(ss(fmt_tile(t_month)));
-                // dettagli: tutto tranne i tempi, già nei riquadri
-                // (lo stato è già nell'etichetta: resta il giro)
-                let details: Vec<slint::SharedString> = lines
-                    .iter()
-                    .filter(|l| !l.starts_with("Studio: "))
-                    .map(|l| ss(l.strip_prefix("In pista · g").map(|r| format!("G{r}")).unwrap_or_else(|| l.clone())))
-                    .collect();
-                if let Some(m) = sync_model(st.get_car_info_lines(), details) {
-                    st.set_car_info_lines(m);
-                }
-                st.set_car_info_me(me);
-                st.set_car_info_racing(*on && s.state == State::Studying);
-                st.set_car_info_following(self.cam_other.as_deref() == Some(id.as_str()));
-                let photo = self.photo_image(&s.photo.clone());
-                st.set_car_info_has_photo(photo.is_some());
-                st.set_car_info_photo(photo.unwrap_or_default());
-                st.set_car_info_color(slint::Color::from_argb_encoded(s.color));
-                st.set_car_info_initial(ss(s
-                    .name
-                    .chars()
-                    .next()
-                    .map(|c| c.to_uppercase().to_string())
-                    .unwrap_or_default()));
-                st.set_car_info_title(ss(if me { format!("{} (tu)", s.name) } else { s.name.clone() }));
-                st.set_car_info_body(ss(lines.join("\n")));
-                st.set_car_sel(ss(id));
-            }
-            // monoposto della vetrina degli effetti (modalità dimostrativa)
-            None if cars.iter().any(|c| c.id.as_str() == self.car_sel) => {
-                let c = cars.iter().find(|c| c.id.as_str() == self.car_sel).cloned().unwrap();
-                st.set_car_info_has_photo(false);
-                st.set_car_info_color(c.color);
-                st.set_car_info_initial(c.label.clone());
-                st.set_car_info_title(ss(format!("Pilota {}", c.label)));
-                st.set_car_info_body(ss(format!("In pista\n{}", fx_text(&c))));
-                st.set_car_info_kind(1);
-                st.set_car_info_state(ss("In pista"));
-                if let Some(m) = sync_model(st.get_car_info_lines(), vec![ss(fx_text(&c))]) {
-                    st.set_car_info_lines(m);
-                }
-                st.set_car_info_me(false);
-                st.set_car_info_racing(false);
-                st.set_car_sel(c.id.clone());
-            }
-            None => {
-                self.car_sel.clear();
-                st.set_car_sel(ss(""));
-            }
-        }
         // mappe di calore: la propria e quella del membro toccato in classifica
         let all_log = self.study_log.combined();
         let my_hist = mine.hist.as_ref().map(|h| h.on(today)).unwrap_or_else(|| all_log.hist(today));
@@ -2734,7 +2620,7 @@ impl Ctrl {
         st.set_cal_day_label(ss(if sel.is_empty() { my_label } else { member_label }));
         st.set_gcal_sel(gsel as i32);
         self.refresh_group_calendar(&all, today, &ck, &me_id);
-        self.refresh_profile(&all, &cars, &ck);
+        self.refresh_profile(&all, &ck);
         let p = self.group_period;
         let refs: Vec<(&str, &prep_core::group::Status)> = all.iter().map(|(i, s, _, _)| (i.as_str(), s)).collect();
         let order = standings(refs.into_iter(), &ck, p);
@@ -3332,7 +3218,7 @@ pub(super) struct HeatMonth {
     pub can_prev: bool,
 }
 
-fn heat_month(hist: &[u32], today: chrono::NaiveDate, back: i32) -> HeatMonth {
+pub(super) fn heat_month(hist: &[u32], today: chrono::NaiveDate, back: i32) -> HeatMonth {
     use chrono::Datelike;
     const DAYS: [&str; 7] = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"];
     let start = month_start(today, back);
@@ -3771,136 +3657,6 @@ impl Ctrl {
     }
 }
 
-/// Effetti in corso di una monoposto, a parole (vuoto se nessuno).
-fn fx_text(c: &CarVM) -> String {
-    const NAMES: [&str; 9] = [
-        "ritmo",
-        "gomme soft",
-        "concentrazione",
-        "bloccaggio",
-        "scia dei compagni",
-        "bandiera gialla",
-        "piano fatto",
-        "record personale",
-        "primo in classifica",
-    ];
-    let names: Vec<&str> = NAMES.iter().enumerate().filter(|(i, _)| c.fx & (1 << i) != 0).map(|(_, n)| *n).collect();
-    if names.is_empty() && (c.mult - 1.0).abs() < 0.04 {
-        return String::new();
-    }
-    let mut t = format!("Moltiplicatore ×{}", fmt_mult(c.mult));
-    if !names.is_empty() {
-        t.push_str(&format!(" · {}", names.join(", ")));
-    }
-    t
-}
-
-impl Ctrl {
-    /// Profilo di un membro (o il proprio): stato, studio, mappa di calore e numeri dell'esame;
-    /// le funzioni non usate non compaiono.
-    fn refresh_profile(
-        &mut self,
-        all: &[(String, prep_core::group::Status, bool, i64)],
-        cars: &[CarVM],
-        ck: &prep_core::group::Clock,
-    ) {
-        use prep_core::group::{fmt_secs, live, State};
-        let found = self.profile_sel.as_ref().and_then(|pid| all.iter().find(|(id, _, _, _)| id == pid)).cloned();
-        let ui = self.ui();
-        let st = ui.global::<AppState>();
-        let Some((id, s, on, seen)) = found else {
-            self.profile_sel = None;
-            st.set_profile_open(false);
-            return;
-        };
-        let pct = |ok: u32, n: u32| (ok * 100 + n / 2).checked_div(n).unwrap_or(0);
-        let (t, w, m, _) = live(&s, ck);
-        let mut lines: Vec<String> = Vec::new();
-        let prof = s.prof.clone().unwrap_or_default();
-        if !prof.exam.is_empty() {
-            lines.push(format!("Esame: {}", prof.exam));
-        }
-        let now_line = match (on, s.state) {
-            (false, _) => format!(
-                "Non collegato · visto {}",
-                chrono::DateTime::from_timestamp(seen, 0)
-                    .map(|d| d.with_timezone(&Local).format("%d/%m alle %H:%M").to_string())
-                    .unwrap_or_else(|| "—".into())
-            ),
-            (true, State::Studying) => "In pista".to_string(),
-            (true, State::Pause) => "Al pit stop".to_string(),
-            (true, State::Idle) => "Al paddock".to_string(),
-        };
-        lines.push(if on && s.state != State::Idle && !s.doing.is_empty() {
-            format!("{now_line} · {}", s.doing)
-        } else {
-            now_line
-        });
-        lines.push(format!("Studio: oggi {} · settimana {} · mese {}", fmt_secs(t), fmt_secs(w), fmt_secs(m)));
-        let hist = s.hist.as_ref().map(|h| h.on(ck.today));
-        if let Some(h) = &hist {
-            let days: u64 = h.iter().take(28).map(|x| *x as u64).sum();
-            if days > 0 {
-                lines.push(format!("Media al giorno (ultime 4 settimane): {}", fmt_secs(days / 28)));
-            }
-        }
-        if let Some(c) = cars.iter().find(|c| c.id.as_str() == id) {
-            let fx = fx_text(c);
-            if !fx.is_empty() {
-                lines.push(fx);
-            }
-        }
-        if prof.goals_total > 0 {
-            lines.push(format!("Obiettivi di oggi: {} su {} completati", prof.goals_done, prof.goals_total));
-        }
-        if prof.q_all > 0 {
-            let mut q = format!(
-                "Quiz: oggi {} risposte ({}% giuste) · in tutto {} ({}%)",
-                prof.q_today,
-                pct(prof.q_today_ok, prof.q_today),
-                prof.q_all,
-                pct(prof.q_all_ok, prof.q_all)
-            );
-            if prof.sims > 0 {
-                q.push_str(&format!(" · {} simulazioni", prof.sims));
-            }
-            lines.push(q);
-        }
-        if prof.cards_all > 0 {
-            lines.push(format!("Flashcard: oggi {} · in tutto {}", prof.cards_today, prof.cards_all));
-        }
-        let photo = self.photo_image(&s.photo.clone());
-        let me = id == self.user_id();
-        st.set_profile_id(ss(&id));
-        st.set_profile_name(ss(if me { format!("{} (tu)", s.name) } else { s.name.clone() }));
-        st.set_profile_has_photo(photo.is_some());
-        st.set_profile_photo(photo.unwrap_or_default());
-        st.set_profile_initial(ss(s.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()));
-        st.set_profile_color(slint::Color::from_argb_encoded(s.color));
-        if let Some(m) = sync_model(st.get_profile_lines(), lines.iter().map(ss).collect::<Vec<_>>()) {
-            st.set_profile_lines(m);
-        }
-        match hist {
-            Some(h) => {
-                let hm = heat_month(&h, ck.today, self.heat_back[2]);
-                if let Some(m) = sync_model(st.get_profile_heat(), hm.cells) {
-                    st.set_profile_heat(m);
-                }
-                st.set_profile_heat_title(ss(hm.title));
-                st.set_profile_heat_prev(hm.can_prev);
-            }
-            None => {
-                if let Some(m) = sync_model(st.get_profile_heat(), Vec::new()) {
-                    st.set_profile_heat(m);
-                }
-            }
-        }
-        st.set_profile_heat_next(self.heat_back[2] > 0);
-        st.set_profile_racing(on && s.state == State::Studying);
-        st.set_profile_open(true);
-    }
-}
-
 impl Ctrl {
     /// Notifica fissa della sessione di studio (Android): a ogni cambio di stato e ogni 30 s.
     /// Cronometro sul tratto in corso; avanzamento a segmenti da 25 minuti (gli scatti del
@@ -4261,12 +4017,12 @@ impl Ctrl {
 }
 
 /// Moltiplicatore all'italiana: una cifra decimale con la virgola (×0,5, ×2,2).
-fn fmt_mult(m: impl Into<f64>) -> String {
+pub(super) fn fmt_mult(m: impl Into<f64>) -> String {
     format!("{:.1}", m.into()).replace('.', ",")
 }
 
 /// Tempo nei riquadri stretti della scheda della monoposto: senza secondi oltre il minuto.
-fn fmt_tile(s: u64) -> String {
+pub(super) fn fmt_tile(s: u64) -> String {
     let (h, m) = (s / 3600, (s % 3600) / 60);
     if h > 0 {
         format!("{h} h {m:02}′")

@@ -95,7 +95,7 @@ pub(super) fn sky_now() -> Sky {
 
 /// Sfuma a quadretti (Bayer 4×4) le ultime `rows` righe del quadro nel colore `c`: la riga più
 /// in basso è tutta del colore, quella più in alto quasi intatta.
-fn fade_bottom(px: &mut [u32], w: usize, h: usize, rows: usize, c: u32) {
+pub(super) fn fade_bottom(px: &mut [u32], w: usize, h: usize, rows: usize, c: u32) {
     const BAYER: [u8; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
     let rows = rows.min(h);
     for j in 0..rows {
@@ -287,6 +287,10 @@ impl Ctrl {
         let t_start = Instant::now();
         let ui = self.ui();
         let st = ui.global::<AppState>();
+        // sotto il profilo aperto a tutta larghezza la gara non si vede: resta ferma
+        if st.get_pf_cover() {
+            return;
+        }
         // solo «Riduci animazioni» scelto nell'app: quello di sistema lo spegne anche il
         // risparmio energetico, e la gara restava un quadro fermo senza andature
         let reduce = self.store.settings().reduce_motion == 1;
