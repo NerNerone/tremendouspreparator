@@ -135,6 +135,8 @@ export component SplitFab inherits Rectangle {
     property <int> rs: AppState.study-state;
     property <bool> away: root.race && root.rs == 0 && AppState.study-elsewhere;
     property <bool> live: root.rs != 0;
+    // concentrazione attiva su un altro proprio dispositivo: ci si unisce (stessa fine)
+    property <bool> join: AppState.focus-available && AppState.focus-join-label != "" && !AppState.focus-active;
     property <bool> arrow: AppState.focus-available && !root.away;
     property <bool> mini: AppState.fab-mini && !AppState.fab-open;
     property <string> title: root.away ? "Termina" : root.rs == 1 ? "Pit stop" : root.rs == 2 ? "Riparti" : root.race ? "Scendi in pista" : AppState.now-evening ? "Giro della sera" : "Studia ora";
@@ -179,6 +181,18 @@ export component SplitFab inherits Rectangle {
             }
         }
     }
+    // si vede subito, senza aprire la freccia; scorrendo in giù lascia libera la pagina
+    if root.join && !AppState.fab-open && root.m < 1: FabMenuItem {
+        room: root.width;
+        y: bar.y - 12px - self.height;
+        opacity: 1 - root.m;
+        icon: Icons.focus;
+        title: "Unisciti alla concentrazione";
+        sub: AppState.focus-join-label + " · come sull'altro tuo dispositivo";
+        clicked => {
+            AppState.focus-join();
+        }
+    }
     if root.k > 0.01: Rectangle {
         y: bar.y - 12px - self.height + (1 - root.k) * 16px;
         height: 128px;
@@ -187,11 +201,15 @@ export component SplitFab inherits Rectangle {
             room: root.width;
             y: 0px;
             icon: Icons.focus;
-            title: "Concentrazione " + AppState.focus-minutes + " min";
-            sub: AppState.focus-until-label;
+            title: root.join ? "Unisciti alla concentrazione" : "Concentrazione " + AppState.focus-minutes + " min";
+            sub: root.join ? AppState.focus-join-label + " · come sull'altro tuo dispositivo" : AppState.focus-until-label;
             clicked => {
                 AppState.fab-open = false;
-                AppState.focus-start();
+                if (root.join) {
+                    AppState.focus-join();
+                } else {
+                    AppState.focus-start();
+                }
             }
         }
         FabMenuItem {

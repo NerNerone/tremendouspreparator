@@ -493,6 +493,11 @@ impl Ctrl {
             }
             _ => String::new(),
         };
+        // i nomi delle app servono alla conferma di «Unisciti», che parte con un tocco
+        let nuova = !label.is_empty() && self.ui().global::<AppState>().get_focus_join_label().is_empty();
+        if nuova && self.focus_apps.is_empty() {
+            self.load_focus_apps();
+        }
         self.ui().global::<AppState>().set_focus_join_label(ss(label));
         if !self.focus_on {
             self.focus_twin_session = -1;
