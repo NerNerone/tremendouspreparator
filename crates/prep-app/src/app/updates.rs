@@ -375,7 +375,8 @@ impl Ctrl {
             self.autosave_quiz();
         }
         if self.study_state != prep_core::group::State::Idle {
-            self.study_set(prep_core::group::State::Idle);
+            // la chiude l'aggiornamento, non chi studia: niente bandiera gialla
+            self.study_set_by(prep_core::group::State::Idle, false);
         }
         {
             let ui = self.ui();

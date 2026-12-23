@@ -649,7 +649,8 @@ impl Ctrl {
                     && status.stop == self.session_start
                     && self.study_state != prep_core::group::State::Idle
                 {
-                    self.study_set(prep_core::group::State::Idle);
+                    // là la concentrazione era arrivata alla fine: non è un «Termina» in anticipo
+                    self.study_set_by(prep_core::group::State::Idle, !status.focus_finished(now));
                     self.toast("Sessione terminata dall'altro tuo dispositivo");
                 }
                 self.twin_resolve(now);
@@ -783,7 +784,8 @@ impl Ctrl {
             // la propria macchina torna subito dove deve (non resta avanti col tempo tolto)
             let me = self.user_id();
             self.car_track.remove(&me);
-            self.study_set(State::Idle);
+            // ceduta da sola: la sessione continua di là, niente bandiera gialla
+            self.study_set_by(State::Idle, false);
             self.toast("Sessione già aperta su un altro dispositivo: ti accodi");
             // con la concentrazione attiva là: subito il foglio per unirsi (stessa fine, app e
             // pit stop scelti qui)
@@ -887,6 +889,12 @@ impl Ctrl {
     }
 
     pub(super) fn study_set(&mut self, state: prep_core::group::State) {
+        self.study_set_by(state, true);
+    }
+
+    /// Come [`Self::study_set`]; con `scelta` falso la sessione si chiude senza che l'abbia
+    /// deciso chi studia: il bonus della concentrazione resta.
+    pub(super) fn study_set_by(&mut self, state: prep_core::group::State, scelta: bool) {
         use prep_core::group::State;
         let now = Self::now_secs();
         // il cronometro partito da solo lascia il posto alla sessione vera, col suo ritmo
@@ -962,7 +970,7 @@ impl Ctrl {
             _ => {}
         }
         // bandiera gialla: «Termina» col blocco di concentrazione ancora attivo (e rientro)
-        if state == State::Idle || (state == State::Studying && self.study_state == State::Idle) {
+        if (state == State::Idle && scelta) || (state == State::Studying && self.study_state == State::Idle) {
             self.study_log.focus_session(now, state == State::Studying);
             let _ = self.study_log.save(&self.store.base);
         }

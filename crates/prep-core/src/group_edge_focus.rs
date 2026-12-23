@@ -282,6 +282,69 @@ fn yellow_flag_ignored_after_expiry_and_second_stop_does_not_move_it() {
     assert!(none.focus.is_none());
 }
 
+/// Segnalato il 23/12: concentrazione finita da sola sul PC, poi «bonus sospeso». La sessione si
+/// chiude qualche secondo prima della fine (orologi sfasati fra due propri dispositivi): il blocco
+/// è fatto, niente bandiera gialla e nessun punto tolto, neanche per una bandiera già alzata.
+#[test]
+fn closing_in_the_last_minute_is_a_finished_block() {
+    for prima in [1, 20, 60] {
+        let mut log = block(3600, 0.0, 1000.0);
+        log.focus_bonus(500.0);
+        let at = t0() + 3600 - prima;
+        log.focus_session(at, false);
+        assert!(!log.focus.as_ref().unwrap().yellow(at), "{prima} s prima");
+        // bandiera alzata da una versione precedente
+        log.focus.as_mut().unwrap().stop = at;
+        assert!(!log.focus.as_ref().unwrap().yellow(at), "{prima} s prima");
+        assert_eq!(log.focus_done(t0() + 3600, &utc()), 0.0);
+        assert_eq!(log.debuff_until, 0);
+    }
+    // uscire davvero prima resta punito
+    let mut log = block(3600, 0.0, 1000.0);
+    log.focus_bonus(500.0);
+    log.focus_session(t0() + 1800, false);
+    assert!(log.focus.as_ref().unwrap().yellow(t0() + 1800));
+    assert_eq!(log.focus_done(t0() + 3600, &utc()), 250.0);
+    // e un blocco di pochi minuti non diventa tutto «ultimo minuto»
+    let mut log = block(300, 0.0, 1000.0);
+    log.focus_session(t0() + 200, false);
+    assert!(log.focus.as_ref().unwrap().yellow(t0() + 200));
+}
+
+#[test]
+fn an_update_takes_back_the_flag_it_raised() {
+    let mut log = block(3600, 0.0, 1000.0);
+    log.focus_stamp("1");
+    log.focus_session(t0() + 1000, false);
+    log.focus_alive(t0() + 1060);
+    assert!(log.focus_stamp("2"));
+    assert!(!log.focus.as_ref().unwrap().yellow(t0() + 1100));
+    // «Termina» vero, aggiornata molto dopo: resta
+    log.focus_session(t0() + 1200, false);
+    log.focus_alive(t0() + 2400);
+    assert!(log.focus_stamp("3"));
+    assert!(log.focus.as_ref().unwrap().yellow(t0() + 2400));
+}
+
+#[test]
+fn closing_from_a_device_whose_block_ended_is_not_quitting() {
+    let s = |focus_until| Status { focus_until, ..Default::default() };
+    assert!(s(t0()).focus_finished(t0() + 5));
+    assert!(s(t0() + 30).focus_finished(t0()), "orologi sfasati");
+    assert!(!s(t0() + 600).focus_finished(t0()));
+    assert!(!s(0).focus_finished(t0()), "nessun blocco là: è un Termina normale");
+}
+
+/// Il rientro in pista vale fino all'ultimo secondo.
+#[test]
+fn coming_back_counts_until_the_end() {
+    let mut log = block(3600, 0.0, 1000.0);
+    log.focus_bonus(500.0);
+    log.focus_session(t0() + 600, false);
+    log.focus_session(t0() + 3590, true);
+    assert_eq!(log.focus_done(t0() + 3600, &utc()), 0.0);
+}
+
 #[test]
 fn yellow_flag_ends_at_until() {
     let mut log = block(3600, 0.0, 0.0);

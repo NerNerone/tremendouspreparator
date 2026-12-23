@@ -158,6 +158,11 @@ pub struct Status {
 }
 
 impl Status {
+    /// La concentrazione di quel dispositivo è arrivata alla fine (o manca meno di un minuto): il
+    /// «Termina» che manda da lì non è un'uscita in anticipo.
+    pub fn focus_finished(&self, now: i64) -> bool {
+        self.focus_until > 0 && now >= self.focus_until - 60
+    }
     /// Chi studia per conto suo («Tranquillo», o gara spenta): agli altri risulta al paddock, e
     /// arrivano solo i punti.
     pub fn unseen(&mut self) {
@@ -3217,9 +3222,18 @@ pub struct FocusBlock {
 }
 
 impl FocusBlock {
+    /// A `at` il blocco è fatto: mancava al più un minuto (un decimo dei blocchi corti). Due propri
+    /// dispositivi non hanno gli orologi uguali e non vedono la fine nello stesso istante.
+    pub fn done_at(&self, at: i64) -> bool {
+        at >= self.until - 60.min((self.until - self.start).max(0) / 10)
+    }
+    /// «Termina» premuto davvero prima della fine.
+    fn quit_early(&self) -> bool {
+        self.stop > 0 && !self.done_at(self.stop)
+    }
     /// Bandiera gialla in corso a `now`: «Termina» col blocco attivo, fino alla sua fine.
     pub fn yellow(&self, now: i64) -> bool {
-        self.stop > 0 && now < self.until
+        self.quit_early() && now < self.until
     }
 }
 
@@ -3773,10 +3787,11 @@ impl StudyLog {
     }
 
     /// «Termina» (`studying` falso) o rientro in pista con il blocco attivo: bandiera gialla e
-    /// rientro.
+    /// rientro. Solo quando lo sceglie chi studia: la sessione che si chiude da sola (ceduta a un
+    /// altro proprio dispositivo, aggiornamento dell'app) non passa di qui.
     pub fn focus_session(&mut self, now: i64, studying: bool) {
         let Some(b) = self.focus.as_mut().filter(|b| now < b.until) else { return };
-        if !studying && b.stop == 0 {
+        if !studying && b.stop == 0 && !b.done_at(now) {
             b.stop = now;
         } else if studying && b.stop > 0 {
             b.resumed = true;
@@ -3788,6 +3803,11 @@ impl StudyLog {
     pub fn focus_stamp(&mut self, app: &str) -> bool {
         match &mut self.focus {
             Some(b) if b.app != app => {
+                // le versioni prima chiudevano la sessione per aggiornarsi e la segnavano come un
+                // «Termina»: se l'app si è spenta entro 3 minuti da lì, la bandiera si toglie
+                if b.stop > 0 && b.alive - b.stop < 180 {
+                    b.stop = 0;
+                }
                 b.app = app.to_string();
                 true
             }
@@ -3817,7 +3837,7 @@ impl StudyLog {
     /// (restituiti) escono dal giorno `now`.
     pub fn focus_done<Tz: TimeZone>(&mut self, now: i64, tz: &Tz) -> f64 {
         let Some(b) = self.focus.take() else { return 0.0 };
-        if b.stop == 0 || b.resumed {
+        if !b.quit_early() || b.resumed {
             return 0.0;
         }
         let span = (b.until - b.start).max(1) as f64;
