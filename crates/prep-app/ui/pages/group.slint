@@ -2188,6 +2188,7 @@ component Heatmap inherits VerticalLayout {
             color: M3.on-surface-variant;
             horizontal-stretch: 1;
             vertical-alignment: center;
+            wrap: word-wrap;
         }
         Text {
             text: "meno";
@@ -2510,6 +2511,7 @@ component CalBody inherits VerticalLayout {
                                     }
                                     Text {
                                         text: AppState.gcal-title;
+                                        wrap: word-wrap;
                                         horizontal-stretch: 1;
                                         horizontal-alignment: center;
                                         vertical-alignment: center;
@@ -3085,7 +3087,7 @@ export component GroupPage inherits Page {
             padding-right: 6px;
             padding-top: 12px;
             padding-bottom: 4px;
-            spacing: 12px;
+            spacing: root.width < 400px ? 4px : 12px;
             if AppState.group-has: Rectangle {
                 width: 46px;
                 height: 46px;
@@ -3217,9 +3219,10 @@ export component GroupPage inherits Page {
                             height: 20px;
                             border-radius: 10px;
                             background: sync-ta.pressed ? M3.secondary-container.darker(0.08) : M3.secondary-container;
+                            // sotto i 400 px solo l'icona: la scritta riduceva i membri a «8 …»
                             HorizontalLayout {
-                                padding-left: 5px;
-                                padding-right: 8px;
+                                padding-left: root.width < 400px ? 3px : 5px;
+                                padding-right: root.width < 400px ? 3px : 8px;
                                 spacing: 3px;
                                 VerticalLayout {
                                     alignment: center;
@@ -3231,7 +3234,7 @@ export component GroupPage inherits Page {
                                         transform-rotation: AppState.relay-sync-spin ? -360deg * mod(animation-tick() / 1s, 1) : 0deg;
                                     }
                                 }
-                                Text {
+                                if root.width >= 400px: Text {
                                     vertical-alignment: center;
                                     text: AppState.relay-sync-spin ? "sincronizzo…" : AppState.relay-sync-ago;
                                     font-size: 12px;
@@ -3406,25 +3409,35 @@ export component GroupPage inherits Page {
                         alignment: center;
                         padding-top: 4px;
                         Rectangle {
-                            height: 32px;
-                            width: wt.preferred-width + 40px;
+                            // la scritta lunga va a capo dentro la pillola
+                            width: min(root.width - 64px, wt1.preferred-width + 48px);
+                            height: max(32px, wt.preferred-height + 12px);
                             border-radius: 16px;
                             background: M3.secondary-container;
                             Rectangle {
                                 x: 14px;
-                                y: 12px;
+                                y: (parent.height - 8px) / 2;
                                 width: 8px;
                                 height: 8px;
                                 border-radius: 4px;
                                 background: #E8A100;
                             }
+                            wt1 := Text {
+                                x: 0px;
+                                visible: false;
+                                text: AppState.grp-waiting-sub;
+                                font-size: 13px;
+                                font-weight: 700;
+                            }
                             wt := Text {
                                 x: 30px;
+                                width: parent.width - 44px;
                                 text: AppState.grp-waiting-sub;
                                 font-size: 13px;
                                 font-weight: 700;
                                 color: M3.on-secondary-container;
                                 vertical-alignment: center;
+                                wrap: word-wrap;
                                 height: parent.height;
                             }
                         }
@@ -3849,6 +3862,7 @@ export component GroupPage inherits Page {
                 spacing: root.width < 380px ? 3px : 6px;
                 for p[i] in ["Oggi", "Settimana", "Mese", "Totale"]: Chip {
                     text: p;
+                    tight: root.width < 360px;
                     selected: AppState.group-period == i;
                     clicked => {
                         AppState.group-period = i;
@@ -4137,6 +4151,7 @@ export component GroupPage inherits Page {
                                 font-size: 15px;
                                 font-weight: 800;
                                 color: M3.on-primary-container;
+                                wrap: word-wrap;
                             }
                             Text {
                                 text: AppState.grp-requests[0].name + (AppState.grp-requests.length > 1 ? " e altri" : "");
@@ -4149,6 +4164,8 @@ export component GroupPage inherits Page {
                             alignment: center;
                             M3Button {
                                 text: "Guarda";
+                                compact: root.width < 400px;
+                                min-width: root.width < 400px ? 72px : 98px;
                                 clicked => {
                                     AppState.grp-req-open = true;
                                     AppState.sheet-open = true;
@@ -4790,6 +4807,7 @@ export component GroupPage inherits Page {
                                 font-size: 15px;
                                 font-weight: 600;
                                 color: M3.on-surface;
+                                wrap: word-wrap;
                             }
                             Text {
                                 text: AppState.grp-closed
@@ -4804,6 +4822,7 @@ export component GroupPage inherits Page {
                             alignment: center;
                             M3Button {
                                 text: "Attiva";
+                                min-width: 92px;
                                 clicked => {
                                     AppState.group-close();
                                     AppState.grp-circuit-open = false;

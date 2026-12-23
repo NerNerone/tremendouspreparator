@@ -82,6 +82,7 @@ component CrGroup inherits Card {
         }
         if root.add != "": M3Button {
             text: root.add;
+            compact: root.width < 330px;
             has-icon: true;
             icon: Icons.add;
             kind: 1;
@@ -546,6 +547,7 @@ export component CreatorPage inherits Page {
                         M3Button {
                             horizontal-stretch: 1;
                             text: "Copia";
+                            compact: root.width < 360px;
                             has-icon: true;
                             icon: Icons.description;
                             clicked => {
@@ -558,6 +560,7 @@ export component CreatorPage inherits Page {
                         M3Button {
                             horizontal-stretch: 1;
                             text: "Condividi";
+                            compact: root.width < 360px;
                             kind: 1;
                             has-icon: true;
                             icon: Icons.share;

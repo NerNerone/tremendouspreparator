@@ -117,7 +117,7 @@ component PlNav inherits HorizontalLayout {
     in property <string> title;
     in property <string> sub;
     height: 40px;
-    spacing: 2px;
+    spacing: 6px;
     IconButton {
         icon: Icons.chevron-left;
         tint: AppState.pl-can-prev ? M3.primary : M3.outline-variant;
@@ -134,14 +134,15 @@ component PlNav inherits HorizontalLayout {
         color: M3.primary;
         vertical-alignment: center;
         horizontal-stretch: 1;
-        overflow: elide;
     }
+    // si accorcia questa, non le date
     Text {
         text: root.sub;
         font-size: 12px;
         font-weight: 600;
         color: M3.on-surface-variant;
         vertical-alignment: center;
+        overflow: elide;
     }
     IconButton {
         icon: Icons.chevron;
@@ -411,8 +412,15 @@ export component PlDaySheet inherits Rectangle {
                                     color: M3.on-surface-variant;
                                     wrap: word-wrap;
                                 }
+                                // schermi stretti: qui sotto, se no i pulsanti escono di lato
+                                if root.width < 400px: Text {
+                                    text: it.q + " dom.";
+                                    font-size: 12px;
+                                    font-weight: 800;
+                                    color: M3.on-surface;
+                                }
                             }
-                            Text {
+                            if root.width >= 400px: Text {
                                 text: it.q + " dom.";
                                 font-size: 12px;
                                 font-weight: 800;
@@ -421,6 +429,7 @@ export component PlDaySheet inherits Rectangle {
                             }
                             IconButton {
                                 icon: Icons.swap;
+                                width: root.width < 400px ? 40px : 48px;
                                 filled: root.moving == i;
                                 clicked => {
                                     root.moving = root.moving == i ? -1 : i;
@@ -428,6 +437,7 @@ export component PlDaySheet inherits Rectangle {
                             }
                             IconButton {
                                 icon: Icons.remove;
+                                width: root.width < 400px ? 40px : 48px;
                                 clicked => {
                                     root.moving = -1;
                                     AppState.pl-remove(i);

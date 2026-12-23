@@ -5,6 +5,8 @@ l'aggiornamento che lo porta.
 
 ## 23 dicembre 2026
 
+- Con la concentrazione attiva «Corri», «Continua» e «Conferma» non finiscono più sotto la barra in basso.
+- Schermi stretti: niente più scritte tagliate o pulsanti fuori dal bordo in Squadra, inviti, obiettivi e simulazioni.
 - Fine quiz: pulsanti della misura giusta e riepilogo di nuovo leggibile.
 - Squadra: «Il tuo pezzo» resta dentro la scheda anche con sei mezzi.
 - Profilo dei compagni: girare attorno al pilota col dito è fluido, senza più blocchi.

@@ -242,15 +242,20 @@ export component AppWindow inherits Window {
                         Motion.cascade = false;
                     }
                 }
-                // Oggi e Squadra finiscono sopra le barre in fondo: niente resta coperto
+                // le schede con la barra finiscono sopra la plancia: niente resta coperto
                 if AppState.page == 0: HomePage {
                     y: 0px;
                     height: parent.height - root.bottom-inset;
                 }
-                if AppState.page == 1: StudyPage { }
+                if AppState.page == 1: StudyPage {
+                    y: 0px;
+                    height: parent.height - root.bottom-inset;
+                }
                 if AppState.page == 2 || AppState.leaving-page == 2: UnitPage {
                     exiting: AppState.leaving-page == 2;
                     z: AppState.leaving-page == 2 ? 1 : 0;
+                    y: 0px;
+                    height: parent.height - root.bottom-inset;
                 }
                 if AppState.page == 3 || AppState.leaving-page == 3: QuizPage {
                     exiting: AppState.leaving-page == 3;
@@ -267,14 +272,20 @@ export component AppWindow inherits Window {
                 if AppState.page == 6 || AppState.leaving-page == 6: QuizHubPage {
                     exiting: AppState.leaving-page == 6;
                     z: AppState.leaving-page == 6 ? 1 : 0;
+                    y: 0px;
+                    height: parent.height - root.bottom-inset;
                 }
                 if AppState.page == 7 || AppState.leaving-page == 7: SettingsPage {
                     exiting: AppState.leaving-page == 7;
                     z: AppState.leaving-page == 7 ? 1 : 0;
+                    y: 0px;
+                    height: parent.height - root.bottom-inset;
                 }
                 if AppState.page == 8 || AppState.leaving-page == 8: DecksPage {
                     exiting: AppState.leaving-page == 8;
                     z: AppState.leaving-page == 8 ? 1 : 0;
+                    y: 0px;
+                    height: parent.height - root.bottom-inset;
                 }
                 // lettore e strumenti hanno i comandi in fondo: sopra c'è la plancia della
                 // concentrazione (o la sessione in pausa), che li coprirebbe
@@ -291,6 +302,8 @@ export component AppWindow inherits Window {
                 if AppState.page == 11 || AppState.leaving-page == 11: GoalsPage {
                     exiting: AppState.leaving-page == 11;
                     z: AppState.leaving-page == 11 ? 1 : 0;
+                    y: 0px;
+                    height: parent.height - root.bottom-inset;
                 }
                 if AppState.page == 12 || AppState.leaving-page == 12: ToolPage {
                     exiting: AppState.leaving-page == 12;
@@ -318,14 +331,21 @@ export component AppWindow inherits Window {
                     exiting: AppState.leaving-page == 17;
                     z: AppState.leaving-page == 17 ? 1 : 0;
                 }
-                if AppState.page == 18: TuPage { }
+                if AppState.page == 18: TuPage {
+                    y: 0px;
+                    height: parent.height - root.bottom-inset;
+                }
                 if AppState.page == 20 || AppState.leaving-page == 20: CalendarPage {
                     exiting: AppState.leaving-page == 20;
                     z: AppState.leaving-page == 20 ? 1 : 0;
+                    y: 0px;
+                    height: parent.height - root.bottom-inset;
                 }
                 if AppState.page == 19 || AppState.leaving-page == 19: LockerPage {
                     exiting: AppState.leaving-page == 19;
                     z: AppState.leaving-page == 19 ? 1 : 0;
+                    y: 0px;
+                    height: parent.height - root.bottom-inset;
                 }
                 // sessione in pausa (da Notturno): sempre sopra la barra, si riprende con un tocco
                 if root.show-bar: SessionBar {
@@ -790,12 +810,15 @@ export component AppWindow inherits Window {
                     M3Button {
                         kind: 3;
                         text: "Non ora";
+                        compact: root.width < 360px;
                         clicked => {
                             AppState.offer-branch = false;
                         }
                     }
                     M3Button {
                         text: "Salva nel ramo";
+                        compact: root.width < 360px;
+                        min-width: 136px;
                         clicked => {
                             AppState.offer-branch-save(AppState.offer-branch-name);
                         }

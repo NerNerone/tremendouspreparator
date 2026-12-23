@@ -8,9 +8,13 @@ component CodeBlock inherits Rectangle {
     height: 52px;
     border-radius: 12px;
     background: M3.surface;
+    // i 4 blocchi si dividono la riga: sotto i 400 px la scritta si stringe con loro
     Text {
+        x: 0px;
+        width: parent.width;
+        height: parent.height;
         text: root.text;
-        font-size: 24px;
+        font-size: min(24px, root.width * 0.3);
         font-weight: 800;
         letter-spacing: 1.5px;
         color: M3.on-surface;
@@ -75,15 +79,17 @@ export component InviteSheet inherits Rectangle {
                     wrap: word-wrap;
                 }
                 Rectangle {
-                    height: 84px;
+                    height: root.width < 400px ? 72px : 84px;
                     border-radius: 24px;
                     background: M3.secondary-container;
                     // il codice in 4 blocchi «XXXX-XXXX-XXXX-XXXX»
                     HorizontalLayout {
-                        padding: 16px;
-                        spacing: 8px;
+                        padding: root.width < 400px ? 10px : 16px;
+                        spacing: root.width < 400px ? 6px : 8px;
                         for part in AppState.group-code-parts: CodeBlock {
                             horizontal-stretch: 1;
+                            min-width: 0px;
+                            preferred-width: 0px;
                             text: part;
                         }
                     }
@@ -102,6 +108,7 @@ export component InviteSheet inherits Rectangle {
                     M3Button {
                         horizontal-stretch: 1;
                         text: "Copia codice";
+                        compact: root.width < 400px;
                         icon: Icons.content-copy;
                         has-icon: true;
                         kind: 0;
@@ -115,6 +122,7 @@ export component InviteSheet inherits Rectangle {
                     M3Button {
                         horizontal-stretch: 1;
                         text: "Condividi link";
+                        compact: root.width < 400px;
                         icon: Icons.share;
                         has-icon: true;
                         kind: 1;

@@ -1149,6 +1149,7 @@ export component SettingsPage inherits Page {
                         spacing: 8px;
                         M3Button {
                             text: "Salva e sincronizza";
+                            compact: root.width < 360px;
                             has-icon: true;
                             icon: Icons.sync;
                             enabled: !AppState.syncing;

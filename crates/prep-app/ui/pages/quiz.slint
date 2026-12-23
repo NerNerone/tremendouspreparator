@@ -604,7 +604,7 @@ export component QuizPage inherits Page {
                     Seg {
                         labels: ["Distrazione", "Non lo sapevo", "Calcolo", "Tranello"];
                         equal: false;
-                        size: 13px;
+                        size: root.width < 360px ? 12px : 13px;
                         selected: AppState.q-why;
                         picked(i) => {
                             AppState.set-why(i);

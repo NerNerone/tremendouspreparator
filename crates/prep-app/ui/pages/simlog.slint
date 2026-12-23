@@ -217,8 +217,11 @@ component SetRow inherits Rectangle {
             font-weight: 700;
             color: M3.on-surface;
             vertical-alignment: center;
+            // con l'interruttore va a capo invece di spingerlo fuori
+            horizontal-stretch: root.switch ? 1 : 0;
+            wrap: root.switch ? word-wrap : no-wrap;
         }
-        Text {
+        if !root.switch: Text {
             horizontal-stretch: 1;
             min-width: 0px;
             text: root.value;
