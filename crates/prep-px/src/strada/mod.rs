@@ -21,7 +21,9 @@ pub mod json;
 pub mod muri;
 mod occhi;
 pub mod palazzi;
+mod raccordi;
 pub mod rilievo;
+mod ritorno;
 pub mod sezione;
 pub mod strutture;
 pub mod suolo;
@@ -49,7 +51,7 @@ use sezione::Sez;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
-use strutture::{parete, Cassa, Muro, Trama};
+use strutture::{parete2, Cassa, Muro, Trama};
 
 /// Da dove si guarda.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,6 +132,14 @@ pub struct Strada {
     sez: Vec<Sez>,
     /// per ogni campione della linea: il pezzo di strada e il fondo a sinistra e a destra
     di: Vec<u16>,
+    /// per ogni campione la sezione: quella del pezzo, o una dei raccordi fra un pezzo e l'altro
+    zi: Vec<u32>,
+    /// le autostrade che proseguono accanto alle rampe
+    code: Vec<raccordi::Coda>,
+    /// per ogni campione: si è fra palazzi fitti, dove fra una casa e l'altra non c'è il prato
+    citta: Vec<bool>,
+    /// i fiumi sotto i ponti: dove passano e mezza larghezza
+    fiumi: Vec<[f64; 2]>,
     fsx: Vec<u16>,
     fdx: Vec<u16>,
     segni: Vec<u8>,
@@ -199,6 +209,20 @@ fn mondo(sky: Sky) -> World {
 /// Da dietro l'inquadratura sale un po': più case e cielo, meno asfalto vuoto davanti.
 const ALZA: f64 = -0.07;
 
+/// I fiumi segnati sulla mappa che passano sotto un ponte; quanto sono larghi lo dice il ponte.
+fn fiumi(t: &Tratto, um: f64) -> Vec<[f64; 2]> {
+    let mut o = vec![];
+    for q in t.segnali.iter().filter(|q| q.k == "fiume") {
+        let Some(k) = t.pezzi.iter().position(|p| p.ponte && q.s > p.da - 30.0 && q.s < p.a + 30.0) else { continue };
+        // un ponte può essere fatto di più pezzi
+        let da = t.pezzi[..k].iter().rev().take_while(|p| p.ponte).last().map_or(t.pezzi[k].da, |p| p.da);
+        let a = t.pezzi[k..].iter().take_while(|p| p.ponte).last().map_or(t.pezzi[k].a, |p| p.a);
+        let w = ((a - da) * 0.34).min(14.0 + (a - da) * 0.065);
+        o.push([q.s.clamp(da + w * 1.3, (a - w * 1.3).max(da + w * 1.3)) * um, w * um]);
+    }
+    o
+}
+
 impl Strada {
     pub fn new(t: Tratto, sky: Sky, stagione: Stagione) -> Strada {
         // la linea si liscia molto dove si corre, poco in città
@@ -208,7 +232,7 @@ impl Strada {
             _ => 6.0,
         });
         let um = geo.l / t.m;
-        let sez: Vec<Sez> = t.pezzi.iter().map(Sez::new).collect();
+        let mut sez: Vec<Sez> = t.pezzi.iter().map(Sez::new).collect();
         let n = geo.n();
         let metro = |i: usize| i as f64 * geo::PS / um;
         let mut di = Vec::with_capacity(n);
@@ -219,6 +243,10 @@ impl Strada {
             }
             di.push(k as u16);
         }
+        let code = raccordi::code(&t, &geo, um, &sez);
+        let zi = raccordi::raccorda(&t, &di, um, &mut sez, &code);
+        let citta = palazzi::fitti(&t, di.len(), um);
+        let fiumi = fiumi(&t, um);
         let nessuno = u16::MAX;
         let lato = |sin: bool| {
             let mut v = vec![nessuno; n];
@@ -264,14 +292,25 @@ impl Strada {
             }
         }
         let bordo = |s: f64, sin: bool| {
-            let z = &sez[di[((s / geo::PS).max(0.0) as usize).min(n - 1)] as usize];
+            let z = &sez[zi[((s / geo::PS).max(0.0) as usize).min(n - 1)] as usize];
             if sin {
                 z.sx
             } else {
                 z.dx
             }
         };
-        let palazzi = palazzi::costruisci(&t, um, bordo);
+        let mut palazzi = palazzi::costruisci(&t, um, bordo);
+        // niente case sulle rotonde, né in mezzo alle strade laterali più in là della prima fila
+        palazzi.retain(|p| {
+            let sg = if p.sinistra { 1.0 } else { -1.0 };
+            [p.s0, (p.s0 + p.s1) / 2.0, p.s1].iter().all(|&s| {
+                let i = ((s / geo::PS).max(0.0) as usize).min(n - 1);
+                [0.0, 60.0].iter().all(|q| {
+                    let a = geo.pt(s, sg * (p.d + q));
+                    !laterali.sul_giro(i, &a) && (p.d < 30.0 * U || laterali.libero(i, a.x, a.y, p.sinistra, -10.0))
+                })
+            })
+        });
         let vicini = (0..palazzi.len())
             .map(|i| {
                 let p = &palazzi[i];
@@ -324,6 +363,10 @@ impl Strada {
             um,
             sez,
             di,
+            zi,
+            code,
+            citta,
+            fiumi,
             fsx,
             fdx,
             segni,
@@ -367,7 +410,7 @@ impl Strada {
         let caselli: Vec<f64> = self.t.segnali.iter().filter(|q| q.k == "casello").map(|q| self.u(q.s)).collect();
         let v: Vec<[f64; 2]> = (0..n)
             .map(|i| {
-                let (p, z) = (&self.t.pezzi[self.di[i] as usize], &self.sez[self.di[i] as usize]);
+                let (p, z) = (&self.t.pezzi[self.di[i] as usize], &self.sez[self.zi[i] as usize]);
                 let s = i as f64 * geo::PS;
                 if caselli.iter().any(|c| (c - s).abs() < 110.0) {
                     // fra una cabina e l'altra
@@ -421,8 +464,8 @@ impl Strada {
 
     /// In (s, d) non passa una strada laterale né c'è una rotonda.
     pub(super) fn libero(&self, s: f64, d: f64, m: f64) -> bool {
-        let a = self.geo.pt(s, d);
-        self.incroci.libero(self.camp(s), a.x, a.y, d > 0.0, m)
+        let (i, a) = (self.camp(s), self.geo.pt(s, d));
+        !self.accanto(i).is_some_and(|q| q.sopra(d, m.min(40.0))) && self.incroci.libero(i, a.x, a.y, d > 0.0, m)
     }
 
     /// C'è una sosta in corso vicino a `s`? (niente guardrail, alberi e cartelli lì a destra)
@@ -509,7 +552,7 @@ impl Strada {
         &self.t.pezzi[self.di[self.camp(s)] as usize]
     }
     fn sez_u(&self, s: f64) -> &Sez {
-        &self.sez[self.di[self.camp(s)] as usize]
+        &self.sez[self.zi[self.camp(s)] as usize]
     }
     /// Il fondo al campione `i`: indice (per la tavolozza) e terreno.
     pub(crate) fn fondo_i(&self, i: usize, sinistra: bool) -> (usize, Terreno) {
@@ -708,6 +751,9 @@ impl Strada {
         }
         // un cartello non sta in mezzo a una strada laterale: poco prima, o niente
         posti.retain_mut(|p| {
+            if p.z == 0.0 {
+                p.d = self.scosta(p.s, p.d, 10.0);
+            }
             for _ in 0..8 {
                 if self.libero(p.s, p.d, 6.0) {
                     return true;
@@ -813,7 +859,7 @@ impl Strada {
     fn fila(&self, s: f64, k: usize) -> f64 {
         let (a, b) = (self.sez_u(s - 160.0), self.sez_u(s + 160.0));
         let (i, j) = (self.camp(s - 160.0), self.camp(s + 160.0));
-        if self.di[i] == self.di[j] {
+        if self.di[i] == self.di[j] && self.zi[i] == self.zi[j] {
             return a.gruppo[k % 3];
         }
         // dove cade il confine
@@ -1147,7 +1193,10 @@ impl Strada {
         };
         self.barriere(c, s0, s1, modo, items);
         self.verde(c, s0, s1, lato_cam, prima, items);
-        // palazzi
+        let io = self.geo.at(s);
+        let io = muri::fondo(c, [io.x, io.y, 14.0 + c.terra(io.x, io.y)]) - 10.0;
+        // palazzi: quelli fra chi guarda e i mezzi non si mostrano, dall'alto si vede attraverso
+        let (libero, velo) = (if prima { 40.0 } else { io + 90.0 }, modo == Modo::Alto);
         let i = self.palazzi.partition_point(|p| p.s0 < s0 - 300.0);
         let mut ultima = [-1e9f64; 2];
         for (k, p) in self.palazzi.iter().enumerate().skip(i).take_while(|(_, p)| p.s0 < s1) {
@@ -1155,7 +1204,7 @@ impl Strada {
                 continue;
             }
             let tav = self.tavolozza(self.fondo((p.s0 + p.s1) / 2.0, p.sinistra).0);
-            if let Some((d, f)) = Facciata::new(p, &self.geo, c, tav, self.vicini[k]) {
+            if let Some((d, f)) = Facciata::new(p, &self.geo, c, tav, self.vicini[k], libero, velo) {
                 items.push(Item::pezzo(d, f));
             }
             if self.negozi == 1 || self.negozi == 2 {
@@ -1199,14 +1248,12 @@ impl Strada {
                 self.metti(c, [a.x, a.y, 0.0], t, items);
             }
         }
-        let io = self.geo.at(s);
-        let io = muri::fondo(c, [io.x, io.y, 14.0 + c.terra(io.x, io.y)]) - 10.0;
         let i = self.opere.partition_point(|p| p.s < s0 - 200.0);
         for o in self.opere[i..].iter().take_while(|p| p.s < s1 + 200.0) {
             for q in &o.pezzi {
                 let d = q.fondo(c);
-                // niente cabine o colonne fra chi guarda e i mezzi
-                if modo == Modo::Segui && d < io && q.o[2] < 40.0 {
+                // niente cabine o colonne fra chi guarda e i mezzi, né tettoie davanti al naso
+                if modo == Modo::Segui && d < io - if q.o[2] < 40.0 { 0.0 } else { 40.0 } {
                     continue;
                 }
                 if d > 12.0 {
@@ -1321,11 +1368,35 @@ impl Strada {
             let (z, p) = (self.sez_u(m), self.pezzo_u(m));
             // all'uscita di una galleria la parete copre quel che c'è fuori: lì sta alla sua distanza
             let uscita = prima && p.galleria && !self.pezzo_u(m + 72.0).galleria;
+            // un'autostrada qui accanto: il guardrail di destra sta dopo di lei, quello di sinistra no
+            let di_la = self.accanto(self.camp(m));
+            let ai_capi = [a, a + l].map(|s| self.accanto(self.camp(s)));
+            if let (Some(q), [Some(q0), Some(q1)]) = (&di_la, &ai_capi) {
+                // i guardrail dell'altra: in mezzo, di là, e di qua dove le due strade si sono aperte
+                for &(d, cem) in &q.z.barriere {
+                    if d < 0.0 && q.nostra(d) < z.sx + 30.0 || p.galleria {
+                        continue;
+                    }
+                    let (alto, t) = if cem { (12.0, Trama::Cemento) } else { (9.0, Trama::Guardrail) };
+                    let w = parete2(&self.geo, a, a + l, [q0.nostra(d), q1.nostra(d)], 0.0, alto).posa(c);
+                    let far = muri::fondo(c, w.p(w.lu / 2.0, 0.0));
+                    if far > 4.0 {
+                        items.push(Item::pezzo(far, Rc::new(Muro { q: w, t, s0: a, verde: [0; 3] })));
+                    }
+                }
+            }
             let mut muro = |d: f64, z0: f64, z1: f64, t: Trama| {
-                if !p.galleria && !p.ponte && !self.libero(m, d, l * 0.5 - 14.0) {
+                let mut dd = [d, d];
+                if di_la.as_ref().is_some_and(|q| q.sopra(d, 0.0)) {
+                    if d > 0.0 {
+                        return;
+                    }
+                    let fuori = |q: &Option<raccordi::Accanto>| q.as_ref().map_or(d, |q| q.nostra(d - z.dx - q.z.dx));
+                    dd = [d.min(fuori(&ai_capi[0])), d.min(fuori(&ai_capi[1]))];
+                } else if !p.galleria && !p.ponte && !self.libero(m, d, l * 0.5 - 14.0) {
                     return;
                 }
-                let q = parete(&self.geo, a, a + l, d, z0, z1).posa(c);
+                let q = parete2(&self.geo, a, a + l, dd, z0, z1).posa(c);
                 let far = muri::fondo(c, q.p(q.lu / 2.0, 0.0));
                 let (x0, x1) = (muri::vedi(c, q.p(0.0, 0.0)), muri::vedi(c, q.p(q.lu, 0.0)));
                 let fuori = match (x0, x1) {

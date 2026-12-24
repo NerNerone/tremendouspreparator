@@ -227,35 +227,17 @@ impl Strada {
                     riga0 = hint;
                 }
                 let i = hint.min(self.di.len() - 1);
-                let z = &self.sez[self.di[i] as usize];
+                let z = &self.sez[self.zi[i] as usize];
                 let p = &self.t.pezzi[self.di[i] as usize];
                 let mut col;
                 let bordo = if d > 0.0 { z.sx + 8.0 } else { z.dx + 8.0 };
-                if p.ponte && d.abs() > bordo && !(d > 0.0 && p.scena.veloce() && d < z.fuori(true)) {
+                let accanto = if self.code.is_empty() { None } else { self.accanto(i) };
+                if let Some(c) = accanto.and_then(|a| self.svincolo(&a, z, i, d, s, X, Y, k, night, t)) {
+                    col = c;
+                } else if p.ponte && d.abs() > bordo && !(d > 0.0 && p.scena.veloce() && d < z.fuori(true)) {
                     // oltre il parapetto si vede giù: prima il fianco del ponte (dalla parte di chi
                     // guarda), poi i piloni, poi l'acqua o la terra in basso
-                    col = self.sotto_ponte(
-                        d,
-                        s,
-                        d_cam,
-                        s_c,
-                        cam,
-                        X,
-                        Y,
-                        tt,
-                        bordo,
-                        k,
-                        night,
-                        t,
-                        p.acqua
-                            && (p.a - p.da < 150.0
-                                || self
-                                    .t
-                                    .segnali
-                                    .iter()
-                                    .any(|z| z.k == "fiume" && (z.s * self.um - s).abs() < 20.0 * UM)),
-                        i,
-                    );
+                    col = self.sotto_ponte(d, s, d_cam, s_c, cam, X, Y, tt, bordo, k, night, t, i);
                 } else {
                     let q = 2f64.powi(round(k.log2()).max(0.0) as i32);
                     let nz = h2((X / q).floor(), (Y / q).floor());
@@ -299,6 +281,52 @@ impl Strada {
         velo
     }
 
+    /// Accanto a una rampa: l'autostrada che prosegue e, dove le due strade si aprono, le zebrature.
+    /// `None` = lì decide la rampa.
+    #[allow(clippy::too_many_arguments)]
+    fn svincolo(
+        &self,
+        a: &super::raccordi::Accanto,
+        z: &Sez,
+        i: usize,
+        d: f64,
+        s: f64,
+        X: f64,
+        Y: f64,
+        k: f64,
+        night: bool,
+        t: f64,
+    ) -> Option<u32> {
+        let (mia, e) = (d > -z.dx && d < z.sx, a.sua(d));
+        let q = 2f64.powi(round(k.log2()).max(0.0) as i32);
+        let nz = h2((X / q).floor(), (Y / q).floor());
+        // la riga del bordo destro: dove passa la rampa è tratteggiata, e di là comanda la rampa
+        let riga = a.z.righe.get(1).map_or(-a.z.dx, |r| r.d);
+        if mia {
+            if e < riga - 2.0 || e > a.z.sx {
+                return None;
+            }
+            if e < riga + 2.0 {
+                let bianca = k < 9.0 && modp(s, 72.0) < 36.0;
+                return Some(if bianca { 0xf4f2ea } else { 0x565a61 });
+            }
+        }
+        if a.sopra(d, 0.0) {
+            return Some(self.terra(a.z, self.t.pezzi[a.pezzo].scena, i, e, s, X, Y, k, nz, night, t));
+        }
+        let largo = a.nostra(-a.z.dx) - z.sx;
+        if d > 0.0 && !mia && e < 0.0 && largo > 0.0 && largo < 84.0 {
+            return Some(if k < 9.0 && modp(s + d, 34.0) < 11.0 {
+                0xf4f2ea
+            } else if nz > 0.92 {
+                0x64676d
+            } else {
+                0x565a61
+            });
+        }
+        None
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn sotto_ponte(
         &self,
@@ -314,7 +342,6 @@ impl Strada {
         k: f64,
         night: bool,
         t: f64,
-        acqua: bool,
         i: usize,
     ) -> u32 {
         // dallo stesso lato della cinepresa il raggio passa sotto l'impalcato
@@ -336,14 +363,33 @@ impl Strada {
         if let Some(c) = self.costa(d, x, y, k * r, 0.5, t) {
             return c;
         }
-        let (f, _) = self.fondo_i(i, d > 0.0);
+        // laggiù il punto è un altro: la strada più vicina si cerca di nuovo
+        let mut j = i;
+        let (dd, ss) = self.geo.vicino(x, y, &mut j);
+        let (d, s) = if dd.abs() < 9e5 { (dd, ss) } else { (d, s) };
+        let j = j.min(self.di.len() - 1);
+        let (f, mut ter) = self.fondo_i(j, d > 0.0);
         let q = 2f64.powi(round((k * r).log2()).max(0.0) as i32);
         let nz = h2((x / q).floor(), (y / q).floor());
-        // dove si conosce la forma vera dell'acqua, la terra resta terra: solo un canale stretto
-        let acqua = acqua
-            && !(self.t.acque.first().and_then(|a| a.a(x / UM, y / UM)).is_some_and(|q| q.0 < 0.0)
-                && !self.t.segnali.iter().any(|z| z.k == "fiume" && (z.s * self.um - s).abs() < 10.0 * UM));
-        let ter = if acqua { Terreno::Acqua } else { self.t.fondi.get(f).map_or(Terreno::Prato, |f| f.ter) };
+        if let Some(&[c, w]) = self.fiumi.iter().find(|q| (q[0] - s).abs() < q[1] + 30.0 * UM) {
+            // dove si conosce la forma vera dell'acqua questo è solo un torrente
+            let nota = self.t.acque.first().and_then(|a| a.a(x / UM, y / UM)).is_some();
+            let w = if nota { w.min(9.0 * UM) } else { w };
+            // di traverso alla strada, un po' a serpentina, con le rive di ghiaia
+            let c = c + (d / 520.0 + c).sin() * w * 0.4;
+            let largo = w * (1.0 + 0.16 * (d / 210.0).sin()) + 7.0 * (d / 57.0).sin();
+            let e = (s - c).abs() - largo;
+            if e < 0.0 {
+                ter = Terreno::Acqua;
+            } else if e < 30.0 {
+                let c = self.tavolozza(f).terra;
+                return if e < 7.0 {
+                    mix(c, 0xffffff, 0.45)
+                } else {
+                    mix(c, 0xd8cfb8, if nz > 0.6 { 0.55 } else { 0.4 })
+                };
+            }
+        }
         terreno(ter, self.tavolozza(f), x, y, s, k * r, nz, night, t)
     }
 
@@ -351,6 +397,36 @@ impl Strada {
     #[allow(clippy::too_many_arguments)]
     #[inline]
     fn terra(
+        &self,
+        z: &Sez,
+        scena: Scena,
+        i: usize,
+        d: f64,
+        s: f64,
+        X: f64,
+        Y: f64,
+        k: f64,
+        nz: f64,
+        night: bool,
+        t: f64,
+    ) -> u32 {
+        let resto = || self.fondale(z, scena, i, d, s, X, Y, k, nz, night, t);
+        if d > -z.dx && d < z.sx || self.piazzole.iter().any(|q| d < 0.0 && (s - q.0).abs() < 118.0) {
+            return resto();
+        }
+        let tav = self.tavolozza(self.fondo_i(i, d > 0.0).0);
+        // una laterale finisce dove comincia l'acqua, o sfuma nel terreno
+        match self.incroci.suolo(i, d, X, Y, k, nz, z, scena, tav).filter(|_| !self.bagnato(X, Y, 0.0)) {
+            Some((c, 1.0)) => c,
+            Some((c, a)) => mix(resto() & 0xff_ffff, c, a),
+            None => resto(),
+        }
+    }
+
+    /// Il suolo senza le strade laterali.
+    #[allow(clippy::too_many_arguments)]
+    #[inline]
+    fn fondale(
         &self,
         z: &Sez,
         scena: Scena,
@@ -394,13 +470,6 @@ impl Strada {
                     }
                     return lum(if nz > 0.9 { 0x74777d } else { 0x666970 });
                 }
-            }
-        }
-        if !(d > -z.dx && d < z.sx) {
-            let tav = self.tavolozza(self.fondo_i(i, d > 0.0).0);
-            // una laterale finisce dove comincia l'acqua
-            if let Some(c) = self.incroci.suolo(i, d, X, Y, k, nz, z, scena, tav).filter(|_| !self.bagnato(X, Y, 0.0)) {
-                return lum(c);
             }
         }
         let mat = if d > -z.dx && d < z.sx {
@@ -566,7 +635,7 @@ impl Strada {
                 }
                 let (f, mut ter) = self.fondo_i(i, d > 0.0);
                 // fra i palazzi si cammina sul lastricato, non nei giardini
-                if ter == Terreno::Paese && matches!(scena, Scena::Centro | Scena::Viale) {
+                if ter == Terreno::Paese && (self.citta[i] || matches!(scena, Scena::Centro | Scena::Viale)) {
                     ter = Terreno::Citta;
                 }
                 let sab = self.riva_i(i, d > 0.0).0;
@@ -718,7 +787,7 @@ pub fn terreno(ter: Terreno, c: &Tavolozza, x: f64, y: f64, s: f64, k: f64, nz: 
             let id = h2(a, b);
             let verde = match ter {
                 Terreno::Paese => 0.72,
-                Terreno::Citta => 0.30,
+                Terreno::Citta => 0.12,
                 _ => 0.18,
             };
             let siepe = h2(a + 40.0, b) > 0.45;

@@ -9,7 +9,9 @@ use crate::js::{hash, modp};
 use crate::scene::h2;
 
 /// Quanto se ne disegna oltre il bordo della nostra strada (unità).
-const LUNGA: f64 = 46.0 * U;
+const LUNGA: f64 = 90.0 * U;
+/// In fondo non finisce di netto: per quanto si confonde col terreno.
+const SFUMA: f64 = 30.0 * U;
 /// Il raggio degli spigoli.
 const RAGGIO: f64 = 58.0;
 
@@ -24,6 +26,8 @@ pub struct Bocca {
     pub w: f64,
     /// quanto è storta rispetto alla nostra (1 = perpendicolare)
     seno: f64,
+    /// entra in una rotonda da dove noi non passiamo: non ha un lato
+    rotonda: bool,
 }
 
 /// Una rotonda: centro, raggio della linea percorsa, dove comincia e dove finisce.
@@ -74,7 +78,31 @@ impl Incroci {
                 continue;
             }
             let w = (largo * U / 2.0).clamp(22.0, 60.0);
-            o.bocche.push(Bocca { s, sinistra: seno > 0.0, o: [a.x, a.y], u, w, seno: seno.abs() });
+            o.bocche.push(Bocca { s, sinistra: seno > 0.0, o: [a.x, a.y], u, w, seno: seno.abs(), rotonda: false });
+        }
+        // corsie di svolta e stradine quasi sovrapposte sono una strada sola: resta la più larga
+        o.bocche.sort_by(|a, b| b.w.total_cmp(&a.w).then(a.s.total_cmp(&b.s)));
+        let mut buone: Vec<Bocca> = vec![];
+        for b in o.bocche.drain(..) {
+            let doppia = buone.iter().any(|q| {
+                let (ds, cs) = ((q.s - b.s).abs() / U, q.u[0] * b.u[0] + q.u[1] * b.u[1]);
+                q.sinistra == b.sinistra && (ds < 30.0 && cs > 0.82 || ds < 14.0 && cs > 0.5)
+            });
+            if !doppia {
+                buone.push(b);
+            }
+        }
+        o.bocche = buone;
+        for &[x, y, gradi, largo] in &t.bracci {
+            let (sn, cs) = gradi.to_radians().sin_cos();
+            let dist = |q: &&[f64; 5]| (q[0] - x).hypot(q[1] - y);
+            let Some(r) = t.rotonde.iter().min_by(|a, b| dist(a).total_cmp(&dist(b))) else { continue };
+            // solo se va verso fuori
+            if (x - r[0]) * sn + (y - r[1]) * cs > 0.0 {
+                let (s, w) = ((r[3] + r[4]) / 2.0 * um, (largo * U / 2.0).clamp(22.0, 60.0));
+                let o_ = [x * U, y * U];
+                o.bocche.push(Bocca { s, sinistra: false, o: o_, u: [sn, cs], w, seno: 1.0, rotonda: true });
+            }
         }
         o.bocche.sort_by(|a, b| a.s.total_cmp(&b.s));
         for &[x, y, r, a, b] in &t.rotonde {
@@ -86,12 +114,22 @@ impl Incroci {
         o.vicine = (0..g.n())
             .map(|i| {
                 let s = i as f64 * PS;
-                let a = o.bocche.partition_point(|b| b.s < s - 420.0);
-                let n = o.bocche[a..].iter().take_while(|b| b.s < s + 420.0).count().min(250);
                 let k = o.giri.iter().position(|q| s > q.s0 - 30.0 * U && s < q.s1 + 30.0 * U).map_or(0, |k| k + 1);
-                (a as u32, n as u8, k.min(255) as u8)
+                (0, 0, k.min(255) as u8)
             })
             .collect();
+        for (k, b) in o.bocche.iter().enumerate() {
+            // una strada dritta di traverso resta lì, una storta corre a fianco della nostra
+            let lungo = 300.0 + if b.rotonda { LUNGA } else { LUNGA * (1.0 - b.seno * b.seno).max(0.0).sqrt() };
+            let i = |s: f64| ((s / PS).max(0.0) as usize).min(o.vicine.len() - 1);
+            let (i0, i1) = (i(b.s - lungo), i(b.s + lungo));
+            for v in &mut o.vicine[i0..=i1] {
+                if v.1 == 0 {
+                    v.0 = k as u32;
+                }
+                v.1 = (k as u32 - v.0 + 1).min(255) as u8;
+            }
+        }
         o
     }
 
@@ -103,10 +141,16 @@ impl Incroci {
         self.vicine.get(i).and_then(|v| (v.2 > 0).then(|| &self.giri[v.2 as usize - 1]))
     }
 
+    /// Quel punto è sull'anello di una rotonda, o sulla sua isola?
+    pub fn sul_giro(&self, i: usize, p: &super::geo::Punto) -> bool {
+        self.giro(i).is_some_and(|q| (p.x - q.x).hypot(p.y - q.y) < q.r + 40.0)
+    }
+
     /// Quanto prima dell'incrocio in `s` ci si ferma: prima della strada che attraversa.
     pub fn arretra(&self, s: f64) -> f64 {
         let i = self.bocche.partition_point(|b| b.s < s - 10.0 * U);
-        let w = self.bocche[i..].iter().take_while(|b| b.s < s + 10.0 * U).map(|b| b.w + 40.0).fold(0.0, f64::max);
+        let fino = self.bocche[i..].iter().take_while(|b| b.s < s + 10.0 * U);
+        let w = fino.filter(|b| !b.rotonda).map(|b| b.w + 40.0).fold(0.0, f64::max);
         w.max(24.0)
     }
 
@@ -114,7 +158,7 @@ impl Incroci {
     pub fn libero(&self, i: usize, x: f64, y: f64, sinistra: bool, m: f64) -> bool {
         let giro = self.giro(i).is_some_and(|q| (x - q.x).hypot(y - q.y) < q.r + 40.0 + m);
         !giro
-            && !self.vicine(i).iter().filter(|b| b.sinistra == sinistra).any(|b| {
+            && !self.vicine(i).iter().filter(|b| b.rotonda || b.sinistra == sinistra).any(|b| {
                 let (a, l) = b.dentro(x, y, 0.0);
                 a > 0.0 && a < LUNGA + 60.0 && l.abs() < b.w + 14.0 + m
             })
@@ -123,10 +167,14 @@ impl Incroci {
     /// Le strisce dei bordi si interrompono davanti a un imbocco.
     #[inline]
     pub fn aperto(&self, i: usize, x: f64, y: f64, sinistra: bool) -> bool {
-        self.vicine(i).iter().any(|b| b.sinistra == sinistra && b.dentro(x, y, 0.0).1.abs() < b.w + 20.0)
+        self.vicine(i).iter().any(|b| {
+            let (a, l) = b.dentro(x, y, 0.0);
+            (b.rotonda || b.sinistra == sinistra) && a > 0.0 && a < LUNGA && l.abs() < b.w + 20.0
+        })
     }
 
-    /// Il colore del suolo fuori dal nostro asfalto, se lì c'è una strada laterale o una rotonda.
+    /// Il colore del suolo fuori dal nostro asfalto, se lì c'è una strada laterale o una rotonda, e
+    /// quanto copre il terreno (1 = tutto).
     #[allow(clippy::too_many_arguments)]
     #[inline]
     pub fn suolo(
@@ -140,7 +188,7 @@ impl Incroci {
         z: &Sez,
         scena: Scena,
         tav: &Tavolozza,
-    ) -> Option<u32> {
+    ) -> Option<(u32, f64)> {
         let v = self.vicine.get(i)?;
         let asfalto = |fine: bool| -> u32 {
             if scena == Scena::Centro {
@@ -159,7 +207,7 @@ impl Incroci {
             let largo = (z.sx + z.dx) / 2.0;
             let isola = (g.r - largo).max(20.0);
             if r < isola {
-                return Some(if r > isola - 5.0 {
+                let c = if r > isola - 5.0 {
                     0xd8d4ca
                 } else if r < isola * 0.42 {
                     // un'aiuola fiorita in mezzo
@@ -177,10 +225,11 @@ impl Incroci {
                     } else {
                         1
                     }]
-                });
+                };
+                return Some((c, 1.0));
             }
             if r < g.r + largo {
-                return Some(asfalto(false));
+                return Some((asfalto(false), 1.0));
             }
         }
         if v.1 == 0 {
@@ -190,35 +239,38 @@ impl Incroci {
         let bordo = if sin { z.sx } else { z.dx };
         let urbana = scena.urbana();
         let mut lato = None;
-        for b in self.vicine(i).iter().filter(|b| b.sinistra == sin) {
+        for b in self.vicine(i).iter().filter(|b| b.rotonda || b.sinistra == sin) {
             let (a, l) = b.dentro(x, y, bordo);
+            // in fondo si perde nel terreno
             if a < -30.0 || a > LUNGA {
                 continue;
             }
+            // a gradini, come le ombre
+            let copre = ((LUNGA - a) / SFUMA * 5.0).ceil().min(5.0) / 5.0;
             let h = b.mezza(a);
             let q = l.abs();
             if q < h {
                 const B: u32 = 0xf4f2ea;
                 if k < 9.0 && b.w > 26.0 && scena != Scena::Centro {
                     if urbana && a > 14.0 && a < 46.0 && q < b.w && modp(l + b.w, 14.0) < 7.0 {
-                        return Some(B);
+                        return Some((B, copre));
                     }
                     // chi arriva dalla laterale si ferma: linea sulla sua metà
                     let f = if urbana { 54.0 } else { 10.0 };
                     if a > f && a < f + 6.0 && l < -1.0 && q < b.w {
-                        return Some(B);
+                        return Some((B, copre));
                     }
                     if b.w >= 40.0 && a > f + 20.0 && q < 1.4f64.max(k * 0.42) && modp(a, 90.0) < 40.0 {
-                        return Some(B);
+                        return Some((B, copre));
                     }
                 }
-                return Some(asfalto(false));
+                return Some((asfalto(false), copre));
             }
             if urbana && a > 0.0 {
                 if q < h + 4.0 {
-                    lato = Some(0xc4c0b6);
+                    lato = Some((0xc4c0b6, copre));
                 } else if q < h + 28.0 && a > 40.0 {
-                    lato = lato.or(Some(if nz > 0.5 { 0xbab4a8 } else { 0xb2aca0 }));
+                    lato = lato.or(Some((if nz > 0.5 { 0xbab4a8 } else { 0xb2aca0 }, copre)));
                 }
             }
         }
@@ -231,6 +283,7 @@ impl Incroci {
         for b in &self.bocche {
             let s = b.s - b.w - 34.0;
             if b.w >= 40.0
+                && !b.rotonda
                 && t.pezzo(b.s / um).scena.urbana()
                 && s > 0.0
                 && v.last().is_none_or(|u| s - u > 70.0 * U)
@@ -274,6 +327,19 @@ mod tests {
         assert!(q.giro((500.0 * um / PS) as usize).is_some());
         let r = t.ritorno();
         assert_eq!(r.incroci[0][0], 300.0);
-        assert_eq!((r.rotonde[0][3], r.rotonde[0][4]), (480.0, 520.0));
+        // la rotonda si gira dall'altra parte: un po' più in là e un po' più lunga
+        assert!(r.rotonde[0][3] >= 475.0 && r.rotonde[0][4] - r.rotonde[0][3] > 50.0);
+    }
+
+    #[test]
+    fn le_corsie_di_svolta_non_fanno_una_stella() {
+        let mut t = tratto();
+        t.incroci =
+            vec![[300.0, 0.0, 6.0], [306.0, 15.0, 9.0], [318.0, 350.0, 6.0], [310.0, 180.0, 6.0], [380.0, 0.0, 6.0]];
+        let g = Geo::new(&t.linea, |_| 6.0);
+        let q = Incroci::nuovi(&t, &g, g.l / t.m);
+        assert_eq!(q.bocche.len(), 3);
+        // resta la più larga
+        assert!((q.bocche[0].w - 54.0).abs() < 1.0);
     }
 }

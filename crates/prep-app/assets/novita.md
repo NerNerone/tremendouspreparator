@@ -12,6 +12,7 @@ l'aggiornamento che lo porta.
 - La mattina dopo la squadra ripercorre la strada in volo, uno dietro l'altro in ordine d'arrivo.
 - Quel giorno non puoi? Segnalo in Squadra: poi lo recuperi da solo, con gli amici com'erano quel giorno.
 - Se chi ha vinto non sceglie entro lunedì sera, martedì tocca al secondo. In Impostazioni lo study day si può spegnere.
+- Strade dello study day più curate: le case sono chiuse anche dietro e col tetto, l'autostrada prosegue quando prendi la rampa, i centri sono lastricati, i fiumi passano sotto i ponti. Al ritorno le rotonde si girano dal lato giusto e ogni paese ha il suo cartello.
 - Guida ai contenuti: un capitolo nuovo insegna alla tua AI a leggere preparazione, andamento ed esiti degli appelli, e a scrivere una revisione utile.
 
 ## 23 dicembre 2026

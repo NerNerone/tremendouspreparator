@@ -342,6 +342,10 @@ impl Strada {
                     Scena::Lungomare => (if sin { z.sx } else { z.dx }) + 18.0,
                     _ => (if sin { z.sx + 30.0 } else { z.dx + 4.0 }) + 12.0 + 9.0 * r(5.0),
                 };
+                // sull'isola di una rotonda non si passeggia
+                if self.incroci.sul_giro(self.camp(s), &self.geo.pt(s, sg * d)) {
+                    continue;
+                }
                 let q = (r(6.0) * 12.0) as u64;
                 let giacca = [
                     0xc8553d, 0x3f6fa8, 0xe0c068, 0x5a8a5a, 0x7a5a90, 0xd8d0c0, 0x2f3a4a, 0xd87a9a, 0x3a9a94, 0x8a3a3a,

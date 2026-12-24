@@ -39,7 +39,12 @@ pub struct Muro {
 
 /// Il piano verticale fra `s0` e `s1` a distanza `d`, da quota `z0` a `z1`.
 pub fn parete(g: &Geo, s0: f64, s1: f64, d: f64, z0: f64, z1: f64) -> Piano {
-    let (a, b) = (g.pt(s0, d), g.pt(s1, d));
+    parete2(g, s0, s1, [d, d], z0, z1)
+}
+
+/// Come [`parete`], ma non parallela alla strada: la distanza cambia da un capo all'altro.
+pub fn parete2(g: &Geo, s0: f64, s1: f64, d: [f64; 2], z0: f64, z1: f64) -> Piano {
+    let (a, b) = (g.pt(s0, d[0]), g.pt(s1, d[1]));
     let l = (b.x - a.x).hypot(b.y - a.y).max(0.01);
     Piano {
         o: [a.x, a.y, z0],

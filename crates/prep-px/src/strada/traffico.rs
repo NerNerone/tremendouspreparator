@@ -125,7 +125,11 @@ impl Traffico {
             }
             let (lo, hi) = st.margini(a.s);
             let base = a.d - a.cede;
-            let largo = if a.verso < 0.0 { st.sez_u(a.s).fuori(true).min(hi + 24.0).max(hi) } else { hi };
+            let largo = match st.accanto(st.camp(a.s)) {
+                Some(q) if a.verso < 0.0 => q.nostra(q.z.fuori(true)).max(hi),
+                _ if a.verso < 0.0 => st.sez_u(a.s).fuori(true).min(hi + 24.0).max(hi),
+                _ => hi,
+            };
             let vuole = (base + lato * serve.min(46.0))
                 .clamp((lo + aw / 2.0 - 8.0).min(base), (largo - aw / 2.0).max(base))
                 - base;
@@ -183,8 +187,8 @@ impl Traffico {
 
     fn nuova(&mut self, st: &Strada, s: f64, k: usize) {
         self.n = self.n.wrapping_add(1);
-        let z = st.sez_u(s);
-        let Some(l) = z.traffico.get(k) else { return };
+        let corsie = st.corsie(s);
+        let Some(l) = corsie.get(k) else { return };
         let r = |a: f64| hash(self.n as f64 * 13.0 + a);
         let scena = st.pezzo_u(s).scena;
         let grande = l.camion && r(1.0) > if scena.veloce() { 0.45 } else { 0.8 };
@@ -236,10 +240,13 @@ impl Traffico {
             self.v.clear();
         }
         for a in &mut self.v {
-            let z = st.sez_u(a.s);
+            let corsie = st.corsie(a.s);
             let p = st.pezzo_u(a.s);
-            if let Some(l) = z.traffico.get(a.k).filter(|l| l.verso == a.verso) {
-                let mut v = l.vel * p.limite as f64 / 3.6 * U * (0.94 + 0.12 * hash(a.i as f64));
+            if let Some(l) = corsie.get(a.k).filter(|l| l.verso == a.verso) {
+                // chi va per l'autostrada accanto alla rampa ha il limite dell'autostrada
+                let di_la = st.accanto(st.camp(a.s)).filter(|_| a.verso < 0.0);
+                let limite = di_la.as_ref().map_or(p.limite, |q| st.t.pezzi[q.pezzo].limite);
+                let mut v = l.vel * limite as f64 / 3.6 * U * (0.94 + 0.12 * hash(a.i as f64));
                 if a.skin == "t_bici" {
                     v = v.min(19.0 / 3.6 * U);
                 }
@@ -247,6 +254,10 @@ impl Traffico {
                 let d = l.d - if a.skin == "t_bici" { a.verso * 7.0 } else { 0.0 };
                 a.v0 += (a.verso * v - a.v0) * if a.v0 == 0.0 { 1.0 } else { (dt / 0.8).min(1.0) };
                 a.s += a.v0 * dt;
+                // e segue la sua strada, che si allontana dalla nostra
+                if let (Some(q), Some(r)) = (&di_la, st.accanto(st.camp(a.s))) {
+                    a.d += r.sta - q.sta;
+                }
                 let (al, aw) = misure(a.skin);
                 let poi = a.d + (d + a.cede - a.d) * (1.0 - 0.1f64.powf(dt));
                 let stringe = |c: &super::branco::Corridore| {
@@ -259,7 +270,7 @@ impl Traffico {
                 if !st.branco.v.iter().any(stringe) {
                     a.d = poi;
                 }
-            } else if let Some(k) = z.traffico.iter().position(|l| l.verso == a.verso) {
+            } else if let Some(k) = corsie.iter().position(|l| l.verso == a.verso) {
                 a.k = k;
             } else {
                 // la strada non ha più quella corsia: via, se nessuno la vede
@@ -296,7 +307,7 @@ impl Traffico {
             }
         }
         // riempie: tutto il tratto dopo un salto, sennò solo dai bordi dove non si vede
-        let nk = st.sez_u(s).traffico.len().max(st.sez_u(s + AVANTI - 100.0).traffico.len());
+        let nk = st.corsie(s).len().max(st.corsie(s + AVANTI - 100.0).len());
         for k in 0..nk {
             let punti: Vec<f64> = if salto {
                 let mut v = vec![];
@@ -313,8 +324,8 @@ impl Traffico {
                 if x < 60.0 || x > l - 60.0 {
                     continue;
                 }
-                let z = st.sez_u(x);
-                let Some(c) = z.traffico.get(k) else { continue };
+                let (z, corsie) = (st.sez_u(x), st.corsie(x));
+                let Some(c) = corsie.get(k) else { continue };
                 // da dietro entra solo chi va più veloce o chi ci viene incontro... davanti a noi
                 if !salto && x < s {
                     continue;
@@ -350,7 +361,12 @@ impl Traffico {
             let v = a.v | if st.sky == Sky::Night { 256 } else { 0 };
             let o =
                 SkinOpt { skin: a.skin, c: a.c, v, i: a.i, buca: if copre { 0.62 } else { 0.0 }, ..Default::default() };
-            items.extend(skin_item(c, p.x, p.y, 0.0, p.h + if a.verso < 0.0 { PI } else { 0.0 }, o));
+            // sull'autostrada accanto si guarda dove va lei
+            let storta = match (st.accanto(st.camp(a.s - 60.0)), st.accanto(st.camp(a.s + 60.0))) {
+                (Some(q), Some(r)) if a.verso < 0.0 => ((r.sta - q.sta) / 120.0).atan(),
+                _ => 0.0,
+            };
+            items.extend(skin_item(c, p.x, p.y, 0.0, p.h + storta + if a.verso < 0.0 { PI } else { 0.0 }, o));
         }
     }
 }

@@ -207,7 +207,8 @@ impl Ctrl {
             let q = Posa { mi, drawn, ids, primo: None, targhetta, dt, fresh, reduce, conta, t_start };
             return self.px_posa(q);
         }
-        let m = if back { l - q.s } else { q.s };
+        // al ritorno le rotonde si fanno dall'altra parte: la strada è lunga un po' diversa
+        let m = if back { s.st.t.sul_tratto(l - q.s) } else { q.s };
         let mio = primo.map(|i| dati[i].c.me).unwrap_or(false);
         let mut g: Vec<Mezzo> = vec![];
         let mut ids = vec![];
@@ -219,8 +220,7 @@ impl Ctrl {
             }
             let tag = ids.len() as u32 + 1;
             let sosta = p.ai_box(&d.c.id, now);
-            let mw = if back { l - w.s } else { w.s };
-            g.push(Mezzo { me: Some(i) == primo, ..mezzo(d, mw, tag, sosta) });
+            g.push(Mezzo { me: Some(i) == primo, ..mezzo(d, w.s, tag, sosta) });
             ids.push((
                 d.c.id.to_string(),
                 d.c.name.to_string(),
@@ -236,9 +236,12 @@ impl Ctrl {
                 continue;
             }
             let tag = ids.len() as u32 + 1;
-            g.push(fantasma(s, if back { l - w.s } else { w.s }, tag));
+            g.push(fantasma(s, w.s, tag));
             let iniziale = s.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
             ids.push((id.clone(), s.name.clone(), s.color & 0xff_ffff, false, None, iniziale));
+        }
+        if let (true, Some(s)) = (back, &p.strada) {
+            g.iter_mut().for_each(|q| q.m = s.st.t.sul_tratto(l - q.m));
         }
         // «Scendi in pista»: gli stessi tre secondi dal posto di guida, ma sulla strada
         let io = dati.iter().find(|d| d.c.me);

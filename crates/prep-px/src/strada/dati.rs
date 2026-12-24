@@ -108,6 +108,8 @@ pub struct Fondo {
     pub ter: Terreno,
     /// falso se la mappa non diceva niente (il terreno è indovinato)
     pub noto: bool,
+    /// un parco segnato sulla mappa: resta verde anche in mezzo alle case
+    pub verde: bool,
     /// i colori della foto satellitare (0xRRGGBB), se ci sono
     pub colori: Vec<u32>,
 }
@@ -138,6 +140,12 @@ pub struct Tratto {
     pub incroci: Vec<[f64; 3]>,
     /// rotonde: centro e raggio (metri), da che metro a che metro
     pub rotonde: Vec<[f64; 5]>,
+    /// strade che arrivano nelle rotonde da dove non si passa (solo al ritorno): posto in metri,
+    /// direzione, larghezza
+    pub bracci: Vec<[f64; 4]>,
+    /// al ritorno le rotonde si fanno dall'altra parte e la strada si allunga o si accorcia un po':
+    /// dai metri di chi viaggia a quelli del tratto, a spezzata
+    pub passi: Vec<[f64; 2]>,
     /// tutta la zona dall'alto
     pub pianta: Option<std::rc::Rc<super::costa::Pianta>>,
 }
@@ -276,13 +284,15 @@ impl Tratto {
                 [] => f.uno(&["col", "colori"]).arr().iter().filter_map(colore).collect(),
                 c => c.iter().filter_map(|i| tinte.get(i.num()? as usize).copied()).collect(),
             };
-            let k = terreno(f.get("k").str());
+            let genere = f.get("k").str();
+            let k = terreno(genere);
             t.fondi.push(Fondo {
                 da: n(f, "da"),
                 a: n(f, "a"),
                 sinistra: st(f, "l") == "sx",
                 ter: k.unwrap_or(Terreno::Campi),
                 noto: k.is_some(),
+                verde: genere == "parco",
                 colori,
             });
         }
@@ -301,12 +311,21 @@ impl Tratto {
         for q in j.get("lati").arr() {
             t.cose.push(Cosa { s: n(q, "s"), d: n(q, "d"), k: st(q, "k"), n: st(q, "n") });
         }
-        let mut pz: Vec<Pezzo> = vec![];
-        for q in j.get("pezzi").arr() {
-            let (da, a) = (n(q, "da"), n(q, "a"));
-            if a <= da {
-                continue;
+        // lo stesso cartello due volte a poca distanza è uno solo
+        let mut paesi: Vec<(String, f64)> = vec![];
+        t.segnali.retain(|q| {
+            let doppio = q.k == "localita" && paesi.iter().any(|p| p.0 == q.n && (p.1 - q.s).abs() < 900.0);
+            if q.k == "localita" {
+                paesi.push((q.n.clone(), q.s));
             }
+            !doppio
+        });
+        t.costruito();
+        let mut pz: Vec<Pezzo> = vec![];
+        let righe: Vec<&J> = j.get("pezzi").arr().iter().filter(|q| n(q, "a") > n(q, "da")).collect();
+        let case = in_citta(&righe.iter().map(|q| Riga::nuova(q)).collect::<Vec<_>>());
+        for (q, urb) in righe.into_iter().zip(case) {
+            let (da, a) = (n(q, "da"), n(q, "a"));
             let via = match q.get("t").str() {
                 "autostrada" => Via::Autostrada,
                 "superstrada" => Via::Superstrada,
@@ -317,7 +336,7 @@ impl Tratto {
                 _ => Via::Via,
             };
             // in una rotonda nessuno viene incontro
-            let (uno, urb) = (q.get("uno").vero() || q.get("rot").vero(), q.get("urb").vero());
+            let uno = q.get("uno").vero() || q.get("rot").vero();
             let corsie = (n(q, "c") as u32).clamp(1, 5);
             let scena = t.scena(da, a, via, uno, urb, corsie);
             let acqua = t.segnali.iter().any(|z| z.k == "fiume" && z.s > da - 30.0 && z.s < a + 30.0);
@@ -364,106 +383,25 @@ impl Tratto {
         Some(t)
     }
 
-    /// La stessa strada nel verso contrario, dallo stesso file: i lati si scambiano, i limiti
-    /// cambiano dall'altra parte. Quello che vale solo per chi va (stop, precedenze, cartelli di
-    /// direzione, autovelox) non c'è: per il ritorno il file non lo dice.
-    pub fn ritorno(&self) -> Tratto {
-        let m = self.m;
-        // dove le carreggiate sono separate si torna sull'altra: il mondo si sposta di tanto
-        let altra = |s: f64| {
-            let p = self.pezzo(s);
-            if p.uno && matches!(p.via, Via::Autostrada | Via::Superstrada) {
-                14.0
-            } else {
-                0.0
+    /// Un ritaglio di prato o di campo stretto fra le case, con altre case di fronte, dal satellite
+    /// si legge male: in città è un piazzale. I parchi e i boschi restano.
+    fn costruito(&mut self) {
+        let casa = |f: &Fondo| matches!(f.ter, Terreno::Paese | Terreno::Citta | Terreno::Industria);
+        let v = self.fondi.clone();
+        for (i, f) in v.iter().enumerate() {
+            if !matches!(f.ter, Terreno::Campi | Terreno::Prato | Terreno::Macchia) || f.verde || f.a - f.da > 700.0 {
+                continue;
             }
-        };
-        let lato = |s: f64, d: f64| {
-            let n = altra(s) - d;
-            // mai dall'altra parte della strada
-            if d > 0.0 {
-                n.min(-1.0)
-            } else {
-                n
-            }
-        };
-        let mut t = Tratto { da: self.a.clone(), a: self.da.clone(), ..self.clone() };
-        t.linea.reverse();
-        t.quota.1.reverse();
-        for q in &mut t.incroci {
-            q[0] = m - q[0];
-        }
-        t.incroci.reverse();
-        for q in &mut t.rotonde {
-            (q[3], q[4]) = (m - q[4], m - q[3]);
-        }
-        t.rotonde.reverse();
-        let gira = |da: &mut f64, a: &mut f64| (*da, *a) = (m - *a, m - *da);
-        t.pezzi.reverse();
-        for p in &mut t.pezzi {
-            gira(&mut p.da, &mut p.a);
-            p.mare_dx = !p.mare_dx;
-        }
-        if let Some(p) = t.pezzi.first_mut() {
-            p.da = 0.0;
-        }
-        for f in &mut t.fondi {
-            gira(&mut f.da, &mut f.a);
-            f.sinistra = !f.sinistra;
-        }
-        t.fondi.sort_by(|a, b| a.da.total_cmp(&b.da));
-        for r in &mut t.costa {
-            r.gira(m);
-        }
-        for c in &mut t.cose {
-            (c.d, c.s) = (lato(c.s, c.d), m - c.s);
-        }
-        t.cose.sort_by(|a, b| a.s.total_cmp(&b.s));
-        for c in &mut t.case {
-            (c.d, c.s) = (lato(c.s, c.d), m - c.s);
-        }
-        t.case.sort_by(|a, b| a.s.total_cmp(&b.s));
-        for a in &mut t.alberi {
-            *a = (m - a.0, lato(a.0, a.1));
-        }
-        t.alberi.sort_by(|a, b| a.0.total_cmp(&b.0));
-        t.segnali.retain(|q| {
-            !matches!(q.k.as_str(), "limite" | "stop" | "precedenza" | "direzioni" | "localita" | "autovelox")
-        });
-        for q in &mut t.segnali {
-            q.s = m - q.s;
-        }
-        let nuovo = |s: f64, k: &str, n: &str, v: u32| Segnale {
-            s,
-            k: k.into(),
-            n: n.into(),
-            num: String::new(),
-            v,
-            dir: vec![],
-            sopra: false,
-        };
-        for w in t.pezzi.windows(2) {
-            if w[0].limite != w[1].limite {
-                t.segnali.push(nuovo(w[1].da, "limite", "", w[1].limite));
+            let mio = |q: &&Fondo| q.sinistra == f.sinistra;
+            let prima = v[..i].iter().rev().find(mio).is_some_and(|q| casa(q) && f.da - q.a < 30.0);
+            let dopo = v[i + 1..].iter().find(mio).is_some_and(|q| casa(q) && q.da - f.a < 30.0);
+            let (da, a) = (f.da - 150.0, f.a + 150.0);
+            let largo = |q: &Fondo| (q.a.min(a) - q.da.max(da)).max(0.0);
+            let fronte: f64 = v.iter().filter(|q| q.sinistra != f.sinistra && casa(q)).map(largo).sum();
+            if prima && dopo && fronte > (a - da) * 0.6 {
+                self.fondi[i].ter = Terreno::Citta;
             }
         }
-        // il cartello del paese dove si torna: dove ricominciano le case
-        if let Some(i) = t.pezzi.iter().rposition(|p| !p.scena.urbana()) {
-            if let Some(p) = t.pezzi.get(i + 1) {
-                t.segnali.push(nuovo(p.da, "localita", &t.a, 0));
-            }
-        }
-        t.segnali.sort_by(|a, b| a.s.total_cmp(&b.s));
-        if let Some((p, n, h)) = &mut t.orizzonte {
-            let v: Vec<f32> = (0..h.len() / *n)
-                .flat_map(|k| {
-                    let r = (((m - k as f64 * *p) / *p).round().max(0.0) as usize).min(h.len() / *n - 1);
-                    h[r * *n..][..*n].to_vec()
-                })
-                .collect();
-            *h = v;
-        }
-        t
     }
 
     fn scena(&self, da: f64, a: f64, via: Via, uno: bool, urb: bool, corsie: u32) -> Scena {
@@ -497,6 +435,50 @@ impl Tratto {
         let i = self.pezzi.partition_point(|p| p.a <= m).min(self.pezzi.len() - 1);
         &self.pezzi[i]
     }
+}
+
+/// Un pezzo di strada come serve a capire se si è in città.
+struct Riga {
+    lungo: f64,
+    urb: bool,
+    veloce: bool,
+    galleria: bool,
+}
+
+impl Riga {
+    fn nuova(q: &J) -> Riga {
+        let n = |k: &str| q.get(k).num().unwrap_or(0.0);
+        Riga {
+            lungo: n("a") - n("da"),
+            urb: q.get("urb").vero(),
+            veloce: matches!(q.get("t").str(), "autostrada" | "superstrada" | "rampa"),
+            galleria: q.get("gal").vero(),
+        }
+    }
+}
+
+/// Un tratto breve fra due pezzi di città è ancora città, anche se da quella parte la mappa non
+/// segna case (un lungomare, un giardino); le gallerie in mezzo non contano.
+fn in_citta(v: &[Riga]) -> Vec<bool> {
+    let mut o: Vec<bool> = v.iter().map(|r| r.urb).collect();
+    let mut i = 0;
+    while i < v.len() {
+        if v[i].urb {
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j < v.len() && !v[j].urb {
+            j += 1;
+        }
+        let buco = &v[i..j];
+        let fuori: f64 = buco.iter().filter(|r| !r.galleria).map(|r| r.lungo).sum();
+        if i > 0 && j < v.len() && fuori < 500.0 && buco.iter().all(|r| !r.veloce) {
+            o[i..j].fill(true);
+        }
+        i = j;
+    }
+    o
 }
 
 /// I pezzetti corti cambierebbero faccia alla strada per un attimo: prendono quella del vicino.
@@ -554,6 +536,8 @@ pub(crate) mod tests {
         assert_eq!(l, vec![70, 130]);
         assert!(r.pezzi.windows(2).all(|w| (w[0].a - w[1].da).abs() < 1e-9));
         assert_eq!(r.linea[0], [900.0, 40.0]);
+        assert_eq!(r.m, t.m);
+        assert_eq!(r.sul_tratto(200.0), 200.0);
         // due volte: di nuovo l'andata
         assert_eq!(r.ritorno().cose[0].d, 6.0);
     }

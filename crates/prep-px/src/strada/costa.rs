@@ -339,7 +339,7 @@ impl Strada {
         (0..self.di.len())
             .map(|i| {
                 let m = i as f64 * PS / self.um;
-                let z = &self.sez[self.di[i] as usize];
+                let z = &self.sez[self.zi[i] as usize];
                 let lungo = self.t.pezzi[self.di[i] as usize].scena == Scena::Lungomare;
                 let mut o = [LONTANA; 4];
                 for sin in [false, true] {
