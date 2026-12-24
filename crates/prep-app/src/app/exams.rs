@@ -52,7 +52,7 @@ impl Ctrl {
                 let is_new = self.exams.get(&id).is_none();
                 let was_active = self.exams.active == id;
                 self.exams.upsert(&id, &name);
-                let _ = self.exams.save(&self.store.base);
+                self.save_exams();
                 if was_active {
                     self.reload_content();
                     self.reload_progress();
@@ -134,7 +134,7 @@ impl Ctrl {
             self.pause_quiz();
         }
         self.exams.active = id.to_string();
-        let _ = self.exams.save(&self.store.base);
+        self.save_exams();
         let base = self.store.base.clone();
         match Store::open_in(&base, prep_core::exams::dir(&base, id)) {
             Ok(st) => self.store = st,
@@ -173,12 +173,19 @@ impl Ctrl {
         );
     }
 
+    /// A disco pieno l'elenco degli esami non si scrive: dirlo, invece di tacere.
+    fn save_exams(&mut self) {
+        if self.exams.save(&self.store.base).is_err() {
+            self.toast("Salvataggio non riuscito: controlla lo spazio libero");
+        }
+    }
+
     pub(super) fn remove_exam_now(&mut self, id: &str) {
         let base = self.store.base.clone();
         let was_active = self.exams.active == id;
         self.exams.remove(id);
         prep_core::exams::remove_files(&base, id);
-        let _ = self.exams.save(&base);
+        self.save_exams();
         if was_active || self.exams.get(&self.exams.active).is_none() {
             let next = self.exams.active.clone();
             self.open_exam(&next);

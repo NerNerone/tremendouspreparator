@@ -17,11 +17,16 @@ component BlockView inherits VerticalLayout {
             font-weight: root.b.level <= 2 ? 900 : 800;
             font-size: root.b.level <= 1 ? 28px : root.b.level == 2 ? 24px : 19px;
         }
-        if root.b.kind == 1: Text {
+        if root.b.kind == 1 && !root.b.has-rich: Text {
             text: root.b.text;
             wrap: word-wrap;
             color: M3.on-surface;
             font-size: 17px;
+        }
+        if root.b.kind == 1 && root.b.has-rich: StyledText {
+            text: root.b.rich;
+            default-color: M3.on-surface;
+            default-font-size: 17px;
         }
         if root.b.kind == 2 || root.b.kind == 3: HorizontalLayout {
             spacing: 8px;
@@ -33,11 +38,17 @@ component BlockView inherits VerticalLayout {
                 min-width: 16px;
             }
 
-            Text {
+            if !root.b.has-rich: Text {
                 text: root.b.text;
                 wrap: word-wrap;
                 color: M3.on-surface;
                 font-size: 16px;
+                horizontal-stretch: 1;
+            }
+            if root.b.has-rich: StyledText {
+                text: root.b.rich;
+                default-color: M3.on-surface;
+                default-font-size: 16px;
                 horizontal-stretch: 1;
             }
         }
@@ -45,15 +56,19 @@ component BlockView inherits VerticalLayout {
         if root.b.kind == 4: Rectangle {
             border-radius: 20px;
             background: M3.success-container;
-            min-height: qt.preferred-height + 28px;
-            qt := Text {
-                x: 14px;
-                y: 14px;
-                width: parent.width - 28px;
-                text: root.b.text;
-                wrap: word-wrap;
-                color: M3.on-success-container;
-                font-size: 16px;
+            VerticalLayout {
+                padding: 14px;
+                if !root.b.has-rich: Text {
+                    text: root.b.text;
+                    wrap: word-wrap;
+                    color: M3.on-success-container;
+                    font-size: 16px;
+                }
+                if root.b.has-rich: StyledText {
+                    text: root.b.rich;
+                    default-color: M3.on-success-container;
+                    default-font-size: 16px;
+                }
             }
         }
         if root.b.kind == 5: Rectangle {

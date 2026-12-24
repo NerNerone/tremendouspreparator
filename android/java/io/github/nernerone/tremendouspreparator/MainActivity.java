@@ -189,6 +189,7 @@ public class MainActivity extends NativeActivity {
                 startActivityForResult(i, SAVE_TREE);
             } catch (Exception e) {
                 pendingFiles = null;
+                android.widget.Toast.makeText(this, "Nessuna app per salvare i file", android.widget.Toast.LENGTH_SHORT).show();
             }
         });
     }

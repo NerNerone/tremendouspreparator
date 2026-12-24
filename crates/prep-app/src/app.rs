@@ -161,6 +161,15 @@ fn mmss(secs: f64) -> String {
     }
 }
 
+/// Un tempo in minuti come si scrive nelle frasi: «45 min», «2 h», «6 h 05 min».
+fn tempo(m: u32) -> String {
+    match (m / 60, m % 60) {
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m:02} min"),
+    }
+}
+
 fn hm(s: u64) -> String {
     if s == 0 {
         String::new()
@@ -406,6 +415,8 @@ struct ReaderEntry {
     /// argomenti del syllabus della sezione (o del capitolo): «Quiz su …» nel lettore
     topics: Vec<String>,
     blocks: Rc<Vec<Block>>,
+    /// Grassetto e corsivo dei blocchi che ne hanno (indice del blocco, markdown ridotto).
+    rich: Rc<Vec<(usize, String)>>,
     section: Section,
     file: String,
 }

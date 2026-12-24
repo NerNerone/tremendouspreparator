@@ -399,7 +399,7 @@ export component QuizPage inherits Page {
                 spacing: 12px;
                 // argomento in piccolo, nel colore della materia; poi la domanda grande
                 Text {
-                    text: (AppState.q-topic + (AppState.q-is-mcq ? "" : " · completa con una parola")).to-uppercase();
+                    text: (AppState.q-topic + (AppState.q-is-mcq ? "" : " · completa")).to-uppercase();
                     font-size: 12px;
                     font-weight: 800;
                     letter-spacing: 0.6px;

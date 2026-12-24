@@ -109,7 +109,8 @@ impl Ctrl {
             let Some(text) = self.read_book_file(&ch.file) else {
                 continue;
             };
-            let blocks = Rc::new(markdown::parse(&text));
+            let (blocks, rich) = markdown::parse_rich(&text);
+            let (blocks, rich) = (Rc::new(blocks), Rc::new(rich));
             for sec in markdown::sections(&blocks) {
                 // argomenti della sezione (rimando preciso del pacchetto), altrimenti del capitolo
                 let num = sec.title.split_whitespace().next().unwrap_or("");
@@ -123,6 +124,7 @@ impl Ctrl {
                     chapter: ch.title.clone(),
                     topics,
                     blocks: blocks.clone(),
+                    rich: rich.clone(),
                     section: sec,
                     file: ch.file.clone(),
                 });
@@ -139,7 +141,8 @@ impl Ctrl {
     pub(super) fn open_guide(&mut self) {
         let mut entries = Vec::new();
         for (file, text) in GUIDE {
-            let blocks = Rc::new(markdown::parse(text));
+            let (blocks, rich) = markdown::parse_rich(text);
+            let (blocks, rich) = (Rc::new(blocks), Rc::new(rich));
             let chapter = blocks
                 .iter()
                 .find_map(|b| match b {
@@ -152,6 +155,7 @@ impl Ctrl {
                     chapter: chapter.clone(),
                     topics: vec![],
                     blocks: blocks.clone(),
+                    rich: rich.clone(),
                     section: sec,
                     file: file.to_string(),
                 });
@@ -238,7 +242,8 @@ impl Ctrl {
                 formulario::fallback(&name, &cards, &tools)
             }
         };
-        let blocks = Rc::new(markdown::parse(&text));
+        let (blocks, rich) = markdown::parse_rich(&text);
+        let (blocks, rich) = (Rc::new(blocks), Rc::new(rich));
         let secs = markdown::sections(&blocks);
         if secs.is_empty() {
             return None;
@@ -258,6 +263,7 @@ impl Ctrl {
                     chapter: chapter.clone(),
                     topics,
                     blocks: blocks.clone(),
+                    rich: rich.clone(),
                     section: sec,
                     file: path.clone(),
                 }
@@ -393,7 +399,7 @@ impl Ctrl {
         // guida: il riquadro «copia tutto per un'AI» e gli strumenti PDF sulla prima pagina
         st.set_rd_llm_card(r.title == GUIDE_TITLE && r.pos == 0);
         let mut blocks: Vec<BlockVM> = Vec::new();
-        for b in &e.blocks[e.section.start..e.section.end] {
+        for (at, b) in (e.section.start..).zip(&e.blocks[e.section.start..e.section.end]) {
             if let Block::Table(rows) = b {
                 let (rows, widths) = prep_core::markdown::table_columns(rows);
                 for (k, row) in rows.iter().enumerate() {
@@ -405,6 +411,7 @@ impl Ctrl {
                         cells: model(row.iter().map(ss).collect()),
                         widths: model(widths.clone()),
                         img: Default::default(),
+                        ..Default::default()
                     });
                 }
                 continue;
@@ -423,6 +430,7 @@ impl Ctrl {
                     cells: model(vec![]),
                     widths: model(vec![]),
                     img: img.unwrap_or_default(),
+                    ..Default::default()
                 });
                 continue;
             }
@@ -441,6 +449,7 @@ impl Ctrl {
                     cells: model(vec![]),
                     widths: model(vec![]),
                     img: img.unwrap_or_default(),
+                    ..Default::default()
                 });
                 continue;
             }
@@ -457,6 +466,11 @@ impl Ctrl {
                     Block::Rule => (8, String::new(), 0, String::new()),
                     Block::Table(_) | Block::Math(_) | Block::Figure { .. } => unreachable!(),
                 };
+                let rich = e
+                    .rich
+                    .binary_search_by_key(&at, |x| x.0)
+                    .ok()
+                    .and_then(|k| slint::StyledText::from_markdown(&e.rich[k].1).ok());
                 BlockVM {
                     kind,
                     text: ss(text),
@@ -465,6 +479,8 @@ impl Ctrl {
                     cells: model(vec![]),
                     widths: model(vec![]),
                     img: Default::default(),
+                    has_rich: rich.is_some(),
+                    rich: rich.unwrap_or_default(),
                 }
             });
         }

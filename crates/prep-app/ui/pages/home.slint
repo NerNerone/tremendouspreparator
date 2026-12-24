@@ -866,7 +866,7 @@ export component HomePage inherits Page {
                     ReviewRow {
                         icon: Icons.cards;
                         title: "Flashcard di oggi";
-                        sub: AppState.cards-done ? AppState.cards-today + (AppState.cards-today == 1 ? " carta · fatta" : " carte · fatte") : AppState.due-count > 0 ? AppState.due-count + " carte da ripassare" : "nessuna in scadenza";
+                        sub: AppState.cards-done ? AppState.cards-today + (AppState.cards-today == 1 ? " carta · fatta" : " carte · fatte") : AppState.due-count > 0 ? AppState.due-count + (AppState.due-count == 1 ? " carta per oggi" : " carte per oggi") : "nessuna in scadenza";
                         done: AppState.cards-done;
                         clicked => {
                             AppState.start-cards("all", "");

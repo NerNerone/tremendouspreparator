@@ -173,15 +173,127 @@ pub fn table_columns(rows: &[Vec<String>]) -> (Vec<Vec<String>>, Vec<f32>) {
     (padded, weights.iter().map(|w| w / sum).collect())
 }
 
+/// Grassetto e corsivo di un testo, per il lettore: markdown ridotto a `**…**` e `*…*`, con
+/// tutto il resto reso letterale. `None` se non c'è niente da evidenziare (basta il testo semplice).
+fn emphasis(raw: &str) -> Option<String> {
+    const B: char = '\u{E000}';
+    const I: char = '\u{E001}';
+    let c: Vec<char> = raw.chars().collect();
+    let mut out: Vec<char> = Vec::with_capacity(c.len());
+    // dove sono finite in `out` le aperture ancora senza chiusura
+    let (mut bold, mut italic): (Option<usize>, Option<usize>) = (None, None);
+    // dentro formule `$…$` e codice gli asterischi non sono enfasi
+    let (mut math, mut code, mut found) = (false, false, false);
+    let mut i = 0;
+    while i < c.len() {
+        match c[i] {
+            '\\' if i + 1 < c.len() => {
+                out.extend([c[i], c[i + 1]]);
+                i += 2;
+                continue;
+            }
+            '$' if !code => math = !math,
+            '`' if !math => code = !code,
+            '*' if !math && !code => {
+                let double = c.get(i + 1) == Some(&'*');
+                let n = if double { 2 } else { 1 };
+                let (open, mark) = if double { (&mut bold, B) } else { (&mut italic, I) };
+                let before = i.checked_sub(1).map(|k| c[k]);
+                let after = c.get(i + n).copied();
+                if open.is_some() && before.is_some_and(|x| !x.is_whitespace()) {
+                    *open = None;
+                    out.push(mark);
+                    found = true;
+                } else if open.is_none() && after.is_some_and(|x| !x.is_whitespace()) {
+                    *open = Some(out.len());
+                    out.push(mark);
+                }
+                i += n;
+                continue;
+            }
+            _ => {}
+        }
+        out.push(c[i]);
+        i += 1;
+    }
+    if !found {
+        return None;
+    }
+    // aperture rimaste sole: via (nel testo semplice gli asterischi non ci sono comunque)
+    let mut lone: Vec<usize> = [bold, italic].into_iter().flatten().collect();
+    lone.sort_unstable();
+    for k in lone.into_iter().rev() {
+        out.remove(k);
+    }
+    let marked: Vec<char> = inline(&out.into_iter().collect::<String>()).trim().chars().collect();
+    if marked.contains(&'\n') {
+        return None;
+    }
+    // le regole di CommonMark sui delimitatori: se non tornano, meglio il testo semplice che
+    // degli asterischi in vista
+    let punct = |x: char| !x.is_alphanumeric() && !x.is_whitespace();
+    let (mut bold_open, mut italic_open) = (false, false);
+    let mut i = 0;
+    while i < marked.len() {
+        if marked[i] != B && marked[i] != I {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        let (mut opens, mut closes) = (false, false);
+        while i < marked.len() && (marked[i] == B || marked[i] == I) {
+            let open = if marked[i] == B { &mut bold_open } else { &mut italic_open };
+            if *open {
+                closes = true;
+            } else {
+                opens = true;
+            }
+            *open = !*open;
+            i += 1;
+        }
+        let prev = start.checked_sub(1).map(|k| marked[k]);
+        let next = marked.get(i).copied();
+        let edge = |x: Option<char>| x.is_none_or(|x| x.is_whitespace() || punct(x));
+        let left = next.is_some_and(|x| !x.is_whitespace() && (!punct(x) || edge(prev)));
+        let right = prev.is_some_and(|x| !x.is_whitespace() && (!punct(x) || edge(next)));
+        if (opens && !left) || (closes && !right) {
+            return None;
+        }
+    }
+    let mut md = String::new();
+    for x in marked {
+        match x {
+            B => md.push_str("**"),
+            I => md.push('*'),
+            x if x.is_ascii_punctuation() => md.extend(['\\', x]),
+            x => md.push(x),
+        }
+    }
+    Some(md)
+}
+
 pub fn parse(md: &str) -> Vec<Block> {
+    parse_rich(md).0
+}
+
+/// Come `parse`, più il testo con grassetto e corsivo dei blocchi che ne hanno (indice del blocco).
+pub fn parse_rich(md: &str) -> (Vec<Block>, Vec<(usize, String)>) {
+    let mut rich: Vec<(usize, String)> = Vec::new();
     let mut blocks = Vec::new();
     let mut para: Vec<String> = Vec::new();
     let mut mono: Option<Vec<String>> = None;
     let mut math: Option<Vec<String>> = None;
     let mut table: Vec<String> = Vec::new();
-    let flush_para = |para: &mut Vec<String>, blocks: &mut Vec<Block>| {
+    let note = |rich: &mut Vec<(usize, String)>, at: usize, raw: &str| {
+        if let Some(r) = emphasis(raw) {
+            rich.push((at, r));
+        }
+    };
+    let flush_para = |para: &mut Vec<String>, blocks: &mut Vec<Block>, rich: &mut Vec<(usize, String)>| {
         if !para.is_empty() {
-            blocks.push(Block::Para(inline(&para.join(" "))));
+            let joined = para.join(" ");
+            note(rich, blocks.len(), &joined);
+            blocks.push(Block::Para(inline(&joined)));
             para.clear();
         }
     };
@@ -222,18 +334,18 @@ pub fn parse(md: &str) -> Vec<Block> {
         }
         let t = line.trim_start();
         if t.starts_with('|') {
-            flush_para(&mut para, &mut blocks);
+            flush_para(&mut para, &mut blocks, &mut rich);
             table.push(t.to_string());
             continue;
         } else {
             flush_table(&mut table, &mut blocks);
         }
         if t.is_empty() {
-            flush_para(&mut para, &mut blocks);
+            flush_para(&mut para, &mut blocks, &mut rich);
             continue;
         }
         if let Some(p) = page_marker(t) {
-            flush_para(&mut para, &mut blocks);
+            flush_para(&mut para, &mut blocks, &mut rich);
             blocks.push(Block::Page(p));
             continue;
         }
@@ -242,37 +354,37 @@ pub fn parse(md: &str) -> Vec<Block> {
         }
         if let Some(inner) = t.strip_prefix("$$").and_then(|x| x.strip_suffix("$$")) {
             if !inner.contains("$$") && !inner.trim().is_empty() {
-                flush_para(&mut para, &mut blocks);
+                flush_para(&mut para, &mut blocks, &mut rich);
                 blocks.push(Block::Math(inner.trim().to_string()));
                 continue;
             }
         }
         if t == "$$" || (t.starts_with("$$") && !t[2..].contains("$$")) {
             // formula su più righe (anche con la prima riga attaccata: «$$\begin{matrix}»)
-            flush_para(&mut para, &mut blocks);
+            flush_para(&mut para, &mut blocks, &mut rich);
             mono = None;
             let first = t[2..].trim();
             math = Some(if first.is_empty() { Vec::new() } else { vec![first.to_string()] });
             continue;
         }
         if t.starts_with("```") {
-            flush_para(&mut para, &mut blocks);
+            flush_para(&mut para, &mut blocks, &mut rich);
             mono = Some(Vec::new());
             continue;
         }
         let hashes = t.chars().take_while(|&c| c == '#').count();
         if (1..=6).contains(&hashes) && t.chars().nth(hashes) == Some(' ') {
-            flush_para(&mut para, &mut blocks);
+            flush_para(&mut para, &mut blocks, &mut rich);
             blocks.push(Block::Heading { level: hashes as u8, text: inline(t[hashes..].trim()) });
             continue;
         }
         if t == "---" || t == "***" || t == "___" {
-            flush_para(&mut para, &mut blocks);
+            flush_para(&mut para, &mut blocks, &mut rich);
             blocks.push(Block::Rule);
             continue;
         }
         if let Some(rest) = t.strip_prefix("![") {
-            flush_para(&mut para, &mut blocks);
+            flush_para(&mut para, &mut blocks, &mut rich);
             let alt = rest.split(']').next().unwrap_or("").to_string();
             let src =
                 rest.split_once("](").map(|(_, s)| s.trim_end_matches(')').trim().to_string()).unwrap_or_default();
@@ -284,19 +396,23 @@ pub fn parse(md: &str) -> Vec<Block> {
             continue;
         }
         if let Some(rest) = t.strip_prefix("> ").or_else(|| t.strip_prefix('>')) {
-            flush_para(&mut para, &mut blocks);
-            blocks.push(Block::Quote(inline(&callout_title(rest.trim()))));
+            flush_para(&mut para, &mut blocks, &mut rich);
+            let title = callout_title(rest.trim());
+            note(&mut rich, blocks.len(), &title);
+            blocks.push(Block::Quote(inline(&title)));
             continue;
         }
         let indent = (line.len() - t.len()) as u8 / 2;
         if let Some(rest) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")).or_else(|| t.strip_prefix("+ ")) {
-            flush_para(&mut para, &mut blocks);
+            flush_para(&mut para, &mut blocks, &mut rich);
+            note(&mut rich, blocks.len(), rest.trim());
             blocks.push(Block::Bullet { depth: indent.min(3), text: inline(rest.trim()) });
             continue;
         }
         let digits = t.chars().take_while(|c| c.is_ascii_digit()).count();
         if digits > 0 && digits < 4 && (t[digits..].starts_with(". ") || t[digits..].starts_with(") ")) {
-            flush_para(&mut para, &mut blocks);
+            flush_para(&mut para, &mut blocks, &mut rich);
+            note(&mut rich, blocks.len(), t[digits + 2..].trim());
             blocks.push(Block::Numbered { label: t[..=digits].to_string(), text: inline(t[digits + 2..].trim()) });
             continue;
         }
@@ -306,8 +422,8 @@ pub fn parse(md: &str) -> Vec<Block> {
         blocks.push(Block::Mono(code.join("\n")));
     }
     flush_table(&mut table, &mut blocks);
-    flush_para(&mut para, &mut blocks);
-    blocks
+    flush_para(&mut para, &mut blocks, &mut rich);
+    (blocks, rich)
 }
 
 #[derive(Debug, Clone)]
@@ -383,6 +499,22 @@ pub fn find_section(secs: &[Section], query: &str, page: Option<u32>) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grassetto_e_corsivo() {
+        let (blocks, rich) = parse_rich("Testo **grasso** e *corsivo*.\n\n- un **punto** (1*2)\n1. *a*, $c^*$\n\nliscio");
+        assert_eq!(blocks, parse("Testo **grasso** e *corsivo*.\n\n- un **punto** (1*2)\n1. *a*, $c^*$\n\nliscio"));
+        let md: Vec<(usize, &str)> = rich.iter().map(|(i, s)| (*i, s.as_str())).collect();
+        assert_eq!(md[0], (0, "Testo **grasso** e *corsivo*\\."));
+        assert_eq!(md[1].0, 1);
+        assert!(md[1].1.starts_with("un **punto** "), "{}", md[1].1);
+        assert_eq!(md[2].0, 2);
+        assert_eq!(md.len(), 3);
+        // niente enfasi: asterischi soli, moltiplicazioni, formule
+        for plain in ["a * b * c", "2*3", "$x^*$ e $y^*$", "solo **aperto", "`**codice**`"] {
+            assert_eq!(emphasis(plain), None, "{plain}");
+        }
+    }
 
     #[test]
     fn table_columns_align_and_pad() {

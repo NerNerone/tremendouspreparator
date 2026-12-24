@@ -52,14 +52,6 @@ fn wd(d: NaiveDate) -> usize {
     d.weekday().num_days_from_monday() as usize
 }
 
-/// «2 h 15», «45 min».
-fn hm(m: u32) -> String {
-    match (m / 60, m % 60) {
-        (0, m) => format!("{m} min"),
-        (h, 0) => format!("{h} h"),
-        (h, m) => format!("{h} h {m:02}"),
-    }
-}
 
 /// Primo giorno del mese a `off` mesi da oggi.
 fn month_at(off: i32) -> NaiveDate {
@@ -306,7 +298,7 @@ impl Ctrl {
                     today: d == today,
                     past: d < today,
                     sel: self.cal.day == Some(d),
-                    over: ss(if over > 0 { format!("+{}", hm(over)) } else { String::new() }),
+                    over: ss(if over > 0 { format!("+{}", super::tempo(over)) } else { String::new() }),
                     bars: model(by.iter().take(4).map(bar).collect()),
                     call: ss(call.map_or(String::new(), |v| match v.len() {
                         1 => short(&name(&v[0].0)),
@@ -344,8 +336,8 @@ impl Ctrl {
         st.set_cal_d_title(ss(format!("{} {}", WD[wd(d)], d.day())));
         st.set_cal_d_sub(ss(match (total, free) {
             (0, _) => far,
-            (t, Some(f)) => format!("{} su {} libere", hm(t), hm(f)),
-            (t, None) => hm(t),
+            (t, Some(f)) => format!("{} su {} libere", super::tempo(t), super::tempo(f)),
+            (t, None) => super::tempo(t),
         }));
         let mut out: Vec<CalRowVM> = Vec::new();
         for (k, id, c) in calls.get(&d).into_iter().flatten() {
@@ -398,11 +390,11 @@ impl Ctrl {
                     n => format!("{} +{}", names[0], n - 1),
                 }),
                 sub: ss(sub),
-                time: ss(hm(min)),
+                time: ss(super::tempo(min)),
             });
         }
         st.set_cal_rows(model(out));
-        st.set_cal_d_over(ss(if over > 0 { format!("{} di troppo", hm(over)) } else { String::new() }));
+        st.set_cal_d_over(ss(if over > 0 { format!("{} di troppo", super::tempo(over)) } else { String::new() }));
 
         // sotto: appelli vicini ed esami senza giorno
         let aims = self.cal_aims();
@@ -496,7 +488,7 @@ impl Ctrl {
         let items = v.iter().enumerate().map(|(i, r)| CalItemVM {
             color: rgb(self.ag_color(&r.exam)),
             name: ss(&r.item.name),
-            time: ss(hm(r.item.minutes)),
+            time: ss(super::tempo(r.item.minutes)),
             on: i == self.cal.pick,
         });
         st.set_cal_mv_items(model(items.collect()));
@@ -509,9 +501,9 @@ impl Ctrl {
                 "riposo".into()
             } else {
                 match free {
-                    Some(f) if f > busy => format!("{} libere", hm(f - busy)),
+                    Some(f) if f > busy => format!("{} libere", super::tempo(f - busy)),
                     Some(_) => "pieno".into(),
-                    None if *busy > 0 => hm(*busy),
+                    None if *busy > 0 => super::tempo(*busy),
                     None => "vuoto".into(),
                 }
             }),
@@ -527,9 +519,9 @@ impl Ctrl {
         let full =
             dest.and_then(|(x, busy, f)| f.map(|f| (*x, busy + r.item.minutes, f))).filter(|(_, m, f)| m >= &(f + 15));
         let (text, ok) = match (full, free) {
-            (Some((x, m, f)), _) => (format!("{} va a {} su {}", WD[wd(x)], hm(m), hm(f)), false),
+            (Some((x, m, f)), _) => (format!("{} va a {} su {}", WD[wd(x)], super::tempo(m), super::tempo(f)), false),
             (_, Some(f)) if total > f => (
-                format!("{} {} a {} su {}", WD[wd(d)], if left < f + 15 { "torna" } else { "resta" }, hm(left), hm(f)),
+                format!("{} {} a {} su {}", WD[wd(d)], if left < f + 15 { "torna" } else { "resta" }, super::tempo(left), super::tempo(f)),
                 left < f + 15,
             ),
             _ => (String::new(), true),
@@ -664,11 +656,11 @@ impl Ctrl {
         let base = self.cal_free_base();
         let rows = base.iter().enumerate().map(|(i, m)| PlMinVM {
             label: ss(&WD[i][..3]),
-            usual: ss(usual.filter(|u| u[i] > 0).map(|u| format!("di solito {}", hm(u[i]))).unwrap_or_default()),
+            usual: ss(usual.filter(|u| u[i] > 0).map(|u| format!("di solito {}", super::tempo(u[i]))).unwrap_or_default()),
             value: ss(match m {
                 _ if !known => "—".into(),
                 0 => "riposo".into(),
-                m => hm(*m),
+                m => super::tempo(*m),
             }),
         });
         st.set_cal_tm_rows(model(rows.collect()));

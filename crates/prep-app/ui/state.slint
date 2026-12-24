@@ -188,6 +188,9 @@ export struct BlockVM {
     // righe di tabella: larghezza di ogni colonna (frazioni, uguali per tutta la tabella)
     widths: [float],
     img: image,
+    // grassetto e corsivo (lettore): solo se il blocco ne ha
+    has-rich: bool,
+    rich: styled-text,
 }
 
 export struct TocVM {

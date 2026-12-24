@@ -304,30 +304,32 @@ impl Ctrl {
                 mastery: -1,
             })
             .collect();
+        // un solo conto per domande e minuti: quello degli argomenti proposti (il totale del piano
+        // è arrotondato diversamente e non tornava con la barra in basso)
+        let secs_q = if p.questions > 0 { p.minutes as f64 * 60.0 / p.questions as f64 } else { 30.0 };
+        let all_q: i32 = items.iter().map(|g| g.target).sum();
+        let all_min = (all_q as f64 * secs_q / 60.0).round() as u32;
         st.set_goals_note(ss(format!(
-            "{} Oggi: ~{} domande + {} flashcard (circa {} h {:02} min).",
+            "{} Oggi: ~{all_q} domande + {} flashcard (circa {}).",
             p.note,
-            p.questions,
             p.cards_due,
-            p.minutes / 60,
-            p.minutes % 60
+            super::tempo(all_min)
         )));
         // riepilogo della proposta e barra in basso con la scelta attuale
-        let secs_q = if p.questions > 0 { p.minutes as f64 * 60.0 / p.questions as f64 } else { 30.0 };
         let chosen_n = items.iter().filter(|g| g.selected).count();
         let chosen_q: i32 = items.iter().filter(|g| g.selected).map(|g| g.target).sum();
         let mins = (chosen_q as f64 * secs_q / 60.0).round() as u32;
         let hm = |m: u32| if m >= 60 { format!("{} h {:02}′", m / 60, m % 60) } else { format!("{m}′") };
         st.set_goals_kicker(ss("PROPOSTA DI OGGI"));
-        st.set_goals_ring(ss(hm(p.minutes)));
+        st.set_goals_ring(ss(hm(all_min)));
         st.set_goals_frac(0.0);
         st.set_plan_frac(0.0);
         st.set_goals_title(ss(format!("{} argomenti", items.len())));
-        st.set_goals_sub(ss(format!("~{} domande e {} flashcard", p.questions, p.cards_due)));
+        st.set_goals_sub(ss(format!("~{all_q} domande e {} flashcard", p.cards_due)));
         st.set_goals_chips(model(self.goals_chips()));
         st.set_goals_next(ss(""));
         st.set_goals_dock_title(ss(if chosen_n == 1 { "1 scelto".to_string() } else { format!("{chosen_n} scelti") }));
-        st.set_goals_dock_sub(ss(format!("~{} · {chosen_q} domande", hm(mins))));
+        st.set_goals_dock_sub(ss(format!("~{} · {chosen_q} domande", super::tempo(mins))));
         st.set_goals_confirmed(false);
         st.set_goals_done_n(0);
         st.set_goals_left(0);
@@ -992,7 +994,7 @@ impl Ctrl {
             st.set_week_total(ss(if total == 0 {
                 String::new()
             } else {
-                format!("{} · media {}′", hm(total), total / days.max(1) / 60)
+                format!("{} · media {} min", hm(total), total / days.max(1) / 60)
             }));
             self.show_streak(&self.streak(&log, today));
         }
@@ -1009,11 +1011,7 @@ impl Ctrl {
             // il cronometro conta tutto lo studio; prima che partisse da solo c'erano solo i tempi
             // delle domande
             let secs = self.progress.total_secs.max(self.study_log.combined().total());
-            st.set_tu_time(ss(if secs >= 3600 {
-                format!("{} h {:02}", secs / 3600, (secs % 3600) / 60)
-            } else {
-                format!("{} min", (secs + 30) / 60)
-            }));
+            st.set_tu_time(ss(super::tempo(((secs + 30) / 60) as u32)));
             st.set_tu_answers(all.len() as i32);
             st.set_tu_acc(ss(if all.is_empty() {
                 "–".to_string()
@@ -1135,14 +1133,19 @@ impl Ctrl {
         };
         st.set_no_exam(self.content.syllabus().is_empty());
         st.set_exam_n(self.content.syllabus().exam.questions.max(1) as i32);
-        st.set_content_info(ss(format!(
+        let empty = self.content.questions.is_empty() && self.content.cards.is_empty();
+        st.set_content_info(ss(if empty {
+            format!("Nessun contenuto{warn} · {} sessioni", self.sessions.len())
+        } else {
+            format!(
             "{} domande · {} flashcard · contenuti {}{} · {} sessioni",
             self.content.questions.len(),
             self.content.cards.len(),
             if self.from_repo { "dal repository" } else { "inclusi nell'app" },
             warn,
             self.sessions.len()
-        )));
+            )
+        }));
     }
 
     /// Prove ufficiali del pacchetto che hanno domande nella materia scelta.

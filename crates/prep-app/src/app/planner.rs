@@ -29,12 +29,8 @@ const MONTHS: [&str; 12] = [
 fn hm(m: u32) -> String {
     if m == 0 {
         "—".into()
-    } else if m < 60 {
-        format!("{m}′")
-    } else if m.is_multiple_of(60) {
-        format!("{} h", m / 60)
     } else {
-        format!("{} h {:02}", m / 60, m % 60)
+        super::tempo(m)
     }
 }
 

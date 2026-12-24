@@ -156,6 +156,10 @@ export component M3Button inherits Rectangle {
     /// variante minimale (azioni secondarie dentro un riquadro): più bassa, testo piccolo, senza rimpicciolirsi alla pressione
     in property <bool> small: false;
     callback clicked;
+    // lettori di schermo (Linux e Windows; su Android Slint non espone nulla)
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
     property <color> fg: !root.enabled ? M3.on-surface.with-alpha(0.38) : root.kind == 0 ? M3.on-primary : root.kind == 1 ? M3.on-secondary-container : root.kind == 4 ? M3.on-error : M3.primary;
     min-height: root.small ? 34px : 48px;
     min-width: root.small ? 0px : 64px;
@@ -254,6 +258,11 @@ export component Chip inherits Rectangle {
     // più chip in fila su schermi stretti: margini interni ridotti
     in property <bool> tight;
     callback clicked;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
     height: 36px;
     border-radius: root.selected ? 18px : Shape.sm;
     animate border-radius {
@@ -289,10 +298,12 @@ export component Chip inherits Rectangle {
         border-radius: root.border-radius;
         pressed: ta.pressed;
         px: ta.pressed-x;
-        py: ta.pressed-y;
+        py: ta.pressed-y - 6px;
     }
 
     ta := TouchArea {
+        y: -6px;
+        height: parent.height + 12px;
         clicked => {
             root.clicked();
         }
@@ -547,6 +558,10 @@ export component InfoButton inherits Rectangle {
         tint: root.open ? M3.on-secondary-container : M3.on-surface-variant;
     }
     TouchArea {
+        x: -4px;
+        y: -4px;
+        width: parent.width + 8px;
+        height: parent.height + 8px;
         clicked => {
             root.open = !root.open;
         }
@@ -719,6 +734,9 @@ export component NavItem inherits Rectangle {
     callback clicked;
     // tenuta premuta o clic destro (schermo largo: «Apri accanto»)
     callback menu;
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
     property <bool> long-fired;
     Timer {
         interval: 500ms;
@@ -1436,6 +1454,15 @@ export component M3Switch inherits Rectangle {
     in-out property <bool> checked;
     in property <bool> enabled: true;
     callback toggled(bool);
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => {
+        if root.enabled {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
     width: 52px;
     height: 32px;
     border-radius: 16px;
@@ -1463,6 +1490,8 @@ export component M3Switch inherits Rectangle {
         }
     }
     TouchArea {
+        y: -8px;
+        height: parent.height + 16px;
         enabled: root.enabled;
         clicked => {
             root.checked = !root.checked;
@@ -1475,6 +1504,13 @@ export component M3Switch inherits Rectangle {
 export component CheckBox inherits Rectangle {
     in-out property <bool> checked;
     callback toggled(bool);
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => {
+        root.checked = !root.checked;
+        root.toggled(root.checked);
+    }
     width: 24px;
     height: 24px;
     border-radius: 4px;
@@ -1512,6 +1548,8 @@ export component GRow inherits GItem {
     callback clicked;
     callback act();
     callback toggled(bool);
+    accessible-role: list-item;
+    accessible-label: root.sub == "" ? root.title : root.title + ". " + root.sub;
     pad: 14px;
     Rectangle {
         height: max(44px, gr.preferred-height);
