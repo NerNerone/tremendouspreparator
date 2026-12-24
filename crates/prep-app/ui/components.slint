@@ -2076,28 +2076,13 @@ export component Cup inherits Rectangle {
     in property <int> kind;
     width: 64px;
     height: self.width;
+    // piatta, una tinta sola: con contorno scuro e riflessi sembrava in rilievo
     Path {
         width: 100%;
         height: 100%;
         viewbox-width: 16;
         viewbox-height: 16;
-        fill: root.kind == 0 ? M3.surface-container-highest : #2c1600;
-        commands: "M3 1h10v1h2v4h-1v1h-1v1h-2v2H9v2h2v1h1v2H4v-2h1v-1h2v-2H5V8H3V7H2V6H1V2h2z";
-    }
-    if root.kind != 0: Path {
-        width: 100%;
-        height: 100%;
-        viewbox-width: 16;
-        viewbox-height: 16;
-        fill: root.kind == 1 ? #f0b429 : #c9d2dc;
-        commands: "M4 2h8v5h-1v2H5V7H4zM7 10h2v2H7zM5 13h6v1H5zM2 3h1v3H2zM13 3h1v3h-1z";
-    }
-    if root.kind != 0: Path {
-        width: 100%;
-        height: 100%;
-        viewbox-width: 16;
-        viewbox-height: 16;
-        fill: root.kind == 1 ? #ffe9a8 : #ffffff;
-        commands: "M5 3h1v4H5zM7 3h1v1H7z";
+        fill: root.kind == 1 ? #f0b429 : root.kind == 2 ? #a9b4c2 : M3.surface-container-highest;
+        commands: "M4 1h8v7h-1v1h-1v1H9v2h1v1h1v2H5v-2h1v-1h1v-2H6V9H5V8H4zM2 2h2v1H3v3h1v1H2zM14 2h-2v1h1v3h-1v1h2z";
     }
 }
