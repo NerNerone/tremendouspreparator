@@ -8,8 +8,14 @@ import { Avatar } from "group.slint";
 component TuStat inherits Rectangle {
     in property <string> value;
     in property <string> label;
-    horizontal-stretch: 1;
+    // il tempo è più lungo degli altri due numeri: riquadro più largo
+    in property <float> wide: 1;
+    // sugli schermi stretti il numero si fa più piccolo invece di tagliarsi (lo dice la pagina:
+    // dalla propria larghezza il riquadro farebbe un giro su se stesso)
+    in property <length> numero: 24px;
+    horizontal-stretch: root.wide;
     min-width: 0px;
+    preferred-width: 0px;
     height: 68px;
     border-radius: 20px;
     background: M3.surface-container;
@@ -19,7 +25,7 @@ component TuStat inherits Rectangle {
         alignment: center;
         Text {
             text: root.value;
-            font-size: 24px;
+            font-size: root.numero;
             font-weight: 900;
             color: M3.on-surface;
             overflow: elide;
@@ -216,14 +222,18 @@ export component TuPage inherits Page {
             TuStat {
                 value: AppState.tu-time;
                 label: "studio";
+                numero: root.width < 360px ? 20px : 24px;
+                wide: 2;
             }
             TuStat {
                 value: AppState.tu-answers;
                 label: "risposte";
+                numero: root.width < 360px ? 20px : 24px;
             }
             TuStat {
                 value: AppState.tu-acc;
                 label: "giuste";
+                numero: root.width < 360px ? 20px : 24px;
             }
         }
 

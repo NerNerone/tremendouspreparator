@@ -249,8 +249,8 @@ export component LockerPage inherits Page {
         // pilota: i posti in una fila che scorre di lato, e le scelte di quello aperto provate addosso
         if root.tab == 1: Flickable {
             height: 44px;
-            viewport-width: max(self.width, posti.preferred-width);
-            viewport-height: self.height;
+            content-width: max(self.width, posti.preferred-width);
+            content-height: self.height;
             posti := HorizontalLayout {
                 x: 0px;
                 width: self.preferred-width;

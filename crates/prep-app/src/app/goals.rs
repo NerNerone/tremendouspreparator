@@ -1011,7 +1011,11 @@ impl Ctrl {
             // il cronometro conta tutto lo studio; prima che partisse da solo c'erano solo i tempi
             // delle domande
             let secs = self.progress.total_secs.max(self.study_log.combined().total());
-            st.set_tu_time(ss(super::tempo(((secs + 30) / 60) as u32)));
+            st.set_tu_time(ss(if secs >= 3600 {
+                format!("{} h {:02}", secs / 3600, (secs % 3600) / 60)
+            } else {
+                format!("{} min", (secs + 30) / 60)
+            }));
             st.set_tu_answers(all.len() as i32);
             st.set_tu_acc(ss(if all.is_empty() {
                 "–".to_string()

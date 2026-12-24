@@ -503,6 +503,9 @@ export component AgSheet inherits AgSheetBox {
                         font-size: 14px;
                         font-weight: 600;
                         color: M3.on-surface;
+                        // «mercoledì 23 settembre» su schermi stretti: due righe
+                        wrap: word-wrap;
+                        max-height: 36px;
                         overflow: elide;
                     }
                 }

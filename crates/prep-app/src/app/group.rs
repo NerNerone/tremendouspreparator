@@ -2858,7 +2858,7 @@ impl Ctrl {
             if all.len() == 1 { "membro" } else { "membri" },
             on_track,
             if !link {
-                " · in collegamento".to_string()
+                " · si collega".to_string()
             } else if others_online == 0 {
                 " · nessuno online".to_string()
             } else {

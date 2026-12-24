@@ -86,53 +86,64 @@ export component StudyPage inherits Page {
         }
 
         // materie: gruppo di pulsanti uniti, quella scelta piena
-        if AppState.subjects.length > 0: HorizontalLayout {
-            padding-left: 16px;
-            padding-right: 16px;
-            padding-bottom: 10px;
-            spacing: 3px;
-            for s[i] in AppState.subjects: seg := Rectangle {
-                property <bool> sel: AppState.current-subject == s.id;
-                property <bool> first: i == 0;
-                property <bool> last: i == AppState.subjects.length - 1;
-                // tutte larghe uguali: con un nome lungo le altre si riducevano a due lettere
-                horizontal-stretch: 1;
-                min-width: 0px;
-                preferred-width: 0px;
+        // con molte materie la riga scorre: a parti uguali i nomi diventavano «…»
+        if AppState.subjects.length > 0: Rectangle {
+            height: 58px;
+            mat := Flickable {
                 height: 48px;
-                border-top-left-radius: self.sel || self.first ? 24px : 8px;
-                border-bottom-left-radius: self.sel || self.first ? 24px : 8px;
-                border-top-right-radius: self.sel || self.last ? 24px : 8px;
-                border-bottom-right-radius: self.sel || self.last ? 24px : 8px;
-                background: self.sel ? M3.primary : M3.secondary-container;
-                animate background { duration: 160ms; }
+                y: 0;
+                content-width: AppState.subjects.length > 3 ? max(self.width, AppState.subjects.length * 104px + 32px) : self.width;
+                content-height: self.height;
                 HorizontalLayout {
-                    alignment: center;
-                    spacing: 6px;
-                    padding-left: 6px;
-                    padding-right: 6px;
-                    VerticalLayout {
-                        alignment: center;
-                        SubjectIcon {
-                            s: s;
-                            width: 22px;
-                            filled: false;
-                            tint: seg.sel ? M3.on-primary : M3.on-secondary-container;
-                            background: transparent;
+                    x: 0;
+                    width: mat.content-width;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 3px;
+                    for s[i] in AppState.subjects: seg := Rectangle {
+                        property <bool> sel: AppState.current-subject == s.id;
+                        property <bool> first: i == 0;
+                        property <bool> last: i == AppState.subjects.length - 1;
+                        // tutte larghe uguali: con un nome lungo le altre si riducevano a due lettere
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        preferred-width: 0px;
+                        height: 48px;
+                        border-top-left-radius: self.sel || self.first ? 24px : 8px;
+                        border-bottom-left-radius: self.sel || self.first ? 24px : 8px;
+                        border-top-right-radius: self.sel || self.last ? 24px : 8px;
+                        border-bottom-right-radius: self.sel || self.last ? 24px : 8px;
+                        background: self.sel ? M3.primary : M3.secondary-container;
+                        animate background { duration: 160ms; }
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 6px;
+                            padding-left: 6px;
+                            padding-right: 6px;
+                            VerticalLayout {
+                                alignment: center;
+                                SubjectIcon {
+                                    s: s;
+                                    width: 22px;
+                                    filled: false;
+                                    tint: seg.sel ? M3.on-primary : M3.on-secondary-container;
+                                    background: transparent;
+                                }
+                            }
+                            Text {
+                                text: s.short;
+                                font-size: 14px;
+                                font-weight: 700;
+                                color: seg.sel ? M3.on-primary : M3.on-secondary-container;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
                         }
-                    }
-                    Text {
-                        text: s.short;
-                        font-size: 14px;
-                        font-weight: 700;
-                        color: seg.sel ? M3.on-primary : M3.on-secondary-container;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-                }
-                TouchArea {
-                    clicked => {
-                        AppState.select-subject(s.id);
+                        TouchArea {
+                            clicked => {
+                                AppState.select-subject(s.id);
+                            }
+                        }
                     }
                 }
             }
@@ -332,6 +343,8 @@ export component StudyPage inherits Page {
                                                 font-size: 15px;
                                                 font-weight: 600;
                                                 color: M3.on-surface;
+                                                wrap: word-wrap;
+                                                max-height: 40px;
                                                 overflow: elide;
                                             }
                                             Text {

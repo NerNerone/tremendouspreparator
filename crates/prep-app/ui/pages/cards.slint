@@ -149,120 +149,126 @@ export component CardsPage inherits Page {
                     transform-scale-x: max(0.02, abs(1 - 2 * cv.flip)) * (1 + 0.06 * sin(cv.flip * 180deg));
                     transform-scale-y: 1 + 0.06 * sin(cv.flip * 180deg);
                     clip: true;
-                    TouchArea {
-                        clicked => {
-                            if (!AppState.c-flipped) {
-                                AppState.card-flip();
-                            }
-                        }
-                    }
-                    inner := VerticalLayout {
-                        padding: 24px;
-                        spacing: 12px;
-                        Text {
-                            text: AppState.c-terms ? AppState.c-kicker : cv.show-back ? "RETRO" : "FRONTE" + (AppState.c-topic != "" ? " · " + AppState.c-topic : "");
-                            font-size: 12px;
-                            font-weight: 800;
-                            letter-spacing: 0.8px;
-                            color: cv.show-back ? M3.primary : M3.on-primary-container;
-                            overflow: elide;
-                        }
-                        Text {
-                            text: AppState.c-front;
-                            font-size: cv.show-back ? 16px : 28px;
-                            font-weight: cv.show-back ? 700 : 900;
-                            color: cv.show-back ? M3.on-surface-variant : M3.on-primary-container;
-                            wrap: word-wrap;
-                        }
-                        // fronte: la sua figura; retro: quella del retro (o, se manca, di nuovo il fronte)
-                        if !cv.show-back && AppState.c-has-figure: FigureBox {
-                            source: AppState.c-figure;
-                            caption: AppState.c-figure-alt;
-                            max-h: 200px;
-                        }
-                        if cv.show-back: Text {
-                            text: AppState.c-back;
-                            font-size: AppState.c-terms ? 26px : 20px;
-                            font-weight: AppState.c-terms ? 900 : 400;
-                            color: AppState.c-terms ? M3.primary : M3.on-surface;
-                            wrap: word-wrap;
-                        }
-                        // termini: la prima frase della spiegazione sotto la risposta
-                        if cv.show-back && AppState.c-back-note != "": Text {
-                            text: AppState.c-back-note;
-                            font-size: 16px;
-                            color: M3.on-surface;
-                            wrap: word-wrap;
-                        }
-                        if cv.show-back && (AppState.c-has-back-figure || AppState.c-has-figure): FigureBox {
-                            source: AppState.c-has-back-figure ? AppState.c-back-figure : AppState.c-figure;
-                            caption: AppState.c-figure-alt;
-                            max-h: 200px;
-                        }
-                        if cv.show-back && AppState.c-ref != "": RefBox {
-                            label: AppState.c-ref;
-                            open => {
-                                AppState.open-ref-card();
-                            }
-                        }
-                        Rectangle {
-                            vertical-stretch: 1;
-                        }
-                        // fronte: spiegazione a parole proprie dentro la carta
-                        if !cv.show-back && !AppState.c-terms: Rectangle {
-                            border-radius: 24px;
-                            background: M3.surface;
-                            height: 150px;
-                            VerticalLayout {
-                                padding: 14px;
-                                spacing: 4px;
-                                Text {
-                                    text: "Spiegalo a parole tue";
-                                    font-size: 12px;
-                                    font-weight: 700;
-                                    color: M3.primary;
+                    // un retro molto lungo su uno schermo basso scorre dentro la carta
+                    cf := Flickable {
+                        content-height: max(self.height, inner.preferred-height);
+                        TouchArea {
+                            clicked => {
+                                if (!AppState.c-flipped) {
+                                    AppState.card-flip();
                                 }
-                                Rectangle {
-                                    vertical-stretch: 1;
-                                    clip: true;
-                                    note-in := TextInput {
-                                        y: 0;
-                                        width: parent.width;
-                                        text <=> AppState.c-note;
-                                        single-line: false;
-                                        wrap: word-wrap;
-                                        font-size: 15px;
+                            }
+                        }
+                        inner := VerticalLayout {
+                            width: cf.width;
+                            height: max(cf.height, self.preferred-height);
+                            padding: 24px;
+                            spacing: 12px;
+                            Text {
+                                text: AppState.c-terms ? AppState.c-kicker : cv.show-back ? "RETRO" : "FRONTE" + (AppState.c-topic != "" ? " · " + AppState.c-topic : "");
+                                font-size: 12px;
+                                font-weight: 800;
+                                letter-spacing: 0.8px;
+                                color: cv.show-back ? M3.primary : M3.on-primary-container;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: AppState.c-front;
+                                font-size: cv.show-back ? 16px : 28px;
+                                font-weight: cv.show-back ? 700 : 900;
+                                color: cv.show-back ? M3.on-surface-variant : M3.on-primary-container;
+                                wrap: word-wrap;
+                            }
+                            // fronte: la sua figura; retro: quella del retro (o, se manca, di nuovo il fronte)
+                            if !cv.show-back && AppState.c-has-figure: FigureBox {
+                                source: AppState.c-figure;
+                                caption: AppState.c-figure-alt;
+                                max-h: 200px;
+                            }
+                            if cv.show-back: Text {
+                                text: AppState.c-back;
+                                font-size: AppState.c-terms ? 26px : 20px;
+                                font-weight: AppState.c-terms ? 900 : 400;
+                                color: AppState.c-terms ? M3.primary : M3.on-surface;
+                                wrap: word-wrap;
+                            }
+                            // termini: la prima frase della spiegazione sotto la risposta
+                            if cv.show-back && AppState.c-back-note != "": Text {
+                                text: AppState.c-back-note;
+                                font-size: 16px;
+                                color: M3.on-surface;
+                                wrap: word-wrap;
+                            }
+                            if cv.show-back && (AppState.c-has-back-figure || AppState.c-has-figure): FigureBox {
+                                source: AppState.c-has-back-figure ? AppState.c-back-figure : AppState.c-figure;
+                                caption: AppState.c-figure-alt;
+                                max-h: 200px;
+                            }
+                            if cv.show-back && AppState.c-ref != "": RefBox {
+                                label: AppState.c-ref;
+                                open => {
+                                    AppState.open-ref-card();
+                                }
+                            }
+                            Rectangle {
+                                vertical-stretch: 1;
+                            }
+                            // fronte: spiegazione a parole proprie dentro la carta
+                            if !cv.show-back && !AppState.c-terms: Rectangle {
+                                border-radius: 24px;
+                                background: M3.surface;
+                                height: 150px;
+                                VerticalLayout {
+                                    padding: 14px;
+                                    spacing: 4px;
+                                    Text {
+                                        text: "Spiegalo a parole tue";
+                                        font-size: 12px;
+                                        font-weight: 700;
+                                        color: M3.primary;
+                                    }
+                                    Rectangle {
+                                        vertical-stretch: 1;
+                                        clip: true;
+                                        note-in := TextInput {
+                                            y: 0;
+                                            width: parent.width;
+                                            text <=> AppState.c-note;
+                                            single-line: false;
+                                            wrap: word-wrap;
+                                            font-size: 15px;
+                                            color: M3.on-surface;
+                                        }
+                                        if note-in.text == "" && note-in.preedit-text == "": Text {
+                                            y: 0;
+                                            width: parent.width;
+                                            text: AppState.sync-configured ? "Facoltativo · la rilegge l'AI" : "Facoltativo";
+                                            font-size: 15px;
+                                            color: M3.on-surface-variant;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                }
+                            }
+                            if cv.show-back && AppState.c-note-shown != "": Rectangle {
+                                border-radius: 20px;
+                                background: M3.surface-container-high;
+                                height: nl.preferred-height;
+                                nl := VerticalLayout {
+                                    padding: 14px;
+                                    spacing: 4px;
+                                    Text {
+                                        text: "La tua spiegazione";
+                                        font-size: 12px;
+                                        font-weight: 700;
                                         color: M3.on-surface;
                                     }
-                                    if note-in.text == "" && note-in.preedit-text == "": Text {
-                                        y: 0;
-                                        width: parent.width;
-                                        text: AppState.sync-configured ? "Facoltativo · la rilegge l'AI" : "Facoltativo";
-                                        font-size: 15px;
-                                        color: M3.on-surface-variant;
+                                    Text {
+                                        text: AppState.c-note-shown;
+                                        font-size: 14px;
+                                        color: M3.on-surface;
                                         wrap: word-wrap;
                                     }
-                                }
-                            }
-                        }
-                        if cv.show-back && AppState.c-note-shown != "": Rectangle {
-                            border-radius: 20px;
-                            background: M3.surface-container-high;
-                            height: nl.preferred-height;
-                            nl := VerticalLayout {
-                                padding: 14px;
-                                spacing: 4px;
-                                Text {
-                                    text: "La tua spiegazione";
-                                    font-size: 12px;
-                                    font-weight: 700;
-                                    color: M3.on-surface;
-                                }
-                                Text {
-                                    text: AppState.c-note-shown;
-                                    font-size: 14px;
-                                    color: M3.on-surface;
-                                    wrap: word-wrap;
                                 }
                             }
                         }
@@ -287,7 +293,7 @@ export component CardsPage inherits Page {
                     }
                 }
                 M3Button {
-                    text: "Gira la carta";
+                    text: root.width < 400px ? "Gira" : "Gira la carta";
                     horizontal-stretch: 1;
                     min-width: 0px;
                     preferred-width: 0px;

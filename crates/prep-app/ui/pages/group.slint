@@ -1175,7 +1175,7 @@ export component PixelFull inherits Rectangle {
             }
             if root.open: Flickable {
                 vertical-stretch: 1;
-                viewport-height: rows.preferred-height;
+                content-height: rows.preferred-height;
                 rows := VerticalLayout {
                     width: parent.width;
                     spacing: 3px;
@@ -3208,8 +3208,9 @@ export component GroupPage inherits Page {
                         text: !has-group ? "Studia insieme ad altri" : AppState.group-info;
                         font-size: 12px;
                         color: M3.on-surface-variant;
-                        // dentro un gruppo una riga sola (prima andava a capo e spingeva giù la gara)
-                        wrap: has-group ? no-wrap : word-wrap;
+                        // una riga; sugli schermi stretti due, invece di tagliare «in pista»
+                        wrap: word-wrap;
+                        max-height: has-group ? 30px : 10000px;
                         overflow: elide;
                     }
                     // «⟳ 2 min fa»: quando è arrivato l'ultimo aggiornamento, e un tocco sincronizza
