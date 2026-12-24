@@ -23,6 +23,7 @@ const COMMON: &[(&str, &[u8])] = &[
     ("docs/guida/07-importare.md", include_bytes!("../../assets/guida/07-importare.md")),
     ("docs/guida/08-prompt.md", include_bytes!("../../assets/guida/08-prompt.md")),
     ("docs/guida/09-strumenti.md", include_bytes!("../../assets/guida/09-strumenti.md")),
+    ("docs/guida/10-andamento.md", include_bytes!("../../assets/guida/10-andamento.md")),
     ("tools/pdf2md.py", include_bytes!("../../../../tools/pdf2md.py")),
     ("tools/import_md.py", include_bytes!("../../../../tools/import_md.py")),
     ("tools/mathsvg.mjs", include_bytes!("../../../../tools/mathsvg.mjs")),

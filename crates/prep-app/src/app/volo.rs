@@ -55,6 +55,15 @@ impl Volo {
         for y in 0..b.min(h) {
             let n = a.min(w);
             self.fr.px[y * w..y * w + n].copy_from_slice(&self.scena.px[y * a..y * a + n]);
+            // dietro al titolo un po' più scuro, che si legga anche fra le nuvole
+            if y < 56 {
+                let k = 150 + y as u32 * 106 / 56;
+                for p in &mut self.fr.px[y * w..y * w + n] {
+                    let c = *p;
+                    let g = |s: u32| ((c >> s & 255) * k / 256) << s;
+                    *p = c & 0xff00_0000 | g(0) | g(8) | g(16);
+                }
+            }
         }
     }
 }
@@ -64,18 +73,31 @@ impl Ctrl {
     #[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
     pub(super) fn volo_prova(&mut self) {
         let oggi = Local::now().date_naive();
-        let show = self.podium_people().and_then(|p| self.sday_volo(&p, oggi, oggi));
-        if let Some(s) = show {
+        let Some((mut p, via)) = self.podium_people().zip(self.sday_via_di(oggi)) else { return };
+        for (i, (_, s)) in p.all.iter_mut().enumerate() {
+            let n = [9000, 5200, 4100, 2600, 1200, 300, 0][i.min(6)];
+            let day = super::sday::chiave(oggi);
+            s.hist = Some(prep_core::group::Hist { day, secs: vec![0, n], pts: vec![0, n * 2], ..Default::default() });
+        }
+        if let Some(s) = self.sday_volo(&p, via, oggi - chrono::Duration::days(1), oggi) {
             self.podium_queue.push_back((podium::Kind::Day, s));
             self.podium_next();
         }
     }
 
-    /// Lo spettacolo per ieri, se ieri era lo study day della squadra e la strada c'è.
-    pub(super) fn sday_volo(&self, people: &People, ieri: NaiveDate, today: NaiveDate) -> Option<PodShow> {
-        let via = self.sday_via_di(ieri)?;
+    /// Lo spettacolo per ieri, che era lo study day della squadra, sulla sua strada.
+    pub(super) fn sday_volo(
+        &self,
+        people: &People,
+        via: Rc<Via>,
+        ieri: NaiveDate,
+        today: NaiveDate,
+    ) -> Option<PodShow> {
         let v = podium::in_race(podium::standings(people.all.iter().map(|(i, s)| (i.as_str(), s)), today, ieri, ieri));
         let mut v: Vec<_> = v.into_iter().map(|p| (via.fatti(p.pts), p)).collect();
+        if v.is_empty() {
+            return None;
+        }
         v.sort_by(|a, b| b.0.total_cmp(&a.0));
         // più di otto mezzi in fila non ci stanno: gli altri restano nell'elenco
         let l = f64::from(via.tract.m);

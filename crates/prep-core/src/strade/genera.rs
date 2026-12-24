@@ -505,7 +505,7 @@ impl Lavoro<'_> {
                 }
                 for r in 0..NB {
                     tagli(&a.f.g, y - (r as f64 + 0.5) * p, &mut t);
-                    for w in t.chunks_exact(2) {
+                    for w in t.as_chunks::<2>().0 {
                         let i = ((w[0] - x) / p - 0.5).ceil().max(0.0);
                         let e = ((w[1] - x) / p - 0.5).floor().min(NB as f64 - 1.0);
                         if e < i {
@@ -604,16 +604,12 @@ fn pezzi_di(e: &[Lato], e0: f64, e1: f64, m: f64) -> Vec<Pezzo> {
     pz
 }
 
+/// Una tessera con zoom, colonna e riga.
+type Presa = ((u32, u32, u32), Rc<Tessera>);
+
 /// Genera la tratta da `s0` a `s1`. `e` = i lati di Valhalla attorno, `tess` = le tessere prese.
 #[allow(clippy::too_many_lines)]
-pub fn genera(
-    ss: &Percorso,
-    (s0, s1): (f64, f64),
-    e: &[Lato],
-    tess: &[((u32, u32, u32), Rc<Tessera>)],
-    partenza: &str,
-    op: &Fonti,
-) -> Parte {
+pub fn genera(ss: &Percorso, (s0, s1): (f64, f64), e: &[Lato], tess: &[Presa], partenza: &str, op: &Fonti) -> Parte {
     let (e0, e1) = ((s0 - BORDO).max(0.0), (s1 + BORDO).min(ss.m));
     let li = Linea::new(ss.fetta(e0, e1));
     let m = li.q[li.q.len() - 1];

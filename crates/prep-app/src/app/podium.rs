@@ -328,7 +328,7 @@ impl Ctrl {
         }
         match k {
             Kind::Day => {
-                if let Some(s) = self.sday_volo(people, from, today) {
+                if let Some(s) = self.sday_via_di(from).and_then(|v| self.sday_volo(people, v, from, today)) {
                     return Some(s);
                 }
                 let w = &v[0];

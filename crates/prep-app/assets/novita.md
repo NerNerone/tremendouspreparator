@@ -12,6 +12,7 @@ l'aggiornamento che lo porta.
 - La mattina dopo la squadra ripercorre la strada in volo, uno dietro l'altro in ordine d'arrivo.
 - Quel giorno non puoi? Segnalo in Squadra: poi lo recuperi da solo, con gli amici com'erano quel giorno.
 - Se chi ha vinto non sceglie entro lunedì sera, martedì tocca al secondo. In Impostazioni lo study day si può spegnere.
+- Guida ai contenuti: un capitolo nuovo insegna alla tua AI a leggere preparazione, andamento ed esiti degli appelli, e a scrivere una revisione utile.
 
 ## 23 dicembre 2026
 

@@ -62,10 +62,10 @@ pub fn prepara(
     #[cfg(not(target_arch = "wasm32"))]
     std::thread::spawn(move || {
         use std::future::Future;
-        use std::task::{Context, Poll, Waker};
+        use std::task::{Context, Waker};
         // qui ogni richiesta blocca il thread: il lavoro è già finito al primo giro
         let mut f = std::pin::pin!(tutto());
-        while let Poll::Pending = f.as_mut().poll(&mut Context::from_waker(Waker::noop())) {}
+        while f.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending() {}
     });
 }
 

@@ -2,6 +2,7 @@
 //! gira fra i telefoni come le foto (a parti, ognuna col nome della sua impronta) e le scritte in
 //! Squadra e in Home. Le regole sono in [`prep_core::studyday`], il disegno in [`super::strada`].
 
+use super::sday_scelta::durata;
 use super::strada::Via;
 use super::*;
 use chrono::{Datelike, Weekday};
@@ -590,7 +591,7 @@ impl Ctrl {
             let resta = studyday::RECOVER_MAX.saturating_sub(secs);
             let dove = ultimo.as_ref().map(|p| verso(&p.place)).unwrap_or_default();
             v = if resta > 0 {
-                let t = prep_core::group::fmt_secs(resta);
+                let t = durata(resta as f64);
                 (3, format!("Oggi rifai la strada {dove}"), format!("×1,25, in concentrazione ×2,75 · ancora {t}"))
             } else {
                 (3, "Study day recuperato".into(), "Da qui i punti sono quelli di sempre".into())
@@ -604,7 +605,7 @@ impl Ctrl {
                 let (meta, fatti) = self.sday.meta;
                 let sotto = if meta > 0 {
                     barra = (fatti as f64 / meta as f64).min(1.0);
-                    let f = prep_core::group::fmt_secs;
+                    let f = |s: u64| durata(s as f64);
                     if fatti >= meta {
                         format!("Meta della squadra raggiunta: {}", f(fatti))
                     } else {

@@ -302,6 +302,41 @@ obiettivi di oggi.
 argomenti esistano nel syllabus, che `mastery` sia tra 0 e 1 e che `generated_at` non sia nel futuro
 (l'ancora non varrebbe per nessuna sessione).
 
+Come si leggono percentuali e andamento, e come si scrive una revisione: guida, capitolo 10.
+
+## Esiti degli appelli — `progress/esiti/<AAAA-MM-GG>-<nome>.json` (facoltativi, scritti dall'AI)
+
+Il compito vero, risposta per risposta. L'app non li legge: servono a chi rivede i progressi, perché
+un esame vero pesa più di ogni stima. Accanto può stare un resoconto `.md` con lo stesso nome.
+
+```json
+{ "schema": 1, "date": "2027-06-15", "label": "Appello di prova", "note": "da dove vengono i dati",
+  "prove": [
+    { "subject": "mat", "version": "codice del compito",
+      "official_score": { "total": 24.0, "rounded": 24, "mcq": 14.0, "open": 10.0, "passed": true },
+      "counts": { "mcq_ok": 14, "mcq_err": 0, "mcq_omit": 1, "open_ok": 10, "open_err": 0, "open_omit": 6 },
+      "items": [ { "n": 1, "id": "mat-pr1-01", "topic": "mat-u1-t1", "type": "mcq",
+                   "given": "A", "key": "A", "result": "ok", "note": "facoltativa" } ] } ] }
+```
+
+- `id` è quello della domanda nel pacchetto, se la prova è stata aggiunta; `topic` serve sempre.
+- `result`: `ok` · `err` · `omit`. `type`: `mcq` · `fill`, come nelle domande.
+- Senza esito ufficiale si toglie `official_score` e si scrive in `note` che è una stima.
+
+## Che cosa resta sul dispositivo
+
+Non arriva mai nel repository: chi rivede i progressi non può vederlo e deve chiederlo.
+
+| file | contenuto |
+|---|---|
+| `agenda.json` | il calendario di tutti gli esami: per ognuno nome, `cfu`, `pack` (pacchetto collegato), `calls` (appelli: `date`, `time`, `label`, `kind`, `enroll` = ultimo giorno per iscriversi), `target` (appello a cui si punta), `passed` e `grade`; per gli esami senza pacchetto `topics` da spuntare e `tasks` (`day`, `name`, `minutes`, `done`). `free` = minuti liberi da lunedì a domenica, una cifra per tutti gli esami; `accepted` = giorni troppo pieni lasciati così |
+| `settings.json` | preferenze; in `nudge` quanto si vuole essere spinti, i giorni di riposo (`rest`, 0 = lunedì) e l'ora del richiamo |
+| `letture.json` | tempo nel lettore dei libri |
+| `groups.json`, `studyday.json`, `strade/` | squadra, punti, study day: un gioco sul tempo di studio, non dicono nulla della preparazione |
+
+L'agenda passa solo fra i dispositivi della stessa persona. Ogni voce ha `at`, l'istante dell'ultima
+modifica: vince la più recente; `gone` = tolta.
+
 ## Catalogo libri — `content/books.json`
 
 ```json

@@ -130,7 +130,7 @@ fn riga(g: &mut [u8], a: &[Vec<[f64; 2]>], c: u8, t: &mut Vec<f64>) {
     let mut j = da;
     while j as f64 <= fine {
         tagli(a, j as f64 + 0.5, t);
-        for w in t.chunks_exact(2) {
+        for w in t.as_chunks::<2>().0 {
             let (i, e) = ((w[0] - 0.5).ceil().max(0.0), (w[1] - 0.5).floor().min(NP as f64 - 1.0));
             if e >= i {
                 g[j * NP + i as usize..=j * NP + e as usize].fill(c);

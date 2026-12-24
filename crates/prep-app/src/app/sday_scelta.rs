@@ -36,8 +36,13 @@ struct Pronta {
     mappa: SharedPixelBuffer<Rgba8Pixel>,
 }
 
-fn durata(sec: f64) -> String {
-    prep_core::group::fmt_secs((sec / 60.0).round().max(1.0) as u64 * 60)
+pub(super) fn durata(sec: f64) -> String {
+    let m = (sec / 60.0).round() as u64;
+    match (m / 60, m % 60) {
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m} min"),
+    }
 }
 
 /// Dal file alla schermata: controllato come se venisse da un altro telefono, compresso e disegnato.
@@ -94,10 +99,9 @@ impl Ctrl {
     pub(super) fn sday_offri(&mut self) {
         let ui = self.ui();
         let week = chiave(lunedi(Local::now().date_naive()));
-        if self.sday.tocca && self.sday_acceso() && !ui.global::<AppState>().get_news_visible() {
-            if self.sday_offerto(&week) {
-                self.sday_apri_scelta();
-            }
+        let ora = self.sday.tocca && self.sday_acceso() && !ui.global::<AppState>().get_news_visible();
+        if ora && self.sday_offerto(&week) {
+            self.sday_apri_scelta();
         }
     }
 

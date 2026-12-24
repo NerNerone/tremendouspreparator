@@ -14,6 +14,7 @@ const GUIDE: &[(&str, &str)] = &[
     ("guida/07-importare.md", include_str!("../../assets/guida/07-importare.md")),
     ("guida/08-prompt.md", include_str!("../../assets/guida/08-prompt.md")),
     ("guida/09-strumenti.md", include_str!("../../assets/guida/09-strumenti.md")),
+    ("guida/10-andamento.md", include_str!("../../assets/guida/10-andamento.md")),
 ];
 
 const GUIDE_TITLE: &str = "Guida ai contenuti";

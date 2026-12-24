@@ -47,10 +47,12 @@ impl Carta {
         let lim = r.iter().fold([1e18, -1e18, 1e18, -1e18], |m: [f64; 4], p| {
             [m[0].min(p[0]), m[1].max(p[0]), m[2].min(p[1]), m[3].max(p[1])]
         });
-        let (lw, lh) = (w as f64 - MARGINE[0] - MARGINE[1], h as f64 - MARGINE[2] - MARGINE[3]);
+        // senza nomi è la scena dell'arrivo: in alto c'è il titolo
+        let sopra = MARGINE[2] + if nomi { 0.0 } else { 34.0 };
+        let (lw, lh) = (w as f64 - MARGINE[0] - MARGINE[1], h as f64 - sopra - MARGINE[3]);
         let sc = (lw / (lim[1] - lim[0]).max(1.0)).min(lh / (lim[3] - lim[2]).max(1.0));
         let ox = MARGINE[0] + (lw - (lim[1] - lim[0]) * sc) / 2.0 - lim[0] * sc;
-        let oy = MARGINE[2] + (lh - (lim[3] - lim[2]) * sc) / 2.0 - lim[2] * sc;
+        let oy = sopra + (lh - (lim[3] - lim[2]) * sc) / 2.0 - lim[2] * sc;
         let mut punti: Vec<[f64; 3]> = r.iter().map(|p| [p[0] * sc + ox, p[1] * sc + oy, 0.0]).collect();
         for i in 0..=n {
             let (p, q) = (punti[i.saturating_sub(2)], punti[(i + 2).min(n)]);
@@ -358,9 +360,13 @@ impl Carta {
     fn nomi(&mut self, st: &Strada, nord: [f64; 2]) {
         let ab = |c: u32| (c & 0xff) << 16 | c & 0xff00 | c >> 16 & 0xff | 0xff00_0000;
         let (w, h) = (self.fondo.w as i64, self.fondo.h as i64);
+        // la rosa sta in basso a sinistra; se lì passa la strada, più su
+        let vicina =
+            |y: i64| self.punti.iter().any(|p| p[0] < 44.0 && p[1] > y as f64 - 20.0 && p[1] < y as f64 + 40.0);
+        let ry = [h - 48, h / 2 - 14, 24].into_iter().find(|y| !vicina(*y)).unwrap_or(h - 48);
         let mut occupati: Vec<[i64; 4]> = vec![
             // la rosa, e quello che l'app ci mette sopra: posto, bollino LIVE, Segui/Mappa
-            [0, h - 48, 28, h],
+            [0, ry, 28, ry + 28],
             [0, 0, 84, 20],
             [w - 72, 0, w, 28],
             [w - 72, h - 26, w, h],
@@ -431,7 +437,7 @@ impl Carta {
             }
         }
         // la rosa: la punta rossa guarda il nord
-        let (cx, cy) = (14.0, h as f64 - 34.0);
+        let (cx, cy) = (14.0, ry as f64 + 14.0);
         self.fondo.pell(cx, cy, 11.0, 11.0, ab(0x0d1220), 1.0, None);
         let (dx, dy) = (-nord[0], -nord[1]);
         let pt = |k: f64, l: f64| [cx + dx * k - dy * l, cy + dy * k + dx * l];
@@ -611,12 +617,13 @@ impl Carta {
     /// I nomi accanto ai mezzi, dalla parte dove c'è posto.
     pub fn nomina(&self, fr: &mut Frame, dove: &[(usize, [f64; 2])], nome: impl Fn(usize) -> String) {
         let ab = crate::canvas::rgb;
+        let mut messi: Vec<[i64; 3]> = Vec::new();
         for (i, p) in dove {
             let n = insegna(&nome(*i));
             let l = largo3(&n) + 4;
-            let x = p[0].round() as i64;
-            let x = if x + 13 + l < fr.w as i64 - 1 { x + 13 } else { x - 13 - l };
-            let y = p[1].round() as i64 - 4;
+            let (px, py) = (p[0].round() as i64, p[1].round() as i64 - 4);
+            let [x, y] = posto_nome([px, py], l, [fr.w as i64, fr.h as i64], &messi);
+            messi.push([x, y, l]);
             fr.rect(x, y, l, 8, ab(0x10141f));
             scrivi3(fr, &n, x + 2, y as f64 + 1.5, ab(0xf8f7f0), 0.0);
         }
@@ -719,9 +726,32 @@ pub fn etichetta(fr: &mut Frame, d: &Drawn, nome: &str) {
     scrivi3(fr, &n, x, (y1 + 2) as f64, crate::canvas::rgb(0xf6f7fb), 0.0);
 }
 
+/// Dove va un cartellino lungo `l`: a destra del mezzo, a sinistra, sotto o sopra; mai fuori dal
+/// disegno, e se si può non sopra un altro nome.
+fn posto_nome([px, py]: [i64; 2], l: i64, [w, h]: [i64; 2], messi: &[[i64; 3]]) -> [i64; 2] {
+    let dentro = |x: i64| x.clamp(1, (w - l - 1).max(1));
+    let mezzo = dentro(px - l / 2);
+    let posti = [[px + 13, py], [px - 13 - l, py], [mezzo, py + 14], [mezzo, py - 16]];
+    let sta = |p: &[i64; 2]| p[0] == dentro(p[0]) && p[1] >= 1 && p[1] + 9 < h;
+    let libero = |p: &[i64; 2]| !messi.iter().any(|m| p[0] < m[0] + m[2] && m[0] < p[0] + l && (p[1] - m[1]).abs() < 9);
+    posti.iter().find(|p| sta(p) && libero(p)).or_else(|| posti.iter().find(|p| sta(p))).copied().unwrap_or([mezzo, py])
+}
+
 #[cfg(test)]
 mod tests {
-    use super::avanti_e_indietro;
+    use super::{avanti_e_indietro, posto_nome};
+
+    #[test]
+    fn i_nomi_restano_nel_disegno() {
+        let q = [100, 80];
+        assert_eq!(posto_nome([20, 40], 30, q, &[]), [33, 40]);
+        assert_eq!(posto_nome([80, 40], 30, q, &[]), [37, 40]);
+        // né a destra né a sinistra: sotto, tutto intero
+        assert_eq!(posto_nome([50, 40], 70, q, &[]), [15, 54]);
+        assert_eq!(posto_nome([95, 75], 90, q, &[]), [9, 59]);
+        // destra già presa da un altro nome
+        assert_eq!(posto_nome([50, 40], 30, q, &[[60, 42, 30]]), [7, 40]);
+    }
 
     #[test]
     fn chi_arriva_torna_indietro() {

@@ -34,8 +34,9 @@ inventare formati.
   ricreare il repository, unisci i suoi commit (vedi «Aggiornare dal modello» qui sotto).
 - Qui ci sono **solo dati**: niente codice dell'app, niente workflow (`.github/`).
 - **Non modificare né cancellare** i file in `progress/`: sono lo storico delle risposte e li
-  scrive l'app. Le uniche eccezioni sono `progress/assessment.json` (revisione) e
-  `progress/feedback_status.json` (risposte ai feedback).
+  scrive l'app. Le uniche eccezioni sono `progress/assessment.json` (revisione),
+  `progress/feedback_status.json` (risposte ai feedback), i piani nuovi in `progress/plan/` e gli
+  esiti degli appelli in `progress/esiti/`.
 - Prima di lavorare `git pull`; prima di ogni push `git pull --rebase` (l'app committa qui).
 - **Id stabili e mai riusati**: le sessioni li referenziano. Una domanda sbagliata si corregge
   mantenendo l'id solo se il significato non cambia; altrimenti nuovo id.
@@ -48,7 +49,8 @@ inventare formati.
 ## Dove sono le istruzioni complete
 
 - `docs/guida/` — la guida dell'app, in ordine: `00-con-l-ai.md` è il percorso completo dal
-  materiale grezzo al pacchetto; `08-prompt.md` ha i prompt pronti per ogni file.
+  materiale grezzo al pacchetto; `08-prompt.md` ha i prompt pronti per ogni file;
+  `10-andamento.md` spiega come leggere preparazione e andamento (**prima di ogni revisione**).
 - `docs/FORMATI.md` — tutti i formati (syllabus, quiz, flashcard, libri, progressi, revisione).
 - `docs/schema/*.schema.json` — gli schemi JSON per controllare i file.
 
@@ -132,6 +134,10 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
 
 ## «Rivedi i miei progressi»
 
+Leggi prima `docs/guida/10-andamento.md`: che cosa vogliono dire le percentuali, come si guarda
+l'andamento e che cosa **non** c'è in questo repository (appelli scelti, altri esami, ore libere,
+tempo sul libro). Quello che manca chiedilo.
+
 1. `git pull`, poi `prep -- report .` (e `prep -- report . --json` per il dettaglio).
 2. Leggi le sessioni recenti in `progress/sessions/`: soprattutto risposte sbagliate, omesse e
    segnate insicure (`unsure: true`) e le simulazioni. Le «Non lo so» (`dontknow: true`, sezione
@@ -172,7 +178,10 @@ Leggili prima di scrivere un file: i campi e i vincoli sono lì.
    dell'ordine. Non toccare i giorni passati. `prep -- validate .` controlla gli argomenti.
    Gli obiettivi di oggi presi dal piano si aggiornano da soli al piano nuovo: non scrivere file in
    `progress/goals/` (quelli scelti a mano restano, e l'app propone «Riallinea al piano»).
-6. Riassumi all'utente cosa va, cosa no e cosa fare; commit `progress: revisione AI <data>` e push.
+6. **Esiti veri**: se l'utente ti dà compito ed esito di un appello, scrivili in
+   `progress/esiti/<data>-<nome>.json` (formato in `docs/FORMATI.md`) e rifai la revisione da lì:
+   un esame vero pesa più di ogni stima.
+7. Riassumi all'utente cosa va, cosa no e cosa fare; commit `progress: revisione AI <data>` e push.
 
 ## «Leggi i feedback»
 

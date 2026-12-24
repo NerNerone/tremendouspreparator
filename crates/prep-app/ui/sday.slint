@@ -260,12 +260,18 @@ export component SdaySheet inherits Rectangle {
                         image-fit: cover;
                         image-rendering: pixelated;
                     }
-                    Text {
-                        x: parent.width - self.width - 10px;
-                        y: parent.height - self.height - 6px;
-                        text: "© OpenStreetMap contributors";
-                        font-size: 9px;
-                        color: #ffffffcc;
+                    Rectangle {
+                        x: parent.width - self.width - 8px;
+                        y: parent.height - self.height - 8px;
+                        width: osm.preferred-width + 10px;
+                        height: 15px;
+                        border-radius: 4px;
+                        background: #15171c99;
+                        osm := Text {
+                            text: "© OpenStreetMap contributors";
+                            font-size: 9px;
+                            color: #ffffff;
+                        }
                     }
                 }
                 Text {

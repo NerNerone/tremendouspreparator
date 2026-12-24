@@ -231,6 +231,9 @@ pub fn maybe_run(ui: &AppWindow) {
                 }
                 "sdp" => st.invoke_sday_prendi(arg.parse().unwrap_or(0)),
                 "sdgo" => st.invoke_sday_prepara(),
+                "sdday" => st.set_sday_giorno(arg.parse().unwrap_or(0)),
+                "sdsi" => st.invoke_sday_conferma(),
+                "podnext" => st.invoke_pod_continue(),
                 "sdok" => {
                     if let Ok(j) = std::fs::read(arg) {
                         crate::app::demo_sday_pronta(&j);
