@@ -1,10 +1,5 @@
-// Font incorporati (necessari nel browser, che non ha font di sistema)
-import "../fonts/Roboto-Regular.ttf";
-import "../fonts/Roboto-Medium.ttf";
-import "../fonts/Roboto-SemiBold.ttf";
-import "../fonts/Roboto-Bold.ttf";
-import "../fonts/DejaVuSans.ttf";
-import "../fonts/DejaVuSans-Bold.ttf";
+// Font: quale «caratteri.slint» si usa lo decide build.rs (nel browser li incorpora, altrove no).
+import { Caratteri } from "caratteri.slint";
 import { M3, Icons, Type, Motion } from "theme.slint";
 import { Palette } from "std-widgets.slint";
 import { AppState } from "state.slint";

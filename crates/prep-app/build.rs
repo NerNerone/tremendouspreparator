@@ -18,7 +18,11 @@ fn walk(dir: &Path, exts: &[&str], out: &mut Vec<PathBuf>) {
 }
 
 fn main() {
+    // i font si incorporano nella UI solo per il browser: altrove li porta già lib.rs (SLINT_FONT_PATH)
+    let web = std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32");
+    let caratteri = if web { "ui/caratteri/web" } else { "ui/caratteri/nativi" };
     let config = slint_build::CompilerConfiguration::new()
+        .with_include_paths(vec![Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join(caratteri)])
         .with_style("material".into())
         .embed_resources(slint_build::EmbedResourcesKind::EmbedFiles);
     slint_build::compile_with_config("ui/app.slint", config).expect("compilazione UI");

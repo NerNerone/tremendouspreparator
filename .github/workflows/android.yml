@@ -29,15 +29,43 @@ concurrency:
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
-  apk:
+  # tag e versione, calcolati una volta: così APK, Flatpak e Windows si compilano in parallelo
+  versione:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - run: git config --global init.defaultBranch main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Versione
+        id: ver
+        run: |
+          V="$(python3 tools/version_code.py --name)"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            git show-ref --verify --quiet refs/remotes/origin/main || git fetch --no-tags origin main:refs/remotes/origin/main
+            git merge-base --is-ancestor HEAD refs/remotes/origin/main || { echo "::error::il tag $GITHUB_REF_NAME non appartiene alla storia di main"; exit 1; }
+            [ "$GITHUB_REF_NAME" = "v$V" ] || { echo "::error::il tag $GITHUB_REF_NAME non corrisponde alla versione $V di Cargo.toml"; exit 1; }
+            CL="fastlane/metadata/android/it-IT/changelogs/$(python3 tools/version_code.py).txt"
+            [ -f "$CL" ] || { echo "::error::manca $CL (note di versione)"; exit 1; }
+            echo "tag=v$V" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=beta" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+  apk:
+    needs: versione
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       contents: write
-    outputs:
-      tag: ${{ steps.ver.outputs.tag }}
-      version: ${{ steps.ver.outputs.version }}
     steps:
       # niente avviso di git sul nome del ramo predefinito durante il checkout
       - run: git config --global init.defaultBranch main
@@ -64,25 +92,11 @@ jobs:
           cargo test --locked -p prep-core -p prep-px
           cargo run --locked -q -p prep-core --bin prep -- validate examples/esempio
 
-      - name: Versione
-        id: ver
+      - name: Numero di build (solo beta)
+        if: needs.versione.outputs.tag == 'beta'
         env:
           RUN_NUMBER: ${{ github.run_number }}
-        run: |
-          V="$(python3 tools/version_code.py --name)"
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            git show-ref --verify --quiet refs/remotes/origin/main || git fetch --no-tags origin main:refs/remotes/origin/main
-            git merge-base --is-ancestor HEAD refs/remotes/origin/main || { echo "::error::il tag $GITHUB_REF_NAME non appartiene alla storia di main"; exit 1; }
-            [ "$GITHUB_REF_NAME" = "v$V" ] || { echo "::error::il tag $GITHUB_REF_NAME non corrisponde alla versione $V di Cargo.toml"; exit 1; }
-            CL="fastlane/metadata/android/it-IT/changelogs/$(python3 tools/version_code.py).txt"
-            [ -f "$CL" ] || { echo "::error::manca $CL (note di versione)"; exit 1; }
-            echo "tag=v$V" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=beta" >> "$GITHUB_OUTPUT"
-            # solo le beta portano numero di build e commit nella versione
-            echo "APP_BUILD=${RUN_NUMBER}-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
-          fi
-          echo "version=$V" >> "$GITHUB_OUTPUT"
+        run: echo "APP_BUILD=${RUN_NUMBER}-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
 
       - name: Installa cargo-apk
         run: cargo install cargo-apk --version 0.10.0 --locked
@@ -135,8 +149,8 @@ jobs:
       - name: Pubblica release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.ver.outputs.tag }}
-          VERSION: ${{ steps.ver.outputs.version }}
+          TAG: ${{ needs.versione.outputs.tag }}
+          VERSION: ${{ needs.versione.outputs.version }}
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           sha256sum TremendousPreparator*.apk > SHA256SUMS
@@ -167,10 +181,8 @@ jobs:
           fi
 
   flatpak:
-    # pacchetti desktop Linux, compilati insieme ognuno sulla sua architettura. Quello x86_64
-    # (Framework Laptop 12) si allega qui; quello aarch64 dopo Windows (job `flatpak-arm64`),
-    # perché SHA256SUMS e il manifest firmato si aggiornano un pacchetto alla volta
-    needs: apk
+    # pacchetti desktop Linux, ognuno sulla sua architettura
+    needs: versione
     strategy:
       fail-fast: false
       matrix:
@@ -180,8 +192,6 @@ jobs:
     name: flatpak ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
-    permissions:
-      contents: write
     steps:
       # niente avviso di git sul nome del ramo predefinito durante il checkout
       - run: git config --global init.defaultBranch main
@@ -217,7 +227,7 @@ jobs:
           # Flatpak distribuito qui: si aggiorna da solo dalle release (beta o stabili)
           TP_UPDATES: github
           TP_UPDATE_PUBKEY: ${{ vars.TP_UPDATE_PUBKEY }}
-          REL_TAG: ${{ needs.apk.outputs.tag }}
+          REL_TAG: ${{ needs.versione.outputs.tag }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           if [ "$REL_TAG" = beta ]; then export APP_BUILD="${RUN_NUMBER}-${GITHUB_SHA::7}"; fi
@@ -232,8 +242,8 @@ jobs:
 
       - name: Costruisci il bundle
         env:
-          REL_TAG: ${{ needs.apk.outputs.tag }}
-          VERSION: ${{ needs.apk.outputs.version }}
+          REL_TAG: ${{ needs.versione.outputs.tag }}
+          VERSION: ${{ needs.versione.outputs.version }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           # versione vera nei metadati (gestori di software e «flatpak info»): le beta portano
@@ -254,35 +264,29 @@ jobs:
             --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
           ls -la ../TremendousPreparator-${{ matrix.arch }}.flatpak
 
-      # copia di comodo: il file vero è nella release; se il servizio artifact di GitHub
-      # non risponde non deve bloccare la pubblicazione
+      # il lavoro «allega» prende il pacchetto da qui: se il primo caricamento non riesce, riprova
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: carica
         continue-on-error: true
-        timeout-minutes: 4
+        timeout-minutes: 5
         with:
           name: TremendousPreparator-flatpak-${{ matrix.arch }}
           path: TremendousPreparator-${{ matrix.arch }}.flatpak
-
-      - name: Allega alla release
-        if: matrix.arch == 'x86_64'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.apk.outputs.tag }}
-          VERSION: ${{ needs.apk.outputs.version }}
-          RUN_NUMBER: ${{ github.run_number }}
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-        run: tools/allega_release.sh TremendousPreparator-x86_64.flatpak
+          overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.carica.outcome == 'failure'
+        timeout-minutes: 5
+        with:
+          name: TremendousPreparator-flatpak-${{ matrix.arch }}
+          path: TremendousPreparator-${{ matrix.arch }}.flatpak
+          overwrite: true
 
   windows:
     # installatore Windows x86_64 (per l'utente, senza permessi di amministratore), compilato da
-    # Linux con MinGW e NSIS; dopo il Flatpak, perché entrambi aggiornano SHA256SUMS e il manifest
-    needs: [apk, flatpak]
-    # anche se una delle due build Flatpak non riesce
-    if: ${{ !cancelled() && needs.apk.result == 'success' }}
+    # Linux con MinGW e NSIS
+    needs: versione
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    permissions:
-      contents: write
     steps:
       - run: git config --global init.defaultBranch main
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -312,7 +316,7 @@ jobs:
           # si aggiorna da solo dalle release, con il manifest firmato (come il Flatpak)
           TP_UPDATES: github
           TP_UPDATE_PUBKEY: ${{ vars.TP_UPDATE_PUBKEY }}
-          REL_TAG: ${{ needs.apk.outputs.tag }}
+          REL_TAG: ${{ needs.versione.outputs.tag }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           if [ "$REL_TAG" = beta ]; then export APP_BUILD="${RUN_NUMBER}-${GITHUB_SHA::7}"; fi
@@ -326,8 +330,8 @@ jobs:
 
       - name: Costruisci l'installatore
         env:
-          REL_TAG: ${{ needs.apk.outputs.tag }}
-          VERSION: ${{ needs.apk.outputs.version }}
+          REL_TAG: ${{ needs.versione.outputs.tag }}
+          VERSION: ${{ needs.versione.outputs.version }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           if [ "$REL_TAG" = beta ]; then V="$VERSION+$RUN_NUMBER"; else V="$VERSION"; fi
@@ -336,26 +340,27 @@ jobs:
             -DOUT="$PWD/TremendousPreparator-x86_64-setup.exe" windows/installer.nsi
           ls -la TremendousPreparator-x86_64-setup.exe
 
+      # il lavoro «allega» prende il pacchetto da qui: se il primo caricamento non riesce, riprova
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: carica
         continue-on-error: true
-        timeout-minutes: 4
+        timeout-minutes: 5
         with:
           name: TremendousPreparator-windows
           path: TremendousPreparator-x86_64-setup.exe
+          overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.carica.outcome == 'failure'
+        timeout-minutes: 5
+        with:
+          name: TremendousPreparator-windows
+          path: TremendousPreparator-x86_64-setup.exe
+          overwrite: true
 
-      - name: Allega alla release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.apk.outputs.tag }}
-          VERSION: ${{ needs.apk.outputs.version }}
-          RUN_NUMBER: ${{ github.run_number }}
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-        run: tools/allega_release.sh TremendousPreparator-x86_64-setup.exe
-
-  flatpak-arm64:
-    # il Flatpak per ARM a 64 bit si allega per ultimo; se la sua build non riesce il resto della
-    # release è già a posto
-    needs: [apk, flatpak, windows]
+  allega:
+    # i pacchetti per computer si allegano uno alla volta (SHA256SUMS e il manifest firmato sono uno
+    # solo), dopo che «apk» ha creato la release; uno che manca non ferma gli altri
+    needs: [versione, apk, flatpak, windows]
     if: ${{ !cancelled() && needs.apk.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -373,21 +378,27 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
 
-      - name: Prendi il pacchetto compilato
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for i in 1 2 3; do
-            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n TremendousPreparator-flatpak-aarch64 && break
-            sleep $((i * 10))
-          done
-          ls -la TremendousPreparator-aarch64.flatpak
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: allega
 
-      - name: Allega alla release
+      - name: Allega i pacchetti alla release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.apk.outputs.tag }}
-          VERSION: ${{ needs.apk.outputs.version }}
+          TAG: ${{ needs.versione.outputs.tag }}
+          VERSION: ${{ needs.versione.outputs.version }}
           RUN_NUMBER: ${{ github.run_number }}
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-        run: tools/allega_release.sh TremendousPreparator-aarch64.flatpak
+        run: |
+          mancano=0
+          for p in flatpak-x86_64:TremendousPreparator-x86_64.flatpak \
+                   windows:TremendousPreparator-x86_64-setup.exe \
+                   flatpak-aarch64:TremendousPreparator-aarch64.flatpak; do
+            nome="TremendousPreparator-${p%%:*}"; file="${p#*:}"
+            for i in 1 2 3; do
+              gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "$nome" && break
+              sleep $((i * 10))
+            done
+            if [ -s "$file" ]; then tools/allega_release.sh "$file" || mancano=1; else echo "::error::manca $file"; mancano=1; fi
+          done
+          exit "$mancano"

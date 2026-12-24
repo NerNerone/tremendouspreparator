@@ -13,6 +13,8 @@
 
 Unicode true
 SetCompressor /SOLID lzma
+; dizionario più grande: installatore circa il 2% più piccolo (l'installazione usa 64 MB di RAM)
+SetCompressorDictSize 64
 RequestExecutionLevel user
 ManifestDPIAware true
 
