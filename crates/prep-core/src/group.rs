@@ -3519,7 +3519,7 @@ impl StudyLog {
                 speed = part(b) / (b - a) as f64;
             }
         }
-        (total > 0.0 && all > 0.0).then(|| (then * total / all, speed * total / all))
+        (total > 0.0 && all > 0.0).then_some((then * total / all, speed * total / all))
     }
 
     pub fn sess_begin(&mut self, start: i64) {

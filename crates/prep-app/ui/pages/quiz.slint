@@ -231,6 +231,9 @@ export component QuizPage inherits Page {
                     font-size: 17px;
                     font-weight: 800;
                     color: M3.on-surface;
+                    // «Simulazione completa» su schermi stretti: due righe, non tagliata
+                    wrap: word-wrap;
+                    max-height: 44px;
                     overflow: elide;
                 }
                 if AppState.quiz-mode == 1: Text {

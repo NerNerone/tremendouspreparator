@@ -2860,11 +2860,9 @@ impl Ctrl {
             if !link {
                 " · in collegamento".to_string()
             } else if others_online == 0 {
-                " · nessuno collegato".to_string()
-            } else if others_online == 1 {
-                " · 1 collegato".to_string()
+                " · nessuno online".to_string()
             } else {
-                format!(" · {others_online} collegati")
+                format!(" · {others_online} online")
             }
         )));
         let _ = Period::Today;

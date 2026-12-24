@@ -23,16 +23,18 @@ component Cell inherits Rectangle {
         Image {
             y: 4px;
             width: min(parent.width - 10px, self.source.width * 1px);
-            height: min(parent.height - 30px, self.source.height * 1px);
+            height: min(parent.height - 36px, self.source.height * 1px);
             source: root.k.img;
             image-rendering: pixelated;
             image-fit: contain;
         }
         Text {
             x: 3px;
-            y: parent.height - 22px;
+            y: parent.height - 32px;
             width: parent.width - 6px;
-            height: 18px;
+            height: 28px;
+            // i nomi lunghi («Furgone dei panini») vanno su due righe
+            wrap: word-wrap;
             text: root.k.name;
             font-size: 11px;
             font-weight: root.k.sel ? 700 : 500;
