@@ -1252,8 +1252,8 @@ impl Strada {
         for o in self.opere[i..].iter().take_while(|p| p.s < s1 + 200.0) {
             for q in &o.pezzi {
                 let d = q.fondo(c);
-                // niente cabine o colonne fra chi guarda e i mezzi, né tettoie davanti al naso
-                if modo == Modo::Segui && d < io - if q.o[2] < 40.0 { 0.0 } else { 40.0 } {
+                // niente cabine o colonne fra chi guarda e i mezzi
+                if modo == Modo::Segui && d < io && q.o[2] < 40.0 {
                     continue;
                 }
                 if d > 12.0 {
