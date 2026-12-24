@@ -131,6 +131,7 @@ export component SdayCard inherits Rectangle {
             VerticalLayout {
                 alignment: center;
                 M3Switch {
+                    label: "Quel giorno non posso";
                     checked: AppState.sday-off == 1;
                     toggled(v) => {
                         AppState.sday-non-posso(v);

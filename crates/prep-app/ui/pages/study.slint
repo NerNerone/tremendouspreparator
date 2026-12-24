@@ -92,7 +92,8 @@ export component StudyPage inherits Page {
             mat := Flickable {
                 height: 48px;
                 y: 0;
-                content-width: AppState.subjects.length > 3 ? max(self.width, AppState.subjects.length * 104px + 32px) : self.width;
+                // scorre solo quando a parti uguali ognuna starebbe sotto gli 88 px
+                content-width: self.width / max(1, AppState.subjects.length) < 88px ? AppState.subjects.length * 104px + 32px : self.width;
                 content-height: self.height;
                 HorizontalLayout {
                     x: 0;
@@ -102,6 +103,19 @@ export component StudyPage inherits Page {
                     spacing: 3px;
                     for s[i] in AppState.subjects: seg := Rectangle {
                         property <bool> sel: AppState.current-subject == s.id;
+                        // la riga segue la materia scelta, anche con lo swipe o tornando sulla pagina
+                        function mostra() {
+                            if (mat.content-width > mat.width) {
+                                mat.content-x = -max(0px, min(mat.content-width - mat.width, self.x - (mat.width - self.width) / 2));
+                            }
+                        }
+                        changed sel => { if (self.sel) { self.mostra(); } }
+                        property <bool> mostrata;
+                        Timer {
+                            interval: 40ms;
+                            running: seg.sel && !seg.mostrata;
+                            triggered => { seg.mostrata = true; seg.mostra(); }
+                        }
                         property <bool> first: i == 0;
                         property <bool> last: i == AppState.subjects.length - 1;
                         // tutte larghe uguali: con un nome lungo le altre si riducevano a due lettere
@@ -344,7 +358,7 @@ export component StudyPage inherits Page {
                                                 font-weight: 600;
                                                 color: M3.on-surface;
                                                 wrap: word-wrap;
-                                                max-height: 40px;
+                                                max-lines: 2;
                                                 overflow: elide;
                                             }
                                             Text {

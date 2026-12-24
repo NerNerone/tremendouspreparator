@@ -52,7 +52,7 @@ export component AppWindow inherits Window {
     // Squadra fa anche da comando della gara (al posto del pulsante in basso)
     property <bool> show-dock: root.show-nav && AppState.focus-active && !AppState.profile-open && !AppState.focus-open && !root.px-full-here;
     // spazio in fondo occupato da plancia e sessione in pausa (per le pagine con comandi in fondo)
-    property <length> bottom-inset: (root.show-dock && !AppState.sheet-open ? 72px : 0px) + (root.show-bar ? 72px : 0px);
+    property <length> bottom-inset: (root.show-dock && !AppState.sheet-open ? 72px : 0px) + (root.show-bar && !root.show-dock ? 72px : 0px);
     changed show-action => {
         AppState.fab-open = false;
     }
@@ -343,8 +343,9 @@ export component AppWindow inherits Window {
                     y: 0px;
                     height: parent.height - root.bottom-inset;
                 }
-                // sessione in pausa (da Notturno): sempre sopra la barra, si riprende con un tocco
-                if root.show-bar: SessionBar {
+                // sessione in pausa (da Notturno): sempre sopra la barra, si riprende con un tocco;
+                // con la concentrazione attiva sta dentro la sua plancia (una sola)
+                if root.show-bar && !root.show-dock: SessionBar {
                     x: 8px;
                     width: parent.width - 16px;
                     y: parent.height - self.height - 8px;
@@ -353,7 +354,7 @@ export component AppWindow inherits Window {
                 if root.show-dock && !AppState.sheet-open: FocusDock {
                     x: 8px;
                     width: parent.width - 16px;
-                    y: parent.height - self.height - 8px - (root.show-bar ? 72px : 0px);
+                    y: parent.height - self.height - 8px;
                 }
                 if root.show-action: SplitFab {
                     race: AppState.page == 13;

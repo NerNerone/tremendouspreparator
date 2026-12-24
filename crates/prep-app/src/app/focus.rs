@@ -231,13 +231,15 @@ impl Ctrl {
         st.set_focus_minutes(minutes as i32);
         st.set_focus_pit_free(self.store.settings().focus_pit_free);
         st.set_focus_dnd(self.store.settings().focus_dnd);
-        st.set_focus_until_label(ss(if active && until > now_ms {
+        let until_label = if active && until > now_ms {
             format!("blocco fino alle {}", hm(until))
         } else if active {
             "blocco fino a «Termina»".to_string()
         } else {
             format!("fino alle {}", hm(now_ms + minutes as i64 * 60_000))
-        }));
+        };
+        st.set_focus_until_short(ss(until_label.trim_start_matches("blocco ")));
+        st.set_focus_until_label(ss(until_label));
         st.set_focus_confirm(confirm);
         st.set_focus_confirm_text(ss(format!(
             "Conferma: blocco fino alle {} (non si annulla)",

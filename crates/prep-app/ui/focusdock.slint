@@ -351,8 +351,134 @@ export component SplitFab inherits Rectangle {
     }
 }
 
+// il quiz in pausa dentro la plancia: un pulsante «3/20» che compare con un piccolo scatto
+component QuizChip inherits Rectangle {
+    property <float> k: 0;
+    animate k { duration: Motion.reduce ? 0ms : 420ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    Timer {
+        interval: 250ms;
+        running: root.k == 0;
+        triggered => { root.k = 1; }
+    }
+    width: 48px;
+    height: 48px;
+    accessible-role: button;
+    accessible-label: "Riprendi il quiz, " + AppState.paused-n + " di " + AppState.paused-total;
+    accessible-action-default => { AppState.resume-quiz(); }
+    Rectangle {
+        width: parent.width * (0.4 + 0.6 * root.k);
+        height: parent.height * (0.4 + 0.6 * root.k);
+        opacity: min(1, root.k);
+        border-radius: 16px;
+        background: qta.pressed ? M3.tertiary-container.darker(10%) : M3.tertiary-container;
+        clip: true;
+        VerticalLayout {
+            alignment: center;
+            spacing: 1px;
+            HorizontalLayout {
+                alignment: center;
+                Icon {
+                    source: Icons.quiz;
+                    tint: M3.on-tertiary-container;
+                    width: 20px;
+                    height: 20px;
+                }
+            }
+            Text {
+                text: AppState.paused-n + "/" + AppState.paused-total;
+                font-size: 11px;
+                font-weight: 800;
+                color: M3.on-tertiary-container;
+                horizontal-alignment: center;
+            }
+        }
+    }
+    qta := TouchArea {
+        clicked => { AppState.resume-quiz(); }
+    }
+}
+
+// lo stesso quiz in cima al foglio della concentrazione: qui si può anche scartare
+component QuizCard inherits Rectangle {
+    callback resume;
+    // la decide il foglio: presa dalla propria larghezza farebbe un ciclo col testo del pulsante
+    in property <bool> narrow;
+    height: 68px;
+    border-radius: 20px;
+    background: M3.tertiary-container;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            y: (parent.height - self.height) / 2;
+            RingProgress {
+                width: 40px;
+                height: 40px;
+                value: AppState.paused-frac;
+                thickness: 5px;
+                fill: M3.on-tertiary-container;
+                track: M3.on-tertiary-container.with-alpha(0.2);
+            }
+            Text {
+                text: AppState.paused-n;
+                font-size: 13px;
+                font-weight: 800;
+                color: M3.on-tertiary-container;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: "In pausa";
+                font-size: 14.5px;
+                font-weight: 700;
+                color: M3.on-tertiary-container;
+                overflow: elide;
+            }
+            Text {
+                text: "Quiz · " + AppState.paused-n + " di " + AppState.paused-total;
+                font-size: Type.label;
+                color: M3.on-tertiary-container;
+                overflow: elide;
+            }
+        }
+        DockButton {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.play-arrow;
+            text: root.narrow ? "" : "Riprendi";
+            tone: M3.on-tertiary-container;
+            on-tone: M3.tertiary-container;
+            accessible-role: button;
+            accessible-label: "Riprendi il quiz";
+            accessible-action-default => { root.resume(); }
+            clicked => { root.resume(); }
+        }
+        DockButton {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.close;
+            tone: M3.on-tertiary-container.with-alpha(0.1);
+            on-tone: M3.on-tertiary-container;
+            accessible-role: button;
+            accessible-label: "Scarta il quiz";
+            accessible-action-default => { AppState.discard-paused(); }
+            clicked => { AppState.discard-paused(); }
+        }
+    }
+}
+
 export component FocusDock inherits Rectangle {
     property <int> rs: AppState.study-state;
+    // con un quiz in pausa la plancia è una sola: il quiz diventa un pulsante e, se lo spazio non
+    // basta per il tempo, «In pista» e «Pit» restano solo icona
+    property <bool> quiz: AppState.paused-title != "";
+    property <bool> narrow: self.width < 330px;
+    property <bool> icons-only: root.quiz && (root.narrow || root.rs != 0 || AppState.focus-left == "");
     height: 64px;
     border-radius: 22px;
     background: bta.pressed ? M3.primary-container.darker(6%) : M3.primary-container;
@@ -366,9 +492,9 @@ export component FocusDock inherits Rectangle {
         }
     }
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 10px;
+        padding-left: root.quiz && root.narrow ? 8px : 10px;
+        padding-right: self.padding-left;
+        spacing: root.quiz && root.narrow ? 8px : 10px;
         Rectangle {
             width: 44px;
             height: 44px;
@@ -394,18 +520,23 @@ export component FocusDock inherits Rectangle {
             alignment: center;
             horizontal-stretch: 1;
             Text {
-                text: (root.rs == 1 ? "DRS aperto" : root.rs == 2 ? "Pit stop" : "Concentrazione") + (AppState.focus-left != "" ? " · " + AppState.focus-left : "");
-                font-size: 15px;
+                text: root.quiz ? (AppState.focus-left != "" ? AppState.focus-left : "Concentrazione")
+                    : (root.rs == 1 ? "DRS aperto" : root.rs == 2 ? "Pit stop" : "Concentrazione") + (AppState.focus-left != "" ? " · " + AppState.focus-left : "");
+                font-size: !root.quiz ? 15px : AppState.focus-left != "" ? 17px : 13px;
                 font-weight: 800;
                 color: M3.on-primary-container;
                 overflow: elide;
             }
             Text {
-                text: AppState.study-elsewhere ? "sessione su un altro tuo dispositivo" : AppState.focus-until-label;
+                text: !root.quiz ? (AppState.study-elsewhere ? "sessione su un altro tuo dispositivo" : AppState.focus-until-label)
+                    : root.rs == 1 ? "DRS aperto" : root.rs == 2 ? "Pit stop" : AppState.study-elsewhere ? "altro dispositivo" : AppState.focus-until-short;
                 font-size: Type.label;
                 color: M3.on-primary-container.with-alpha(0.8);
                 overflow: elide;
             }
+        }
+        if root.quiz: QuizChip {
+            y: (parent.height - self.height) / 2;
         }
         // «Termina»: piccolo e rosso, solo con la gara in corso (anche quella dell'altro proprio
         // dispositivo a cui ci si è accodati: si chiude là)
@@ -421,7 +552,9 @@ export component FocusDock inherits Rectangle {
         if !AppState.study-elsewhere: DockButton {
             y: (parent.height - self.height) / 2;
             icon: root.rs == 1 ? Icons.pause : Icons.play-arrow;
-            text: root.rs == 1 ? "Pit" : root.rs == 2 ? "Riparti" : "In pista";
+            text: root.icons-only ? "" : root.rs == 1 ? "Pit" : root.rs == 2 ? "Riparti" : "In pista";
+            accessible-role: button;
+            accessible-label: root.rs == 1 ? "Pit stop" : root.rs == 2 ? "Riparti" : "Scendi in pista";
             tone: M3.primary;
             on-tone: M3.on-primary;
             clicked => {
@@ -619,26 +752,36 @@ export component FocusDockSheet inherits Rectangle {
                 Rectangle {
                     height: AppState.focus-break-warn != "" ? 10px : 0px;
                 }
-                Text {
-                    text: "App permesse";
-                    font-size: 13px;
-                    font-weight: 700;
-                    color: M3.primary;
-                }
-                Rectangle {
-                    height: 4px;
-                }
                 // con tante app scorre solo questo: sopra il tempo e l'avviso e sotto i comandi
                 // restano sempre sullo schermo (il foglio è alto quanto il contenuto, se ci sta)
                 af := Flickable {
                     vertical-stretch: 1;
                     preferred-height: al.preferred-height;
-                    min-height: min(al.preferred-height, 56px);
+                    min-height: min(al.preferred-height, AppState.paused-title != "" ? 68px : 56px);
                     content-height: al.preferred-height;
                     al := VerticalLayout {
                         width: af.width;
                         alignment: start;
                         spacing: 3px;
+                        if AppState.paused-title != "": QuizCard {
+                            narrow: root.width < 360px;
+                            resume => {
+                                root.close();
+                                AppState.resume-quiz();
+                            }
+                        }
+                        if AppState.paused-title != "": Rectangle {
+                            height: 9px;
+                        }
+                        Text {
+                            text: "App permesse";
+                            font-size: 13px;
+                            font-weight: 700;
+                            color: M3.primary;
+                        }
+                        Rectangle {
+                            height: 1px;
+                        }
                         for a[i] in AppState.focus-launcher: DockRow {
                             first: i == 0;
                             last: i == AppState.focus-launcher.length - 1 && !AppState.on-android;

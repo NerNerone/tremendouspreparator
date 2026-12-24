@@ -91,6 +91,7 @@ component GoalRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
             if root.mode == 0: M3Switch {
+                label: root.g.name;
                 checked: root.g.selected;
                 toggled => {
                     root.act();
@@ -615,6 +616,7 @@ export component GoalsPage inherits Page {
                             font-size: 12px;
                             color: M3.on-surface-variant;
                             wrap: word-wrap;
+                            max-lines: 2;
                             overflow: elide;
                         }
                     }

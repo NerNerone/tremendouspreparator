@@ -5,6 +5,15 @@ l'aggiornamento che lo porta.
 
 ## 24 dicembre 2026
 
+- Windows: corretta la chiusura all'avvio. Se hai una delle due beta di prima, reinstalla con l'installatore.
+- Concentrazione con un quiz in pausa: una plancia sola. Il quiz è il pulsante col numero della domanda; per scartarlo apri la plancia.
+- Concentrazione con tante app permesse: l'elenco scorre e i comandi restano sullo schermo.
+- Study day: uno solo a settimana anche se chi ha vinto sceglie senza rete.
+- Libro: si vedono grassetto e corsivo.
+- Obiettivi: un solo conto per domande e tempo.
+- Schermi piccoli: materie, flashcard lunghe, date e nomi si leggono per intero.
+- In vetrina le coppe hanno il contorno del loro colore.
+- Lettore di schermo: interruttori e caselle hanno un nome.
 - Android, completamento: «Conferma» si accende già mentre scrivi e vale anche l'ultima parola.
 - «Strumenti» non esce più dallo schermo: se l'elenco è lungo, scorre.
 - Android, tema chiaro: fuori dalla home si leggono di nuovo l'ora e le icone in alto.

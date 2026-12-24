@@ -642,13 +642,24 @@ pub fn plan(code: &str, week: &str, choices: &[Choice], order: &[String], past: 
     })
 }
 
-/// Il primo partito resta. Se chi ha vinto ha scelto senza rete e il secondo dopo, e qualcuno lo
-/// study day del secondo l'ha già fatto (`vissuti` = i giorni con una traccia), quello è quello
-/// della settimana: altrimenti la squadra ne avrebbe due.
-pub fn partito(week: &str, choices: &[Choice], order: &[String], vissuti: &[String], today: NaiveDate) -> Option<Plan> {
+/// Il primo partito resta. Se chi ha vinto ha scelto senza rete e il secondo dopo, e qualcun altro
+/// lo study day del secondo l'ha già fatto, quello è quello della settimana: altrimenti la squadra
+/// ne avrebbe due. `vissuti` = (persona, giorno) di ogni traccia. La propria non basta: chi ha
+/// scelto, da solo, non toglie il giorno a tutti gli altri.
+pub fn partito(
+    week: &str,
+    choices: &[Choice],
+    order: &[String],
+    vissuti: &[(String, String)],
+    today: NaiveDate,
+) -> Option<Plan> {
     choices
         .iter()
-        .filter(|c| c.week == week && vissuti.contains(&c.day) && date(&c.day).is_some_and(|d| d <= today))
+        .filter(|c| c.week == week && date(&c.day).is_some_and(|d| d <= today))
+        .filter(|c| vissuti.iter().any(|(uid, day)| *uid != c.uid && *day == c.day))
+        // solo una scelta fatta quando toccava a chi l'ha fatta: la traccia non è firmata, e senza
+        // questo chiunque in classifica potrebbe scavalcare chi ha vinto
+        .filter(|c| turn(week, order, c.at) == Some(&c.uid))
         .filter_map(|c| Some(((&c.day, order.iter().position(|u| *u == c.uid)?), c)))
         .min_by(|a, b| a.0.cmp(&b.0))
         .map(|(_, c)| Plan {
@@ -660,9 +671,11 @@ pub fn partito(week: &str, choices: &[Choice], order: &[String], vissuti: &[Stri
         })
 }
 
-/// Il programma tenuto e non ancora cominciato lascia il posto a quello già [`partito`].
-pub fn cede(held: Option<Plan>, partito: Option<&Plan>, today: NaiveDate) -> Option<Plan> {
-    held.filter(|h| partito.is_none_or(|p| h.week != p.week || date(&h.day).is_some_and(|d| d <= today)))
+/// Il programma tenuto e non ancora cominciato lascia il posto a quello già [`partito`]. Il giorno
+/// stesso è cominciato solo se su questo telefono si è già studiato (`studiato`).
+pub fn cede(held: Option<Plan>, partito: Option<&Plan>, today: NaiveDate, studiato: bool) -> Option<Plan> {
+    let cominciato = |h: &Plan| date(&h.day).is_some_and(|d| d < today || (d == today && studiato));
+    held.filter(|h| partito.is_none_or(|p| h.week != p.week || cominciato(h)))
 }
 
 /// Il programma tenuto dal telefono. Dal momento in cui il giorno comincia non cambia più: i punti

@@ -10,6 +10,7 @@ on:
       - "web/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - "rust-toolchain.toml"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 

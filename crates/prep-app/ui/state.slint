@@ -876,6 +876,7 @@ export global AppState {
     in property <string> paused-info;
     // barra della sessione (Traguardo, da Notturno): domanda a cui si è arrivati e frazione fatta
     in property <int> paused-n;
+    in property <int> paused-total;
     in property <float> paused-frac;
     in property <string> paused-short;
     in property <[ExamDateVM]> exam-dates;
@@ -1470,6 +1471,8 @@ export global AppState {
     callback focus-break();
     // «blocco fino alle 22:41» (attivo) o l'ora di fine se partisse adesso (foglio)
     in property <string> focus-until-label;
+    // la stessa senza «blocco », per la plancia che divide lo spazio col quiz in pausa
+    in property <string> focus-until-short;
     callback focus-start();
     // al pit stop le altre app sono libere (ricordato; di default sì)
     in property <bool> focus-pit-free: true;

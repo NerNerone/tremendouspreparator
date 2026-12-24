@@ -37,6 +37,7 @@ component SwitchLine inherits HorizontalLayout {
     VerticalLayout {
         alignment: center;
         M3Switch {
+            label: root.text;
             checked <=> root.checked;
             toggled(v) => {
                 root.toggled(v);
@@ -569,6 +570,7 @@ export component SettingsPage inherits Page {
                         alignment: start;
                         padding-top: 2px;
                         CheckBox {
+                            label: "Condividi con un'altra persona";
                             checked <=> AppState.share-ok;
                         }
                     }
@@ -756,6 +758,7 @@ export component SettingsPage inherits Page {
                     VerticalLayout {
                         alignment: center;
                         M3Switch {
+                            label: "Pausa dopo un errore";
                             checked: AppState.pause-after-wrong;
                             toggled(v) => {
                                 AppState.set-pause-after-wrong(v);

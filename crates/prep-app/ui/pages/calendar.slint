@@ -546,6 +546,7 @@ export component CalTimeSheet inherits AgSheetBox {
         VerticalLayout {
             alignment: center;
             M3Switch {
+                label: "Dal tuo cronometro";
                 checked: AppState.cal-tm-auto;
                 toggled(v) => {
                     AppState.cal-auto(v);

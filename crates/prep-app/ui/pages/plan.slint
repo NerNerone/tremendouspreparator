@@ -680,6 +680,7 @@ export component PlTimeSheet inherits Rectangle {
                     VerticalLayout {
                         alignment: center;
                         M3Switch {
+                            label: "Recupera i giorni saltati";
                             checked: AppState.pl-auto;
                             toggled(v) => {
                                 AppState.pl-set-auto(v);

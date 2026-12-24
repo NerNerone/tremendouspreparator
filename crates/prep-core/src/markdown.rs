@@ -192,7 +192,16 @@ fn emphasis(raw: &str) -> Option<String> {
                 i += 2;
                 continue;
             }
-            '$' if !code => math = !math,
+            '$' if !code => {
+                // `$$…$$` in mezzo al paragrafo è un solo delimitatore
+                if c.get(i + 1) == Some(&'$') {
+                    math = !math;
+                    out.extend(['$', '$']);
+                    i += 2;
+                    continue;
+                }
+                math = !math;
+            }
             '`' if !math => code = !code,
             '*' if !math && !code => {
                 let double = c.get(i + 1) == Some(&'*');
@@ -251,6 +260,10 @@ fn emphasis(raw: &str) -> Option<String> {
             *open = !*open;
             i += 1;
         }
+        // due gruppi attaccati (`**a****b**`): CommonMark li leggerebbe come asterischi veri
+        if opens && closes {
+            return None;
+        }
         let prev = start.checked_sub(1).map(|k| marked[k]);
         let next = marked.get(i).copied();
         let edge = |x: Option<char>| x.is_none_or(|x| x.is_whitespace() || punct(x));
@@ -259,6 +272,11 @@ fn emphasis(raw: &str) -> Option<String> {
         if (opens && !left) || (closes && !right) {
             return None;
         }
+    }
+    // qualcosa è rimasto aperto, o togliendo i segni non torna il testo semplice: meglio questo
+    let senza: String = marked.iter().filter(|x| !matches!(**x, B | I)).collect();
+    if bold_open || italic_open || senza != inline(raw).trim() {
+        return None;
     }
     let mut md = String::new();
     for x in marked {
@@ -502,7 +520,8 @@ mod tests {
 
     #[test]
     fn grassetto_e_corsivo() {
-        let (blocks, rich) = parse_rich("Testo **grasso** e *corsivo*.\n\n- un **punto** (1*2)\n1. *a*, $c^*$\n\nliscio");
+        let (blocks, rich) =
+            parse_rich("Testo **grasso** e *corsivo*.\n\n- un **punto** (1*2)\n1. *a*, $c^*$\n\nliscio");
         assert_eq!(blocks, parse("Testo **grasso** e *corsivo*.\n\n- un **punto** (1*2)\n1. *a*, $c^*$\n\nliscio"));
         let md: Vec<(usize, &str)> = rich.iter().map(|(i, s)| (*i, s.as_str())).collect();
         assert_eq!(md[0], (0, "Testo **grasso** e *corsivo*\\."));
@@ -514,6 +533,13 @@ mod tests {
         for plain in ["a * b * c", "2*3", "$x^*$ e $y^*$", "solo **aperto", "`**codice**`"] {
             assert_eq!(emphasis(plain), None, "{plain}");
         }
+        // gruppi attaccati e aperture rimaste sole dopo un link: testo semplice, non asterischi
+        for plain in ["**a****b**", "**a**a****b**è**è", "**vedi [qui](http://x/**a) c"] {
+            assert_eq!(emphasis(plain), None, "{plain}");
+        }
+        // le formule `$$…$$` in mezzo al paragrafo non cambiano
+        let f = emphasis("$$\\psi^* \\psi$$ e $$a^*$$ **g**");
+        assert!(f.is_none_or(|s| s.ends_with("**g**")), "formula");
     }
 
     #[test]

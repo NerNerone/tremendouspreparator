@@ -305,16 +305,24 @@ impl Ctrl {
             })
             .collect();
         // un solo conto per domande e minuti: quello degli argomenti proposti (il totale del piano
-        // è arrotondato diversamente e non tornava con la barra in basso)
-        let secs_q = if p.questions > 0 { p.minutes as f64 * 60.0 / p.questions as f64 } else { 30.0 };
+        // è arrotondato diversamente); le flashcard (20 s l'una) si contano a parte
+        let carte = p.cards_due as f64 * 20.0;
+        let secs_q = if p.questions > 0 { (p.minutes as f64 * 60.0 - carte) / p.questions as f64 } else { 0.0 };
+        let secs_q = if secs_q >= 1.0 { secs_q } else { 30.0 };
         let all_q: i32 = items.iter().map(|g| g.target).sum();
-        let all_min = (all_q as f64 * secs_q / 60.0).round() as u32;
-        st.set_goals_note(ss(format!(
-            "{} Oggi: ~{all_q} domande + {} flashcard (circa {}).",
-            p.note,
-            p.cards_due,
-            super::tempo(all_min)
-        )));
+        let all_min = ((all_q as f64 * secs_q + carte) / 60.0).round() as u32;
+        let tempo = super::tempo(all_min);
+        // nella frase del piano lo stesso numero di domande proposto qui sotto
+        let mut note = p.note.clone();
+        if all_q > 0 {
+            note = note.replacen(&format!("{} domande", p.questions), &format!("{all_q} domande"), 1);
+        }
+        if p.cards_due > 0 {
+            note.push_str(&format!(" Oggi anche {} flashcard: circa {tempo} in tutto.", p.cards_due));
+        } else if all_q > 0 {
+            note.push_str(&format!(" Circa {tempo}."));
+        }
+        st.set_goals_note(ss(note));
         // riepilogo della proposta e barra in basso con la scelta attuale
         let chosen_n = items.iter().filter(|g| g.selected).count();
         let chosen_q: i32 = items.iter().filter(|g| g.selected).map(|g| g.target).sum();
@@ -1142,12 +1150,12 @@ impl Ctrl {
             format!("Nessun contenuto{warn} · {} sessioni", self.sessions.len())
         } else {
             format!(
-            "{} domande · {} flashcard · contenuti {}{} · {} sessioni",
-            self.content.questions.len(),
-            self.content.cards.len(),
-            if self.from_repo { "dal repository" } else { "inclusi nell'app" },
-            warn,
-            self.sessions.len()
+                "{} domande · {} flashcard · contenuti {}{} · {} sessioni",
+                self.content.questions.len(),
+                self.content.cards.len(),
+                if self.from_repo { "dal repository" } else { "inclusi nell'app" },
+                warn,
+                self.sessions.len()
             )
         }));
     }

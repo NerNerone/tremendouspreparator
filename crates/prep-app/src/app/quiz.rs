@@ -302,6 +302,7 @@ impl Ctrl {
                 st.set_paused_title(ss(&sq.title));
                 st.set_paused_info(ss(info));
                 st.set_paused_n((sq.idx + 1) as i32);
+                st.set_paused_total(sq.ids.len() as i32);
                 st.set_paused_frac(answered as f32 / sq.ids.len().max(1) as f32);
                 let mut short = format!("{} di {} · {}", sq.idx + 1, sq.ids.len(), risposte(answered, "data", "date"));
                 if let Some(r) = sq.remaining_secs {

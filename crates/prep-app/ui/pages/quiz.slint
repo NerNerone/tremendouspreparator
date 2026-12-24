@@ -233,7 +233,8 @@ export component QuizPage inherits Page {
                     color: M3.on-surface;
                     // «Simulazione completa» su schermi stretti: due righe, non tagliata
                     wrap: word-wrap;
-                    max-height: 44px;
+                    // col sottotitolo la testata (60px) ha posto per una riga sola
+                    max-lines: AppState.quiz-mode == 1 || AppState.quiz-mode == 3 ? 1 : 2;
                     overflow: elide;
                 }
                 if AppState.quiz-mode == 1: Text {

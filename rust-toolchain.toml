@@ -1,0 +1,6 @@
+# Fermo a 1.100.1: l'installatore Windows compilato con Rust 1.101.0 (dicembre 2026) si chiude
+# all'avvio con un errore di accesso alla memoria («Prova su Windows»). Da togliere quando quella
+# prova passa con lo stable.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]

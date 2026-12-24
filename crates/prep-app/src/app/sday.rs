@@ -458,16 +458,20 @@ impl Ctrl {
         // chiavi e scelte: da ogni dispositivo che si è fatto sentire
         let mut chiavi = vec![];
         let mut scelte: Vec<Choice> = vec![];
-        // i giorni in cui qualcuno (anch'io) lo study day l'ha fatto davvero
-        let mut vissuti: Vec<String> = vec![];
+        // chi lo study day l'ha fatto davvero, e quando (i miei dispositivi contano come me)
+        let mut vissuti: Vec<(String, String)> = vec![];
         if !self.sday.s.traccia.is_empty() {
-            vissuti.push(self.sday.s.traccia_del.clone());
+            vissuti.push((people.me.clone(), self.sday.s.traccia_del.clone()));
         }
         for (uid, m) in &g.members {
             for s in m.devices.values().map(|d| &d.status).chain(std::iter::once(&m.status)) {
                 chiavi.push((uid.clone(), s.gpk.clone()));
                 scelte.extend(s.sday.iter().flat_map(|d| d.choices.iter().cloned()));
-                vissuti.extend(s.sday.iter().filter(|d| !d.trace.is_empty()).map(|d| d.trace_day.clone()));
+                if !g.removed.contains(uid) {
+                    let chi = if *uid == me_dev { &people.me } else { uid };
+                    let fatti = s.sday.iter().filter(|d| !d.trace.is_empty());
+                    vissuti.extend(fatti.map(|d| (chi.clone(), d.trace_day.clone())));
+                }
             }
         }
         let sq = self.sday.s.gruppi.entry(code.clone()).or_default();
@@ -494,7 +498,9 @@ impl Ctrl {
         if let Some(p) = sq.plan.as_ref().filter(|p| data(&p.day).is_some_and(|d| d < oggi)) {
             sq.ultimo = Some(p.clone());
         }
-        let nuovo = studyday::keep(studyday::cede(sq.plan.clone(), fatto.as_ref(), oggi), fresco.clone(), oggi);
+        let studiato = self.sday.s.traccia_del == chiave(oggi) && !self.sday.s.traccia.is_empty();
+        let tenuto = studyday::cede(sq.plan.clone(), fatto.as_ref(), oggi, studiato);
+        let nuovo = studyday::keep(tenuto, fresco.clone(), oggi);
         let fresco_perso = fresco.as_ref().filter(|_| nuovo.is_none());
         if let Some(p) = studyday::scoperto(&past, fresco_perso, oggi) {
             if sq.ultimo.as_ref().is_none_or(|u| u.week < p.week) {

@@ -283,16 +283,28 @@ fn il_secondo_gia_fatto_resta() {
     // «a» sceglie venerdì ma è senza rete; «b» sceglie mercoledì, e quel giorno si studia davvero
     let c = [ch("a", &k[0], "2027-01-08", "Siena", t(0, 9)), ch("b", &k[1], "2027-01-06", "Lucca", t(1, 9))];
     let held = plan(CODE, WEEK, &c[..1], &o, &[], t(0, 9));
-    let vissuti = ["2027-01-06".to_string()];
-    let settimana = |today: &str, now: i64, vissuti: &[String]| {
+    let traccia = |uid: &str| (uid.to_string(), "2027-01-06".to_string());
+    let vissuti = [traccia("c")];
+    let settimana = |today: &str, now: i64, vissuti: &[(String, String)]| {
         let fatto = partito(WEEK, &c, &o, vissuti, d(today));
         let fresco = fatto.clone().or_else(|| plan(CODE, WEEK, &c, &o, &[], now));
-        keep(cede(held.clone(), fatto.as_ref(), d(today)), fresco, d(today))
+        keep(cede(held.clone(), fatto.as_ref(), d(today), false), fresco, d(today))
     };
     // il giorno stesso: vale quello del secondo, anche per chi aveva in mano venerdì
     assert_eq!(settimana("2027-01-06", t(2, 12), &vissuti).unwrap().place, "Lucca");
     // il giorno dopo: niente secondo study day venerdì
     assert_eq!(settimana("2027-01-07", t(3, 9), &vissuti), None);
+    // scelta fuori turno (il secondo di lunedì) o di un terzo: la traccia non basta a scavalcare
+    for (uid, sk, at) in [("b", &k[1], t(0, 9)), ("z", &k[1], t(1, 9))] {
+        let c = [c[0].clone(), ch(uid, sk, "2027-01-06", "Lucca", at)];
+        assert_eq!(partito(WEEK, &c, &o, &vissuti, d("2027-01-07")), None, "{uid}");
+    }
+    // l'ha fatto solo chi l'ha scelto: agli altri resta venerdì
+    assert_eq!(partito(WEEK, &c, &o, &[traccia("b")], d("2027-01-07")), None);
+    // chi apre solo venerdì e non ha ancora studiato si allinea; se ha già cominciato, finisce
+    let fatto = partito(WEEK, &c, &o, &vissuti, d("2027-01-08"));
+    assert_eq!(cede(held.clone(), fatto.as_ref(), d("2027-01-08"), false), None);
+    assert_eq!(cede(held.clone(), fatto.as_ref(), d("2027-01-08"), true), held);
     // nessuno l'ha fatto: vale chi ha vinto
     assert_eq!(settimana("2027-01-07", t(3, 9), &[]).unwrap().place, "Siena");
     // un giorno che deve ancora venire non conta, qualunque cosa dica chi lo manda

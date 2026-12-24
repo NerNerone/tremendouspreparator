@@ -454,7 +454,10 @@ saltano quelli che non conoscono):
 
 Lo study day della settimana è uno: fra le scelte vale quella di chi ha vinto, ma se chi ha vinto
 ha scelto senza rete e il secondo dopo, e qualcuno quello del secondo l'ha già fatto (lo dice
-`traceDay` con una `trace` non vuota), resta quello del secondo.
+`trace_day` con una `trace` non vuota), resta quello del secondo — purché l'abbia scelto quando
+toccava a chi l'ha scelto e la traccia sia di un'altra persona. La traccia non è firmata e non dice
+di quale gruppo è: due persone d'accordo possono spostare il giorno, e chi sta in due gruppi può
+far contare in uno lo studio dello stesso giorno fatto nell'altro.
 
 Ogni file in `strade/` è una parte di al più 28 KB e si chiama come la sua impronta. La prima è
 l'indice, con le impronte delle altre: messe in fila e aperte (deflate) danno un JSON.

@@ -230,6 +230,7 @@ component FileRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
             CheckBox {
+                label: "Includi il file";
                 checked: root.f.sel;
                 toggled => {
                     AppState.contents-toggle(root.f.path);

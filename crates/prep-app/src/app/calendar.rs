@@ -52,7 +52,6 @@ fn wd(d: NaiveDate) -> usize {
     d.weekday().num_days_from_monday() as usize
 }
 
-
 /// Primo giorno del mese a `off` mesi da oggi.
 fn month_at(off: i32) -> NaiveDate {
     let t = today();
@@ -63,6 +62,15 @@ fn month_at(off: i32) -> NaiveDate {
 /// La prima parola che dice qualcosa: nella casella di un giorno c'è poco posto.
 fn short(name: &str) -> String {
     name.split_whitespace().find(|w| w.chars().count() > 3).unwrap_or(name).to_string()
+}
+
+/// Il tempo di troppo dentro la cella del giorno, stretta: «1 h 30», «45 min».
+fn tempo_cella(m: u32) -> String {
+    match (m / 60, m % 60) {
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m:02}"),
+    }
 }
 
 impl Ctrl {
@@ -298,7 +306,7 @@ impl Ctrl {
                     today: d == today,
                     past: d < today,
                     sel: self.cal.day == Some(d),
-                    over: ss(if over > 0 { format!("+{}", super::tempo(over)) } else { String::new() }),
+                    over: ss(if over > 0 { format!("+{}", tempo_cella(over)) } else { String::new() }),
                     bars: model(by.iter().take(4).map(bar).collect()),
                     call: ss(call.map_or(String::new(), |v| match v.len() {
                         1 => short(&name(&v[0].0)),
@@ -521,7 +529,13 @@ impl Ctrl {
         let (text, ok) = match (full, free) {
             (Some((x, m, f)), _) => (format!("{} va a {} su {}", WD[wd(x)], super::tempo(m), super::tempo(f)), false),
             (_, Some(f)) if total > f => (
-                format!("{} {} a {} su {}", WD[wd(d)], if left < f + 15 { "torna" } else { "resta" }, super::tempo(left), super::tempo(f)),
+                format!(
+                    "{} {} a {} su {}",
+                    WD[wd(d)],
+                    if left < f + 15 { "torna" } else { "resta" },
+                    super::tempo(left),
+                    super::tempo(f)
+                ),
                 left < f + 15,
             ),
             _ => (String::new(), true),
@@ -656,7 +670,10 @@ impl Ctrl {
         let base = self.cal_free_base();
         let rows = base.iter().enumerate().map(|(i, m)| PlMinVM {
             label: ss(&WD[i][..3]),
-            usual: ss(usual.filter(|u| u[i] > 0).map(|u| format!("di solito {}", super::tempo(u[i]))).unwrap_or_default()),
+            usual: ss(usual
+                .filter(|u| u[i] > 0)
+                .map(|u| format!("di solito {}", super::tempo(u[i])))
+                .unwrap_or_default()),
             value: ss(match m {
                 _ if !known => "—".into(),
                 0 => "riposo".into(),

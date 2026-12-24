@@ -1899,6 +1899,7 @@ export component FocusSheet inherits Rectangle {
                     }
                 }
                 M3Switch {
+                    label: "App libere al pit stop";
                     y: (parent.height - self.height) / 2;
                     checked: AppState.focus-pit-free;
                     toggled(v) => {
@@ -1928,6 +1929,7 @@ export component FocusSheet inherits Rectangle {
                     }
                 }
                 M3Switch {
+                    label: "Non disturbare";
                     y: (parent.height - self.height) / 2;
                     checked: AppState.focus-dnd;
                     toggled(v) => {
@@ -3210,7 +3212,7 @@ export component GroupPage inherits Page {
                         color: M3.on-surface-variant;
                         // una riga; sugli schermi stretti due, invece di tagliare «in pista»
                         wrap: word-wrap;
-                        max-height: has-group ? 30px : 10000px;
+                        max-lines: has-group ? 2 : 100;
                         overflow: elide;
                     }
                     // «⟳ 2 min fa»: quando è arrivato l'ultimo aggiornamento, e un tocco sincronizza

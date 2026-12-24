@@ -145,6 +145,7 @@ export component SrcRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
             M3Switch {
+                label: root.r.sub;
                 checked: root.r.on;
                 toggled(v) => {
                     if (root.quiz) {
@@ -239,6 +240,7 @@ component SetRow inherits Rectangle {
         if root.switch: VerticalLayout {
             alignment: center;
             M3Switch {
+                label: root.value;
                 checked: root.on;
             }
         }
@@ -525,6 +527,7 @@ export component SimLogPage inherits Page {
                             VerticalLayout {
                                 alignment: center;
                                 M3Switch {
+                                    label: "Stessi pesi per crocette e completamenti";
                                     checked: AppState.sw-same;
                                 }
                             }
@@ -776,6 +779,7 @@ export component SimLogPage inherits Page {
                                 VerticalLayout {
                                     alignment: center;
                                     M3Switch {
+                                        label: "Limite di tempo";
                                         checked: !AppState.sh-untimed;
                                     }
                                 }
@@ -927,6 +931,7 @@ export component SimLogPage inherits Page {
                         horizontal-stretch: 1;
                     }
                     M3Switch {
+                        label: "Prima le domande mai viste";
                         checked: AppState.sim-src-unseen;
                         toggled(v) => {
                             AppState.sim-src-set-unseen(v);

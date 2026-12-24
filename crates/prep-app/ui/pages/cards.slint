@@ -151,6 +151,10 @@ export component CardsPage inherits Page {
                     clip: true;
                     // un retro molto lungo su uno schermo basso scorre dentro la carta
                     cf := Flickable {
+                        property <bool> retro: AppState.c-flipped;
+                        property <int> carta: AppState.c-index;
+                        changed retro => { self.content-y = 0; }
+                        changed carta => { self.content-y = 0; }
                         content-height: max(self.height, inner.preferred-height);
                         TouchArea {
                             clicked => {

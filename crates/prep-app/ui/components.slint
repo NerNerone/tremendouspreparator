@@ -159,6 +159,7 @@ export component M3Button inherits Rectangle {
     // lettori di schermo (Linux e Windows; su Android Slint non espone nulla)
     accessible-role: button;
     accessible-label: root.text;
+    accessible-enabled: root.enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
     property <color> fg: !root.enabled ? M3.on-surface.with-alpha(0.38) : root.kind == 0 ? M3.on-primary : root.kind == 1 ? M3.on-secondary-container : root.kind == 4 ? M3.on-error : M3.primary;
     min-height: root.small ? 34px : 48px;
@@ -1451,10 +1452,12 @@ export component GItem inherits Rectangle {
 
 // interruttore Material 3 con il segno di spunta nel cursore
 export component M3Switch inherits Rectangle {
+    in property <string> label;
     in-out property <bool> checked;
     in property <bool> enabled: true;
     callback toggled(bool);
     accessible-role: switch;
+    accessible-label: root.label;
     accessible-checkable: true;
     accessible-checked: root.checked;
     accessible-action-default => {
@@ -1502,9 +1505,11 @@ export component M3Switch inherits Rectangle {
 
 // casella di spunta quadrata
 export component CheckBox inherits Rectangle {
+    in property <string> label;
     in-out property <bool> checked;
     callback toggled(bool);
     accessible-role: checkbox;
+    accessible-label: root.label;
     accessible-checkable: true;
     accessible-checked: root.checked;
     accessible-action-default => {
@@ -1550,6 +1555,7 @@ export component GRow inherits GItem {
     callback toggled(bool);
     accessible-role: list-item;
     accessible-label: root.sub == "" ? root.title : root.title + ". " + root.sub;
+    accessible-action-default => { root.clicked(); }
     pad: 14px;
     Rectangle {
         height: max(44px, gr.preferred-height);
@@ -1620,6 +1626,7 @@ export component GRow inherits GItem {
             if root.trail == 4: VerticalLayout {
                 alignment: center;
                 M3Switch {
+                    label: root.title;
                     checked <=> root.checked;
                     toggled(v) => {
                         root.toggled(v);
@@ -2081,7 +2088,8 @@ export component Cup inherits Rectangle {
         height: 100%;
         viewbox-width: 16;
         viewbox-height: 16;
-        fill: root.kind == 0 ? M3.surface-container-highest : #2c1600;
+        // contorno nel colore della coppa: quasi nero la faceva sembrare in rilievo
+        fill: root.kind == 0 ? M3.surface-container-highest : root.kind == 1 ? #a8730f : #7f8b9b;
         commands: "M3 1h10v1h2v4h-1v1h-1v1h-2v2H9v2h2v1h1v2H4v-2h1v-1h2v-2H5V8H3V7H2V6H1V2h2z";
     }
     if root.kind != 0: Path {

@@ -65,6 +65,7 @@ component FsRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
             M3Switch {
+                label: root.r.sub;
                 checked: root.r.on;
                 toggled(v) => {
                     AppState.fs-toggle(root.r.id);
@@ -244,6 +245,7 @@ export component FileSheet inherits Rectangle {
                     VerticalLayout {
                         alignment: center;
                         CheckBox {
+                            label: AppState.fs-warn;
                             checked: AppState.fs-consent-on;
                             toggled(v) => {
                                 AppState.fs-set-consent(v);
