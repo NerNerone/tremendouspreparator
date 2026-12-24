@@ -739,7 +739,7 @@ mod tests {
         let p = |n: &str| Posto { nome: n.into(), lat: 45.0, lon: 9.0 };
         let (a, b) = (p("Partenza"), p("Arrivo"));
         let r = {
-            let mut f = Box::pin(prepara(&a, &b, &s));
+            let mut f = std::pin::pin!(prepara(&a, &b, &s));
             match f.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
                 Poll::Ready(r) => r,
                 Poll::Pending => panic!("in attesa"),
