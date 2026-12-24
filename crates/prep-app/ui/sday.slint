@@ -140,6 +140,8 @@ export component SdaySheet inherits Rectangle {
                     font-size: 13px;
                     color: M3.on-surface-variant;
                     wrap: word-wrap;
+                    // senza, il foglio conta una riga sola
+                    height: self.preferred-height;
                 }
                 OutlinedField {
                     label: "Partenza";
@@ -210,6 +212,8 @@ export component SdaySheet inherits Rectangle {
                     font-size: 13px;
                     color: M3.error;
                     wrap: word-wrap;
+                    // senza, il foglio conta una riga sola
+                    height: self.preferred-height;
                 }
                 M3Button {
                     text: "Prepara la strada";
@@ -234,6 +238,8 @@ export component SdaySheet inherits Rectangle {
                     color: M3.on-surface;
                     horizontal-alignment: center;
                     wrap: word-wrap;
+                    // senza, il foglio conta una riga sola
+                    height: self.preferred-height;
                 }
                 LinearProgress {
                     value: AppState.sday-prog;
@@ -280,6 +286,8 @@ export component SdaySheet inherits Rectangle {
                     font-weight: 600;
                     color: M3.on-surface;
                     wrap: word-wrap;
+                    // senza, il foglio conta una riga sola
+                    height: self.preferred-height;
                 }
                 M3Button {
                     text: "Scegli questa";

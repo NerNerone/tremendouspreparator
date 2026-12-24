@@ -182,7 +182,7 @@ impl Ctrl {
                     Errore::Traghetto => "Ci vuole il traghetto: scegli due posti sulla stessa terra",
                     Errore::Corta => "Troppo vicini: scegli due posti più lontani",
                     Errore::NonTrovata => "Fra questi due posti non trovo una strada",
-                    _ => "Non c'è rete, o il servizio delle strade non risponde. Riprova fra poco",
+                    _ => "Strade non raggiungibili: controlla la rete e riprova",
                 }),
             };
             let _ = slint::invoke_from_event_loop(move || {
