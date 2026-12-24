@@ -56,9 +56,9 @@ export component AppWindow inherits Window {
     changed show-action => {
         AppState.fab-open = false;
     }
-    // una schermata senza barra (i risultati di un quiz chiuso dal foglio) chiude il foglio
-    changed show-nav => {
-        if (!self.show-nav) {
+    // senza più la plancia (risultati di un quiz, concentrazione finita) il suo foglio si chiude
+    changed show-dock => {
+        if (!self.show-dock) {
             root.close-dock();
         }
     }

@@ -476,6 +476,13 @@ impl Ctrl {
                 }
             }
         }
+        // un altro gruppo ha lo study day oggi: il bonus resta anche se qui il giorno si sposta
+        let altrove = self
+            .sday
+            .s
+            .gruppi
+            .iter()
+            .any(|(c, s)| *c != code && s.plan.as_ref().is_some_and(|p| data(&p.day) == Some(oggi)));
         let sq = self.sday.s.gruppi.entry(code.clone()).or_default();
         sq.book.key(&people.me, &my_pk, true);
         for (u, k) in chiavi {
@@ -504,7 +511,7 @@ impl Ctrl {
         let di_oggi = |p: &Option<Plan>| p.as_ref().is_some_and(|p| data(&p.day) == Some(oggi));
         let aveva_oggi = tenuto.is_none() && di_oggi(&sq.plan);
         let nuovo = studyday::keep(tenuto, fresco.clone(), oggi);
-        if aveva_oggi && !di_oggi(&nuovo) && self.sday.s.mio == (week.clone(), chiave(oggi)) {
+        if aveva_oggi && !altrove && !di_oggi(&nuovo) && self.sday.s.mio == (week.clone(), chiave(oggi)) {
             self.sday.s.mio = Default::default();
         }
         let fresco_perso = fresco.as_ref().filter(|_| nuovo.is_none());
