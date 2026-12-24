@@ -277,6 +277,29 @@ fn giorno_partito_non_cambia_piu() {
 }
 
 #[test]
+fn il_secondo_gia_fatto_resta() {
+    let k: Vec<_> = (0..2).map(|_| keypair().0).collect();
+    let o = ["a".to_string(), "b".to_string()];
+    // «a» sceglie venerdì ma è senza rete; «b» sceglie mercoledì, e quel giorno si studia davvero
+    let c = [ch("a", &k[0], "2027-01-08", "Siena", t(0, 9)), ch("b", &k[1], "2027-01-06", "Lucca", t(1, 9))];
+    let held = plan(CODE, WEEK, &c[..1], &o, &[], t(0, 9));
+    let vissuti = ["2027-01-06".to_string()];
+    let settimana = |today: &str, now: i64, vissuti: &[String]| {
+        let fatto = partito(WEEK, &c, &o, vissuti, d(today));
+        let fresco = fatto.clone().or_else(|| plan(CODE, WEEK, &c, &o, &[], now));
+        keep(cede(held.clone(), fatto.as_ref(), d(today)), fresco, d(today))
+    };
+    // il giorno stesso: vale quello del secondo, anche per chi aveva in mano venerdì
+    assert_eq!(settimana("2027-01-06", t(2, 12), &vissuti).unwrap().place, "Lucca");
+    // il giorno dopo: niente secondo study day venerdì
+    assert_eq!(settimana("2027-01-07", t(3, 9), &vissuti), None);
+    // nessuno l'ha fatto: vale chi ha vinto
+    assert_eq!(settimana("2027-01-07", t(3, 9), &[]).unwrap().place, "Siena");
+    // un giorno che deve ancora venire non conta, qualunque cosa dica chi lo manda
+    assert_eq!(settimana("2027-01-05", t(1, 12), &vissuti).unwrap().place, "Siena");
+}
+
+#[test]
 fn le_volte_prima_si_ricalcolano() {
     let k: Vec<_> = (0..2).map(|_| keypair().0).collect();
     let mk = |uid: &str, sk: &str, w: i64| {

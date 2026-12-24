@@ -452,6 +452,10 @@ saltano quelli che non conoscono):
   quella settimana in cui non si può (assente = ci si è sempre). Per quei giorni vince su `off`; fra
   due dispositivi della stessa persona vale la `at` più alta.
 
+Lo study day della settimana è uno: fra le scelte vale quella di chi ha vinto, ma se chi ha vinto
+ha scelto senza rete e il secondo dopo, e qualcuno quello del secondo l'ha già fatto (lo dice
+`traceDay` con una `trace` non vuota), resta quello del secondo.
+
 Ogni file in `strade/` è una parte di al più 28 KB e si chiama come la sua impronta. La prima è
 l'indice, con le impronte delle altre: messe in fila e aperte (deflate) danno un JSON.
 

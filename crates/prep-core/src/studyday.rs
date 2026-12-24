@@ -642,6 +642,29 @@ pub fn plan(code: &str, week: &str, choices: &[Choice], order: &[String], past: 
     })
 }
 
+/// Il primo partito resta. Se chi ha vinto ha scelto senza rete e il secondo dopo, e qualcuno lo
+/// study day del secondo l'ha già fatto (`vissuti` = i giorni con una traccia), quello è quello
+/// della settimana: altrimenti la squadra ne avrebbe due.
+pub fn partito(week: &str, choices: &[Choice], order: &[String], vissuti: &[String], today: NaiveDate) -> Option<Plan> {
+    choices
+        .iter()
+        .filter(|c| c.week == week && vissuti.contains(&c.day) && date(&c.day).is_some_and(|d| d <= today))
+        .filter_map(|c| Some(((&c.day, order.iter().position(|u| *u == c.uid)?), c)))
+        .min_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, c)| Plan {
+            week: c.week.clone(),
+            day: c.day.clone(),
+            place: c.place.clone(),
+            tract: c.tract.clone(),
+            by: c.uid.clone(),
+        })
+}
+
+/// Il programma tenuto e non ancora cominciato lascia il posto a quello già [`partito`].
+pub fn cede(held: Option<Plan>, partito: Option<&Plan>, today: NaiveDate) -> Option<Plan> {
+    held.filter(|h| partito.is_none_or(|p| h.week != p.week || date(&h.day).is_some_and(|d| d <= today)))
+}
+
 /// Il programma tenuto dal telefono. Dal momento in cui il giorno comincia non cambia più: i punti
 /// di oggi non possono sparire perché arriva un messaggio in ritardo, o retrodatato.
 pub fn keep(held: Option<Plan>, fresh: Option<Plan>, today: NaiveDate) -> Option<Plan> {
