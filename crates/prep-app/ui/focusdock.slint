@@ -628,50 +628,63 @@ export component FocusDockSheet inherits Rectangle {
                 Rectangle {
                     height: 4px;
                 }
-                for a[i] in AppState.focus-launcher: DockRow {
-                    first: i == 0;
-                    last: i == AppState.focus-launcher.length - 1 && !AppState.on-android;
-                    title: a.label;
-                    tag: "apri";
-                    has-app-icon: a.has-icon;
-                    app-icon: a.icon;
-                    has-icon: true;
-                    icon: Icons.apps;
-                    clicked => {
-                        root.close();
-                        AppState.focus-launch(a.pkg);
-                    }
-                }
-                if AppState.on-android: DockRow {
-                    first: AppState.focus-launcher.length == 0;
-                    last: true;
-                    title: "Telefono";
-                    tag: "sempre";
-                    has-icon: true;
-                    icon: Icons.smartphone;
-                    clicked => {
-                        root.close();
-                        AppState.focus-dial();
-                    }
-                }
-                if AppState.focus-launcher.length == 0 && !AppState.on-android: Text {
-                    text: "Nessuna app permessa in questo blocco.";
-                    font-size: 13px;
-                    color: M3.on-surface-variant;
-                }
-                Rectangle {
-                    height: 10px;
-                }
-                DockRow {
-                    first: true;
-                    last: true;
-                    title: "Impostazioni";
-                    tag: "durata, app, non disturbare";
-                    has-icon: true;
-                    icon: Icons.tune;
-                    clicked => {
-                        root.close();
-                        AppState.focus-setup(true);
+                // con tante app scorre solo questo: sopra il tempo e l'avviso e sotto i comandi
+                // restano sempre sullo schermo (il foglio è alto quanto il contenuto, se ci sta)
+                af := Flickable {
+                    vertical-stretch: 1;
+                    preferred-height: al.preferred-height;
+                    min-height: min(al.preferred-height, 56px);
+                    content-height: al.preferred-height;
+                    al := VerticalLayout {
+                        width: af.width;
+                        alignment: start;
+                        spacing: 3px;
+                        for a[i] in AppState.focus-launcher: DockRow {
+                            first: i == 0;
+                            last: i == AppState.focus-launcher.length - 1 && !AppState.on-android;
+                            title: a.label;
+                            tag: "apri";
+                            has-app-icon: a.has-icon;
+                            app-icon: a.icon;
+                            has-icon: true;
+                            icon: Icons.apps;
+                            clicked => {
+                                root.close();
+                                AppState.focus-launch(a.pkg);
+                            }
+                        }
+                        if AppState.on-android: DockRow {
+                            first: AppState.focus-launcher.length == 0;
+                            last: true;
+                            title: "Telefono";
+                            tag: "sempre";
+                            has-icon: true;
+                            icon: Icons.smartphone;
+                            clicked => {
+                                root.close();
+                                AppState.focus-dial();
+                            }
+                        }
+                        if AppState.focus-launcher.length == 0 && !AppState.on-android: Text {
+                            text: "Nessuna app permessa in questo blocco.";
+                            font-size: 13px;
+                            color: M3.on-surface-variant;
+                        }
+                        Rectangle {
+                            height: 10px;
+                        }
+                        DockRow {
+                            first: true;
+                            last: true;
+                            title: "Impostazioni";
+                            tag: "durata, app, non disturbare";
+                            has-icon: true;
+                            icon: Icons.tune;
+                            clicked => {
+                                root.close();
+                                AppState.focus-setup(true);
+                            }
+                        }
                     }
                 }
                 HorizontalLayout {

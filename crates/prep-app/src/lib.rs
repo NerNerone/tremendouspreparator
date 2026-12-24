@@ -331,13 +331,19 @@ pub(crate) mod focus {
         return super::android_call_str("focusState", None).ok();
         #[cfg(not(target_os = "android"))]
         // PREP_FOCUS_FAKE=restricted: come un APK installato da file su Android 13+;
-        // PREP_FOCUS_FAKE=active: concentrazione già in corso (16 minuti alla fine)
+        // PREP_FOCUS_FAKE=active: concentrazione già in corso (16 minuti alla fine);
+        // PREP_FOCUS_FAKE=many: in corso e con tante app permesse (gli elenchi lunghi)
         if let Some(v) = fake() {
             let r = v == "restricted";
-            let on = v == "active";
+            let on = v == "active" || v == "many";
             let until = if on { chrono::Utc::now().timestamp_millis() + 962_000 } else { 0 };
+            let allowed = if v == "many" {
+                (1..=24).map(|i| format!(r#""app.prova{i:02}""#)).collect::<Vec<_>>().join(",")
+            } else {
+                r#""org.wikipedia""#.into()
+            };
             Some(format!(
-                r#"{{"usage":{},"restricted":{r},"overlay":{on},"until":{until},"armed":{on},"session":{},"active":{on},"allowed":["org.wikipedia"]}}"#,
+                r#"{{"usage":{},"restricted":{r},"overlay":{on},"until":{until},"armed":{on},"session":{},"active":{on},"allowed":[{allowed}]}}"#,
                 !r,
                 i32::from(on)
             ))
@@ -354,7 +360,10 @@ pub(crate) mod focus {
         #[cfg(target_os = "android")]
         return super::android_call_str("focusApps", None).ok();
         #[cfg(not(target_os = "android"))]
-        if fake().is_some() {
+        if fake().as_deref() == Some("many") {
+            let v: Vec<_> = (1..=24).map(|i| format!(r#"{{"p":"app.prova{i:02}","l":"App di prova {i}"}}"#)).collect();
+            Some(format!("[{}]", v.join(",")))
+        } else if fake().is_some() {
             Some(r#"[{"p":"org.wikipedia","l":"Wikipedia"},{"p":"com.google.android.calculator","l":"Calcolatrice"},{"p":"com.instagram.android","l":"Instagram"},{"p":"com.spotify.music","l":"Spotify"},{"p":"org.mozilla.firefox","l":"Firefox"}]"#.to_string())
         } else {
             #[cfg(target_os = "linux")]
