@@ -134,6 +134,19 @@ impl Run {
     /// Come [`Run::score`], con il piano del giorno: `plan` = parte degli obiettivi di oggi fatti
     /// (0..1), che aggiunge fino a [`PLAN_MAX`] al ritmo.
     pub fn score_plan(&self, now: i64, focus: u32, others: usize, today: u64, plan: f64) -> Score {
+        self.score_day(now, focus, others, today, plan, crate::studyday::Boost::No)
+    }
+
+    /// Come [`Run::score_plan`], con il bonus dello study day sommato al ritmo.
+    pub fn score_day(
+        &self,
+        now: i64,
+        focus: u32,
+        others: usize,
+        today: u64,
+        plan: f64,
+        boost: crate::studyday::Boost,
+    ) -> Score {
         if today >= DAILY_CAP_SECS {
             return Score::ONE;
         }
@@ -141,7 +154,11 @@ impl Run {
         let plan = if plan.is_nan() { 0.0 } else { plan.clamp(0.0, 1.0) };
         let ritmo = self.ritmo(now);
         let mut fx = 0;
-        let mut m = ritmo + if focus > 0 { FOCUS + FOCUS_EXTRA * (focus - 1) as f64 } else { 0.0 } + PLAN_MAX * plan;
+        let (day, day_focus) = boost.adds();
+        let mut m = ritmo
+            + if focus > 0 { FOCUS + day_focus + FOCUS_EXTRA * (focus - 1) as f64 } else { 0.0 }
+            + PLAN_MAX * plan
+            + day;
         if ritmo > 1.0 {
             fx |= FX_RITMO;
         }

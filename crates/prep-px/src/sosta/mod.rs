@@ -286,11 +286,21 @@ const CUORE: [u32; 3] = [0xe0304c, 0xff6a80, 0xffd0d8];
 /// [`crate::draw::draw_all`], dopo [`crate::draw::prop_items`]: dove c'è il box il guardrail si
 /// apre). Il mezzo si disegna come dice [`sosta_mezzo`].
 pub fn sosta(c: &Camera, w: &World, s: &Sosta, out: &mut Vec<Item>) {
+    if s.da < 0.0 || s.via.is_some_and(|w| w >= RIPARTE) {
+        return;
+    }
+    sgombra(w, out, s.car.x, s.car.y, s.car.h, 56.0, 24.0);
+    let lato = w.t.query(s.car.x, s.car.y).map_or(0.0, |(d, qs)| -(d * (w.t.at(qs).h - s.car.h).cos()).signum());
+    sosta_lato(c, lato, s, out);
+}
+
+/// Come [`sosta`], per chi sa già da che parte è la strada: `lato` 1 = a sinistra del mezzo, -1 = a
+/// destra, 0 = da nessuna parte. Non toglie niente da `out`.
+pub fn sosta_lato(c: &Camera, lato: f64, s: &Sosta, out: &mut Vec<Item>) {
     let via = s.via.map(|w| w.max(0.0));
     if s.da < 0.0 || via.is_some_and(|w| w >= RIPARTE) {
         return;
     }
-    sgombra(w, out, s.car.x, s.car.y, s.car.h, 56.0, 24.0);
     let car = Fermo { fr: Some(0), ..s.car.clone() };
     let Some(v) = Vista::new(c, &car) else { return };
     let b = scheda(car.skin);
@@ -300,10 +310,7 @@ pub fn sosta(c: &Camera, w: &World, s: &Sosta, out: &mut Vec<Item>) {
     // il posto di ogni cosa: x avanti, y verso chi guarda (negativa = dietro il mezzo)
     let (coda, muso, largo) = (a.retro.max(-34.0), a.muso.min(34.0), a.largo.min(12.0));
     // dalla parte della pista (1 = quella vicina, -1 = quella dietro) non si va oltre il cordolo
-    let strada = w.t.query(s.car.x, s.car.y).map_or(0.0, |(d, qs)| {
-        let verso = (w.t.at(qs).h - s.car.h).cos();
-        -(d * verso * vic).signum()
-    });
+    let strada = lato * vic;
     let q = |x: f64, y: f64| -> V3 {
         let y = if y * strada > CORDOLO { CORDOLO * strada } else { y };
         [x, y * vic, 0.0]

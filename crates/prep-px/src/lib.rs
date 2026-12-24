@@ -19,5 +19,6 @@ pub mod scene;
 pub mod schiera;
 pub mod sol;
 pub mod sosta;
+pub mod strada;
 pub mod track;
 pub mod vittoria;

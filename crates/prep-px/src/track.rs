@@ -325,6 +325,8 @@ pub enum Gen {
     Pine,
     Palm,
     Umbrella,
+    Cipresso,
+    Olivo,
 }
 
 #[derive(Clone, Debug)]

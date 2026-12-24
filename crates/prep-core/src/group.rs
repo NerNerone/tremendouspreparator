@@ -111,6 +111,9 @@ pub struct Status {
     /// profilo: numeri dell'esame attivo (mandato con la mappa di calore)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prof: Option<Prof>,
+    /// study day: scelte, giorni in cui non si può, traccia (mandato con la mappa di calore)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sday: Option<Box<crate::studyday::Sday>>,
     /// punti (vedi [`crate::score`]) di oggi, settimana, mese e in tutto, all'istante `at`
     #[serde(default)]
     pub pts: [f64; 4],
@@ -424,6 +427,9 @@ impl Member {
     pub fn update_ms(&mut self, dev: &str, mut status: Status, now_ms: i64) {
         let now = now_ms.div_euclid(1000);
         // la mappa di calore arriva solo ogni tanto: resta quella di prima
+        if status.sday.is_none() {
+            status.sday = self.devices.get(dev).and_then(|d| d.status.sday.clone());
+        }
         if status.hist.is_none() {
             status.hist = self.devices.get(dev).and_then(|d| d.status.hist.clone());
         }
@@ -602,6 +608,7 @@ pub fn combine(devs: &[(Status, bool)], c: &Clock) -> (Status, bool) {
     out.at_ms = 0;
     out.chute_until = devs.iter().map(|(s, _)| s.chute_until).max().unwrap_or(0);
     out.short_until = devs.iter().map(|(s, _)| s.short_until).max().unwrap_or(0);
+    out.sday = crate::studyday::Sday::merge(devs.iter().filter_map(|(s, _)| s.sday.as_deref()));
     out.hist = any_hist.then(|| Hist {
         day: out.day.clone(),
         secs: hist,
@@ -1002,6 +1009,9 @@ fn sanitize_status(s: &mut Status) {
     }
     if !s.photo.is_empty() && !valid_hex_len(&s.photo, 16) {
         s.photo.clear();
+    }
+    if let Some(d) = &mut s.sday {
+        d.sanitize();
     }
     if let Some(h) = &mut s.hist {
         if h.secs.len() > HIST_DAYS {
@@ -2140,6 +2150,10 @@ impl Group {
                     d.status.hist = status.hist.take();
                     changed = true;
                 }
+                if d.status.sday.is_none() && status.sday.is_some() {
+                    d.status.sday = status.sday.take();
+                    changed = true;
+                }
                 if d.status.prof.is_none() && status.prof.is_some() {
                     d.status.prof = status.prof.take();
                     changed = true;
@@ -2148,6 +2162,9 @@ impl Group {
             }
         }
         let old = m.devices.get(&dev);
+        if status.sday.is_none() {
+            status.sday = old.and_then(|d| d.status.sday.clone());
+        }
         if status.hist.is_none() {
             status.hist = old.and_then(|d| d.status.hist.clone());
         }

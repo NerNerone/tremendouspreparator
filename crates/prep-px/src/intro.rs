@@ -201,9 +201,58 @@ type CockpitKey = (String, u32, u64, usize, usize, u64, u64, u64, u8);
 pub struct Cockpit {
     key: Option<CockpitKey>,
     frames: Vec<Option<Sprite>>,
+    /// la posa in lavorazione: quale, quante righe sono fatte, e l'ultima buona
+    fetta: Option<(usize, usize, Sprite)>,
+    ultima: usize,
 }
 
+/// Righe di quadro disegnate per volta quando si fa una posa un po' alla volta.
+const FETTA: usize = 28;
+
 impl Cockpit {
+    /// Come [`Cockpit::sprite`], ma senza mai fermarsi a disegnare una posa intera (30-45 ms): se
+    /// manca se ne fa una striscia per quadro, e intanto resta l'ultima posa pronta.
+    #[allow(clippy::too_many_arguments)]
+    fn a_fette(&mut self, skin: &str, col: u32, v: u64, f: u32, cam: &Camera, sky: Sky) -> Option<&Sprite> {
+        let i = (f % 8) as usize;
+        let altra = self.key.as_ref().is_none_or(|k| {
+            (k.0.as_str(), k.1, k.2, k.3, k.4, k.5, k.6, k.7, k.8)
+                != (skin, col, v, cam.w, cam.h, cam.f.to_bits(), cam.cx.to_bits(), cam.cy.to_bits(), sky as u8)
+        });
+        if altra || self.frames.iter().all(|f| f.is_none()) {
+            // la prima posa serve subito
+            (self.fetta, self.ultima) = (None, i);
+            return self.sprite(skin, col, v, f, cam, sky);
+        }
+        if self.frames[i].is_some() {
+            self.ultima = i;
+        }
+        if self.fetta.is_none() {
+            if let Some(n) = (0..8).map(|k| (i + k) % 8).find(|k| self.frames[*k].is_none()) {
+                let n_px = cam.w * cam.h;
+                self.fetta =
+                    Some((n, 0, Sprite { w: cam.w, h: cam.h, ox: 0, oy: 0, px: vec![0; n_px], up: vec![0; n_px] }));
+            }
+        }
+        if let Some((n, y, mut sp)) = self.fetta.take() {
+            let m = crate::models::model(skin).or_else(|| crate::models::model("mono"))?;
+            let (_, eye) = cockpit_prims(m(col, n as u32, 0), skin);
+            let (prims, _) = cockpit_prims(m(col, n as u32, v), skin);
+            let fw = [(1.0 - cam.f3[2] * cam.f3[2]).max(0.0).sqrt(), 0.0, cam.f3[2]];
+            // due righe in più sopra e sotto, per i contorni (pari: la trama non si sposta)
+            let y1 = (y + FETTA).min(cam.h);
+            let (a, b) = (y.saturating_sub(2), (y1 + 2).min(cam.h));
+            let r = render_view(&prims, eye, fw, cam.f, cam.cx, cam.cy - a as f64, cam.w, b - a, 0.8, sky);
+            sp.px[y * cam.w..y1 * cam.w].copy_from_slice(&r.px[(y - a) * cam.w..(y1 - a) * cam.w]);
+            if y1 == cam.h {
+                self.frames[n] = Some(sp);
+            } else {
+                self.fetta = Some((n, y1, sp));
+            }
+        }
+        self.frames[self.ultima].as_ref()
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn sprite(&mut self, skin: &str, col: u32, v: u64, f: u32, cam: &Camera, sky: Sky) -> Option<&Sprite> {
         let k =
@@ -265,6 +314,21 @@ pub fn overlay(fr: &mut Frame, ck: &mut Cockpit, skin: &str, col: u32, v: u64, u
         beam(fr);
     }
     lights(fr, k, u);
+}
+
+/// Il mezzo visto da dentro mentre corre, senza semaforo (per la strada vera).
+#[allow(clippy::too_many_arguments)]
+pub fn abitacolo(fr: &mut Frame, ck: &mut Cockpit, skin: &str, col: u32, v: u64, t: f64, cam: &Camera, sky: Sky) {
+    if fr.w < 8 || fr.h < 8 || cam.w != fr.w || cam.h != fr.h {
+        return;
+    }
+    let f = ((t * crate::models::cadence(skin)) as i64).rem_euclid(8) as u32;
+    if let Some(sp) = ck.a_fette(skin, col, v, f, cam, sky) {
+        fr.sprite(sp, 0, 0, 1.0);
+    }
+    if skin == "ufo" {
+        beam(fr);
+    }
 }
 
 /// La luce del raggio traente su tutto il quadro: più forte in alto, verso il disco, e al
@@ -365,5 +429,24 @@ mod tests {
     fn fermi_fino_al_via() {
         assert_eq!(advance(GO - 0.01), 0.0);
         assert!(advance(GO + 1.0) > 100.0);
+    }
+}
+
+#[cfg(test)]
+mod prova_fette {
+    use super::*;
+
+    /// La posa fatta a strisce è identica a quella fatta intera.
+    #[test]
+    fn a_fette_come_intera() {
+        let cam = camera(0.0, 0.0, 0.3, "kart", 120, 144, 0.0);
+        let (mut a, mut b) = (Cockpit::default(), Cockpit::default());
+        for _ in 0..80 {
+            a.a_fette("kart", 0xe0453a, 0, 0, &cam, Sky::Day);
+        }
+        for f in 0..8 {
+            let intera = b.sprite("kart", 0xe0453a, 0, f, &cam, Sky::Day).unwrap().px.clone();
+            assert_eq!(a.frames[f as usize].as_ref().unwrap().px, intera, "posa {f}");
+        }
     }
 }

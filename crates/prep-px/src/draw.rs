@@ -48,12 +48,12 @@ pub fn lod2(s: f64) -> f64 {
     near(&LODS2, s)
 }
 /// Azimut a passi di 7,5°: (passo, angolo).
-fn qa(a: f64) -> (i32, f64) {
+pub(crate) fn qa(a: f64) -> (i32, f64) {
     let k = round(a.sin().atan2(a.cos()) / STEP);
     (k as i32, k * STEP)
 }
 /// Elevazione a passi di 0,07: (passo, angolo).
-fn qe(e: f64) -> (i32, f64) {
+pub(crate) fn qe(e: f64) -> (i32, f64) {
     let k = round(e / 0.07);
     (k as i32, k * 0.07)
 }
@@ -287,7 +287,7 @@ impl Cache {
         Some((dist(x, k) as f64 * s, lod_i(x.s) - lod_i(k.s) >= 3))
     }
 
-    fn gen(&mut self, g: Gen, hp: i64, pal: &GenPal, u: u32, sky: Sky, var: u32) -> Rc<Img> {
+    pub(crate) fn gen(&mut self, g: Gen, hp: i64, pal: &GenPal, u: u32, sky: Sky, var: u32) -> Rc<Img> {
         let k = (g, hp, u, sky_n(sky), var);
         let tick = self.tick;
         if let Some(en) = self.gens.get_mut(&k) {
@@ -349,6 +349,8 @@ pub struct SkinOpt {
     pub gat: Option<(f64, f64)>,
     /// etichetta per ritrovarlo fra i disegnati (0 = nessuna)
     pub tag: u32,
+    /// parte tolta a trama (0..1): il traffico davanti ai mezzi del gruppo si vede attraverso
+    pub buca: f64,
 }
 
 impl Default for SkinOpt {
@@ -371,6 +373,7 @@ impl Default for SkinOpt {
             at: None,
             gat: None,
             tag: 0,
+            buca: 0.0,
         }
     }
 }
@@ -401,6 +404,13 @@ enum What {
     Eco(Box<SkinIt>, [u32; 2]),
     Veste(Box<SkinIt>, crate::fx::Veste),
     Fx(Vec<Prim>),
+    /// un pezzo che si disegna da sé (la strada vera, vedi [`crate::strada`])
+    Pezzo(Rc<dyn Pezzo>),
+}
+
+/// Un pezzo di scena che si disegna da sé.
+pub trait Pezzo: std::fmt::Debug {
+    fn disegna(&self, fr: &mut Frame, c: &Camera, cache: &mut Cache, sky: Sky);
 }
 
 /// Un tocco di effetto (vedi [`crate::fx`]), in coordinate dello schermo.
@@ -431,6 +441,10 @@ impl Item {
     /// Effetti da disegnare alla profondità `d`.
     pub fn fx(d: f64, p: Vec<Prim>) -> Item {
         Item { d, what: What::Fx(p) }
+    }
+    /// Un pezzo che si disegna da sé, alla profondità `d`.
+    pub fn pezzo(d: f64, p: Rc<dyn Pezzo>) -> Item {
+        Item { d, what: What::Pezzo(p) }
     }
     /// Disegna subito i ritagli, se l'elemento ne ha.
     pub(crate) fn toppa(&self, fr: &mut Frame) {
@@ -625,7 +639,14 @@ pub fn draw_all(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, items:
     items.sort_by(|a, b| b.d.total_cmp(&a.d));
     prepara(w, c, cache, items, t);
     let mut out: Vec<Drawn> = vec![];
+    let velo = c.velo.as_ref().filter(|v| v.t.len() == fr.px.len());
+    let mut prima: Vec<u32> = vec![];
     for it in items.iter() {
+        // dietro un dosso: si disegna e poi il terreno davanti torna al suo posto
+        let dosso = velo.filter(|v| it.d > v.da + 40.0);
+        if dosso.is_some() {
+            prima.clone_from(&fr.px);
+        }
         match &it.what {
             What::Prop(i, p) => draw_prop(fr, w, c, cache, *i, p),
             What::Portale(i, k) => draw_portale(fr, w, c, *i, |q| q == *k),
@@ -635,6 +656,7 @@ pub fn draw_all(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, items:
                 }
             }
             What::Eco(s, col) => draw_eco(fr, w, c, cache, s, *col, t),
+            What::Pezzo(p) => p.disegna(fr, c, cache, w.sky),
             What::Veste(s, v) => {
                 if let Some((spr, sx, sy)) = dove(w, c, cache, s, t) {
                     v.disegna(fr, &spr, sx, sy);
@@ -648,6 +670,14 @@ pub fn draw_all(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, items:
                         Prim::Ell(x, y, rx, ry, c, a) => fr.pell(x, y, rx, ry, c, a, None),
                         Prim::Line(x0, y0, x1, y1, c, a, dot) => fr.line(x0, y0, x1, y1, c, a, dot),
                     }
+                }
+            }
+        }
+        if let Some(v) = dosso {
+            let lim = (it.d - 40.0 - it.d * 0.06) as f32;
+            for ((p, q), t) in fr.px.iter_mut().zip(&prima).zip(&v.t) {
+                if *t < lim {
+                    *p = *q;
                 }
             }
         }
@@ -680,6 +710,47 @@ fn skin_sprite(w: &World, c: &Camera, cache: &mut Cache, it: &SkinIt, t: f64, me
     cache
         .sprite(o.skin, o.c, f, az, eq, s, w.sky, o.v, subito)
         .or_else(|| cache.sprite("mono", o.c, f, az, eq, s, w.sky, o.v, subito))
+        .map(|spr| pendi(c, it, spr))
+}
+
+/// In salita e in discesa il mezzo sta appoggiato alla strada: ogni colonna di pixel scorre di
+/// quanto sale il terreno sotto di lei.
+fn pendi(c: &Camera, it: &SkinIt, spr: Rc<Sprite>) -> Rc<Sprite> {
+    if c.rilievo.is_none() || it.o.hide {
+        return spr;
+    }
+    const L: f64 = 26.0;
+    let qui = c.terra(it.x, it.y);
+    let punta = |k: f64| {
+        let (x, y) = (it.x + it.hd.cos() * L * k, it.y + it.hd.sin() * L * k);
+        let (v, p) = (c.proj(x, y, 0.0)?, c.proj(x, y, qui - c.terra(x, y))?);
+        Some((v.x, v.y - p.y, v.s))
+    };
+    let (Some(a), Some(b)) = (punta(-1.0), punta(1.0)) else { return spr };
+    let dx = b.0 - a.0;
+    // quasi di fronte o di spalle non si inclina, si vede solo più o meno muso
+    let lato = (dx.abs() / (2.0 * L * a.2.max(b.2) * 0.5)).min(1.0);
+    if lato < 0.15 {
+        return spr;
+    }
+    let k = ((b.1 - a.1) / dx * lato).clamp(-0.24, 0.24);
+    let di = |x: usize| round(k * (x as f64 + 0.5 - spr.ox as f64)) as i64;
+    let (s0, s1) = (di(0), di(spr.w.max(1) - 1));
+    if s0 == 0 && s1 == 0 || spr.w == 0 {
+        return spr;
+    }
+    let (su, giu) = (s0.min(s1).min(0), s0.max(s1).max(0));
+    let h = spr.h + (giu - su) as usize;
+    let mut o =
+        Sprite { w: spr.w, h, ox: spr.ox, oy: spr.oy - su as i32, px: vec![0; spr.w * h], up: vec![0; spr.w * h] };
+    for x in 0..spr.w {
+        let d = (di(x) - su) as usize;
+        for y in 0..spr.h {
+            o.px[(y + d) * spr.w + x] = spr.px[y * spr.w + x];
+            o.up[(y + d) * spr.w + x] = spr.up[y * spr.w + x];
+        }
+    }
+    Rc::new(o)
 }
 
 /// Lo sprite della skin e il suo angolo in alto a sinistra, senza disegnarlo.
@@ -758,16 +829,37 @@ fn draw_skin(
                 fr.ombra(g.x + q[0], g.y + q[1], u, NERO, 0.28 * o.a, Some(&ok));
             }
         }
+        None if !c.appoggia(g.x, g.y, g.d) => {}
         None => fr.ombra(g.x + q[0], g.y + q[1], u, NERO, 0.28 * o.a, None),
     }
     let sx = round(p.x - spr.ox as f64) as i64;
     let sy = round(p.y - spr.oy as f64) as i64;
+    if o.buca > 0.0 {
+        bucato(fr, &spr, sx, sy, o.buca);
+        return None;
+    }
     fr.sprite(&spr, sx, sy, o.a);
     if o.shade > 0.0 {
         let k = rgb(0x15161a);
         fr.sprite_with(&spr, sx, sy, o.shade.min(1.0), |_| k);
     }
     Some(Drawn { tag: o.tag, spr, sx, sy, x: p.x, y: p.y, s, az: az.1, el: eq.1 })
+}
+
+/// Lo sprite a trama ordinata: ne manca la parte `k`.
+fn bucato(fr: &mut Frame, spr: &Sprite, sx: i64, sy: i64, k: f64) {
+    const B4: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+    let n = (k.min(1.0) * 16.0).round() as u8;
+    for y in 0..spr.h {
+        for x in 0..spr.w {
+            let (X, Y) = (sx + x as i64, sy + y as i64);
+            if let Some(v) = spr.at(x, y) {
+                if B4[(Y & 3) as usize][(X & 3) as usize] >= n {
+                    fr.put(X, Y, rgb(v));
+                }
+            }
+        }
+    }
 }
 
 fn board(fr: &mut Frame, sky: Sky, x: f64, y: f64, txt: &[&str], bg: u32, sc: i64) {

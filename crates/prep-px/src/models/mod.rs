@@ -25,6 +25,7 @@ mod ruote;
 mod scena;
 mod solidi;
 mod tappe;
+mod traffico;
 
 /// Un modello: colore della skin, fotogramma (0..8) e variante (1 = senza pilota, dove serve; dal
 /// terzo bit gli abiti del pilota, vedi [`Abiti::variante`]).
@@ -278,6 +279,7 @@ pub fn model(id: &str) -> Option<Model> {
         .or_else(|| scena::get(id))
         .or_else(|| attrezzi::get(id))
         .or_else(|| tappe::get(id))
+        .or_else(|| traffico::get(id))
 }
 
 pub(crate) const TY: Pal = p3(0x43464d, 0x22252a, 0x101114);

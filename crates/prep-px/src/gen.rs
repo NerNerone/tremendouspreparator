@@ -234,6 +234,48 @@ fn umbrella(h: usize, p: &GenPal) -> Img {
     g
 }
 
+/// Il cipresso: una fiamma stretta, più chiara dalla parte della luce.
+fn cipresso(h: usize, p: &GenPal, seed: f64) -> Img {
+    let hf = h as f64;
+    let w = 2f64.max(round(hf * (0.2 + hash(seed) * 0.05)));
+    let (gw, gh) = (w as usize + 2, h + 1);
+    let mut g = Img { w: gw, h: gh, px: vec![0; gw * gh] };
+    let bot = hf * 0.95;
+    for y in 0..bot as usize {
+        let f = (y as f64 + 0.5) / bot;
+        let half = w / 2.0 * (f * 2.6).min(1.0).sqrt() * (1.0 - (f - 0.7).max(0.0) * 0.9);
+        for x in 0..gw {
+            let dx = x as f64 + 0.5 - (w / 2.0 + 1.0);
+            if dx.abs() <= half.max(0.5) {
+                let s = 0.42 - dx / w * 0.8 + (hash(x as f64 * 13.0 + (y / 2) as f64 * 7.0 + seed) - 0.5) * 0.3;
+                g.px[y * gw + x] = shade3(s, x, y, p);
+            }
+        }
+    }
+    let xc = (w / 2.0 + 0.5) as usize;
+    for y in bot as usize..h {
+        g.px[y * gw + xc] = p.bd;
+    }
+    outline(&mut g, p.k);
+    g
+}
+
+/// L'olivo: chioma larga e bassa, tronco storto.
+fn olivo(h: usize, p: &GenPal, seed: f64) -> Img {
+    let mut g = tree(h, p, seed);
+    // la chioma si allarga: righe raddoppiate di lato
+    let w2 = g.w + g.w / 4;
+    let mut px = vec![0; w2 * g.h];
+    for y in 0..g.h {
+        for x in 0..w2 {
+            px[y * w2 + x] = g.px[y * g.w + (x * g.w / w2).min(g.w - 1)];
+        }
+    }
+    g.w = w2;
+    g.px = px;
+    g
+}
+
 /// Quante forme diverse per tipo di oggetto.
 pub const VARIANTS: u32 = 5;
 
@@ -252,5 +294,7 @@ pub fn gen(kind: Gen, hpx: f64, p: &GenPal, var: u32) -> Img {
         Gen::Pine => pine(h, p, seed),
         Gen::Palm => palm(h, p, seed),
         Gen::Umbrella => umbrella(h, p),
+        Gen::Cipresso => cipresso(h, p, seed),
+        Gen::Olivo => olivo(h, p, seed),
     }
 }

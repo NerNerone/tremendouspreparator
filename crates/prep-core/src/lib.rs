@@ -45,6 +45,7 @@ pub mod simweights;
 pub mod srs;
 pub mod stages;
 pub mod store;
+pub mod studyday;
 pub mod sync;
 pub mod terms;
 pub mod together;

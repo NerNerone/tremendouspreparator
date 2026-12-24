@@ -487,6 +487,10 @@ pub struct Camera {
     pub yh: i64,
     /// grandezza di chi si guarda (1 = piena): quello che è molto più vicino non gli si mette davanti
     pub misura: f64,
+    /// il terreno, dove la strada sale e scende: le altezze di tutto partono da lì
+    pub rilievo: Option<std::sync::Arc<crate::strada::rilievo::Rilievo>>,
+    /// quello che i dossi coprono
+    pub velo: Option<std::sync::Arc<crate::strada::rilievo::Velo>>,
 }
 
 pub const AZ0: f64 = -55.0 * std::f64::consts::PI / 180.0;
@@ -522,10 +526,18 @@ impl Camera {
         let cx = w as f64 * 0.5 + sx;
         let cy = h as f64 * 0.5 + sy;
         let yh = (cy + F[2] * f / U[2]).ceil() as i64;
-        Camera { cam, f3: F, r3: R, u3: U, f, cx, cy, w, h, yh, misura: 1.0 }
+        Camera { cam, f3: F, r3: R, u3: U, f, cx, cy, w, h, yh, misura: 1.0, rilievo: None, velo: None }
     }
 
+    /// L'altezza del suolo in un punto.
+    #[inline]
+    pub fn terra(&self, x: f64, y: f64) -> f64 {
+        self.rilievo.as_ref().map_or(0.0, |r| r.a(x, y))
+    }
+
+    /// `z` parte dal suolo.
     pub fn proj(&self, x: f64, y: f64, z: f64) -> Option<Proj> {
+        let z = z + self.terra(x, y);
         let (c, F, R, U) = (self.cam, self.f3, self.r3, self.u3);
         let (vx, vy, vz) = (x - c[0], y - c[1], z - c[2]);
         let yy = vx * F[0] + vy * F[1] + vz * F[2];
@@ -542,7 +554,7 @@ impl Camera {
 
     /// Elevazione da cui si vede il punto (per scegliere lo sprite).
     pub fn spr_e(&self, x: f64, y: f64, z: f64) -> f64 {
-        (self.cam[2] - 8.0 - z).atan2((self.cam[0] - x).hypot(self.cam[1] - y))
+        (self.cam[2] - 8.0 - z - self.terra(x, y)).atan2((self.cam[0] - x).hypot(self.cam[1] - y))
     }
 
     /// Azimut della cinepresa vista dal punto.
@@ -551,15 +563,17 @@ impl Camera {
     }
 }
 
-/// Lo sfondo nel buffer (pixel `abgr`): cielo, stelle e luna o sole, orizzonte, pavimento.
-pub fn background(w_: &World, buf: &mut [u32], c: &Camera, t: f64) {
+/// Il cielo e l'orizzonte nel buffer: bande, stelle e luna o sole, i due strati di `oriz`
+/// (posizione lungo il giro d'orizzonte → strati); `citta` = finestre accese di notte.
+pub(crate) fn volta(luce: Sky, citta: bool, buf: &mut [u32], c: &Camera, oriz: &dyn Fn(f64, &mut [Option<Layer>; 2])) {
     let (w, h, f, cx, yh) = (c.w, c.h, c.f, c.cx, c.yh);
     let F = c.f3;
     if buf.len() < w * h || w == 0 || h == 0 {
         return;
     }
-    let sky = sky_bands(w_.sky);
-    let ti = |col: u32| tint(col, w_.sky);
+    let night = luce == Sky::Night;
+    let sky = sky_bands(luce);
+    let ti = |col: u32| tint(col, luce);
     let bh = ((yh.max(1) as f64 / sky.len() as f64).ceil() as i64).max(2);
     for y in 0..(h as i64).min(yh).max(0) {
         let b = ((y.max(0) / bh) as usize).min(sky.len() - 1);
@@ -575,7 +589,7 @@ pub fn background(w_: &World, buf: &mut [u32], c: &Camera, t: f64) {
             buf[y as usize * w + x as usize] = col;
         }
     };
-    if w_.night {
+    if night {
         for i in 0..90 {
             let i = i as f64;
             let x = modp((hash(i) * 2000.0 - yaw * 260.0).floor(), 2000.0) as i64;
@@ -595,7 +609,7 @@ pub fn background(w_: &World, buf: &mut [u32], c: &Camera, t: f64) {
                 }
             }
         }
-    } else if w_.sky == Sky::Sunset {
+    } else if luce == Sky::Sunset {
         let sx = round(modp(-yaw * 260.0 + 900.0, 2000.0)) as i64;
         let sy = yh - 6;
         for j in -9i64..=9 {
@@ -607,10 +621,9 @@ pub fn background(w_: &World, buf: &mut [u32], c: &Camera, t: f64) {
         }
     }
     let mut ly = [None, None];
-    let citta = w_.env == Env::Centro;
     for x in 0..w {
         let X = (yaw - ((x as f64 + 0.5 - cx) / f).atan()) * 260.0;
-        horizon(w_.env, X, &mut ly);
+        oriz(X, &mut ly);
         for l in ly.iter().flatten() {
             let y0 = yh - round(l.h) as i64;
             for y in y0.max(0)..(h as i64).min(yh) {
@@ -622,13 +635,22 @@ pub fn background(w_: &World, buf: &mut [u32], c: &Camera, t: f64) {
                 buf[y as usize * w + x] = ti(col);
             }
         }
-        if w_.night && citta && hash((X / 3.0).floor() * 7.0) > 0.8 {
+        if night && citta && hash((X / 3.0).floor() * 7.0) > 0.8 {
             let y = yh - 2 - (hash((X / 3.0).floor()) * 5.0).floor() as i64;
             if y >= 0 && y < yh && y < h as i64 {
                 buf[y as usize * w + x] = ti(EM | 0xffd27a);
             }
         }
     }
+}
+
+/// Lo sfondo nel buffer (pixel `abgr`): cielo, stelle e luna o sole, orizzonte, pavimento.
+pub fn background(w_: &World, buf: &mut [u32], c: &Camera, t: f64) {
+    let (w, h, yh) = (c.w, c.h, c.yh);
+    if buf.len() < w * h || w == 0 || h == 0 {
+        return;
+    }
+    volta(w_.sky, w_.env == Env::Centro, buf, c, &|x, ly| horizon(w_.env, x, ly));
     let y0 = yh.clamp(0, h as i64) as usize;
     let giu = &mut buf[y0 * w..h * w];
     // un quadro grande (il palco del profilo) si divide fra i processori; il web ne ha uno solo

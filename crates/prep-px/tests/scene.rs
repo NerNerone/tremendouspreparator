@@ -74,6 +74,8 @@ fn oggetti_come_nei_mockup() {
                         Gen::Pine => "pine",
                         Gen::Palm => "palm",
                         Gen::Umbrella => "umbrella",
+                        Gen::Cipresso => "cipresso",
+                        Gen::Olivo => "olivo",
                     }
                 ),
                 Kind::Rail { .. } => "rail".into(),

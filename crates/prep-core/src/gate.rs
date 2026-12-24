@@ -80,13 +80,13 @@ fn ecdh(sk_hex: &str, pk_hex: &str) -> Option<[u8; 32]> {
     Some(out)
 }
 
-fn sign(sk_hex: &str, digest: &[u8; 32]) -> Option<String> {
+pub(crate) fn sign(sk_hex: &str, digest: &[u8; 32]) -> Option<String> {
     let sk = signing(sk_hex)?;
     let aux: [u8; 32] = random();
     Some(hex(&sk.sign_raw(digest, &aux).ok()?.to_bytes()))
 }
 
-fn verify(pk_hex: &str, digest: &[u8; 32], sig_hex: &str) -> bool {
+pub(crate) fn verify(pk_hex: &str, digest: &[u8; 32], sig_hex: &str) -> bool {
     use k256::schnorr::signature::hazmat::PrehashVerifier;
     let (Some(pk), Some(sig)) = (verifying(pk_hex), unhex::<64>(sig_hex)) else {
         return false;
@@ -98,7 +98,7 @@ fn verify(pk_hex: &str, digest: &[u8; 32], sig_hex: &str) -> bool {
 }
 
 /// Impronta di una sequenza di campi, con etichetta di dominio e lunghezze (niente ambiguità).
-fn digest(label: &str, parts: &[&[u8]]) -> [u8; 32] {
+pub(crate) fn digest(label: &str, parts: &[&[u8]]) -> [u8; 32] {
     let mut h = Sha256::new();
     h.update(label.as_bytes());
     h.update([0u8]);
