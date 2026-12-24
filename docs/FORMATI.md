@@ -302,6 +302,41 @@ obiettivi di oggi.
 argomenti esistano nel syllabus, che `mastery` sia tra 0 e 1 e che `generated_at` non sia nel futuro
 (l'ancora non varrebbe per nessuna sessione).
 
+Come si leggono percentuali e andamento, e come si scrive una revisione: guida, capitolo 10.
+
+## Esiti degli appelli — `progress/esiti/<AAAA-MM-GG>-<nome>.json` (facoltativi, scritti dall'AI)
+
+Il compito vero, risposta per risposta. L'app non li legge: servono a chi rivede i progressi, perché
+un esame vero pesa più di ogni stima. Accanto può stare un resoconto `.md` con lo stesso nome.
+
+```json
+{ "schema": 1, "date": "2027-06-15", "label": "Appello di prova", "note": "da dove vengono i dati",
+  "prove": [
+    { "subject": "mat", "version": "codice del compito",
+      "official_score": { "total": 24.0, "rounded": 24, "mcq": 14.0, "open": 10.0, "passed": true },
+      "counts": { "mcq_ok": 14, "mcq_err": 0, "mcq_omit": 1, "open_ok": 10, "open_err": 0, "open_omit": 6 },
+      "items": [ { "n": 1, "id": "mat-pr1-01", "topic": "mat-u1-t1", "type": "mcq",
+                   "given": "A", "key": "A", "result": "ok", "note": "facoltativa" } ] } ] }
+```
+
+- `id` è quello della domanda nel pacchetto, se la prova è stata aggiunta; `topic` serve sempre.
+- `result`: `ok` · `err` · `omit`. `type`: `mcq` · `fill`, come nelle domande.
+- Senza esito ufficiale si toglie `official_score` e si scrive in `note` che è una stima.
+
+## Che cosa resta sul dispositivo
+
+Non arriva mai nel repository: chi rivede i progressi non può vederlo e deve chiederlo.
+
+| file | contenuto |
+|---|---|
+| `agenda.json` | il calendario di tutti gli esami: per ognuno nome, `cfu`, `pack` (pacchetto collegato), `calls` (appelli: `date`, `time`, `label`, `kind`, `enroll` = ultimo giorno per iscriversi), `target` (appello a cui si punta), `passed` e `grade`; per gli esami senza pacchetto `topics` da spuntare e `tasks` (`day`, `name`, `minutes`, `done`). `free` = minuti liberi da lunedì a domenica, una cifra per tutti gli esami; `accepted` = giorni troppo pieni lasciati così |
+| `settings.json` | preferenze; in `nudge` quanto si vuole essere spinti, i giorni di riposo (`rest`, 0 = lunedì) e l'ora del richiamo |
+| `letture.json` | tempo nel lettore dei libri |
+| `groups.json`, `studyday.json`, `strade/` | squadra, punti, study day: un gioco sul tempo di studio, non dicono nulla della preparazione |
+
+L'agenda passa solo fra i dispositivi della stessa persona. Ogni voce ha `at`, l'istante dell'ultima
+modifica: vince la più recente; `gone` = tolta.
+
 ## Catalogo libri — `content/books.json`
 
 ```json
@@ -386,3 +421,46 @@ punto o aprendo il file con l'app. JSON compresso con gzip:
   dispositivo non entrano mai; se il backup porta un altro server GitHub, il token di qui si toglie.
   Della concentrazione si ripristina solo lo storico, mai un blocco in corso.
 
+
+## Strada dello study day — `strade/<impronta>` e `studyday.json` (scritti dall'app, solo sul dispositivo)
+
+Non stanno nel repository dei dati: la strada la prepara l'app di chi sceglie e arriva agli altri
+telefoni del gruppo, a parti cifrate come le foto.
+
+`studyday.json` tiene, per gruppo, le scelte firmate della settimana, il programma e i giorni segnati
+«non posso». Se si perde, si ricostruisce da quello che mandano gli altri.
+
+Ogni file in `strade/` è una parte di al più 28 KB e si chiama come la sua impronta. La prima è
+l'indice, con le impronte delle altre: messe in fila e aperte (deflate) danno un JSON.
+
+```json
+{
+  "v": 1, "da": "Sapri", "a": "Capaccio Paestum", "m": 90573, "sec": 5255,
+  "x": [0, 12.4], "y": [0, -3.1],
+  "pezzi": [{ "da": 0, "a": 820, "t": "via", "c": 1, "lim": 50, "urb": 1, "n": "Via Nino Bixio" }],
+  "segnali": [{ "s": 0, "k": "limite", "v": 50 }, { "s": 410, "k": "autovelox" }]
+}
+```
+
+Le misure sono in metri dalla partenza; di lato, i numeri positivi stanno a sinistra di chi viaggia.
+
+| campo | contenuto |
+|---|---|
+| `da`, `a`, `m`, `sec` | partenza, arrivo, lunghezza, secondi per farla tutta al limite |
+| `x`, `y` | la linea, a est e a nord della partenza |
+| `pezzi` | la strada da 0 a `m`, senza buchi: tipo `t` (`autostrada`, `superstrada`, `rampa`, `statale`, `provinciale`, `locale`, `via`), corsie `c`, limite `lim`, nome `n`, `sigla`; solo se veri `uno` (senso unico), `urb`, `gal`, `ponte`, `rot`, `ped`. `lim_v: 0` e `c_v: 0` = dedotti |
+| `segnali` | `limite`, `semaforo`, `casello`, `uscita`, `direzioni`, `fiume`, `ferrovia`, `localita`, `autovelox` |
+| `incroci` | `[metro, direzione in gradi da nord, larghezza]` delle strade che si staccano |
+| `rotonde` | `[x, y, raggio, da, a]` |
+| `lati` | negozi e posti: metro `s`, distanza `d`, tipo `k`, nome `n` |
+| `palazzi`, `alti` | `[metro, distanza, larghezza, piani]` e, a pari posto, l'altezza in metri (0 = non si sa) |
+| `fondo`, `tinte_vere` | che cosa c'è ai due lati (`l`: `sx`, `dx`) e di quali colori della tavolozza |
+| `costa` | da un lato, ogni `p` metri: dove comincia la sabbia (`b`) e dove l'acqua (`m`); 1000 = lontana |
+| `acque` | quadri di `n`×`n` celle da `p` metri: a corse, `a` terra, `b` mare, `c` sabbia, `d` lago o fiume |
+| `orizzonte` | ogni `p` metri, `n` direzioni: altezza dei monti in decimi di grado |
+| `quota` | altitudine ogni `p` metri |
+| `pianta` | la zona vista dall'alto per la mappa |
+| `dati` | fonti e licenze, da mostrare sempre |
+
+Un campo sconosciuto si ignora; mancano sempre solo quelli che il servizio non ha dato. Quello che
+arriva da un altro telefono si controlla prima di usarlo (`Tract::open`).
