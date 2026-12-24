@@ -5,6 +5,7 @@ l'aggiornamento che lo porta.
 
 ## 24 dicembre 2026
 
+- Android, tema chiaro: fuori dalla home si leggono di nuovo l'ora e le icone in alto.
 - Study day: chi vince la settimana sceglie un giorno della settimana, da oggi in poi, e una strada vera fra due posti qualsiasi d'Italia. L'app la prepara in pochi secondi e quel giorno tutta la squadra corre lì, invece che sul circuito.
 - Sulla strada trovi quello che c'è davvero: autostrade, gallerie, ponti, salite, mare, semafori, autovelox, incroci e negozi coi loro nomi. I limiti sono veri, e col moltiplicatore si superano.
 - Il giorno dello study day i punti valgono ×1,5 dalla mattina alla sera, ×3,5 in concentrazione.

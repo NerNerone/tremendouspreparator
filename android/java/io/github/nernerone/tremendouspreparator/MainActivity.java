@@ -41,6 +41,23 @@ public class MainActivity extends NativeActivity {
         return bt;
     }
 
+    /**
+     * Icone scure nella barra di stato quando sotto c'è un fondo chiaro (chiamato da Rust). Solo da
+     * Android 15, dove la barra è trasparente sopra l'app: prima ha il colore scuro del sistema.
+     */
+    public void lightBars(final boolean light) {
+        if (android.os.Build.VERSION.SDK_INT < 35) return;
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                android.view.WindowInsetsController c = getWindow().getInsetsController();
+                if (c == null) return;
+                int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+                c.setSystemBarsAppearance(light ? mask : 0, mask);
+            }
+        });
+    }
+
     // Bluetooth tra telefoni vicini (chiamati da Rust via JNI, vedi BtLink)
     public void btListen() {
         bt().listen();

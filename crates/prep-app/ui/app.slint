@@ -1168,6 +1168,14 @@ export component AppWindow inherits Window {
     property <int> theme-mode: AppState.theme-mode;
     property <ColorScheme> sys-scheme;
     property <bool> mode-touched: false;
+    // sulla home la barra resta com'è; nelle altre pagine, col tema chiaro, icone scure
+    property <bool> chiaro: !M3.dark && !(AppState.page == 0 && !AppState.exam-menu);
+    changed chiaro => {
+        AppState.system-bars(root.chiaro);
+    }
+    public function sync-bars() {
+        AppState.system-bars(root.chiaro);
+    }
     changed theme-mode => {
         root.apply-mode();
     }

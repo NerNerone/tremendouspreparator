@@ -729,7 +729,8 @@ impl Ctrl {
         self.toast("Ora lo sa la squadra");
     }
 
-    /// Foglio chiuso senza rispondere: si richiede domani.
+    /// Foglio chiuso senza rispondere: per oggi non si richiede (il martedì è l'ultimo giorno,
+    /// domani la domanda non c'è più).
     pub(super) fn sday_rimanda(&mut self) {
         let Some(week) = self.sday.quando.take() else { return };
         if self.sday_mia(week).is_some() {
@@ -738,7 +739,12 @@ impl Ctrl {
         let prima = self.sday.s.clone();
         self.sday.s.rimandato = chiave(Local::now().date_naive());
         self.sday_salva(&prima);
-        self.toast("Te lo richiedo domani");
+        let domani = Local::now().date_naive() + chrono::Duration::days(1);
+        self.toast(if studyday::settimana_chiesta(domani, self.sday.scelto) == Some(week) {
+            "Te lo richiedo domani"
+        } else {
+            "Puoi rispondere oggi da Squadra"
+        });
     }
 
     /// La riga in Squadra, e la domanda quando ci si entra.

@@ -470,6 +470,18 @@ pub fn wasm_start() {
     });
 }
 
+/// Icone scure nella barra di stato quando sotto c'è un fondo chiaro.
+#[cfg(target_os = "android")]
+pub(crate) fn light_bars(light: bool) {
+    let _ = with_android_jni(|env, activity| {
+        env.call_method(activity, "lightBars", "(Z)V", &[light.into()])?;
+        Ok(())
+    });
+}
+
+#[cfg(not(target_os = "android"))]
+pub(crate) fn light_bars(_: bool) {}
+
 /// «Rimuovi animazioni» delle opzioni di Android (durata delle animazioni a zero).
 #[cfg(target_os = "android")]
 pub(crate) fn system_reduce_motion() -> bool {

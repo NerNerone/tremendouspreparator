@@ -2810,6 +2810,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_lk_strip(|| with_ctrl(|c| c.locker_strip()));
     st.on_theme_color(|v| with_ctrl(|c| c.set_theme_color(v as u32)));
     st.on_theme_set_mode(|v| with_ctrl(|c| c.set_theme_mode(v)));
+    st.on_system_bars(crate::light_bars);
     st.on_reduce_motion_set(|v| with_ctrl(|c| c.set_reduce_motion(v)));
     st.on_focus_extend(|m| with_ctrl(|c| c.focus_extend(m as i64)));
     st.on_focus_break(|| with_ctrl(|c| c.focus_break_ask()));
@@ -2958,6 +2959,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         })
     });
 
+    ui.invoke_sync_bars();
     crate::demo::maybe_run(&ui);
     let r = ui.run();
     with_ctrl(|c| {

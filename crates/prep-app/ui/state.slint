@@ -1669,6 +1669,8 @@ export global AppState {
     // chiaro o scuro: 0 sistema, 1 chiaro, 2 scuro
     in property <int> theme-mode;
     callback theme-set-mode(int);
+    // icone scure nella barra di stato: solo su Android fa qualcosa
+    callback system-bars(bool);
     callback save-username(string);
 
     // sincronizzazione tra dispositivi
