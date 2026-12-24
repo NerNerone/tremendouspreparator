@@ -5,8 +5,8 @@ l'aggiornamento che lo porta.
 
 ## 24 dicembre 2026
 
-- Windows: corretta la chiusura all'avvio. Se hai una delle due beta di prima, reinstalla con l'installatore.
-- Concentrazione con un quiz in pausa: una plancia sola. Il quiz è il pulsante col numero della domanda; per scartarlo apri la plancia.
+- Windows: se la beta di prima non si apre, reinstalla con l'installatore.
+- Concentrazione con un quiz in pausa: una plancia sola. Il quiz è il pulsante col numero della domanda; per scartarlo apri la plancia. La plancia e i suoi pulsanti ora si muovono con passaggi morbidi.
 - Concentrazione con tante app permesse: l'elenco scorre e i comandi restano sullo schermo.
 - Study day: uno solo a settimana anche se chi ha vinto sceglie senza rete.
 - Libro: si vedono grassetto e corsivo.

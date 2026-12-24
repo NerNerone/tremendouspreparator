@@ -65,7 +65,7 @@ component FsRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
             M3Switch {
-                label: root.r.sub;
+                label: root.r.name;
                 checked: root.r.on;
                 toggled(v) => {
                     AppState.fs-toggle(root.r.id);

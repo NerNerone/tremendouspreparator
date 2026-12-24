@@ -443,6 +443,8 @@ impl Ctrl {
     fn sday_squadra(&mut self, oggi: NaiveDate, now: i64) {
         let Some(people) = self.podium_people() else { return };
         let me_dev = self.device_id();
+        // oggi si è già studiato? (la traccia ha il primo punto solo dopo un quarto d'ora)
+        let studiato = self.sday_mio(now).0 > 0;
         if let Some(g) = self.groups.active() {
             // ogni dispositivo degli altri (anche miei) visto nelle ultime due settimane
             let visto = |t: i64| now - t < 14 * 86400;
@@ -498,9 +500,13 @@ impl Ctrl {
         if let Some(p) = sq.plan.as_ref().filter(|p| data(&p.day).is_some_and(|d| d < oggi)) {
             sq.ultimo = Some(p.clone());
         }
-        let studiato = self.sday.s.traccia_del == chiave(oggi) && !self.sday.s.traccia.is_empty();
         let tenuto = studyday::cede(sq.plan.clone(), fatto.as_ref(), oggi, studiato);
+        let di_oggi = |p: &Option<Plan>| p.as_ref().is_some_and(|p| data(&p.day) == Some(oggi));
+        let aveva_oggi = tenuto.is_none() && di_oggi(&sq.plan);
         let nuovo = studyday::keep(tenuto, fresco.clone(), oggi);
+        if aveva_oggi && !di_oggi(&nuovo) && self.sday.s.mio == (week.clone(), chiave(oggi)) {
+            self.sday.s.mio = Default::default();
+        }
         let fresco_perso = fresco.as_ref().filter(|_| nuovo.is_none());
         if let Some(p) = studyday::scoperto(&past, fresco_perso, oggi) {
             if sq.ultimo.as_ref().is_none_or(|u| u.week < p.week) {

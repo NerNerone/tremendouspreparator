@@ -309,6 +309,11 @@ impl Ctrl {
                     short.push_str(&format!(" · {}:{:02}", r / 60, r % 60));
                 }
                 st.set_paused_short(ss(short));
+                let card = format!("{} di {}", sq.idx + 1, sq.ids.len());
+                st.set_paused_card(ss(match sq.remaining_secs {
+                    Some(r) => format!("{card} · {}:{:02}", r / 60, r % 60),
+                    None => format!("Quiz · {card}"),
+                }));
             }
             _ => {
                 st.set_paused_title(ss(""));

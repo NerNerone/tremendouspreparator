@@ -52,9 +52,15 @@ export component AppWindow inherits Window {
     // Squadra fa anche da comando della gara (al posto del pulsante in basso)
     property <bool> show-dock: root.show-nav && AppState.focus-active && !AppState.profile-open && !AppState.focus-open && !root.px-full-here;
     // spazio in fondo occupato da plancia e sessione in pausa (per le pagine con comandi in fondo)
-    property <length> bottom-inset: (root.show-dock && !AppState.sheet-open ? 72px : 0px) + (root.show-bar && !root.show-dock ? 72px : 0px);
+    property <length> bottom-inset: (root.show-dock && (!AppState.sheet-open || AppState.focus-dock-open) ? 72px : 0px) + (root.show-bar && !root.show-dock ? 72px : 0px);
     changed show-action => {
         AppState.fab-open = false;
+    }
+    // una schermata senza barra (i risultati di un quiz chiuso dal foglio) chiude il foglio
+    changed show-nav => {
+        if (!self.show-nav) {
+            root.close-dock();
+        }
     }
     // Traguardo, schermo largo (da 840 px): barra laterale al posto di quella in basso e, se
     // scelta, una seconda scheda principale aperta accanto (a sinistra) a quella in uso
@@ -348,13 +354,14 @@ export component AppWindow inherits Window {
                 if root.show-bar && !root.show-dock: SessionBar {
                     x: 8px;
                     width: parent.width - 16px;
-                    y: parent.height - self.height - 8px;
+                    y: parent.height - self.height - 8px + (1 - self.k) * 24px;
                 }
-                // un foglio aperto sta sopra a tutto: la plancia si nasconde finché resta aperto
-                if root.show-dock && !AppState.sheet-open: FocusDock {
+                // i fogli delle pagine stanno sotto di lei: li lascia passare. Il suo le passa sopra
+                if root.show-dock: FocusDock {
+                    hidden: AppState.sheet-open && !AppState.focus-dock-open;
                     x: 8px;
                     width: parent.width - 16px;
-                    y: parent.height - self.height - 8px;
+                    y: parent.height - self.height - 8px + (1 - self.k) * 24px;
                 }
                 if root.show-action: SplitFab {
                     race: AppState.page == 13;

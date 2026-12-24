@@ -337,7 +337,7 @@ impl Ctrl {
         st.set_goals_chips(model(self.goals_chips()));
         st.set_goals_next(ss(""));
         st.set_goals_dock_title(ss(if chosen_n == 1 { "1 scelto".to_string() } else { format!("{chosen_n} scelti") }));
-        st.set_goals_dock_sub(ss(format!("~{} · {chosen_q} domande", super::tempo(mins))));
+        st.set_goals_dock_sub(ss(format!("{chosen_q} domande in ~{}", super::tempo(mins))));
         st.set_goals_confirmed(false);
         st.set_goals_done_n(0);
         st.set_goals_left(0);

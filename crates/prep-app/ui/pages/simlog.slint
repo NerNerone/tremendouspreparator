@@ -145,7 +145,7 @@ export component SrcRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
             M3Switch {
-                label: root.r.sub;
+                label: root.r.name;
                 checked: root.r.on;
                 toggled(v) => {
                     if (root.quiz) {
@@ -240,7 +240,7 @@ component SetRow inherits Rectangle {
         if root.switch: VerticalLayout {
             alignment: center;
             M3Switch {
-                label: root.value;
+                label: root.label;
                 checked: root.on;
             }
         }
