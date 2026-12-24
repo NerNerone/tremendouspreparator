@@ -96,6 +96,9 @@ pub struct Settings {
     /// l'app si è chiusa mentre disegnava e si riparte dal circuito visto dall'alto
     #[serde(default)]
     pub px_guard: bool,
+    /// «Study day» spento: niente scelta, scritte e avvisi (il bonus del giorno resta)
+    #[serde(default)]
+    pub sday_off: bool,
     /// colore del tema (ARGB); 0 = quello di sistema se c'è, altrimenti il blu predefinito
     #[serde(default)]
     pub theme_color: u32,
@@ -256,6 +259,7 @@ impl Default for Settings {
             car_abiti: String::new(),
             locker_at: 0,
             px_guard: false,
+            sday_off: false,
             theme_color: 0,
             theme_mode: 0,
             reduce_motion: 0,

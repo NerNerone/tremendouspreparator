@@ -814,7 +814,7 @@ export component SettingsPage inherits Page {
                     { t: "Avviso di studio", d: AppState.nd-level == 2 ? "Al massimo 2 al giorno" : "Al massimo 1 al giorno" },
                 ]: GRow {
                     first: i == 0;
-                    last: i == 3 && !AppState.on-android;
+                    last: false;
                     has-icon: false;
                     title: v.t;
                     sub: v.d;
@@ -822,6 +822,18 @@ export component SettingsPage inherits Page {
                     checked: AppState.nd-on[i];
                     toggled(on) => {
                         AppState.nd-toggle(i, on);
+                    }
+                }
+                GRow {
+                    first: false;
+                    last: !AppState.on-android;
+                    has-icon: false;
+                    title: "Study day";
+                    sub: AppState.sday-on ? "" : "Il bonus di quel giorno resta";
+                    trail: 4;
+                    checked: AppState.sday-on;
+                    toggled(on) => {
+                        AppState.sday-accendi(on);
                     }
                 }
                 if AppState.on-android: GRow {

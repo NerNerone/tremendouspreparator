@@ -62,14 +62,18 @@ mod quiz;
 mod quiz_setup;
 mod relaysync;
 mod report;
+mod sday;
+mod sday_scelta;
 mod simlog;
 mod simshape;
 mod simsrc;
 mod simweights;
+mod strada;
 mod tools;
 mod updates;
+mod volo;
 
-const LEGAL_VERSION: u32 = 3;
+const LEGAL_VERSION: u32 = 4;
 const LEGAL_TEXT: &str = "Tremendous Preparator è un programma libero (licenza GPL-3.0 o successive), fornito «così com'è», \
 senza garanzie di alcun tipo. Chi lo ha scritto non risponde di danni o conseguenze derivanti dal suo uso.
 
@@ -88,7 +92,15 @@ e del gruppo e il nome utente li vedono i membri dei gruppi in cui entri. Se con
 repository. Questi servizi hanno le loro condizioni e la loro gestione dei dati (per esempio \
 possono vedere l'indirizzo IP): usarli è una tua scelta, e la password della sincronizzazione va custodita da te. \
 La prima volta che usi l'OCR l'app scarica i suoi modelli (progetto ocrs di Robert Knight, licenza CC BY-SA 4.0) \
-da GitHub o da Amazon S3; le pagine da leggere restano sul dispositivo.
+da GitHub o da Amazon S3; le pagine da leggere restano sul dispositivo. Quando scegli la strada dello study day, l'app chiede \
+percorso, mappa e immagini del terreno a servizi pubblici (Valhalla di FOSSGIS, OpenFreeMap, EOX, Amazon S3): vedono i due posti scelti e \
+l'indirizzo IP, non chi sei. Scegli due posti pubblici, non casa tua.
+
+• Strade dello study day. Dati © OpenStreetMap contributors (ODbL 1.0) con lo schema OpenMapTiles, tessere di OpenFreeMap, \
+percorsi di Valhalla (FOSSGIS). Colori del terreno: EOxCloudless 2016 di EOX IT Services GmbH, con dati Copernicus Sentinel modificati \
+(CC BY 4.0), e © ESA WorldCover 2021, con dati Copernicus Sentinel modificati elaborati dal consorzio ESA WorldCover (CC BY 4.0). \
+Altezze: Terrain Tiles di Mapzen su AWS. Elenco dei posti: GeoNames (CC BY 4.0). I limiti e i cartelli servono solo al gioco: \
+possono essere sbagliati, per strada vale la segnaletica vera.
 
 • Risultati. Percentuali di preparazione, punteggi attesi, simulazioni e obiettivi sono stime indicative e non \
 garantiscono l'esito di alcun esame.
@@ -417,6 +429,8 @@ enum Dialog {
     /// esame dell'agenda (senza pacchetto)
     RemoveSubject(String),
     LeaveGroup(String),
+    /// recupera oggi lo study day saltato
+    SdayRecover,
     Kick(String),
     /// rapporto di un errore della sessione precedente, da segnalare
     Crash,
@@ -674,6 +688,8 @@ pub struct Ctrl {
     px: Option<pixel::Px>,
     px_timer: Timer,
     px_size: (f32, f32, f32),
+    /// study day: scelte, programma, strada
+    sday: sday::Giorno,
     px_seen: Option<Instant>,
     /// intro «scendi in pista» chiesta a mano (dimostrazione)
     px_intro_req: bool,
@@ -1090,6 +1106,23 @@ pub(crate) fn demo_profile_me() {
         c.profile_sel = Some(c.user_id());
         c.refresh_group();
     });
+}
+
+/// Modalità dimostrativa: il volo di fine giornata, e il foglio con una strada già pronta.
+#[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn demo_volo() {
+    with_ctrl(|c| c.volo_prova());
+}
+
+#[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn demo_sday_pronta(json: &[u8]) {
+    with_ctrl(|c| c.sday_prova_pronta(json));
+}
+
+/// Modalità dimostrativa: un tratto come study day di oggi.
+#[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn demo_sday(json: &[u8]) {
+    with_ctrl(|c| c.sday_prova(json));
 }
 
 /// Modalità dimostrativa: l'intro in prima persona della vista a pixel.
@@ -1656,6 +1689,8 @@ impl Ctrl {
         let page = st.get_page();
         if st.get_news_visible() {
             st.set_news_visible(false);
+        } else if st.get_sday_open() {
+            self.sday_chiudi();
         } else if st.get_fab_open() {
             st.set_fab_open(false);
         } else if st.get_offer_branch() {
@@ -1767,6 +1802,7 @@ impl Ctrl {
             Some(Dialog::RemoveExam(id)) => self.remove_exam_now(&id),
             Some(Dialog::RemoveSubject(id)) => self.ag_delete_now(&id),
             Some(Dialog::LeaveGroup(code)) => self.group_leave_now(&code),
+            Some(Dialog::SdayRecover) => self.sday_recupera(),
             Some(Dialog::Kick(uid)) => self.group_kick_now(&uid),
             Some(Dialog::Crash) => self.crash_report(),
             Some(Dialog::Restart) => self.plan_restart(true),
@@ -2051,6 +2087,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         px: None,
         px_timer: Timer::default(),
         px_size: (0.0, 0.0, 0.0),
+        sday: Default::default(),
         px_seen: None,
         px_intro_req: false,
         px_go: None,
@@ -2766,6 +2803,15 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_focus_extend(|m| with_ctrl(|c| c.focus_extend(m as i64)));
     st.on_focus_break(|| with_ctrl(|c| c.focus_break_ask()));
     st.on_group_set_circuit(|i| with_ctrl(|c| c.group_set_circuit(i)));
+    st.on_sday_non_posso(|v| with_ctrl(|c| c.sday_non_posso(v)));
+    st.on_sday_accendi(|v| with_ctrl(|c| c.sday_accendi(v)));
+    st.on_sday_apri_scelta(|| with_ctrl(|c| c.sday_apri_scelta()));
+    st.on_sday_scrivi(|k, t| with_ctrl(|c| c.sday_scrivi(k, &t)));
+    st.on_sday_prendi(|i| with_ctrl(|c| c.sday_prendi(i)));
+    st.on_sday_prepara(|| with_ctrl(|c| c.sday_prepara()));
+    st.on_sday_conferma(|| with_ctrl(|c| c.sday_conferma()));
+    st.on_sday_chiudi(|| with_ctrl(|c| c.sday_chiudi()));
+    st.on_sday_recupera(|| with_ctrl(|c| c.sday_chiedi_recupero()));
     st.on_race_view_toggle(|| with_ctrl(|c| c.race_view_toggle()));
     st.set_circuit_names(model(
         (0..prep_core::group::circuits()).map(|i| ss(prep_core::group::circuit_name(i))).collect::<Vec<_>>(),

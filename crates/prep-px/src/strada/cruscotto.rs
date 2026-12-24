@@ -141,13 +141,20 @@ impl Cruscotto {
         let v = (p.limite as f64 * molt).round() as u32;
         let vs = v.to_string();
         let sc = 3;
+        let max = (fr.w as i64 - x - 40).clamp(96, 128);
         let nome = {
             let n = if p.nome.is_empty() {
                 p.sigla.clone()
             } else if p.sigla.is_empty() || p.scena.urbana() {
                 p.nome.clone()
             } else {
-                format!("{} {}", p.sigla, p.nome)
+                // la sigla solo se ci sta: meglio il nome intero
+                let n = format!("{} {}", p.sigla, p.nome);
+                if largo3(&insegna(&n)) <= max {
+                    n
+                } else {
+                    p.nome.clone()
+                }
             };
             let n = if !n.is_empty() {
                 n
@@ -156,12 +163,13 @@ impl Cruscotto {
             } else {
                 String::new()
             };
-            accorcia(&insegna(&n), 96, largo3)
+            accorcia(&insegna(&n), max, largo3)
         };
         let w = (26 + largo(&vs) * sc + 6 + largo3("KM/H").max(18) + 4).max(largo3(&nome) + 8);
         // lastra scura, leggibile su qualunque cosa
-        fr.rect_a(x, y + 1, w, 34, c(0x0d1220), 0.78);
-        fr.rect_a(x + 1, y, w - 2, 36, c(0x0d1220), 0.78);
+        let (y, alta) = if nome.is_empty() { (y + 10, 26) } else { (y, 36) };
+        fr.rect_a(x, y + 1, w, alta - 2, c(0x0d1220), 0.78);
+        fr.rect_a(x + 1, y, w - 2, alta, c(0x0d1220), 0.78);
         tondo_limite(fr, x + 13, y + 13, 10, p.limite, Sky::Day);
         // bianca al limite, poi più calda: superare è un merito, non un allarme
         let r = v as f64 / p.limite.max(1) as f64;

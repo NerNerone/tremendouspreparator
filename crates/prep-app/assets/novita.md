@@ -3,6 +3,16 @@
 Le novità più recenti in alto. Ogni punto compare una volta sola, alla prima apertura dopo
 l'aggiornamento che lo porta.
 
+## 24 dicembre 2026
+
+- Study day: chi vince la settimana sceglie un giorno (giovedì, venerdì o sabato) e una strada vera fra due posti qualsiasi d'Italia. L'app la prepara in pochi secondi e quel giorno tutta la squadra corre lì, invece che sul circuito.
+- Sulla strada trovi quello che c'è davvero: autostrade, gallerie, ponti, salite, mare, semafori, autovelox, incroci e negozi coi loro nomi. I limiti sono veri, e col moltiplicatore si superano.
+- Il giorno dello study day i punti valgono ×1,5 dalla mattina alla sera, ×3,5 in concentrazione.
+- «Mappa» prende il posto di «Circuito»: vedi tutta la strada e dov'è ognuno. Arrivati in fondo si gira e si torna.
+- La mattina dopo la squadra ripercorre la strada in volo, uno dietro l'altro in ordine d'arrivo.
+- Quel giorno non puoi? Segnalo in Squadra: poi lo recuperi da solo, con gli amici com'erano quel giorno.
+- Se chi ha vinto non sceglie entro lunedì sera, martedì tocca al secondo. In Impostazioni lo study day si può spegnere.
+
 ## 23 dicembre 2026
 
 - Fine quiz tutta nuova: risultato, punti e mezzo in una scena sola. Ogni domanda è un trattino della strada: toccalo per rivederla. Gli errori sono subito sotto.

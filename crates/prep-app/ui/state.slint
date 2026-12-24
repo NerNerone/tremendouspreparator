@@ -1274,6 +1274,44 @@ export global AppState {
     in property <bool> race-live;
     // vista d'insieme del circuito (chi è in pausa o fermo) invece della telecamera ravvicinata
     in-out property <bool> race-overview: true;
+    // study day: oggi si corre su una strada vera («Mappa» al posto di «Circuito»)
+    in property <bool> sday-strada;
+    in property <bool> sday-on: true;
+    callback sday-accendi(bool);
+    // la scheda: 0 niente, 1 tocca a te scegliere, 2 programma, 3 è oggi, 4 si può recuperare
+    in property <int> sday-kind;
+    in property <string> sday-title;
+    in property <string> sday-sub;
+    in property <string> sday-home;
+    in property <string> sday-home-sub;
+    // «quel giorno non posso»: -1 non si chiede, 0 no, 1 sì
+    in property <int> sday-off: -1;
+    // meta della squadra, 0-1 (sotto zero: niente barra)
+    in property <float> sday-bar: -1;
+    callback sday-non-posso(bool);
+    callback sday-recupera();
+    callback sday-apri-scelta();
+    // il foglio della scelta: 0 posti e giorno, 1 si prepara, 2 pronta, 3 non è andata
+    in-out property <bool> sday-open;
+    in property <int> sday-step;
+    in-out property <string> sday-da;
+    in-out property <string> sday-a;
+    in property <bool> sday-da-ok;
+    in property <bool> sday-a-ok;
+    // posti che cominciano così, per il campo in cui si scrive (0 da, 1 a)
+    in property <int> sday-campo;
+    in property <[string]> sday-posti;
+    in property <[string]> sday-giorni;
+    in property <[string]> sday-possono;
+    in-out property <int> sday-giorno;
+    in property <float> sday-prog;
+    in property <string> sday-msg;
+    in property <image> sday-map;
+    callback sday-scrivi(int, string);
+    callback sday-prendi(int);
+    callback sday-prepara();
+    callback sday-conferma();
+    callback sday-chiudi();
     // la gara a pixel (motore in Rust): il quadro, i pixel logici per
     // pixel del quadro, i nomi sopra le monoposto
     // la gara a pixel a tutto schermo (sopra tutta l'app)

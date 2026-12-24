@@ -30,7 +30,7 @@ const GOOD: u32 = 45;
 const GIA_AI_BOX: f64 = 20.0;
 
 /// Il pit stop di un mezzo: l'entrata si vede solo se si stava guardando mentre si fermava.
-struct AiBox {
+pub(super) struct AiBox {
     dal: Instant,
     /// secondi di sosta già passati a `dal`
     base: f64,
@@ -42,7 +42,7 @@ struct AiBox {
 
 impl AiBox {
     /// Secondi dall'inizio della sosta e, se è ripartito, dalla ripartenza.
-    fn tempi(&self, now: Instant) -> (f64, Option<f64>) {
+    pub(super) fn tempi(&self, now: Instant) -> (f64, Option<f64>) {
         let s = |t: Instant| now.duration_since(t).as_secs_f64();
         (self.base + s(self.dal), self.via.map(s))
     }
@@ -52,21 +52,21 @@ pub(super) struct Px {
     env: Env,
     sky: Sky,
     world: World,
-    cache: Cache,
-    frame: Frame,
+    pub(super) cache: Cache,
+    pub(super) frame: Frame,
     tags: Rc<VecModel<PxTagVM>>,
     /// posizione disegnata di ogni macchina (giri), che segue quella della gara senza scatti
-    cars: HashMap<String, Segui>,
+    pub(super) cars: HashMap<String, Segui>,
     /// dove si disegna ognuna, senza toccarsi
-    schiera: Schiera,
+    pub(super) schiera: Schiera,
     /// chi è ai box, o ne sta uscendo
-    soste: HashMap<String, AiBox>,
+    pub(super) soste: Soste,
     /// la posizione da seguire quando non c'è nessun mezzo
     cam: Option<Segui>,
     ripresa: Ripresa,
     cartellini: Cartellini,
-    start: Instant,
-    last: Option<Instant>,
+    pub(super) start: Instant,
+    pub(super) last: Option<Instant>,
     /// quadri riusciti in questa apertura
     good: u32,
     /// regolatore: pixel in più per lato se il telefono non ce la fa, e media dei tempi (ms)
@@ -74,11 +74,45 @@ pub(super) struct Px {
     avg: f64,
     slow: bool,
     /// «Scendi in pista» in corso (da quando), fine (per la dissolvenza) e se si era in gara
-    intro: Option<Instant>,
-    intro_end: Option<Instant>,
-    was_racing: Option<bool>,
+    pub(super) intro: Option<Instant>,
+    pub(super) intro_end: Option<Instant>,
+    pub(super) was_racing: Option<bool>,
     /// il proprio mezzo visto da dentro, già disegnato
-    cockpit: intro::Cockpit,
+    pub(super) cockpit: intro::Cockpit,
+    /// study day: la strada vera al posto del circuito
+    pub(super) strada: Option<super::strada::Percorso>,
+}
+
+/// Le misure del quadro: pixel dello schermo per pixel, e larghezza e altezza.
+#[derive(Clone, Copy)]
+pub(super) struct Misura {
+    pub sf: f64,
+    pub k: f64,
+    pub aw: usize,
+    pub ah: usize,
+    pub lw: f64,
+    pub lh: f64,
+    pub foot: f64,
+}
+
+/// Chi è ogni mezzo disegnato (il cartellino): id, nome, colore, sé, foto, iniziale.
+pub(super) type Chi = (String, String, u32, bool, Option<Image>, String);
+
+/// Un quadro finito, da posare sullo schermo coi cartellini.
+pub(super) struct Posa {
+    pub mi: Misura,
+    pub drawn: Vec<prep_px::draw::Drawn>,
+    pub ids: Vec<Chi>,
+    /// chi segue la telecamera
+    pub primo: Option<String>,
+    pub targhetta: bool,
+    pub dt: f64,
+    /// il mondo è nuovo: si riattacca il modello dei cartellini
+    pub fresh: bool,
+    pub reduce: bool,
+    /// il quadro conta per il regolatore (la prima persona no)
+    pub conta: bool,
+    pub t_start: Instant,
 }
 
 /// Il circuito del giorno diventa uno dei cinque ambienti.
@@ -147,6 +181,57 @@ fn preview(id: &str, c: u32, v: u64) -> Option<Image> {
         };
     }
     Some(Image::from_rgba8(buf))
+}
+
+/// Chi è ai box, per id.
+pub(super) type Soste = HashMap<String, AiBox>;
+
+/// Chi entra ai box e chi ne riparte.
+pub(super) fn box_passo(soste: &mut Soste, id: &str, pit: bool, visto: bool, now: Instant, reduce: bool) {
+    if pit {
+        let b = soste.entry(id.to_string()).or_insert_with(|| AiBox {
+            dal: now,
+            base: if visto { 0.0 } else { GIA_AI_BOX },
+            via: None,
+            gia: !visto,
+        });
+        // rientrato mentre stava ripartendo: si rifà l'entrata
+        if b.via.take().is_some() {
+            (b.dal, b.base) = (now, 0.0);
+        }
+        // animazioni ridotte: la scena ferma, a lavoro in corso
+        if reduce {
+            (b.dal, b.base) = (now, GIA_AI_BOX);
+        }
+    } else if let Some(b) = soste.get_mut(id) {
+        let via = *b.via.get_or_insert(now);
+        if reduce || now.duration_since(via).as_secs_f64() >= RIPARTE {
+            soste.remove(id);
+        }
+    }
+}
+
+impl Px {
+    pub(super) fn soste_retain(&mut self, vivi: &std::collections::HashSet<String>) {
+        self.soste.retain(|k, _| vivi.contains(k));
+    }
+
+    /// Secondi di sosta e, se è ripartito, dalla ripartenza.
+    pub(super) fn ai_box(&self, id: &str, now: Instant) -> Option<(f64, Option<f64>)> {
+        self.soste.get(id).map(|b| b.tempi(now))
+    }
+
+    /// Pixel interi dello schermo per ogni pixel del quadro (niente sfocature).
+    pub(super) fn misura(&self, sf: f64, (lw, lh, foot): (f32, f32, f32)) -> Misura {
+        let (lw, lh, foot) = (lw as f64, lh as f64, foot as f64);
+        let (pw, ph) = (lw * sf, lh * sf);
+        let mut k = (2.0 * sf).round().max(1.0);
+        while (pw / k).ceil() * (ph / k).ceil() > CAP {
+            k += 1.0;
+        }
+        k += self.extra as f64;
+        Misura { sf, k, aw: (pw / k).ceil() as usize, ah: (ph / k).ceil() as usize, lw, lh, foot }
+    }
 }
 
 impl Ctrl {
@@ -267,7 +352,7 @@ impl Ctrl {
     fn px_should_run(&self) -> bool {
         let ui = self.ui();
         let st = ui.global::<AppState>();
-        !st.get_race_overview()
+        (!st.get_race_overview() || self.sday_strada())
             && self.px_seen.is_some_and(|t| t.elapsed() < Duration::from_millis(1500))
             && self.px_size.0 >= 1.0
             && self.px_size.1 >= 1.0
@@ -280,7 +365,8 @@ impl Ctrl {
             // salto; si libera la memoria solo dall'alto o se non si vede da un po'
             let ui = self.ui();
             let st = ui.global::<AppState>();
-            let late = !st.get_race_overview() && self.px_seen.is_some_and(|t| t.elapsed() < Duration::from_secs(5));
+            let late = (!st.get_race_overview() || self.sday_strada())
+                && self.px_seen.is_some_and(|t| t.elapsed() < Duration::from_secs(5));
             if !late {
                 self.px_stop();
             }
@@ -325,6 +411,7 @@ impl Ctrl {
                 intro_end: keep.as_ref().and_then(|p| p.intro_end),
                 was_racing: keep.as_ref().and_then(|p| p.was_racing),
                 cockpit: intro::Cockpit::default(),
+                strada: keep.and_then(|p| p.strada),
             });
         }
         // segnale di ripiego: acceso finché i primi quadri non sono andati
@@ -336,8 +423,11 @@ impl Ctrl {
                 let _ = self.store.save_settings(&s);
             }
         }
+        if let Some(via) = self.sday_via() {
+            self.strada_tick(via, t_start, fresh, reduce);
+            return;
+        }
         let sf = ui.window().scale_factor().max(0.5) as f64;
-        let (lw, lh, foot) = (self.px_size.0 as f64, self.px_size.1 as f64, self.px_size.2 as f64);
         let cars_m = st.get_cars();
         let cam_f = st.get_cam_f() as f64;
         let cam_v = st.get_cam_speed() as f64;
@@ -347,22 +437,12 @@ impl Ctrl {
         let cars_at = self.cars_at;
         let cam_other = self.cam_other.clone();
         let ghost = self.ghost;
-        // card della gara: righe in fondo che sfumano a quadretti nel colore della card
-        let pieno = st.get_px_full();
         // la targhetta «Stai seguendo» o quella di ieri, in alto a sinistra nella card
-        let targhetta = !pieno && (!st.get_cam_follow_name().is_empty() || !st.get_race_ghost().is_empty());
-        let fade = st.get_px_fade().clamp(0, 32) as usize;
-        let fc = st.get_px_fade_color();
-        let fade_c = u32::from_le_bytes([fc.red(), fc.green(), fc.blue(), 255]);
+        let targhetta = !st.get_px_full() && (!st.get_cam_follow_name().is_empty() || !st.get_race_ghost().is_empty());
         let Some(p) = self.px.as_mut() else { return };
-        // misura: pixel interi dello schermo per ogni pixel del quadro (niente sfocature)
-        let (pw, ph) = (lw * sf, lh * sf);
-        let mut k = (2.0 * sf).round().max(1.0);
-        while (pw / k).ceil() * (ph / k).ceil() > CAP {
-            k += 1.0;
-        }
-        k += p.extra as f64;
-        let (aw, ah) = ((pw / k).ceil() as usize, (ph / k).ceil() as usize);
+        p.strada = None;
+        let mi = p.misura(sf, self.px_size);
+        let Misura { k, aw, ah, foot, .. } = mi;
         p.frame.resize(aw, ah);
         let now = Instant::now();
         let t = if reduce { 1.2 } else { now.duration_since(p.start).as_secs_f64() };
@@ -411,27 +491,7 @@ impl Ctrl {
             let visto = p.cars.contains_key(&id);
             let slot = p.cars.entry(id.clone()).or_insert_with(|| Segui::new(c.f as f64, c.v as f64, dato, secs));
             let f = slot.passo(c.f as f64, c.v as f64, dato, secs);
-            if c.pit {
-                let b = p.soste.entry(id.clone()).or_insert_with(|| AiBox {
-                    dal: now,
-                    base: if visto { 0.0 } else { GIA_AI_BOX },
-                    via: None,
-                    gia: !visto,
-                });
-                // rientrato mentre stava ripartendo: si rifà l'entrata
-                if b.via.take().is_some() {
-                    (b.dal, b.base) = (now, 0.0);
-                }
-                // animazioni ridotte: la scena ferma, a lavoro in corso
-                if reduce {
-                    (b.dal, b.base) = (now, GIA_AI_BOX);
-                }
-            } else if let Some(b) = p.soste.get_mut(&id) {
-                let via = *b.via.get_or_insert(now);
-                if reduce || now.duration_since(via).as_secs_f64() >= RIPARTE {
-                    p.soste.remove(&id);
-                }
-            }
+            box_passo(&mut p.soste, &id, c.pit, visto, now, reduce);
             if let Some(b) = p.soste.get(&id) {
                 let (da, via) = b.tempi(now);
                 let m = sosta_mezzo(prep_px::draw::skin_id(&c.skin), abiti_v(&c.abiti), da, via);
@@ -524,7 +584,7 @@ impl Ctrl {
         let mut items = vec![];
         prop_items(w, &cam, &mut items, t);
         // chi è ogni mezzo disegnato (per i cartellini): id, nome, colore, sé, foto, iniziale
-        let mut ids: Vec<(String, String, u32, bool, Option<Image>, String)> = vec![];
+        let mut ids: Vec<Chi> = vec![];
         let mut fxc: Vec<fx::FxCar> = vec![];
         for i in 0..cars_m.row_count() {
             let Some(c) = cars_m.row_data(i) else { continue };
@@ -657,6 +717,22 @@ impl Ctrl {
             }
         }
         let drawn = if iu.is_some() { vec![] } else { drawn };
+        let conta = iu.is_none();
+        self.px_posa(Posa { mi, drawn, ids, primo: chi, targhetta, dt, fresh, reduce, conta, t_start });
+    }
+
+    /// Il quadro sullo schermo: la sfumatura in fondo alla card, i cartellini, il regolatore.
+    pub(super) fn px_posa(&mut self, q: Posa) {
+        let Posa { mi, drawn, ids, primo: chi, targhetta, dt, fresh, reduce, conta, t_start } = q;
+        let Misura { sf, k, aw, ah, lw, lh, foot } = mi;
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        let pieno = st.get_px_full();
+        // card della gara: righe in fondo che sfumano a quadretti nel colore della card
+        let fade = st.get_px_fade().clamp(0, 32) as usize;
+        let fc = st.get_px_fade_color();
+        let fade_c = u32::from_le_bytes([fc.red(), fc.green(), fc.blue(), 255]);
+        let Some(p) = self.px.as_mut() else { return };
         fade_bottom(&mut p.frame.px, aw, ah, fade, fade_c);
         // nel buffer i byte sono già r, g, b, a
         let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(aw as u32, ah as u32);
@@ -725,12 +801,12 @@ impl Ctrl {
         // regolatore: se un quadro costa troppo, pixel più grossi; poi metà dei quadri
         let ms = t_start.elapsed().as_secs_f64() * 1000.0;
         // (i quadri della prima persona non contano: la prima volta si disegna il mezzo da dentro)
-        if iu.is_none() {
+        if conta {
             p.avg = if p.good < 3 { ms } else { p.avg * 0.9 + ms * 0.1 };
         }
         p.good += 1;
         let mut retime = false;
-        if iu.is_none() && p.good > 20 && p.avg > 24.0 {
+        if conta && p.good > 20 && p.avg > 24.0 {
             if p.extra < 2 {
                 p.extra += 1;
             } else if !p.slow {

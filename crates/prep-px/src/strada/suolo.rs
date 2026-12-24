@@ -3,7 +3,7 @@
 
 use super::colori::{Tavolozza, Terreno};
 use super::dati::Scena;
-use super::geo::PS;
+use super::geo::{PS, U as UM};
 use super::rilievo::Velo;
 use super::sezione::{Mat, Sez};
 use super::Strada;
@@ -190,11 +190,17 @@ impl Strada {
                         continue;
                     }
                     let Some(q) = suolo_in(r, cam, [dx, dy, dz], *prima * 0.94) else {
+                        // oltre il ciglio c'è il cielo: quel che sta più in basso è nascosto
+                        if y as i64 >= yh - 40 && *prima > 0.0 && *prima * f < 3200.0 {
+                            if let Some(v) = &mut velo {
+                                v.da = v.da.min(*prima * f);
+                            }
+                        }
                         *vivo = y as i64 >= yh;
                         continue;
                     };
                     // fra qui e il pixel sotto c'è un avvallamento nascosto?
-                    if *prima > 0.0 && q.0 * f < 3200.0 && (q.0 - *prima) * f > 60.0 {
+                    if *prima > 0.0 && *prima * f < 3200.0 && (q.0 - *prima) * f > 60.0 {
                         let m = (*prima + q.0) / 2.0;
                         if cam[2] + dz * m - r.a(cam[0] + dx * m, cam[1] + dy * m) > 7.0 {
                             if let Some(v) = &mut velo {
@@ -243,9 +249,11 @@ impl Strada {
                         t,
                         p.acqua
                             && (p.a - p.da < 150.0
-                                || self.t.segnali.iter().any(|z| {
-                                    z.k == "fiume" && (z.s * self.um * super::geo::U - s).abs() < 20.0 * super::geo::U
-                                })),
+                                || self
+                                    .t
+                                    .segnali
+                                    .iter()
+                                    .any(|z| z.k == "fiume" && (z.s * self.um - s).abs() < 20.0 * UM)),
                         i,
                     );
                 } else {
@@ -331,6 +339,10 @@ impl Strada {
         let (f, _) = self.fondo_i(i, d > 0.0);
         let q = 2f64.powi(round((k * r).log2()).max(0.0) as i32);
         let nz = h2((x / q).floor(), (y / q).floor());
+        // dove si conosce la forma vera dell'acqua, la terra resta terra: solo un canale stretto
+        let acqua = acqua
+            && !(self.t.acque.first().and_then(|a| a.a(x / UM, y / UM)).is_some_and(|q| q.0 < 0.0)
+                && !self.t.segnali.iter().any(|z| z.k == "fiume" && (z.s * self.um - s).abs() < 10.0 * UM));
         let ter = if acqua { Terreno::Acqua } else { self.t.fondi.get(f).map_or(Terreno::Prato, |f| f.ter) };
         terreno(ter, self.tavolozza(f), x, y, s, k * r, nz, night, t)
     }
@@ -386,7 +398,8 @@ impl Strada {
         }
         if !(d > -z.dx && d < z.sx) {
             let tav = self.tavolozza(self.fondo_i(i, d > 0.0).0);
-            if let Some(c) = self.incroci.suolo(i, d, X, Y, k, nz, z, scena, tav) {
+            // una laterale finisce dove comincia l'acqua
+            if let Some(c) = self.incroci.suolo(i, d, X, Y, k, nz, z, scena, tav).filter(|_| !self.bagnato(X, Y, 0.0)) {
                 return lum(c);
             }
         }

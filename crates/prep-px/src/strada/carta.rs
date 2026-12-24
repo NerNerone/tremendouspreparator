@@ -358,7 +358,13 @@ impl Carta {
     fn nomi(&mut self, st: &Strada, nord: [f64; 2]) {
         let ab = |c: u32| (c & 0xff) << 16 | c & 0xff00 | c >> 16 & 0xff | 0xff00_0000;
         let (w, h) = (self.fondo.w as i64, self.fondo.h as i64);
-        let mut occupati: Vec<[i64; 4]> = vec![[w - 28, 0, w, 28]];
+        let mut occupati: Vec<[i64; 4]> = vec![
+            // la rosa, e quello che l'app ci mette sopra: posto, bollino LIVE, Segui/Mappa
+            [0, h - 48, 28, h],
+            [0, 0, 84, 20],
+            [w - 72, 0, w, 28],
+            [w - 72, h - 26, w, h],
+        ];
         // partenza e arrivo per primi, poi i paesi, poi le uscite
         let mut voci: Vec<(f64, String, u8)> = vec![(0.0, insegna(&st.t.da), 0), (st.t.m, insegna(&st.t.a), 0)];
         for (tipo, k) in [(1u8, "localita"), (2, "uscita"), (3, "casello")] {
@@ -376,10 +382,16 @@ impl Carta {
         for (m, n, tipo) in voci {
             let p = self.a(m);
             let grande = tipo == 0;
-            let n = accorcia(&n, if grande { 90 } else { 64 }, if grande { largo } else { largo3 });
+            let n = accorcia(&n, if grande { 114 } else { 88 }, if grande { largo } else { largo3 });
             let (tw, th) = if grande { (largo(&n) + 6, 11) } else { (largo3(&n) + 4, 8) };
             let (x, y) = (p[0].round() as i64, p[1].round() as i64);
             let posti = [
+                // il nome d'arrivo sotto al suo punto, anche contro il bordo
+                if grande {
+                    ((x - tw / 2).clamp(2, (w - tw - 2).max(2)), y + 12 - th / 2)
+                } else {
+                    (x + 8, y - th / 2)
+                },
                 (x + 8, y - th / 2),
                 (x - 8 - tw, y - th / 2),
                 (x - tw / 2, y - 14 - th / 2),
@@ -419,7 +431,7 @@ impl Carta {
             }
         }
         // la rosa: la punta rossa guarda il nord
-        let (cx, cy) = (w as f64 - 14.0, 14.0);
+        let (cx, cy) = (14.0, h as f64 - 34.0);
         self.fondo.pell(cx, cy, 11.0, 11.0, ab(0x0d1220), 1.0, None);
         let (dx, dy) = (-nord[0], -nord[1]);
         let pt = |k: f64, l: f64| [cx + dx * k - dy * l, cy + dy * k + dx * l];

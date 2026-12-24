@@ -978,6 +978,22 @@ export component HomePage inherits Page {
                 }
             }
 
+            // study day: tocca a te, oggi, o da recuperare
+            if AppState.sday-home != "": Card {
+                NextRow {
+                    icon: Icons.flag;
+                    title: AppState.sday-home;
+                    sub: AppState.sday-home-sub;
+                    clicked => {
+                        if AppState.sday-kind == 1 {
+                            AppState.sday-apri-scelta();
+                        } else {
+                            AppState.go-tab(2);
+                        }
+                    }
+                }
+            }
+
             // ultimi 7 giorni prima dell'appello
             if AppState.sprint-name != "": SprintCard { }
 

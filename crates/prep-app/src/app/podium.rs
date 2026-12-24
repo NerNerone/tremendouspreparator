@@ -9,12 +9,20 @@ use prep_core::podium::{self, Kind, Place};
 use prep_px::vittoria::{Chi, Genere};
 
 /// Una cosa da mostrare all'avvio.
-#[derive(Debug, Clone)]
 pub(super) enum PodShow {
     /// podio a tutto schermo
     Full { title: String, head: String, rows: Vec<FestaRiga>, go: f32, chi: Vec<Chi> },
     /// avviso che scende sopra la Home; `open` = un tocco apre la classifica di ieri
     Toast { kicker: String, title: String, sub: String, chi: Chi, open: bool },
+    /// il giorno dopo lo study day: la squadra in volo sulla strada
+    Volo {
+        title: String,
+        head: String,
+        rows: Vec<FestaRiga>,
+        via: Rc<super::strada::Via>,
+        chi: Vec<prep_px::strada::Mezzo>,
+        nomi: Vec<String>,
+    },
     /// il Gran Premio del mese
     Gp(GpShow),
 }
@@ -34,14 +42,14 @@ pub(super) struct GpShow {
 /// Il gruppo attivo per le classifiche.
 pub(super) struct People {
     group: String,
-    me: String,
-    all: Vec<(String, prep_core::group::Status)>,
+    pub(super) me: String,
+    pub(super) all: Vec<(String, prep_core::group::Status)>,
 }
 
 const GIORNI: [&str; 7] = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"];
 
 /// Tempo come nel podio: «12 h 05′», «45′».
-fn hmin(secs: u64) -> String {
+pub(super) fn hmin(secs: u64) -> String {
     let m = secs / 60;
     if m >= 60 {
         format!("{} h {:02}′", m / 60, m % 60)
@@ -121,6 +129,8 @@ impl Ctrl {
             return;
         }
         self.podium_wait = 0;
+        // la strada di ieri, se era lo study day
+        self.sday_conta(now);
         let mut shows = std::collections::VecDeque::new();
         // una gara partita e mai arrivata a «Continua» (app chiusa o bloccata): il podio semplice
         let gp_ok = !podium::gp_tried(&s.podium_seen, today);
@@ -185,7 +195,19 @@ impl Ctrl {
                 g.set_pod_head(ss(head));
                 g.set_pod_rows(model(rows));
                 g.set_pod_go(go);
-                self.festa_start(Genere::Settimana, chi);
+                self.festa_start(Genere::Settimana, chi, None);
+                st.set_pod_run(st.get_pod_run() + 1);
+                st.set_pod_visible(true);
+            }
+            Some((k, PodShow::Volo { title, head, rows, via, chi, nomi })) => {
+                self.podium_cur = Some(k);
+                st.set_day_visible(false);
+                g.set_pod_title(ss(title));
+                g.set_pod_head(ss(head));
+                g.set_pod_rows(model(rows));
+                g.set_pod_go(3.0);
+                g.set_heads(model(vec![]));
+                self.festa_start(Genere::Settimana, vec![], Some(super::volo::Volo::new(&via, chi, nomi)));
                 st.set_pod_run(st.get_pod_run() + 1);
                 st.set_pod_visible(true);
             }
@@ -196,7 +218,7 @@ impl Ctrl {
                 st.set_day_title(ss(title));
                 st.set_day_sub(ss(sub));
                 st.set_day_open(open);
-                self.festa_start(Genere::Giorno, vec![chi]);
+                self.festa_start(Genere::Giorno, vec![chi], None);
                 st.set_day_run(st.get_day_run() + 1);
                 st.set_day_visible(true);
             }
@@ -213,13 +235,14 @@ impl Ctrl {
                 g.set_gp_win_name(ss(show.win_name));
                 g.set_gp_win_line(ss(show.win_line));
                 g.set_gp_rows(model(show.rows));
-                self.festa_start(Genere::Mese, show.chi);
+                self.festa_start(Genere::Mese, show.chi, None);
                 g.set_gp_visible(true);
             }
             None => {
                 st.set_pod_visible(false);
                 st.set_day_visible(false);
                 self.intro_next();
+                self.sday_offri();
             }
         }
     }
@@ -234,7 +257,7 @@ impl Ctrl {
     }
 
     /// Il gruppo attivo: nome, chi sono io e lo stato di tutti (io per ultimo).
-    fn podium_people(&mut self) -> Option<People> {
+    pub(super) fn podium_people(&mut self) -> Option<People> {
         let g = self.groups.active()?.clone();
         let now = Utc::now().timestamp();
         let ck = prep_core::group::Clock::local(now);
@@ -305,6 +328,9 @@ impl Ctrl {
         }
         match k {
             Kind::Day => {
+                if let Some(s) = self.sday_volo(people, from, today) {
+                    return Some(s);
+                }
                 let w = &v[0];
                 use chrono::Datelike;
                 let kicker =
@@ -432,7 +458,7 @@ fn riga(i: usize, name: String, line: String, me: bool) -> FestaRiga {
 }
 
 /// Classifica del Gran Premio in 5 righe al massimo: le prime 5, o le prime 4 e io se sono più giù.
-fn cap_rows<T>(mut rows: Vec<T>, me: impl Fn(&T) -> bool) -> Vec<T> {
+pub(super) fn cap_rows<T>(mut rows: Vec<T>, me: impl Fn(&T) -> bool) -> Vec<T> {
     const MAX: usize = 5;
     if rows.len() <= MAX {
         return rows;

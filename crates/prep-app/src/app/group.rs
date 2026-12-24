@@ -197,6 +197,7 @@ impl Ctrl {
         s.prev = set.prev_ids;
         if hist {
             s.prof = Some(self.my_prof());
+            s.sday = self.sday_stato();
         }
         s
     }
@@ -352,8 +353,12 @@ impl Ctrl {
                 // il moltiplicatore con cui il tratto è stato mostrato (e mandato agli altri)
                 let (mult, plain) = self.study_seg.unwrap_or_else(|| self.seg_mults(now));
                 // con la parte dovuta al bonus della concentrazione (per la bandiera gialla)
-                let bonus = (mult - plain).max(0.0) * (end - start) as f64;
-                self.study_log.add_exam_seg(start, end, &what, &self.last_exam, mult, bonus, &Local);
+                // ogni giorno col suo bonus: lo study day comincia e finisce a mezzanotte
+                for (a, b, d) in prep_core::studyday::by_day(start, end, &Local) {
+                    let (mult, plain) = self.seg_del_giorno(d, now).unwrap_or((mult, plain));
+                    let bonus = (mult - plain).max(0.0) * (b - a) as f64;
+                    self.study_log.add_exam_seg(a, b, &what, &self.last_exam, mult, bonus, &Local);
+                }
                 let _ = self.study_log.save(&self.store.base);
             }
             let studying = self.study_state == prep_core::group::State::Studying;
@@ -365,6 +370,18 @@ impl Ctrl {
                 self.save_study_session(now);
             }
         }
+    }
+
+    /// Il moltiplicatore di un tratto finito in un altro giorno (telefono addormentato a cavallo
+    /// della mezzanotte), se quel giorno ha un bonus diverso da oggi.
+    fn seg_del_giorno(&self, d: NaiveDate, now: i64) -> Option<(f64, f64)> {
+        let oggi = Local::now().date_naive();
+        let (suo, di_oggi) = (self.sday_boost(d, 0), self.sday_boost(oggi, 0));
+        (d != oggi && suo != di_oggi).then(|| {
+            let yellow = self.study_log.focus.as_ref().is_some_and(|b| b.yellow(now));
+            let focus = if yellow { 0 } else { u32::from(self.focus_on) + self.twin_focus(now) };
+            (self.score_on(now, focus, suo).mult, self.score_on(now, 0, suo).mult)
+        })
     }
 
     /// Moltiplicatore adesso, con e senza il bonus della concentrazione.
@@ -427,14 +444,12 @@ impl Ctrl {
         let mut status = self.my_group_status(now, hist);
         self.hide_if_alone(&mut status);
         if let Some(g) = self.groups.active_mut() {
-            // gruppo ancora aperto: la propria chiave personale, per riceverne la chiave quando
-            // l'amministratore lo chiude
-            if !g.closed() {
-                let fresh_key = g.my_sk.is_empty();
-                status.gpk = g.my_pk();
-                if fresh_key {
-                    let _ = self.groups.save(&self.store.base);
-                }
+            // la propria chiave personale: per riceverne la chiave quando l'amministratore chiude
+            // il gruppo, e per riconoscere la scelta firmata dello study day
+            let fresh_key = g.my_sk.is_empty();
+            status.gpk = g.my_pk();
+            if fresh_key {
+                let _ = self.groups.save(&self.store.base);
             }
         }
         self.with_engine(Sess::Group, move |e, _| vec![e.group_status(status)]);
@@ -1591,7 +1606,10 @@ impl Ctrl {
         if !crate::photo::valid_hash(&hash) {
             return;
         }
-        let known = self.store.settings().photo == hash
+        // le strade dello study day viaggiano sullo stesso canale
+        let strada = if k == Sess::Group { self.sday_parte(&hash) } else { None };
+        let known = strada.is_some()
+            || self.store.settings().photo == hash
             || self
                 .groups
                 .active()
@@ -1604,7 +1622,7 @@ impl Ctrl {
         if self.photo_sent.get(&key).is_some_and(|t| now - t < 3) {
             return;
         }
-        if let Some(bytes) = crate::photo::load(&self.store.base, &hash) {
+        if let Some(bytes) = strada.or_else(|| crate::photo::load(&self.store.base, &hash)) {
             self.photo_sent.insert(key, now);
             self.with_engine(k, move |e, _| vec![e.group_photo(Some(&from), &hash, bytes)]);
         }
@@ -1795,6 +1813,9 @@ impl Ctrl {
     /// Foto ricevuta: solo se richiesta o referenziata da profilo/gruppo/membro attivo, con hash valido e JPEG piccolo.
     pub(super) fn group_photo_in(&mut self, _from: String, hash: String, bytes: Vec<u8>) {
         if !crate::photo::valid_hash(&hash) {
+            return;
+        }
+        if self.sday_parte_in(&hash, &bytes) {
             return;
         }
         let own_key = format!("own:{hash}");
@@ -2236,6 +2257,7 @@ impl Ctrl {
             State::Studying => 1,
             State::Pause => 2,
         });
+        self.sday_mostra(now);
         let sc = self.score_now(now);
         st.set_study_today(ss(if self.shown_state() == State::Studying {
             format!("Oggi {} · {} punti · ×{}", fmt_secs(t), fmt_pts(my_pts[0]), fmt_mult(sc.mult))
@@ -2789,7 +2811,12 @@ impl Ctrl {
             .next()
             .map(|c| c.to_uppercase().to_string())
             .unwrap_or_default()));
-        self.notify_race = race_line(circuit.name, laps, my_pos, all.len());
+        // study day: la strada al posto del circuito
+        let strada = self.sday_gara(my_pts[0], my_pos, all.len());
+        self.notify_race = match &strada {
+            Some((_, riga)) => riga.clone(),
+            None => race_line(circuit.name, laps, my_pos, all.len()),
+        };
         st.set_race_hud(ss(match self.shown_state() {
             State::Idle => format!("Circuito {}", circuit.name),
             State::Pause => format!("Pit stop · giro {} · {}° su {}", laps + 1, my_pos, all.len()),
@@ -2804,6 +2831,8 @@ impl Ctrl {
         st.set_race_ghost(ss(ghost.map_or(String::new(), |(p, _)| prep_core::nudge::ghost_line(my_pts[0], p))));
         self.ghost = ghost.map(|(p, v)| (p / LAP_PTS, v / LAP_PTS, Instant::now()));
         st.set_race_chip(ss(match self.shown_state() {
+            State::Studying if strada.is_some() => strada.map(|s| s.0).unwrap_or_default(),
+            _ if strada.is_some() => self.sday_oggi().map(|p| p.place.to_uppercase()).unwrap_or_default(),
             State::Idle => circuit.name.to_uppercase(),
             State::Pause => format!("PIT · GIRO {}", laps + 1),
             State::Studying => format!("P{} · GIRO {}", my_pos, laps + 1),
@@ -3995,6 +4024,13 @@ impl Ctrl {
 
     /// Punteggio adesso con `focus` concentrazioni attive (0: senza il loro bonus).
     pub(super) fn score_with(&self, now: i64, focus: u32) -> prep_core::score::Score {
+        let oggi = Local::now().date_naive();
+        let secs = self.study_log.combined().day(oggi) + self.study_since.map(|t| (now - t).max(0) as u64).unwrap_or(0);
+        self.score_on(now, focus, self.sday_boost(oggi, secs))
+    }
+
+    /// Come [`Ctrl::score_with`], col bonus del giorno `boost`.
+    fn score_on(&self, now: i64, focus: u32, boost: prep_core::studyday::Boost) -> prep_core::score::Score {
         use prep_core::group::State;
         if self.study_state != State::Studying {
             return prep_core::score::Score::ONE;
@@ -4003,7 +4039,7 @@ impl Ctrl {
             + self.study_since.map(|t| (now - t).max(0) as u64).unwrap_or(0);
         // la scia è di chi è in pista
         let others = if self.study_auto { 0 } else { self.racing_others };
-        let mut s = self.run.score_plan(now, focus, others, today, self.plan_frac);
+        let mut s = self.run.score_day(now, focus, others, today, self.plan_frac, boost);
         let now_ms = Utc::now().timestamp_millis();
         if self.pb_until > now_ms {
             s.fx |= prep_core::score::FX_PB;

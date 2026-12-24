@@ -137,7 +137,7 @@ pub fn costruisci(t: &Tratto, um: f64, bordo: impl Fn(f64, bool) -> f64) -> Vec<
     let mut v: Vec<Palazzo> = vec![];
     for c in &t.case {
         let p = t.pezzo(c.s);
-        if p.scena.veloce() && c.d.abs() < 22.0 || p.galleria {
+        if p.scena == Scena::Autostrada && c.d.abs() < 22.0 || p.scena.veloce() && c.d.abs() < 8.0 || p.galleria {
             continue;
         }
         let sinistra = c.d > 0.0;
@@ -157,6 +157,10 @@ pub fn costruisci(t: &Tratto, um: f64, bordo: impl Fn(f64, bool) -> f64) -> Vec<
             let s0 = (c.s - w / 2.0 + w * k as f64 / n) * um;
             let s1 = (c.s - w / 2.0 + w * (k + 1) as f64 / n) * um;
             let sm = (s0 + s1) / 2.0;
+            // un isolato lungo può arrivare dentro una galleria
+            if t.pezzo(s0 / um).galleria || t.pezzo(s1 / um).galleria {
+                continue;
+            }
             let seme = (s0 / 7.0).floor() + if sinistra { 0.0 } else { 5000.0 };
             let r = hash(seme * 3.0 + 1.0);
             let stile = match p.scena {

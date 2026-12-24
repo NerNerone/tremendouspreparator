@@ -15,6 +15,8 @@ const SCENDE: f64 = 0.35;
 pub(super) struct Run {
     genere: Genere,
     f: vittoria::Festa,
+    /// al posto della scena del motore: il volo dello study day
+    volo: Option<Box<super::volo::Volo>>,
     /// tempo della scena: va avanti coi quadri, così con l'app in sottofondo o un telefono lento
     /// non si salta niente
     t: f64,
@@ -35,7 +37,8 @@ fn avviso(win: f64) -> (f64, f64) {
 }
 
 impl Ctrl {
-    pub(super) fn festa_start(&mut self, genere: Genere, chi: Vec<Chi>) {
+    /// `volo`: al posto della scena del genere, quella dello study day.
+    pub(super) fn festa_start(&mut self, genere: Genere, chi: Vec<Chi>, volo: Option<super::volo::Volo>) {
         let mut f = vittoria::Festa::new(genere, chi);
         let ui = self.ui();
         let g = ui.global::<Festa>();
@@ -43,11 +46,23 @@ impl Ctrl {
         g.set_gp_win_at(vince as f32);
         g.set_gp_res_at(classifica as f32);
         // solo «Riduci animazioni» scelto nell'app, come nella gara
-        let at = (self.store.settings().reduce_motion == 1).then(|| f.fine());
+        let fine = if volo.is_some() { super::volo::Volo::fine() } else { f.fine() };
+        let at = (self.store.settings().reduce_motion == 1).then_some(fine);
         if at.is_some() {
             f.esatta();
         }
-        self.festa = Some(Run { genere, f, t: 0.0, last: None, at, drawn: None, extra: 0, avg: 0.0, n: 0 });
+        self.festa = Some(Run {
+            genere,
+            f,
+            volo: volo.map(Box::new),
+            t: 0.0,
+            last: None,
+            at,
+            drawn: None,
+            extra: 0,
+            avg: 0.0,
+            n: 0,
+        });
         self.festa_tick();
         self.festa_timer.start(TimerMode::Repeated, Duration::from_millis(33), || with_ctrl(|c| c.festa_tick()));
     }
@@ -113,17 +128,21 @@ impl Ctrl {
             return;
         }
         r.drawn = Some(misura);
-        r.f.disegna(aw, ah, copre, t);
+        match r.volo.as_mut() {
+            Some(v) => v.disegna(aw, ah, copre, t),
+            None => r.f.disegna(aw, ah, copre, t),
+        }
+        let px = r.volo.as_ref().map_or(&r.f.fr.px, |v| &v.fr.px);
         // nel buffer i byte sono già r, g, b, a
         let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(aw as u32, ah as u32);
-        for (d, s) in buf.make_mut_slice().iter_mut().zip(&r.f.fr.px) {
+        for (d, s) in buf.make_mut_slice().iter_mut().zip(px) {
             let [r, g, b, _] = s.to_le_bytes();
             *d = Rgba8Pixel::new(r, g, b, 255);
         }
         let kl = k / sf;
         g.set_k(kl as f32);
         g.set_frame(Image::from_rgba8(buf));
-        if r.genere == Genere::Settimana {
+        if r.genere == Genere::Settimana && r.volo.is_none() {
             let v: Vec<FestaPunto> =
                 r.f.teste.iter().map(|p| FestaPunto { x: (p.0 * kl) as f32, y: (p.1 * kl) as f32 }).collect();
             let old = g.get_heads();

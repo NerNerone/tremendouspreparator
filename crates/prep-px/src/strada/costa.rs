@@ -11,6 +11,8 @@ use crate::draw::{skin_item, Item, SkinOpt};
 use crate::js::{hash, modp};
 use crate::scene::{h2, Camera};
 use crate::sol::{mix, Sky, PI};
+use std::cell::OnceCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 /// Nessuna riva da questa parte.
@@ -109,6 +111,9 @@ impl Pianta {
     }
 }
 
+/// Un quadro: colonna, riga, celle da nord-ovest.
+type Quadro = (i64, i64, Vec<u8>);
+
 /// La forma vera dell'acqua e della sabbia attorno alla strada, a quadri di celle quadrate: di ogni
 /// cella si tiene la distanza (metri, positiva dentro) dalla riva e dal bordo della spiaggia.
 #[derive(Clone, Debug)]
@@ -117,12 +122,11 @@ pub struct Acque {
     p: f64,
     /// celle per lato di un quadro
     n: usize,
-    i0: i64,
-    j0: i64,
-    largo: usize,
-    /// quale quadro sta in ogni casella (0 = nessuno)
-    dove: Vec<u16>,
-    quadri: Vec<Vec<[f32; 2]>>,
+    /// quale quadro sta in ogni casella (da 1)
+    dove: HashMap<(i64, i64), u32>,
+    celle: Vec<Quadro>,
+    /// le distanze si contano la prima volta che servono: su una strada lunga i quadri sono migliaia
+    quadri: Vec<OnceCell<Vec<[f32; 2]>>>,
 }
 
 /// Fin dove si misura la distanza dalla riva, in celle.
@@ -178,58 +182,46 @@ fn distanza(l: usize, dentro: &[bool]) -> Vec<f32> {
 
 impl Acque {
     /// `b`: i quadri (colonna, riga, celle da nord-ovest: 0 terra, 1 mare, 2 sabbia, 3 lago o fiume).
-    pub fn nuove(p: f64, n: usize, b: &[(i64, i64, Vec<u8>)]) -> Option<Acque> {
-        let (i0, i1) = (b.iter().map(|q| q.0).min()?, b.iter().map(|q| q.0).max()?);
-        let (j0, j1) = (b.iter().map(|q| q.1).min()?, b.iter().map(|q| q.1).max()?);
-        let (largo, alto) = ((i1 - i0 + 1) as usize, (j1 - j0 + 1) as usize);
-        if n < RAGGIO
-            || p <= 0.0
-            || b.len() > 60_000
-            || largo.checked_mul(alto)? > 4_000_000
-            || b.iter().any(|q| q.2.len() != n * n)
-        {
+    pub fn nuove(p: f64, n: usize, b: &[Quadro]) -> Option<Acque> {
+        if n < RAGGIO || p <= 0.0 || b.is_empty() || b.len() > 60_000 || b.iter().any(|q| q.2.len() != n * n) {
             return None;
         }
-        let mut dove = vec![0u16; largo * alto];
-        for (k, q) in b.iter().enumerate() {
-            dove[(q.1 - j0) as usize * largo + (q.0 - i0) as usize] = k as u16 + 1;
-        }
-        let mut o = Acque { p, n, i0, j0, largo, dove, quadri: vec![] };
-        let l = n + 2 * RAGGIO;
-        for (bi, bj, celle) in b {
-            // il quadro con un bordo dei vicini; dove il vicino manca si ripete la cella più vicina
-            let mut w = vec![0u8; l * l];
-            for y in 0..l {
-                for x in 0..l {
-                    let (u, v) = (x as i64 - RAGGIO as i64, y as i64 - RAGGIO as i64);
-                    let m = n as i64;
-                    let k = o.casella(bi + u.div_euclid(m), bj - v.div_euclid(m));
-                    w[y * l + x] = if k > 0 {
-                        b[k - 1].2[(v.rem_euclid(m) * m + u.rem_euclid(m)) as usize]
-                    } else {
-                        celle[(v.clamp(0, m - 1) * m + u.clamp(0, m - 1)) as usize]
-                    };
-                }
-            }
-            let campo = |f: &dyn Fn(u8) -> bool| distanza(l, &w.iter().map(|c| f(*c)).collect::<Vec<_>>());
-            let (acqua, riva) = (campo(&|c| c & 1 == 1), campo(&|c| c > 0));
-            // resta una cella di bordo: basta per passare lisci da un quadro all'altro
-            let mut q = Vec::with_capacity((n + 2) * (n + 2));
-            for y in RAGGIO - 1..=RAGGIO + n {
-                for x in RAGGIO - 1..=RAGGIO + n {
-                    q.push([acqua[y * l + x] * p as f32, riva[y * l + x] * p as f32]);
-                }
-            }
-            o.quadri.push(q);
-        }
-        Some(o)
+        let dove = b.iter().zip(1..).map(|(q, k)| ((q.0, q.1), k)).collect();
+        Some(Acque { p, n, dove, celle: b.to_vec(), quadri: vec![OnceCell::new(); b.len()] })
     }
-    fn casella(&self, i: i64, j: i64) -> usize {
-        let (a, b) = (i - self.i0, j - self.j0);
-        if a < 0 || b < 0 || a as usize >= self.largo {
-            return 0;
+
+    /// Le distanze del quadro `k`, con una cella di bordo: basta per passare lisci al vicino.
+    fn quadro(&self, k: usize) -> Vec<[f32; 2]> {
+        let (n, l) = (self.n, self.n + 2 * RAGGIO);
+        let (bi, bj, celle) = &self.celle[k];
+        // il quadro con un bordo dei vicini; dove il vicino manca si ripete la cella più vicina
+        let vicini: Vec<usize> = (0..9).map(|v| self.casella(bi + v % 3 - 1, bj - (v / 3 - 1))).collect();
+        let m = n as i64;
+        let mut w = vec![0u8; l * l];
+        for y in 0..l {
+            for x in 0..l {
+                let (u, v) = (x as i64 - RAGGIO as i64, y as i64 - RAGGIO as i64);
+                let k = vicini[((v.div_euclid(m) + 1) * 3 + u.div_euclid(m) + 1) as usize];
+                w[y * l + x] = if k > 0 {
+                    self.celle[k - 1].2[(v.rem_euclid(m) * m + u.rem_euclid(m)) as usize]
+                } else {
+                    celle[(v.clamp(0, m - 1) * m + u.clamp(0, m - 1)) as usize]
+                };
+            }
         }
-        self.dove.get(b as usize * self.largo + a as usize).map_or(0, |k| *k as usize)
+        let campo = |f: &dyn Fn(u8) -> bool| distanza(l, &w.iter().map(|c| f(*c)).collect::<Vec<_>>());
+        let (acqua, riva) = (campo(&|c| c & 1 == 1), campo(&|c| c > 0));
+        let mut q = Vec::with_capacity((n + 2) * (n + 2));
+        for y in RAGGIO - 1..=RAGGIO + n {
+            for x in RAGGIO - 1..=RAGGIO + n {
+                q.push([acqua[y * l + x] * self.p as f32, riva[y * l + x] * self.p as f32]);
+            }
+        }
+        q
+    }
+
+    fn casella(&self, i: i64, j: i64) -> usize {
+        self.dove.get(&(i, j)).map_or(0, |k| *k as usize)
     }
     /// (acqua, spiaggia): metri dentro l'acqua e dentro la spiaggia o l'acqua, nel punto in metri.
     #[inline]
@@ -240,7 +232,7 @@ impl Acque {
         if k == 0 {
             return None;
         }
-        let q = &self.quadri[k - 1];
+        let q = self.quadri[k - 1].get_or_init(|| self.quadro(k - 1));
         let (u, v) = ((x - i * l) / self.p + 0.5, ((j + 1.0) * l - y) / self.p + 0.5);
         let (a, b) = (u as usize, v as usize);
         let (fu, fv) = (u.fract(), v.fract());

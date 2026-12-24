@@ -1,0 +1,301 @@
+// Study day: la scheda in Squadra e il foglio dove chi ha vinto sceglie giorno e strada.
+import { M3, Icons, Shape } from "theme.slint";
+import { AppState } from "state.slint";
+import { Icon, M3Button, Chip, LinearProgress, M3Switch, OutlinedField, SheetDrag, MorphLoader } from "components.slint";
+
+export component SdayCard inherits Rectangle {
+    visible: AppState.sday-kind > 0;
+    height: self.visible ? col.preferred-height : 0px;
+    border-radius: Shape.lg;
+    background: AppState.sday-kind == 1 ? M3.primary-container : M3.surface-container;
+    property <color> fg: AppState.sday-kind == 1 ? M3.on-primary-container : M3.on-surface;
+    property <color> fg2: AppState.sday-kind == 1 ? M3.on-primary-container.with-alpha(0.8) : M3.on-surface-variant;
+    col := VerticalLayout {
+        padding: 14px;
+        padding-left: 16px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    width: 24px;
+                    height: 24px;
+                    source: Icons.flag;
+                    tint: AppState.sday-kind == 1 ? root.fg : M3.primary;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: AppState.sday-title;
+                    font-size: 16px;
+                    font-weight: 800;
+                    color: root.fg;
+                    wrap: word-wrap;
+                }
+                if AppState.sday-sub != "": Text {
+                    text: AppState.sday-sub;
+                    font-size: 13px;
+                    color: root.fg2;
+                    wrap: word-wrap;
+                }
+            }
+            if AppState.sday-kind == 1: VerticalLayout {
+                alignment: center;
+                M3Button {
+                    text: "Scegli";
+                    small: true;
+                    clicked => {
+                        AppState.sday-apri-scelta();
+                    }
+                }
+            }
+            if AppState.sday-kind == 4: VerticalLayout {
+                alignment: center;
+                M3Button {
+                    text: "Oggi";
+                    small: true;
+                    clicked => {
+                        AppState.sday-recupera();
+                    }
+                }
+            }
+        }
+        if AppState.sday-bar >= 0: LinearProgress {
+            value: AppState.sday-bar;
+        }
+        if AppState.sday-off >= 0: HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text {
+                    text: "Quel giorno non posso";
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: M3.on-surface;
+                }
+                if AppState.sday-off == 1: Text {
+                    text: "Potrai recuperarlo da solo";
+                    font-size: 12.5px;
+                    color: M3.on-surface-variant;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                M3Switch {
+                    checked: AppState.sday-off == 1;
+                    toggled(v) => {
+                        AppState.sday-non-posso(v);
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component SdaySheet inherits Rectangle {
+    background: #00000060;
+    TouchArea {
+        clicked => {
+            AppState.sday-chiudi();
+        }
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        width: min(parent.width, 560px);
+        y: parent.height - self.height + sd.offset;
+        height: min(sh.preferred-height, parent.height * 0.92);
+        border-top-left-radius: 28px;
+        border-top-right-radius: 28px;
+        background: M3.surface-container-low;
+        clip: true;
+        TouchArea { }
+        sh := VerticalLayout {
+            padding: 20px;
+            padding-top: 14px;
+            spacing: 12px;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 36px;
+                    height: 4px;
+                    border-radius: 2px;
+                    background: M3.outline-variant;
+                }
+            }
+            Text {
+                text: "Study day";
+                font-size: 22px;
+                font-weight: 900;
+                color: M3.on-surface;
+            }
+            if AppState.sday-step == 0 || AppState.sday-step == 3: VerticalLayout {
+                spacing: 10px;
+                Text {
+                    text: "Due posti pubblici qualsiasi, non casa tua. Quel giorno si studia tutti lungo quella strada.";
+                    font-size: 13px;
+                    color: M3.on-surface-variant;
+                    wrap: word-wrap;
+                }
+                OutlinedField {
+                    label: "Partenza";
+                    pencil: false;
+                    placeholder: "Città o paese";
+                    text <=> AppState.sday-da;
+                    edited(t) => {
+                        AppState.sday-scrivi(0, t);
+                    }
+                }
+                OutlinedField {
+                    label: "Arrivo";
+                    pencil: false;
+                    placeholder: "Città o paese";
+                    text <=> AppState.sday-a;
+                    edited(t) => {
+                        AppState.sday-scrivi(1, t);
+                    }
+                }
+                if AppState.sday-posti.length > 0: Rectangle {
+                    border-radius: 16px;
+                    background: M3.surface-container;
+                    clip: true;
+                    VerticalLayout {
+                        for p[i] in AppState.sday-posti: Rectangle {
+                            height: 44px;
+                            background: pt.pressed ? M3.surface-container-highest : transparent;
+                            Text {
+                                x: 16px;
+                                width: parent.width - 32px;
+                                height: parent.height;
+                                text: p;
+                                font-size: 15px;
+                                color: M3.on-surface;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            pt := TouchArea {
+                                clicked => {
+                                    AppState.sday-prendi(i);
+                                }
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    for g[i] in AppState.sday-giorni: VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 4px;
+                        Chip {
+                            text: g;
+                            selected: AppState.sday-giorno == i;
+                            clicked => {
+                                AppState.sday-giorno = i;
+                            }
+                        }
+                        if AppState.sday-possono[i] != "": Text {
+                            text: AppState.sday-possono[i];
+                            font-size: 11.5px;
+                            color: M3.on-surface-variant;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+                if AppState.sday-msg != "": Text {
+                    text: AppState.sday-msg;
+                    font-size: 13px;
+                    color: M3.error;
+                    wrap: word-wrap;
+                }
+                M3Button {
+                    text: "Prepara la strada";
+                    enabled: AppState.sday-da-ok && AppState.sday-a-ok;
+                    clicked => {
+                        AppState.sday-prepara();
+                    }
+                }
+            }
+            if AppState.sday-step == 1: VerticalLayout {
+                spacing: 12px;
+                padding-top: 20px;
+                padding-bottom: 20px;
+                HorizontalLayout {
+                    alignment: center;
+                    MorphLoader { }
+                }
+                Text {
+                    text: AppState.sday-msg;
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: M3.on-surface;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                LinearProgress {
+                    value: AppState.sday-prog;
+                }
+                M3Button {
+                    text: "Annulla";
+                    kind: 2;
+                    clicked => {
+                        AppState.sday-chiudi();
+                    }
+                }
+            }
+            if AppState.sday-step == 2: VerticalLayout {
+                spacing: 12px;
+                Rectangle {
+                    height: self.width * 0.6;
+                    border-radius: 20px;
+                    clip: true;
+                    background: M3.surface-container;
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: AppState.sday-map;
+                        image-fit: cover;
+                        image-rendering: pixelated;
+                    }
+                    Text {
+                        x: parent.width - self.width - 10px;
+                        y: parent.height - self.height - 6px;
+                        text: "© OpenStreetMap contributors";
+                        font-size: 9px;
+                        color: #ffffffcc;
+                    }
+                }
+                Text {
+                    text: AppState.sday-msg;
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: M3.on-surface;
+                    wrap: word-wrap;
+                }
+                M3Button {
+                    text: "Scegli questa";
+                    clicked => {
+                        AppState.sday-conferma();
+                    }
+                }
+                M3Button {
+                    text: "Cambia posti";
+                    kind: 2;
+                    clicked => {
+                        AppState.sday-scrivi(-1, "");
+                    }
+                }
+            }
+        }
+        sd := SheetDrag {
+            x: 56px;
+            width: parent.width - 112px;
+            dismiss => {
+                AppState.sday-chiudi();
+            }
+        }
+    }
+}

@@ -641,11 +641,14 @@ pub fn draw_all(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, items:
     let mut out: Vec<Drawn> = vec![];
     let velo = c.velo.as_ref().filter(|v| v.t.len() == fr.px.len());
     let mut prima: Vec<u32> = vec![];
-    for it in items.iter() {
-        // dietro un dosso: si disegna e poi il terreno davanti torna al suo posto
+    let mut d0 = 0.0;
+    for (n, it) in items.iter().enumerate() {
+        // dietro un dosso: si disegna e poi il terreno davanti torna al suo posto. Quelli quasi alla
+        // stessa distanza insieme: copiare il quadro per ognuno costa
         let dosso = velo.filter(|v| it.d > v.da + 40.0);
-        if dosso.is_some() {
+        if dosso.is_some() && d0 == 0.0 {
             prima.clone_from(&fr.px);
+            d0 = it.d;
         }
         match &it.what {
             What::Prop(i, p) => draw_prop(fr, w, c, cache, *i, p),
@@ -674,6 +677,10 @@ pub fn draw_all(fr: &mut Frame, w: &World, c: &Camera, cache: &mut Cache, items:
             }
         }
         if let Some(v) = dosso {
+            if items.get(n + 1).is_some_and(|q| q.d > v.da + 40.0 && q.d > d0 * 0.96) {
+                continue;
+            }
+            d0 = 0.0;
             let lim = (it.d - 40.0 - it.d * 0.06) as f32;
             for ((p, q), t) in fr.px.iter_mut().zip(&prima).zip(&v.t) {
                 if *t < lim {

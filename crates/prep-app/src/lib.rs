@@ -27,6 +27,7 @@ mod ocr;
 mod palette;
 mod periodic;
 mod photo;
+mod strade;
 #[cfg(target_arch = "wasm32")]
 mod web;
 #[cfg(windows)]

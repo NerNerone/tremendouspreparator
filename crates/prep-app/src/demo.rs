@@ -210,6 +210,32 @@ pub fn maybe_run(ui: &AppWindow) {
                 }
                 "gcircuit" => st.invoke_group_set_circuit(arg.parse().unwrap_or(-1)),
                 "fxdemo" => crate::app::demo_fx(arg.parse().unwrap_or(1)),
+                // sday:FILE — la strada del file come study day di oggi
+                "sday" => {
+                    if let Ok(j) = std::fs::read(arg) {
+                        crate::app::demo_sday(&j);
+                    }
+                }
+                // study day: il volo (svolo), il foglio della scelta (sdopen), si scrive (sdw:0,sapri),
+                // si prende (sdp:0), si prepara davvero (sdgo) o la strada del file è pronta (sdok:FILE)
+                "svolo" => crate::app::demo_volo(),
+                "sdopen" => st.invoke_sday_apri_scelta(),
+                "sdw" => {
+                    let (k, t) = arg.split_once(',').unwrap_or(("0", arg));
+                    if k == "0" {
+                        st.set_sday_da(t.into());
+                    } else {
+                        st.set_sday_a(t.into());
+                    }
+                    st.invoke_sday_scrivi(k.parse().unwrap_or(0), t.into());
+                }
+                "sdp" => st.invoke_sday_prendi(arg.parse().unwrap_or(0)),
+                "sdgo" => st.invoke_sday_prepara(),
+                "sdok" => {
+                    if let Ok(j) = std::fs::read(arg) {
+                        crate::app::demo_sday_pronta(&j);
+                    }
+                }
                 "pxintro" => crate::app::demo_px_intro(),
                 // la domanda con tre pulsanti dopo due giorni fermi
                 "restartask" => crate::app::demo_restart_ask(),

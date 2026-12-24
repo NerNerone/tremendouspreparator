@@ -38,7 +38,7 @@ str0m = { version = "0.25", default-features = false, features = ["rust-crypto"]
 ocrs = "0.14"
 rten = { version = "0.28", default-features = false, features = ["onnx_format"] }
 rten-imageproc = "0.28"
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
 sha2 = "0.10"
 
 [target.'cfg(target_os = "android")'.dependencies]

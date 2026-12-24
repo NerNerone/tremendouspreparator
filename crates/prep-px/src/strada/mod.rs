@@ -373,7 +373,7 @@ impl Strada {
                     // fra una cabina e l'altra
                     return [-80.0, 36.0];
                 }
-                if p.scena == Scena::Centro && !p.ponte && !p.galleria {
+                if p.scena == Scena::Centro && !p.ponte && !p.galleria && self.incroci.giro(i).is_none() {
                     let l = |sin: bool, b: f64| (muro[i][sin as usize] - 11.0).clamp(b, b + 84.0);
                     return [-l(false, z.dx), l(true, z.sx)];
                 }
@@ -878,7 +878,8 @@ impl Strada {
                 190.0,
                 Some((0.0, -lift)),
             )
-            .sopra(&self.rilievo_a(s), px, py);
+            // alla quota della strada, non dell'acqua davanti: su una costa alta si finiva sotto la scarpata
+            .sopra(&self.rilievo_a(s), me.x, me.y);
         }
         // il giro della cinepresa passa davanti al mezzo
         let l = self.lato;
@@ -1318,6 +1319,8 @@ impl Strada {
             let l = if lontano { 144.0 } else { 48.0 };
             let m = a + l / 2.0;
             let (z, p) = (self.sez_u(m), self.pezzo_u(m));
+            // all'uscita di una galleria la parete copre quel che c'è fuori: lì sta alla sua distanza
+            let uscita = prima && p.galleria && !self.pezzo_u(m + 72.0).galleria;
             let mut muro = |d: f64, z0: f64, z1: f64, t: Trama| {
                 if !p.galleria && !p.ponte && !self.libero(m, d, l * 0.5 - 14.0) {
                     return;
@@ -1335,7 +1338,7 @@ impl Strada {
                 }
                 let verde = self.tavolozza(self.fondo(m, d > 0.0).0).chioma;
                 // la roccia e le pareti lontane stanno dietro a tutto quello che è in strada
-                let k = if matches!(t, Trama::Monte | Trama::Parete) { far + 60.0 } else { far };
+                let k = if matches!(t, Trama::Monte | Trama::Parete) && !uscita { far + 60.0 } else { far };
                 items.push(Item::pezzo(k, Rc::new(Muro { q, t, s0: a, verde })));
             };
             if p.galleria {
@@ -1365,7 +1368,7 @@ impl Strada {
                     let far = muri::fondo(c, q.p(l3 / 2.0, q.lv / 2.0));
                     if far > 4.0 {
                         items.push(Item::pezzo(
-                            far + 70.0,
+                            if uscita { far } else { far + 70.0 },
                             Rc::new(Muro { q, t: Trama::Soffitto, s0: a, verde: [0; 3] }),
                         ));
                     }
@@ -1560,7 +1563,8 @@ impl Strada {
         if self.vuota && !prima && d * self.lato > 0.0 && (s - self.s).abs() < 900.0 {
             return;
         }
-        if !self.libero(s, d, 22.0) {
+        // il posto si sposta di qualche metro: può finire dentro una galleria
+        if !self.libero(s, d, 22.0) || self.pezzo_u(s).galleria {
             return;
         }
         // né sulla sabbia né in acqua
@@ -1574,6 +1578,17 @@ impl Strada {
         let Some(q) = c.proj(a.x, a.y, 0.0) else { return };
         if q.x < -80.0 || q.x > c.w as f64 + 80.0 || q.s * h < 3.0 || q.s > if prima { 3.0 } else { 1.05 } {
             return;
+        }
+        // su un tornante, di lato alla strada c'è ancora la strada
+        if d.abs() > 100.0 {
+            let mut k = (s - 1500.0).max(0.0);
+            while k < s + 1500.0 {
+                let (g, z) = (self.geo.pt(k, 0.0), self.sez_u(k));
+                if (g.x - a.x).hypot(g.y - a.y) < z.sx.max(z.dx) + 22.0 {
+                    return;
+                }
+                k += 40.0;
+            }
         }
         // dalla parte della cinepresa coprirebbe la strada
         if !di_la && !prima && q.s > 0.42 {
