@@ -53,6 +53,10 @@ export component AppWindow inherits Window {
     property <bool> show-dock: root.show-nav && AppState.focus-active && !AppState.profile-open && !AppState.focus-open && !root.px-full-here;
     // spazio in fondo occupato da plancia e sessione in pausa (per le pagine con comandi in fondo)
     property <length> bottom-inset: (root.show-dock && (!AppState.sheet-open || AppState.focus-dock-open) ? 72px : 0px) + (root.show-bar && !root.show-dock ? 72px : 0px);
+    animate bottom-inset {
+        duration: AppState.sheet-open || Motion.reduce || !root.show-nav ? 0ms : 300ms;
+        easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+    }
     changed show-action => {
         AppState.fab-open = false;
     }
@@ -351,17 +355,21 @@ export component AppWindow inherits Window {
                 }
                 // sessione in pausa (da Notturno): sempre sopra la barra, si riprende con un tocco;
                 // con la concentrazione attiva sta dentro la sua plancia (una sola)
-                if root.show-bar && !root.show-dock: SessionBar {
+                SessionBar {
+                    shown: root.show-bar && !root.show-dock;
+                    gone: !root.show-nav;
                     x: 8px;
                     width: parent.width - 16px;
-                    y: parent.height - self.height - 8px + (1 - self.k) * 24px;
+                    y: parent.height - self.height - 8px + (1 - self.k) * 80px;
                 }
                 // i fogli delle pagine stanno sotto di lei: li lascia passare. Il suo le passa sopra
-                if root.show-dock: FocusDock {
+                FocusDock {
+                    shown: root.show-dock;
+                    gone: !root.show-nav;
                     hidden: AppState.sheet-open && !AppState.focus-dock-open;
                     x: 8px;
                     width: parent.width - 16px;
-                    y: parent.height - self.height - 8px + (1 - self.k) * 24px;
+                    y: parent.height - self.height - 8px + (1 - self.k) * 80px;
                 }
                 if root.show-action: SplitFab {
                     race: AppState.page == 13;

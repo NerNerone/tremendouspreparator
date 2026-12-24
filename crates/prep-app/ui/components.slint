@@ -1288,10 +1288,12 @@ export component LlmCopy inherits Rectangle {
 // Traguardo (da Notturno): barra della sessione in pausa, sopra la navigazione. Toccandola si
 // riprende il quiz da dove era rimasto; la X lo scarta.
 export component SessionBar inherits Rectangle {
+    in property <bool> shown: true;
+    in property <bool> gone;
     property <bool> entered;
-    out property <float> k: self.entered ? 1 : 0;
+    out property <float> k: self.entered && self.shown ? 1 : 0;
     animate k {
-        duration: Motion.reduce ? 0ms : 300ms;
+        duration: Motion.reduce || (root.gone && !root.shown) ? 0ms : root.shown ? 420ms : 220ms;
         easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
     }
     Timer {
@@ -1300,6 +1302,7 @@ export component SessionBar inherits Rectangle {
         triggered => { root.entered = true; }
     }
     opacity: self.k;
+    visible: self.k > 0.01;
     height: 64px;
     border-radius: 20px;
     background: bta.pressed ? M3.tertiary-container.darker(6%) : M3.tertiary-container;
