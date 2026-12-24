@@ -137,14 +137,16 @@ impl Choice {
         date(&self.week).is_some_and(|w| self.at < monday(w) + FIRST_END)
     }
 
-    /// Ben formata e firmata: giorno da giovedì a sabato di quella settimana, scelta fatta entro
-    /// martedì sera. I limiti di orario sono in UTC, così ogni telefono dà la stessa risposta.
+    /// Ben formata e firmata: un giorno di quella settimana non già passato quando si è scelto,
+    /// scelta fatta entro martedì sera. I limiti di orario sono in UTC (con la tolleranza dei
+    /// fusi), così ogni telefono dà la stessa risposta.
     pub fn valid(&self, code: &str) -> bool {
         let (Some(w), Some(d)) = (date(&self.week), date(&self.day)) else { return false };
         let w0 = monday(w);
         w.weekday().num_days_from_monday() == 0
-            && (3..=5).contains(&(d - w).num_days())
+            && (0..7).contains(&(d - w).num_days())
             && (w0 - 14 * 3600..w0 + SECOND_END).contains(&self.at)
+            && DateTime::from_timestamp(self.at - 14 * 3600, 0).is_some_and(|t| d >= t.date_naive())
             && (1..=40).contains(&self.place.chars().count())
             && !self.place.chars().any(char::is_control)
             && self.tract.len() == 16
@@ -154,13 +156,233 @@ impl Choice {
     }
 }
 
+// —— chi c'è ——
+
+pub const MAX_RISPOSTE: usize = 2;
+/// `Sday.v` di questa versione: 1 = legge uno study day in un giorno qualsiasi
+pub const VERSIONE: u8 = 1;
+/// il proprio nome fra le [`Persona`]
+pub const TU: &str = "tu";
+
+/// «Quando ci sei?»: la risposta di una persona per lo study day di una settimana.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Risposta {
+    /// lunedì della settimana
+    pub week: String,
+    /// quando è stata data: fra due della stessa settimana vale l'ultima
+    pub at: i64,
+    /// i giorni della settimana in cui non si può; il motivo non viaggia
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub no: Vec<String>,
+}
+
+impl Risposta {
+    /// Ripulisce una risposta ricevuta; `false` se è da buttare. Si risponde dal venerdì prima
+    /// alla settimana stessa: un'ora fuori di lì è un dato rotto.
+    fn sana(&mut self) -> bool {
+        let Some(w) = date(&self.week).filter(|w| w.weekday().num_days_from_monday() == 0) else { return false };
+        let no = std::mem::take(&mut self.no);
+        self.no = giorni(w).iter().map(|d| chiave(*d)).filter(|d| no.contains(d)).collect();
+        // un giorno di margine: il venerdì di qui comincia quando in UTC è ancora giovedì
+        (monday(w) - 5 * 86400..monday(w) + 7 * 86400).contains(&self.at)
+    }
+}
+
+fn chiave(d: NaiveDate) -> String {
+    d.format("%Y-%m-%d").to_string()
+}
+
+fn lunedi(d: NaiveDate) -> NaiveDate {
+    d - Duration::days(d.weekday().num_days_from_monday().into())
+}
+
+/// I sette giorni della settimana che comincia il lunedì `week`.
+pub fn giorni(week: NaiveDate) -> [NaiveDate; 7] {
+    [0, 1, 2, 3, 4, 5, 6].map(|i| week + Duration::days(i))
+}
+
+/// Le versioni di prima accettano solo scelte da giovedì a sabato, e delle altre non sanno niente:
+/// rifarebbero la riserva del giovedì, con due study day nello stesso gruppo. `v` = lo stato di
+/// ogni dispositivo degli altri visto di recente.
+pub fn tutti_nuovi<'a>(v: impl IntoIterator<Item = Option<&'a Sday>>) -> bool {
+    v.into_iter().all(|s| s.is_some_and(|s| s.v >= VERSIONE))
+}
+
+/// Fra quali giorni (0 = lunedì, compresi) si sceglie: da `oggi` a domenica, o solo da giovedì a
+/// sabato finché qualcuno ha l'app di prima.
+pub fn scelta_fra(oggi: usize, nuovi: bool) -> (usize, usize) {
+    if nuovi {
+        (oggi, 6)
+    } else {
+        (oggi.max(3), 5)
+    }
+}
+
+/// Il giorno da proporre a chi sceglie: fra quelli di [`scelta_fra`] quello in cui possono di più;
+/// a pari, il primo da giovedì in poi, se no il primo.
+pub fn migliore(possono: [usize; 7], (da, a): (usize, usize)) -> usize {
+    (da.min(a)..=a).max_by_key(|&i| (possono[i], i >= 3, std::cmp::Reverse(i))).unwrap_or(a)
+}
+
+/// Di quale settimana si chiede chi c'è (il suo lunedì): da venerdì della prossima; lunedì e
+/// martedì di questa, finché il giorno non è scelto; mercoledì e giovedì di nessuna.
+pub fn settimana_chiesta(today: NaiveDate, scelto: bool) -> Option<NaiveDate> {
+    match today.weekday().num_days_from_monday() {
+        0 | 1 if !scelto => Some(lunedi(today)),
+        4..=6 => Some(lunedi(today) + Duration::days(7)),
+        _ => None,
+    }
+}
+
+/// Aggiunge `r`: di ogni settimana resta la più recente, e solo le ultime [`MAX_RISPOSTE`]
+/// settimane. `true` se ora c'è `r` e prima no.
+fn raccogli(v: &mut Vec<Risposta>, r: &Risposta) -> bool {
+    match v.iter_mut().find(|o| o.week == r.week) {
+        Some(o) if (r.at, &r.no) <= (o.at, &o.no) => return false,
+        Some(o) => *o = r.clone(),
+        None => v.push(r.clone()),
+    }
+    v.sort_by(|a, b| a.week.cmp(&b.week));
+    v.drain(..v.len().saturating_sub(MAX_RISPOSTE));
+    v.contains(r)
+}
+
+/// Le risposte arrivate (date qui, o da un altro proprio dispositivo) nella memoria di questo, coi
+/// «non posso» `off` (giorno → sì/no, quando). Un no già segnato tiene la sua ora, che serve a
+/// [`recover`]; un sì detto apposta cancella anche un no messo da solo. Dei giorni già passati
+/// quando è stata data non cambia quello che c'era.
+pub fn adotta(
+    mie: &mut Vec<Risposta>,
+    arrivate: &[Risposta],
+    off: &mut BTreeMap<String, (bool, i64)>,
+    now: i64,
+    giorno: impl Fn(i64) -> Option<NaiveDate>,
+) {
+    for r in arrivate.iter().filter(|r| r.at <= now + 300) {
+        let Some(w) = date(&r.week) else { continue };
+        if !raccogli(mie, r) {
+            continue;
+        }
+        let dal = giorno(r.at);
+        for g in giorni(w) {
+            let d = chiave(g);
+            let no = r.no.contains(&d);
+            if off.get(&d).is_none_or(|o| o.0 != no && Some(g) >= dal) {
+                off.insert(d, (no, r.at));
+            }
+        }
+    }
+}
+
+/// Uno della squadra, per sapere chi c'è. `attivo` = si è visto studiare nelle ultime due settimane.
+#[derive(Debug, Clone, Default)]
+pub struct Persona {
+    pub nome: String,
+    pub attivo: bool,
+    pub sday: Sday,
+}
+
+/// Chi c'è un certo giorno: i nomi di chi ha risposto sì, no, e di chi non ha risposto.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Presenze {
+    pub si: Vec<String>,
+    pub no: Vec<String>,
+    pub boh: Vec<String>,
+    /// quanti possono (chi non ha risposto: secondo `off`)
+    pub possono: usize,
+}
+
+impl Presenze {
+    /// Contano gli attivi e chi ha risposto, nell'ordine di `v`.
+    pub fn di(v: &[Persona], d: NaiveDate, now: i64) -> Presenze {
+        let mut out = Presenze::default();
+        for p in v {
+            let r = p.sday.risposta(lunedi(d), now);
+            if !p.attivo && r.is_none() {
+                continue;
+            }
+            out.possono += usize::from(!p.sday.non_puo(d, now));
+            let dove = match r {
+                Some(r) if r.no.contains(&chiave(d)) => &mut out.no,
+                Some(_) => &mut out.si,
+                None => &mut out.boh,
+            };
+            dove.push(p.nome.clone());
+        }
+        out
+    }
+
+    pub fn totale(&self) -> usize {
+        self.si.len() + self.no.len() + self.boh.len()
+    }
+
+    /// Il riquadro di chi sceglie: una riga per i sì, i no e chi non ha risposto.
+    pub fn righe(&self) -> String {
+        let riga = |v: &[String], uno: &str, tanti: &str| {
+            (!v.is_empty()).then(|| format!("{}: {}", if v.len() == 1 { uno } else { tanti }, v.join(", ")))
+        };
+        [
+            riga(&self.si, "C’è", "Ci sono"),
+            riga(&self.no, "Non può", "Non possono"),
+            riga(&self.boh, "Non ha ancora risposto", "Non hanno ancora risposto"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n")
+    }
+
+    /// La riga sotto un giorno in «Quando ci sei?»: gli altri che hanno risposto.
+    pub fn breve(&self) -> String {
+        let riga = |v: &[String], uno: &str, tanti: &str| {
+            let v: Vec<&str> = v.iter().map(String::as_str).filter(|n| *n != TU).collect();
+            (!v.is_empty()).then(|| format!("{} {}", if v.len() == 1 { uno } else { tanti }, elenco(&v)))
+        };
+        let v = [riga(&self.si, "c’è", "ci sono"), riga(&self.no, "non può", "non possono")];
+        let s = v.into_iter().flatten().collect::<Vec<_>>().join(" · ");
+        let mut c = s.chars();
+        c.next().map_or("Nessuna risposta ancora".into(), |a| a.to_uppercase().chain(c).collect())
+    }
+}
+
+/// «Anna, Bea e Carlo».
+fn elenco(v: &[&str]) -> String {
+    match v.split_last() {
+        None => String::new(),
+        Some((u, [])) => u.to_string(),
+        Some((u, prima)) => format!("{} e {u}", prima.join(", ")),
+    }
+}
+
+/// «Ci sei tranne venerdì»: la propria risposta in poche parole, contando i giorni da `dal`.
+pub fn ci_sei(week: NaiveDate, no: &[String], dal: NaiveDate) -> String {
+    const LUNGHI: [&str; 7] = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"];
+    const CORTI: [&str; 7] = ["lun", "mar", "mer", "gio", "ven", "sab", "dom"];
+    let resta = giorni(week).into_iter().enumerate().filter(|(_, d)| *d >= dal);
+    let (no, si): (Vec<_>, Vec<_>) = resta.partition(|(_, d)| no.contains(&chiave(*d)));
+    match (si.as_slice(), no.as_slice()) {
+        ([], _) => "Questa volta non ci sei".into(),
+        ([(i, _)], _) => format!("Ci sei {}", LUNGHI[*i]),
+        (_, []) => "Ci sei tutti i giorni".into(),
+        (_, [(i, _)]) => format!("Ci sei tranne {}", LUNGHI[*i]),
+        _ => format!("Ci sei {}", elenco(&si.iter().map(|(i, _)| CORTI[*i]).collect::<Vec<_>>())),
+    }
+}
+
+fn is_zero(v: &u8) -> bool {
+    *v == 0
+}
+
 /// Quello che viaggia nello stato (`Status.sday`, facoltativo: le versioni vecchie lo saltano).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Sday {
+    /// che cosa sa leggere chi manda ([`VERSIONE`]); le versioni di prima non ce l'hanno
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub v: u8,
     /// le ultime scelte conosciute, anche degli altri
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<Choice>,
-    /// giorni di questa settimana in cui non si può (riposo o esame: il motivo non viaggia)
+    /// giorni, da oggi, in cui non si può (riposo o esame: il motivo non viaggia)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub off: Vec<String>,
     /// study day fatto: punti ogni 15 minuti DI STUDIO (non l'ora del giorno), per i fantasmi
@@ -169,6 +391,9 @@ pub struct Sday {
     /// il giorno di `trace`
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub trace_day: String,
+    /// «quando ci sei?», al più [`MAX_RISPOSTE`] settimane; vince su `off`
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub risposte: Vec<Risposta>,
 }
 
 impl Sday {
@@ -176,16 +401,35 @@ impl Sday {
     pub fn sanitize(&mut self) {
         self.choices.truncate(2 * MAX_CHOICES);
         self.off.retain(|d| date(d).is_some());
-        self.off.truncate(7);
+        self.off.truncate(14);
         self.trace.truncate(40);
         if date(&self.trace_day).is_none() {
             self.trace.clear();
             self.trace_day.clear();
         }
+        let v = std::mem::take(&mut self.risposte);
+        for mut r in v.into_iter().take(4 * MAX_RISPOSTE) {
+            if r.sana() {
+                raccogli(&mut self.risposte, &r);
+            }
+        }
+    }
+
+    /// La risposta per la settimana che comincia il lunedì `week` (mai una datata nel futuro).
+    pub fn risposta(&self, week: NaiveDate, now: i64) -> Option<&Risposta> {
+        let k = chiave(week);
+        self.risposte.iter().find(|r| r.week == k && r.at <= now + 300)
+    }
+
+    /// Non può quel giorno? Vale la risposta; senza, `off`.
+    pub fn non_puo(&self, d: NaiveDate, now: i64) -> bool {
+        let k = chiave(d);
+        self.risposta(lunedi(d), now).map_or(&self.off, |r| &r.no).contains(&k)
     }
 
     /// Più dispositivi della stessa persona: scelte e giorni si uniscono; della giornata vale la
-    /// traccia più recente, poi quella con più punti.
+    /// traccia più recente, poi quella con più punti; di ogni settimana la risposta più recente,
+    /// che corregge anche i giorni (un no vecchio di un altro dispositivo non resta).
     pub fn merge<'a>(own: impl Iterator<Item = &'a Sday>) -> Option<Box<Sday>> {
         let mut out: Option<Box<Sday>> = None;
         for s in own {
@@ -204,6 +448,20 @@ impl Sday {
                 o.trace_day = s.trace_day.clone();
                 o.trace = s.trace.clone();
             }
+            for r in &s.risposte {
+                raccogli(&mut o.risposte, r);
+            }
+        }
+        if let Some(o) = &mut out {
+            for r in &o.risposte {
+                let Some(w) = date(&r.week) else { continue };
+                let g = giorni(w).map(chiave);
+                o.off.retain(|d| !g.contains(d));
+                o.off.extend(r.no.iter().cloned());
+            }
+            // in ordine: le versioni vecchie ne tengono 7, i più vicini
+            o.off.sort();
+            o.off.dedup();
         }
         out
     }
@@ -397,6 +655,21 @@ pub fn keep(held: Option<Plan>, fresh: Option<Plan>, today: NaiveDate) -> Option
             f => f,
         },
     }
+}
+
+/// Lo study day saputo solo a giorno passato (telefono spento quando è stato scelto): non è mai
+/// stato un programma tenuto, ma conta lo stesso per l'arrivo e il recupero.
+pub fn scoperto(past: &[&Choice], fresco: Option<&Plan>, today: NaiveDate) -> Option<Plan> {
+    let prima = past.last().map(|c| Plan {
+        week: c.week.clone(),
+        day: c.day.clone(),
+        place: c.place.clone(),
+        tract: c.tract.clone(),
+        by: c.uid.clone(),
+    });
+    // oltre i sei giorni non c'è più né arrivo né recupero
+    let passato = |p: &Plan| date(&p.day).is_some_and(|d| d < today && (today - d).num_days() <= 6);
+    fresco.cloned().into_iter().chain(prima).filter(passato).max_by(|a, b| a.week.cmp(&b.week))
 }
 
 // —— meta e recupero ——

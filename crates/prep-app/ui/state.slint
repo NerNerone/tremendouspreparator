@@ -1291,7 +1291,7 @@ export global AppState {
     callback sday-non-posso(bool);
     callback sday-recupera();
     callback sday-apri-scelta();
-    // il foglio della scelta: 0 posti e giorno, 1 si prepara, 2 pronta, 3 non è andata
+    // il foglio della scelta: 0 posti e giorno, 1 si prepara, 2 pronta, 3 non è andata; 4 quando ci sei
     in-out property <bool> sday-open;
     in property <int> sday-step;
     in-out property <string> sday-da;
@@ -1312,6 +1312,21 @@ export global AppState {
     callback sday-prepara();
     callback sday-conferma();
     callback sday-chiudi();
+    // «quando ci sei?»: la riga nella scheda in Squadra ("" = non c'è) e se si è già risposto
+    in property <string> sday-chi-title;
+    in property <string> sday-chi;
+    in property <bool> sday-chi-ok;
+    callback sday-quando();
+    // nel foglio, giorno per giorno: chi c'è; nel passo 4 («quando ci sei?») anche i giorni accesi
+    in property <[string]> sday-elenco;
+    in property <[bool]> sday-mie;
+    // passo 4: «Riposo», «Esame» o niente; nella scelta: il primo che si può scegliere (0 = lunedì)
+    in property <[string]> sday-note;
+    in property <int> sday-primo;
+    // l'ultimo che si può scegliere, e se è colpa di un'app di prima nel gruppo
+    in property <int> sday-ultimo: 6;
+    in property <bool> sday-vecchi;
+    callback sday-tocca(int);
     // la gara a pixel (motore in Rust): il quadro, i pixel logici per
     // pixel del quadro, i nomi sopra le monoposto
     // la gara a pixel a tutto schermo (sopra tutta l'app)

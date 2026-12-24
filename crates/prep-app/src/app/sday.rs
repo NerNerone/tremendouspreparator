@@ -5,9 +5,11 @@
 use super::sday_scelta::durata;
 use super::strada::Via;
 use super::*;
+use crate::Festa;
 use chrono::{Datelike, Weekday};
+use prep_core::group::Status;
 use prep_core::podium;
-use prep_core::studyday::{self, Boost, Choice, Plan, Recover, Sday};
+use prep_core::studyday::{self, Boost, Choice, Persona, Plan, Presenze, Recover, Risposta, Sday};
 use prep_core::vfs;
 use serde::{Deserialize, Serialize};
 
@@ -35,6 +37,9 @@ struct Salvato {
     visto: String,
     /// il foglio della scelta è già uscito da solo (settimana)
     offerto: String,
+    /// «quando ci sei?»: le mie risposte, e il giorno in cui ho detto «più tardi»
+    risposte: Vec<Risposta>,
+    rimandato: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -69,8 +74,21 @@ pub(super) struct Giorno {
     chieste: BTreeMap<String, (i64, usize)>,
     /// meta della squadra e secondi fatti insieme
     meta: (u64, u64),
-    /// quanti possono, giorno per giorno (giovedì, venerdì, sabato), e quanti siamo
-    possono: ([usize; 3], usize),
+    /// la squadra, per sapere chi c'è: gli altri per nome, poi io
+    gente: Vec<Persona>,
+    /// di questa settimana il giorno è già stato scelto (anche se intanto è passato)
+    scelto: bool,
+    /// tutti nel gruppo leggono uno study day in un giorno qualsiasi
+    pub(super) nuovi: bool,
+    /// «quando ci sei?»: la settimana del foglio, i giorni accesi (lun-dom) e quanti sono passati
+    quando: Option<NaiveDate>,
+    mie: [bool; 7],
+    primo: usize,
+    /// si è in Squadra, e fino a quando si può ancora fare la domanda
+    in_squadra: bool,
+    chiedi_fino: i64,
+    /// prova: la settimana di cui si chiede
+    forzata: Option<NaiveDate>,
     /// chi recupera rivede gli amici: nome, mezzo e punti ogni 15 minuti
     pub(super) fantasmi: Vec<(String, prep_core::group::Status, Vec<u32>)>,
     /// il foglio della scelta
@@ -211,9 +229,18 @@ impl Ctrl {
         choices.sort_by(|a, b| b.week.cmp(&a.week).then(b.at.cmp(&a.at)));
         choices.truncate(2 * studyday::MAX_CHOICES);
         let week = chiave(lunedi(Local::now().date_naive()));
-        let off = s.off.iter().filter(|(d, v)| v.0 && **d >= week).map(|(d, _)| d.clone()).take(7).collect();
-        let out = Sday { choices, off, trace: s.traccia.clone(), trace_day: s.traccia_del.clone() };
-        (out != Sday::default()).then(|| Box::new(out))
+        // da oggi: le versioni vecchie ne tengono 7, i più vicini
+        let oggi = chiave(Local::now().date_naive());
+        // con app di prima nel gruppo contano solo giovedì-sabato: gli altri gli ruberebbero il posto
+        let conta =
+            |d: &str| self.sday.nuovi || data(d).is_some_and(|d| (3..=5).contains(&d.weekday().num_days_from_monday()));
+        let off =
+            s.off.iter().filter(|(d, v)| v.0 && **d >= oggi && conta(d)).map(|(d, _)| d.clone()).take(14).collect();
+        let risposte = s.risposte.iter().filter(|r| r.week >= week).cloned().collect();
+        let v = studyday::VERSIONE;
+        let out = Sday { v, choices, off, trace: s.traccia.clone(), trace_day: s.traccia_del.clone(), risposte };
+        // sempre, anche vuoto: dice agli altri che cosa si sa leggere
+        Some(Box::new(out))
     }
 
     /// Le strade che la squadra può chiedere: solo parti di tratti delle scelte conosciute.
@@ -331,35 +358,57 @@ impl Ctrl {
         if gruppo {
             self.sday_squadra(oggi, now);
         } else {
-            (self.sday.plan, self.sday.tocca, self.sday.attesa) = (None, false, false);
+            (self.sday.plan, self.sday.tocca, self.sday.attesa, self.sday.scelto) = (None, false, false, false);
+            self.sday.gente.clear();
         }
         // il bonus: uno a settimana, e una volta cominciato non sparisce più
         let week = chiave(lunedi(oggi));
         if let Some(p) = self.sday.plan.as_ref().filter(|p| data(&p.day) == Some(oggi)) {
             if self.sday.s.mio.0 != week {
-                self.sday.s.mio = (week, p.day.clone());
+                let day = p.day.clone();
+                self.study_flush(now);
+                self.sday.s.mio = (week.clone(), day);
             }
         }
         // riposo ed esami valgono come «non posso», se sono segnati prima che il giorno cominci
-        let n = self.nudge();
-        for d in (0..7).map(|i| lunedi(oggi) + chrono::Duration::days(i)).filter(|d| *d > oggi) {
-            let esame = self.agenda.exams().iter().any(|(_, e)| e.aim(oggi).and_then(|(_, c)| c.day()) == Some(d));
-            if (n.rests(d) || esame) && !self.sday.s.off.contains_key(&chiave(d)) {
-                self.sday.s.off.insert(chiave(d), (true, now));
+        for d in (1..=7).map(|i| oggi + chrono::Duration::days(i)) {
+            if !self.sday_impegno(d, oggi).is_empty() {
+                self.sday.s.off.entry(chiave(d)).or_insert((true, now));
             }
         }
         let vecchio = chiave(oggi - chrono::Duration::days(30));
         self.sday.s.off.retain(|d, _| *d >= vecchio);
         self.sday.s.recupero.retain(|d, _| *d >= vecchio);
-        self.sday.recupera = self.sday.s.recupero.values().filter_map(|d| data(d)).find(|d| *d == oggi);
+        self.sday.s.risposte.retain(|r| r.week >= week);
+        // se intanto oggi è diventato study day, vale quello: niente recupero a schermo
+        let festa = data(&self.sday.s.mio.1) == Some(oggi);
+        self.sday.recupera = self.sday.s.recupero.values().filter_map(|d| data(d)).find(|d| *d == oggi && !festa);
         self.sday_salva(&prima);
         // la strada: quella di questa settimana, o quella da recuperare
         let serve = match self.sday_recupero() {
             Recover::Until(_) | Recover::Done if self.sday_da_solo() => self.sday.ultimo.clone(),
-            _ => self.sday.plan.clone().or(self.sday.ultimo.clone()),
+            _ => {
+                // il giorno dopo uno study day serve ancora la sua strada, per l'arrivo: quella
+                // nuova può aspettare, se non è per oggi o domani
+                let ieri = self.sday.ultimo.as_ref().filter(|u| data(&u.day) == oggi.pred_opt());
+                let presto = |p: &&Plan| data(&p.day).is_some_and(|d| d <= oggi + chrono::Duration::days(1));
+                let nuova = self.sday.plan.as_ref().filter(|p| ieri.is_none() || presto(p));
+                nuova.or(ieri).or(self.sday.ultimo.as_ref()).cloned()
+            }
         };
         if let Some(p) = serve {
             self.sday_apri(&p.tract, &p.by, now);
+        }
+    }
+
+    /// «Esame», «Riposo» o niente: resta su questo dispositivo.
+    fn sday_impegno(&mut self, d: NaiveDate, oggi: NaiveDate) -> &'static str {
+        if self.agenda.exams().iter().any(|(_, e)| e.aim(oggi).and_then(|(_, c)| c.day()) == Some(d)) {
+            "Esame"
+        } else if self.nudge().rests(d) {
+            "Riposo"
+        } else {
+            ""
         }
     }
 
@@ -382,13 +431,28 @@ impl Ctrl {
             self.sday.s.traccia.clear();
         }
         let n = ((secs / 900) as usize).min(40);
+        // più quarti insieme (scelta arrivata a giornata iniziata): in proporzione, non tutti subito
+        let quarti = secs as f64 / 900.0;
         while self.sday.s.traccia.len() < n {
-            self.sday.s.traccia.push(pts.max(0.0) as u32);
+            let v = (pts.max(0.0) * (self.sday.s.traccia.len() + 1) as f64 / quarti) as u32;
+            let v = v.max(self.sday.s.traccia.last().copied().unwrap_or(0));
+            self.sday.s.traccia.push(v);
         }
     }
 
     fn sday_squadra(&mut self, oggi: NaiveDate, now: i64) {
         let Some(people) = self.podium_people() else { return };
+        let me_dev = self.device_id();
+        if let Some(g) = self.groups.active() {
+            // ogni dispositivo degli altri (anche miei) visto nelle ultime due settimane
+            let visto = |t: i64| now - t < 14 * 86400;
+            let altri = g.members.iter().filter(|(u, _)| !g.removed.contains(*u) && **u != me_dev);
+            self.sday.nuovi = studyday::tutti_nuovi(altri.flat_map(|(u, m)| {
+                let solo = (m.devices.is_empty() && *u != people.me && visto(m.last_seen)).then_some(&m.status);
+                let disp = m.devices.iter().filter(|(d, s)| **d != me_dev && visto(s.last_seen));
+                disp.map(|(_, s)| &s.status).chain(solo).map(|s| s.sday.as_deref())
+            }));
+        }
         let Some(g) = self.groups.active_mut() else { return };
         let (code, my_pk) = (g.code.clone(), g.my_pk());
         // chiavi e scelte: da ogni dispositivo che si è fatto sentire
@@ -423,7 +487,13 @@ impl Ctrl {
         if let Some(p) = sq.plan.as_ref().filter(|p| data(&p.day).is_some_and(|d| d < oggi)) {
             sq.ultimo = Some(p.clone());
         }
-        let nuovo = studyday::keep(sq.plan.clone(), fresco, oggi);
+        let nuovo = studyday::keep(sq.plan.clone(), fresco.clone(), oggi);
+        let fresco_perso = fresco.as_ref().filter(|_| nuovo.is_none());
+        if let Some(p) = studyday::scoperto(&past, fresco_perso, oggi) {
+            if sq.ultimo.as_ref().is_none_or(|u| u.week < p.week) {
+                sq.ultimo = Some(p);
+            }
+        }
         // la scelta è cambiata dopo averla già vista: lo si dice
         let cambio = match (&sq.plan, &nuovo) {
             (Some(a), Some(b)) if a.week == b.week && a.tract != b.tract => Some(b.clone()),
@@ -432,43 +502,50 @@ impl Ctrl {
         sq.plan = nuovo.clone();
         let tocca = studyday::turn(&week, &order, now).is_some_and(|u| *u == people.me);
         let mia = buone.iter().any(|c| c.week == week && c.uid == people.me);
-        let scelta = nuovo.as_ref().is_some_and(|p| p.week == week);
+        // scelta anche se il giorno è passato e il programma non si è tenuto: non si rifà
+        let scelta = fresco.iter().chain(&nuovo).any(|p| p.week == week);
+        self.sday.scelto = scelta;
         self.sday.supplente = gara.first().is_some_and(|r| r.uid != people.me);
         self.sday.tocca = tocca && !mia && !scelta;
         self.sday.attesa = !order.is_empty() && !scelta && studyday::turn(&week, &order, now).is_some();
         self.sday.plan = nuovo.filter(|p| p.week == week);
         self.sday.ultimo = sq.ultimo.clone();
-        // chi può, giorno per giorno
-        let mie = &self.sday.s.off;
-        let non = |id: &str, s: &prep_core::group::Status, d: &str| {
-            (id == people.me && mie.get(d).is_some_and(|v| v.0))
-                || s.sday.as_ref().is_some_and(|x| x.off.iter().any(|o| o == d))
-        };
-        // conta chi c'è: chi si è fatto vedere nelle ultime due settimane
-        let attivi: Vec<&(String, prep_core::group::Status)> = people
+        // le risposte date da un altro mio dispositivo valgono anche qui
+        if let Some(d) = people.all.iter().find(|(id, _)| *id == people.me).and_then(|(_, s)| s.sday.as_deref()) {
+            studyday::adotta(&mut self.sday.s.risposte, &d.risposte, &mut self.sday.s.off, now, giorno_di);
+        }
+        // chi c'è: conta chi si è fatto vedere nelle ultime due settimane, e chi ha risposto
+        let mio = &self.sday.s;
+        let persone: Vec<(Persona, &Status)> = people
             .all
             .iter()
-            .filter(|(id, s)| {
-                *id == people.me || s.hist.as_ref().is_some_and(|h| h.on(oggi).iter().take(14).any(|x| *x > 0))
+            .map(|(id, s)| {
+                let io = *id == people.me;
+                let mut sday = s.sday.as_deref().cloned().unwrap_or_default();
+                if io {
+                    sday.risposte.clone_from(&mio.risposte);
+                    sday.off.extend(mio.off.iter().filter(|(_, v)| v.0).map(|(d, _)| d.clone()));
+                }
+                let attivo = io || s.hist.as_ref().is_some_and(|h| h.on(oggi).iter().take(14).any(|x| *x > 0));
+                let nome = if io { studyday::TU.into() } else { s.name.clone() };
+                (Persona { nome, attivo, sday }, s)
             })
             .collect();
-        let quanti = |i: i64| {
-            let d = chiave(lunedi(oggi) + chrono::Duration::days(i));
-            attivi.iter().filter(|(id, s)| !non(id, s, &d)).count()
-        };
-        self.sday.possono = ([quanti(3), quanti(4), quanti(5)], attivi.len());
         // la meta comune: solo chi quel giorno può
         let ck = prep_core::group::Clock::local(now);
-        if let Some(p) = &self.sday.plan {
+        if let Some(d) = self.sday.plan.as_ref().and_then(|p| data(&p.day)) {
             let passati = (oggi - lunedi(oggi)).num_days().max(0) as usize;
-            let giorni: Vec<Vec<u32>> = attivi
+            let giorni: Vec<Vec<u32>> = persone
                 .iter()
-                .filter(|(id, s)| !non(id, s, &p.day))
+                .filter(|(q, _)| q.attivo || q.sday.risposta(lunedi(d), now).is_some())
+                .filter(|(q, _)| !q.sday.non_puo(d, now))
                 .filter_map(|(_, s)| Some(s.hist.as_ref()?.on(oggi).into_iter().skip(passati + 1).take(14).collect()))
                 .collect();
             let fatti = people.all.iter().map(|(_, s)| prep_core::group::live(s, &ck).0).sum();
             self.sday.meta = (if giorni.is_empty() { 0 } else { studyday::goal(&giorni) }, fatti);
         }
+        self.sday.gente = persone.into_iter().map(|p| p.0).collect();
+        self.sday.gente.sort_by_cached_key(|p| (p.nome == studyday::TU, p.nome.to_lowercase()));
         let ultimo = self.sday.ultimo.as_ref().map(|p| p.day.clone()).unwrap_or_default();
         self.sday.fantasmi = people
             .all
@@ -529,15 +606,196 @@ impl Ctrl {
         self.refresh_group();
     }
 
-    /// «Giovedì non posso».
+    /// «Quel giorno non posso».
     pub(super) fn sday_non_posso(&mut self, on: bool) {
-        let Some(p) = self.sday.plan.clone() else { return };
+        let Some(d) = self.sday.plan.as_ref().and_then(|p| data(&p.day)) else { return };
+        let week = lunedi(d);
+        let off = &self.sday.s.off;
+        let no = studyday::giorni(week)
+            .into_iter()
+            .filter(|g| if *g == d { on } else { off.get(&chiave(*g)).is_some_and(|v| v.0) })
+            .map(chiave)
+            .collect();
+        self.sday_risposta(week, no);
+    }
+
+    /// La mia risposta di quella settimana: si tiene e parte agli altri.
+    fn sday_risposta(&mut self, week: NaiveDate, no: Vec<String>) {
+        let now = Self::now_secs();
         let prima = self.sday.s.clone();
-        self.sday.s.off.insert(p.day, (on, Self::now_secs()));
+        let at = self.sday_mia(week).map_or(now, |r| now.max(r.at + 1));
+        let r = Risposta { week: chiave(week), at, no };
+        studyday::adotta(&mut self.sday.s.risposte, &[r], &mut self.sday.s.off, at, giorno_di);
         self.sday_salva(&prima);
         self.sday.at = 0;
         self.hist_sent = 0;
+        self.card_stored.0 = 0;
         self.group_send();
+        self.refresh_group();
+    }
+
+    fn sday_mia(&self, week: NaiveDate) -> Option<&Risposta> {
+        let k = chiave(week);
+        self.sday.s.risposte.iter().find(|r| r.week == k)
+    }
+
+    /// La settimana di cui si può dire chi c'è, adesso (serve una squadra di almeno due).
+    fn sday_domanda(&self, oggi: NaiveDate) -> Option<NaiveDate> {
+        if !self.sday_acceso() || self.sday.gente.len() < 2 {
+            return None;
+        }
+        self.sday.forzata.or_else(|| studyday::settimana_chiesta(oggi, self.sday.scelto))
+    }
+
+    /// Niente altro in vista: la domanda può uscire.
+    fn sday_libero(&self) -> bool {
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        let coperto = st.get_sday_open()
+            || st.get_grp_pit_open()
+            || st.get_grp_cal_open()
+            || st.get_news_visible()
+            || st.get_legal_visible()
+            || st.get_update_required()
+            || st.get_pod_visible()
+            || st.get_day_visible()
+            || ui.global::<Festa>().get_gp_visible()
+            || st.get_sheet_open()
+            || st.get_inv_open()
+            || st.get_fs_open()
+            || st.get_vf_open()
+            || st.get_gd_open()
+            || st.get_crop_visible()
+            || st.get_offer_branch()
+            || st.get_profile_open()
+            || st.get_focus_open()
+            || st.get_focus_active()
+            || st.get_px_full()
+            || st.get_side_menu() >= 0;
+        // `intro_done`: podio, note legali e novità dell'apertura sono già passati
+        !coperto && self.dialog.is_none() && self.intro_done && self.podium_cur.is_none()
+    }
+
+    /// Il foglio «Quando ci sei?»: i giorni non passati, accesi tutti tranne riposo ed esami (o
+    /// quelli già detti).
+    pub(super) fn sday_apri_presenze(&mut self) {
+        let oggi = Local::now().date_naive();
+        let Some(week) = self.sday_domanda(oggi) else { return };
+        let g = studyday::giorni(week);
+        let primo = g.iter().filter(|d| **d < oggi).count();
+        let impegni = g.map(|d| self.sday_impegno(d, oggi));
+        let mie = match self.sday_mia(week) {
+            Some(r) => g.map(|d| !r.no.contains(&chiave(d))),
+            None => std::array::from_fn(|i| {
+                impegni[i].is_empty() && !self.sday.s.off.get(&chiave(g[i])).is_some_and(|v| v.0)
+            }),
+        };
+        (self.sday.quando, self.sday.mie, self.sday.primo) = (Some(week), mie, primo);
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        let now = Self::now_secs();
+        let quale = if week > lunedi(oggi) { "della settimana prossima" } else { "di questa settimana" };
+        let nome = |d: &NaiveDate| ss(format!("{} {}", maiuscola(giorno(*d)), d.day()));
+        let chi = |d: &NaiveDate| ss(Presenze::di(&self.sday.gente, *d, now).breve());
+        st.set_sday_msg(ss(format!("Study day {quale}")));
+        st.set_sday_giorni(model(g[primo..].iter().map(nome).collect()));
+        st.set_sday_elenco(model(g[primo..].iter().map(chi).collect()));
+        st.set_sday_note(model(impegni[primo..].iter().map(|s| ss(*s)).collect()));
+        st.set_sday_mie(model(mie[primo..].to_vec()));
+        st.set_sday_step(4);
+        st.set_sday_open(true);
+    }
+
+    pub(super) fn sday_tocca(&mut self, i: i32) {
+        let primo = self.sday.primo;
+        if let Some(v) = usize::try_from(i).ok().and_then(|i| self.sday.mie.get_mut(primo + i)) {
+            *v = !*v;
+        }
+        self.ui().global::<AppState>().set_sday_mie(model(self.sday.mie[primo..].to_vec()));
+    }
+
+    /// «Conferma». Dei giorni passati resta quello che c'era.
+    pub(super) fn sday_rispondi(&mut self) {
+        let Some(week) = self.sday.quando else { return };
+        let oggi = Local::now().date_naive();
+        let no = studyday::giorni(week)
+            .into_iter()
+            .zip(self.sday.mie)
+            .filter(|(d, si)| if *d < oggi { self.sday.s.off.get(&chiave(*d)).is_some_and(|v| v.0) } else { !si })
+            .map(|(d, _)| chiave(d))
+            .collect();
+        self.sday_risposta(week, no);
+        self.sday_chiudi();
+        self.toast("Ora lo sa la squadra");
+    }
+
+    /// Foglio chiuso senza rispondere: si richiede domani.
+    pub(super) fn sday_rimanda(&mut self) {
+        let Some(week) = self.sday.quando.take() else { return };
+        if self.sday_mia(week).is_some() {
+            return;
+        }
+        let prima = self.sday.s.clone();
+        self.sday.s.rimandato = chiave(Local::now().date_naive());
+        self.sday_salva(&prima);
+        self.toast("Te lo richiedo domani");
+    }
+
+    /// La riga in Squadra, e la domanda quando ci si entra.
+    fn sday_chi(&mut self, now: i64) {
+        let ui = self.ui();
+        let st = ui.global::<AppState>();
+        let oggi = Local::now().date_naive();
+        let qui = st.get_page() == super::P_GROUP;
+        if qui && !self.sday.in_squadra {
+            self.sday.chiedi_fino = now + 60;
+        }
+        self.sday.in_squadra = qui;
+        let Some(week) = self.sday_domanda(oggi) else { return st.set_sday_chi("".into()) };
+        let detto = self.sday_mia(week).map(|r| studyday::ci_sei(week, &r.no, oggi));
+        let (title, sub) = match &detto {
+            Some(d) => ("Study day: chi c’è", d.as_str()),
+            None if week > lunedi(oggi) => ("Study day: quando ci sei?", "Settimana prossima"),
+            None => ("Study day: quando ci sei?", "Questa settimana"),
+        };
+        st.set_sday_chi_title(title.into());
+        st.set_sday_chi(sub.into());
+        st.set_sday_chi_ok(detto.is_some());
+        let da_fare = detto.is_none() && self.sday.s.rimandato != chiave(oggi);
+        if qui && da_fare && now < self.sday.chiedi_fino && self.sday_libero() {
+            self.sday.chiedi_fino = 0;
+            self.sday_apri_presenze();
+        }
+    }
+
+    /// Prova: come se oggi si chiedesse della settimana di `d`.
+    #[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
+    pub(super) fn sday_prova_quando(&mut self, d: Option<NaiveDate>) {
+        let next = lunedi(Local::now().date_naive()) + chrono::Duration::days(7);
+        self.sday.forzata = Some(d.map_or(next, lunedi));
+        self.sday.at = 0;
+        self.sday_conta(Self::now_secs());
+        self.sday_apri_presenze();
+    }
+
+    /// Prova: i compagni risultano aggiornati e rispondono (il primo sempre, il secondo non giovedì
+    /// e sabato, gli altri niente).
+    #[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
+    pub(super) fn sday_prova_risposte(&mut self) {
+        let week = self.sday.forzata.unwrap_or_else(|| lunedi(Local::now().date_naive()));
+        let [_, _, _, gio, _, sab, _] = studyday::giorni(week).map(chiave);
+        let (now, me) = (Self::now_secs(), self.user_id());
+        let Some(g) = self.groups.active_mut() else { return };
+        for (i, (_, m)) in g.members.iter_mut().filter(|(u, _)| **u != me).enumerate() {
+            let no = if i == 0 { vec![] } else { vec![gio.clone(), sab.clone()] };
+            let r = (i < 2).then(|| Risposta { week: chiave(week), at: now, no });
+            for s in m.devices.values_mut().map(|d| &mut d.status).chain(std::iter::once(&mut m.status)) {
+                let sday = s.sday.get_or_insert_default();
+                sday.v = studyday::VERSIONE;
+                sday.risposte = r.clone().into_iter().collect();
+            }
+        }
+        self.sday.at = 0;
         self.refresh_group();
     }
 
@@ -646,6 +904,7 @@ impl Ctrl {
         st.set_sday_home_sub(sotto_home.into());
         st.set_sday_off(posso);
         st.set_sday_bar(barra as f32);
+        self.sday_chi(now);
     }
 
     fn sday_passato(&self, oggi: NaiveDate) -> bool {
@@ -663,10 +922,24 @@ impl Ctrl {
         g.and_then(|g| g.members.get(uid)).map(|m| m.status.name.clone()).unwrap_or_default()
     }
 
-    /// Quanti possono nei tre giorni; vuoto dove il numero direbbe chi manca.
-    pub(super) fn sday_possono(&self) -> [String; 3] {
-        let (v, n) = self.sday.possono;
-        v.map(|k| if n <= 2 || k <= 1 { String::new() } else { format!("possono {k} su {n}") })
+    /// Per il foglio della scelta: «2/3» sotto ogni giorno, i nomi e il giorno da proporre.
+    /// Finché nessuno ha risposto, il numero non si scrive dove direbbe chi manca.
+    pub(super) fn sday_scelta_chi(&self, fra: (usize, usize)) -> ([String; 7], [String; 7], usize) {
+        let now = Self::now_secs();
+        let g = studyday::giorni(lunedi(Local::now().date_naive()));
+        let p = g.map(|d| Presenze::di(&self.sday.gente, d, now));
+        // la propria non conta: in due, «1/2» direbbe che l'altro ha un impegno
+        let risposto = p.iter().any(|p| p.si.iter().chain(&p.no).any(|n| n != studyday::TU));
+        let quanti = |p: &Presenze| {
+            let (k, n) = (p.possono, p.totale());
+            if !risposto && (n <= 2 || k <= 1) {
+                String::new()
+            } else {
+                format!("{k}/{n}")
+            }
+        };
+        let meglio = studyday::migliore(p.each_ref().map(|p| p.possono), fra);
+        (p.each_ref().map(quanti), p.each_ref().map(Presenze::righe), meglio)
     }
 
     /// Le scritte della gara quando si corre sulla strada: (tabellone, riga della notifica).
@@ -696,6 +969,11 @@ impl Ctrl {
         self.sday.demo = true;
         self.refresh_group();
     }
+}
+
+/// Il giorno di qui di un istante.
+fn giorno_di(t: i64) -> Option<NaiveDate> {
+    Local.timestamp_opt(t, 0).single().map(|d| d.date_naive())
 }
 
 #[cfg(test)]

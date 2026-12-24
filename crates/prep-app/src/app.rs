@@ -1119,6 +1119,17 @@ pub(crate) fn demo_sday_pronta(json: &[u8]) {
     with_ctrl(|c| c.sday_prova_pronta(json));
 }
 
+/// Modalità dimostrativa: «Quando ci sei?» per la settimana di `d`, e le risposte dei compagni.
+#[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn demo_sday_quando(d: Option<chrono::NaiveDate>) {
+    with_ctrl(|c| c.sday_prova_quando(d));
+}
+
+#[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn demo_sday_risposte() {
+    with_ctrl(|c| c.sday_prova_risposte());
+}
+
 /// Modalità dimostrativa: un tratto come study day di oggi.
 #[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn demo_sday(json: &[u8]) {
@@ -2811,6 +2822,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_sday_prepara(|| with_ctrl(|c| c.sday_prepara()));
     st.on_sday_conferma(|| with_ctrl(|c| c.sday_conferma()));
     st.on_sday_chiudi(|| with_ctrl(|c| c.sday_chiudi()));
+    st.on_sday_quando(|| with_ctrl(|c| c.sday_apri_presenze()));
+    st.on_sday_tocca(|i| with_ctrl(|c| c.sday_tocca(i)));
     st.on_sday_recupera(|| with_ctrl(|c| c.sday_chiedi_recupero()));
     st.on_race_view_toggle(|| with_ctrl(|c| c.race_view_toggle()));
     st.set_circuit_names(model(

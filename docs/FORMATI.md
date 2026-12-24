@@ -427,8 +427,30 @@ punto o aprendo il file con l'app. JSON compresso con gzip:
 Non stanno nel repository dei dati: la strada la prepara l'app di chi sceglie e arriva agli altri
 telefoni del gruppo, a parti cifrate come le foto.
 
-`studyday.json` tiene, per gruppo, le scelte firmate della settimana, il programma e i giorni segnati
-«non posso». Se si perde, si ricostruisce da quello che mandano gli altri.
+`studyday.json` tiene, per gruppo, le scelte firmate della settimana e il programma; per la persona,
+i giorni segnati «non posso» e le risposte a «Quando ci sei?». Se si perde, si ricostruisce da quello
+che mandano gli altri.
+
+Nello stato di ognuno nel gruppo viaggia `sday` (ogni campo è facoltativo, le versioni vecchie
+saltano quelli che non conoscono):
+
+```json
+{ "v": 1,
+  "choices": [ … ],
+  "off": ["2027-01-07"],
+  "risposte": [ { "week": "2027-01-04", "at": 1798794000, "no": ["2027-01-07"] } ] }
+```
+
+- `v`: che cosa sa leggere chi manda; 1 = uno study day in un giorno qualsiasi. Finché un
+  dispositivo del gruppo visto negli ultimi 14 giorni non lo ha, si sceglie solo da giovedì a sabato
+  e in `off` vanno solo quei giorni.
+- `choices`: le scelte firmate; `day` è un giorno qualsiasi di quella settimana, non già passato
+  quando si è scelto (le versioni di prima accettano solo da giovedì a sabato).
+- `off`: da oggi, i giorni in cui non si può, in ordine, al più 14. Il motivo non viaggia.
+- `risposte`: al più due settimane. `week` è il lunedì, `at` quando si è risposto (da cinque giorni
+  prima di quel lunedì, in UTC, alla fine della settimana; fuori di lì si scarta), `no` i giorni di
+  quella settimana in cui non si può (assente = ci si è sempre). Per quei giorni vince su `off`; fra
+  due dispositivi della stessa persona vale la `at` più alta.
 
 Ogni file in `strade/` è una parte di al più 28 KB e si chiama come la sua impronta. La prima è
 l'indice, con le impronte delle altre: messe in fila e aperte (deflate) danno un JSON.

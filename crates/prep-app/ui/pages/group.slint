@@ -3873,7 +3873,7 @@ export component GroupPage inherits Page {
             has-fab: true;
             gap: 12px;
 
-            if has-group && AppState.sday-kind > 0: SdayCard { }
+            if has-group && (AppState.sday-kind > 0 || AppState.sday-chi != ""): SdayCard { }
 
             // classifica: come si fanno i punti (pagina apposta) e «Avvisa tutti»
             if has-group && AppState.grp-tab == 0: HorizontalLayout {

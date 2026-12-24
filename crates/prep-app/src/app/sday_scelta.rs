@@ -5,6 +5,7 @@
 use super::sday::{chiave, km, lunedi};
 use super::strada::{Percorso, Via};
 use super::*;
+use chrono::Datelike;
 use prep_core::strade::{luoghi, Errore, Posto};
 use prep_core::studyday;
 use prep_px::strada::carta::Carta;
@@ -88,9 +89,19 @@ impl Ctrl {
         st.set_sday_a_ok(false);
         st.set_sday_msg("".into());
         st.set_sday_posti(model(vec![]));
-        st.set_sday_giorni(model(["Giovedì", "Venerdì", "Sabato"].map(ss).to_vec()));
-        st.set_sday_possono(model(self.sday_possono().map(ss).to_vec()));
-        st.set_sday_giorno(0);
+        // tutta la settimana; i giorni passati si vedono spenti
+        let oggi = Local::now().date_naive();
+        let fra = studyday::scelta_fra(oggi.weekday().num_days_from_monday() as usize, self.sday.nuovi);
+        const NOMI: [&str; 7] = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
+        let g = studyday::giorni(lunedi(oggi));
+        st.set_sday_giorni(model(NOMI.iter().zip(g).map(|(n, d)| ss(format!("{n}\n{}", d.day()))).collect()));
+        st.set_sday_primo(fra.0 as i32);
+        st.set_sday_ultimo(fra.1 as i32);
+        st.set_sday_vecchi(!self.sday.nuovi);
+        let (quanti, nomi, meglio) = self.sday_scelta_chi(fra);
+        st.set_sday_possono(model(quanti.map(ss).to_vec()));
+        st.set_sday_elenco(model(nomi.map(ss).to_vec()));
+        st.set_sday_giorno(meglio as i32);
         st.set_sday_step(0);
         st.set_sday_open(true);
     }
@@ -218,12 +229,26 @@ impl Ctrl {
 
     pub(super) fn sday_conferma(&mut self) {
         let ui = self.ui();
-        let g = ui.global::<AppState>().get_sday_giorno().clamp(0, 2);
+        if ui.global::<AppState>().get_sday_step() == 4 {
+            return self.sday_rispondi();
+        }
+        let g = ui.global::<AppState>().get_sday_giorno().clamp(0, 6);
+        let oggi = Local::now().date_naive();
+        let d = lunedi(oggi) + chrono::Duration::days(g.into());
+        // intanto può essere passata la mezzanotte, o essersi fatta viva un'app di prima
+        let fra = studyday::scelta_fra(oggi.weekday().num_days_from_monday() as usize, self.sday.nuovi);
+        if !(fra.0..=fra.1).contains(&(g as usize)) {
+            let st = ui.global::<AppState>();
+            st.set_sday_primo(fra.0 as i32);
+            st.set_sday_ultimo(fra.1 as i32);
+            st.set_sday_vecchi(!self.sday.nuovi);
+            st.set_sday_giorno(fra.0.min(fra.1) as i32);
+            return self.toast("Quel giorno non si può più: scegline un altro");
+        }
         let Some((posto, parti)) = self.sday.scelta.pronta.take() else { return };
         let Some(h) = self.sday_archivia(&parti) else {
             return self.toast("Non riesco a salvare la strada: forse manca spazio");
         };
-        let d = lunedi(Local::now().date_naive()) + chrono::Duration::days(3 + i64::from(g));
         let ok = self.sday_scegli(d, &posto, h);
         self.sday_chiudi();
         self.toast(if ok { "Scelta. Ora lo sa tutta la squadra" } else { "Il tempo per scegliere è finito" });
@@ -232,6 +257,9 @@ impl Ctrl {
     pub(super) fn sday_chiudi(&mut self) {
         let ui = self.ui();
         let st = ui.global::<AppState>();
+        if st.get_sday_open() && st.get_sday_step() == 4 {
+            self.sday_rimanda();
+        }
         let s = &mut self.sday.scelta;
         s.stop.store(true, Ordering::Relaxed);
         *s = Scelta::default();

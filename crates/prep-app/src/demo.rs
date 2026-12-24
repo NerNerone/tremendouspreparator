@@ -233,6 +233,13 @@ pub fn maybe_run(ui: &AppWindow) {
                 "sdgo" => st.invoke_sday_prepara(),
                 "sdday" => st.set_sday_giorno(arg.parse().unwrap_or(0)),
                 "sdsi" => st.invoke_sday_conferma(),
+                // «Quando ci sei?»: il foglio (sdq o sdq:2026-12-28), si tocca un giorno (sdt:1), «Conferma»
+                // è sdsi, «Più tardi» sdpiu, «Cambia»/«Rispondi» sdcambia; sdfinte = rispondono i compagni
+                "sdq" => crate::app::demo_sday_quando(arg.parse().ok()),
+                "sdt" => st.invoke_sday_tocca(arg.parse().unwrap_or(0)),
+                "sdpiu" => st.invoke_sday_chiudi(),
+                "sdcambia" => st.invoke_sday_quando(),
+                "sdfinte" => crate::app::demo_sday_risposte(),
                 "podnext" => st.invoke_pod_continue(),
                 "sdok" => {
                     if let Ok(j) = std::fs::read(arg) {

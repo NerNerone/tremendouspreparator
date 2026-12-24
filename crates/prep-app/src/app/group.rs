@@ -354,8 +354,20 @@ impl Ctrl {
                 let (mult, plain) = self.study_seg.unwrap_or_else(|| self.seg_mults(now));
                 // con la parte dovuta al bonus della concentrazione (per la bandiera gialla)
                 // ogni giorno col suo bonus: lo study day comincia e finisce a mezzanotte
-                for (a, b, d) in prep_core::studyday::by_day(start, end, &Local) {
-                    let (mult, plain) = self.seg_del_giorno(d, now).unwrap_or((mult, plain));
+                let parti = prep_core::studyday::by_day(start, end, &Local);
+                let primo = parti.first().map(|p| p.2);
+                let oggi = Local::now().date_naive();
+                for (a, b, d) in parti {
+                    // cominciato ieri con un bonus che oggi non c'è: la parte di oggi vale come adesso
+                    let scaduto = d == oggi
+                        && primo.is_some_and(|p| p < oggi && self.sday_boost(p, 0) != self.sday_boost(oggi, 0));
+                    let (mult, plain) = self.seg_del_giorno(d, now).unwrap_or_else(|| {
+                        if scaduto {
+                            self.seg_mults(now)
+                        } else {
+                            (mult, plain)
+                        }
+                    });
                     let bonus = (mult - plain).max(0.0) * (b - a) as f64;
                     self.study_log.add_exam_seg(a, b, &what, &self.last_exam, mult, bonus, &Local);
                 }

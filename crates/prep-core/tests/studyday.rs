@@ -153,7 +153,7 @@ fn scelte_false_scartate() {
     assert_eq!(b.good(), std::slice::from_ref(&ok));
     // fuori dai giorni, troppo tardi, dal futuro
     for (day, at) in
-        [("2027-01-05", t(0, 9)), ("2027-01-10", t(0, 9)), ("2027-01-08", t(1, 22)), ("2027-01-08", t(-2, 0))]
+        [("2027-01-04", t(1, 15)), ("2027-01-11", t(0, 9)), ("2027-01-08", t(1, 22)), ("2027-01-08", t(-2, 0))]
     {
         assert!(!ch("a", &sk, day, "Roma", at).valid(CODE), "{day} {at}");
     }
@@ -196,10 +196,12 @@ fn quanto_pesa_nello_stato() {
     let c = ch("0123456789abcdef0123456789abcdef", &sk, "2027-01-07", "Piazza della Repubblica, San Miniato", t(0, 9));
     let one = serde_json::to_string(&c).unwrap().len();
     let s = Sday {
+        v: VERSIONE,
         choices: vec![c; 4],
         off: vec!["2027-01-07".into(); 3],
         trace: (1..=40).map(|i| i * 4500).collect(),
         trace_day: "2027-01-07".into(),
+        risposte: vec![Risposta { week: WEEK.into(), at: t(0, 9), no: vec!["2027-01-07".into(); 3] }; 2],
     };
     let all = serde_json::to_string(&s).unwrap().len();
     println!("una scelta {one} byte, campo intero {all}");
@@ -487,4 +489,260 @@ fn il_file_viaggia_a_pezzi() {
     let mut mixed = all[1..].to_vec();
     mixed.swap(0, 1);
     assert_ne!(unpack(&mixed).as_deref(), Some(json.as_bytes()));
+}
+
+// —— quando ci sei? ——
+
+fn risp(at: i64, no: &[&str]) -> Risposta {
+    Risposta { week: WEEK.into(), at, no: no.iter().map(|d| d.to_string()).collect() }
+}
+
+#[test]
+fn quale_settimana_si_chiede() {
+    let q = |s: &str, scelto| settimana_chiesta(d(s), scelto);
+    // da venerdì a domenica la prossima, anche se quella di questa è scelta (e a cavallo dell'anno)
+    for g in ["2027-01-01", "2027-01-02", "2027-01-03"] {
+        assert_eq!(q(g, true), Some(d("2027-01-04")), "{g}");
+    }
+    assert_eq!(q("2026-12-25", false), Some(d("2026-12-28")));
+    // lunedì e martedì questa, finché non è scelta
+    assert_eq!((q("2027-01-04", false), q("2027-01-05", false)), (Some(d(WEEK)), Some(d(WEEK))));
+    assert_eq!((q("2027-01-04", true), q("2027-01-05", true)), (None, None));
+    assert_eq!((q("2027-01-06", false), q("2027-01-07", false)), (None, None));
+    assert_eq!(giorni(d("2026-12-28"))[3..6], [d("2026-12-31"), d("2027-01-01"), d("2027-01-02")]);
+}
+
+#[test]
+fn risposte_cattive_ripulite() {
+    let ok = risp(t(0, 9), &["2027-01-09", "2027-01-09", "2027-01-07", "2027-01-04", "2027-01-14", "x"]);
+    let mut s = Sday {
+        risposte: vec![
+            Risposta { week: "2027-01-05".into(), ..ok.clone() }, // non è un lunedì
+            Risposta { week: "ieri".into(), ..ok.clone() },
+            risp(t(30, 0), &[]), // nel futuro
+            risp(-1, &[]),
+            ok.clone(),
+            risp(t(0, 8), &[]), // doppione più vecchio
+        ],
+        ..Default::default()
+    };
+    s.sanitize();
+    assert_eq!(s.risposte, [risp(t(0, 9), &["2027-01-04", "2027-01-07", "2027-01-09"])]);
+    // al più due settimane, le ultime
+    let w = |i: i64| {
+        let week = (d(WEEK) + Duration::days(7 * i)).to_string();
+        Risposta { week, at: t(0, 0) + 7 * 86400 * i, no: vec![] }
+    };
+    s.risposte = (0..4).map(w).collect();
+    s.sanitize();
+    assert_eq!(s.risposte, [w(2), w(3)]);
+    // una data nel futuro non vale, finché non arriva
+    let f = Sday { off: vec!["2027-01-07".into()], risposte: vec![risp(t(1, 0), &[])], ..Default::default() };
+    assert!(f.risposta(d(WEEK), t(0, 0)).is_none() && f.non_puo(d("2027-01-07"), t(0, 0)));
+    assert!(!f.non_puo(d("2027-01-07"), t(1, 1)));
+}
+
+#[test]
+fn fra_dispositivi_vale_l_ultima_risposta() {
+    let now = t(1, 0);
+    let auto = Sday { off: vec!["2027-01-07".into(), "2026-12-30".into()], ..Default::default() };
+    let a =
+        Sday { off: vec!["2027-01-08".into()], risposte: vec![risp(t(0, 9), &["2027-01-08"])], ..Default::default() };
+    let b = Sday { risposte: vec![risp(t(0, 10), &["2027-01-09"])], ..Default::default() };
+    for v in [[&auto, &a, &b], [&b, &a, &auto]] {
+        let m = Sday::merge(v.into_iter()).unwrap();
+        assert_eq!(m.risposte, b.risposte);
+        // il sì di dopo batte il no automatico, anche per le versioni vecchie che leggono `off`
+        assert_eq!(m.off, ["2026-12-30", "2027-01-09"]);
+        assert!(!m.non_puo(d("2027-01-07"), now) && !m.non_puo(d("2027-01-08"), now));
+        assert!(m.non_puo(d("2027-01-09"), now));
+    }
+}
+
+#[test]
+fn si_adotta_senza_perdere_l_ora_del_no() {
+    let mut mie = vec![];
+    // qui c'erano due no automatici (riposo)
+    let mut off: std::collections::BTreeMap<String, (bool, i64)> =
+        [("2027-01-07".to_string(), (true, 100)), ("2027-01-08".to_string(), (true, 100))].into();
+    let r = risp(t(0, 9), &["2027-01-08"]);
+    adotta(&mut mie, std::slice::from_ref(&r), &mut off, t(1, 0), utc);
+    assert_eq!(off["2027-01-07"], (false, r.at));
+    assert_eq!(off["2027-01-08"], (true, 100), "resta l'ora del primo no");
+    assert_eq!(off["2027-01-09"], (false, r.at));
+    // una più vecchia, o nel futuro, non cambia niente
+    let prima = (mie.clone(), off.clone());
+    adotta(&mut mie, &[risp(t(0, 8), &[]), risp(t(3, 0), &[])], &mut off, t(1, 0), utc);
+    assert_eq!((mie, off), prima);
+    // dei giorni già passati quando si risponde resta quello che c'era (serve al recupero)
+    let mut off: std::collections::BTreeMap<String, (bool, i64)> = [("2027-01-04".to_string(), (true, 100))].into();
+    adotta(&mut vec![], &[risp(t(1, 9), &[])], &mut off, t(1, 9), utc);
+    assert_eq!((off["2027-01-04"], off["2027-01-05"]), ((true, 100), (false, t(1, 9))));
+}
+
+#[test]
+fn chi_c_e_coi_nomi() {
+    let now = t(1, 0);
+    let p = |nome: &str, attivo, off: bool, r: Option<&[&str]>| Persona {
+        nome: nome.into(),
+        attivo,
+        sday: Sday {
+            off: off.then(|| "2027-01-07".to_string()).into_iter().collect(),
+            risposte: r.map(|no| risp(t(0, 9), no)).into_iter().collect(),
+            ..Default::default()
+        },
+    };
+    let v = [
+        p("Anna", false, true, Some(&[])),
+        p("Bea", true, false, Some(&["2027-01-07"])),
+        p("Carlo", true, true, None),
+        p("Dino", false, false, None),
+        p(TU, true, false, Some(&[])),
+    ];
+    let q = Presenze::di(&v, d("2027-01-07"), now);
+    assert_eq!((q.possono, q.totale()), (2, 4));
+    assert_eq!(q.righe(), "Ci sono: Anna, tu\nNon può: Bea\nNon ha ancora risposto: Carlo");
+    assert_eq!(q.breve(), "C’è Anna · non può Bea");
+    let q = Presenze::di(&v, d("2027-01-08"), now);
+    assert_eq!(q.breve(), "Ci sono Anna e Bea");
+    assert_eq!(Presenze::di(&v[2..], d("2027-01-08"), now).breve(), "Nessuna risposta ancora");
+}
+
+#[test]
+fn la_propria_risposta_in_breve() {
+    let w = d(WEEK);
+    let no = |v: &[i64]| v.iter().map(|i| (w + Duration::days(*i)).to_string()).collect::<Vec<_>>();
+    let c = |v: &[i64], dal: i64| ci_sei(w, &no(v), w + Duration::days(dal));
+    assert_eq!(c(&[], 0), "Ci sei tutti i giorni");
+    assert_eq!(c(&[4], 0), "Ci sei tranne venerdì");
+    assert_eq!(c(&[1, 2, 4, 6], 0), "Ci sei lun, gio e sab");
+    assert_eq!(c(&[0, 1, 2, 4, 5, 6], 0), "Ci sei giovedì");
+    assert_eq!(c(&[0, 1, 2, 3, 4, 5, 6], 0), "Questa volta non ci sei");
+    // i giorni passati non contano
+    assert_eq!(c(&[0], 1), "Ci sei tutti i giorni");
+}
+
+#[test]
+fn giorno_proposto_a_chi_sceglie() {
+    assert_eq!(migliore([3, 3, 3, 3, 3, 3, 3], (0, 6)), 3, "a pari, giovedì");
+    assert_eq!(migliore([3, 4, 3, 3, 4, 4, 3], (0, 6)), 4);
+    assert_eq!(migliore([5, 4, 3, 3, 3, 3, 3], (1, 6)), 1, "il lunedì è passato");
+    assert_eq!(migliore([9, 9, 9, 9, 1, 1, 1], (4, 6)), 4);
+    assert_eq!(migliore([3, 3, 3, 1, 1, 1, 1], (0, 6)), 0, "nessuno da giovedì: il primo");
+}
+
+#[test]
+fn si_sceglie_un_giorno_qualsiasi_non_passato() {
+    let sk = keypair().0;
+    let v = |day: &str, at: i64| ch("a", &sk, day, "Siena", at).valid(CODE);
+    // lunedì si può scegliere oggi, o domenica; di martedì il lunedì è passato
+    assert!(v("2027-01-04", t(0, 9)) && v("2027-01-10", t(0, 9)) && v("2027-01-05", t(1, 9)));
+    assert!(!v("2027-01-04", t(1, 15)));
+    assert!(!v("2027-01-11", t(0, 9)) && !v("2027-01-03", t(0, 9)));
+}
+
+/// Scelto il lunedì per il lunedì, arrivato a un telefono rimasto spento: non si rifà.
+#[test]
+fn scelta_di_un_giorno_passato() {
+    let sk = keypair().0;
+    let c = [ch("a", &sk, "2027-01-04", "Siena", t(0, 9))];
+    let order = ["a".to_string(), "b".to_string()];
+    let fresco = plan(CODE, WEEK, &c, &order, &[], t(1, 9));
+    // la settimana risulta scelta, ma il programma non cade nel passato
+    assert!(fresco.as_ref().is_some_and(|p| p.week == WEEK));
+    assert_eq!(keep(None, fresco, d("2027-01-05")), None);
+}
+
+// —— chi recupera, di domenica e di lunedì ——
+
+#[test]
+fn recupero_di_uno_study_day_di_domenica() {
+    let sun = d("2027-01-10");
+    let day0 = t(6, 0);
+    let go = |today| recover(d(today), sun, day0, Some(day0 - 1), 0, false, None);
+    assert_eq!(go("2027-01-11"), Recover::Until(d("2027-01-16")));
+    assert_eq!(go("2027-01-10"), Recover::NotYet);
+}
+
+#[test]
+fn convive_con_le_versioni_senza_risposte() {
+    // vecchio → nuovo
+    let v: Sday = serde_json::from_str(r#"{"off":["2027-01-07"]}"#).unwrap();
+    assert!(v.risposte.is_empty() && v.non_puo(d("2027-01-07"), t(0, 0)));
+    // senza risposte il campo non c'è
+    assert_eq!(serde_json::to_string(&v).unwrap(), r#"{"off":["2027-01-07"]}"#);
+    // nuovo → vecchio: il campo in più si salta, restano i giorni
+    #[derive(serde::Deserialize)]
+    struct Vecchio {
+        off: Vec<String>,
+    }
+    let n = Sday { off: v.off.clone(), risposte: vec![risp(t(0, 9), &["2027-01-07"])], ..Default::default() };
+    let json = serde_json::to_string(&n).unwrap();
+    assert!(json.contains(r#""risposte":[{"week":"2027-01-04","at":"#));
+    assert_eq!(serde_json::from_str::<Vecchio>(&json).unwrap().off, ["2027-01-07"]);
+}
+
+// —— gruppi con versioni miste ——
+
+#[test]
+fn con_un_app_di_prima_nel_gruppo_si_sceglie_da_giovedi_a_sabato() {
+    // le regole di prima: da giovedì a sabato
+    let prima = |c: &Choice| c.valid(CODE) && (3..=5).contains(&(d(&c.day) - d(&c.week)).num_days());
+    let sk = keypair().0;
+    let order = ["a".to_string(), "b".to_string()];
+    let vecchie = [ch("z", &sk, "2026-12-31", "Lucca", t(-7, 9))];
+    let past: Vec<&Choice> = vecchie.iter().collect();
+    // la stessa scelta di lunedì: per la nuova vale, per quella di prima no, e lei rifà il giovedì
+    let lun = ch("a", &sk, "2027-01-04", "Siena", t(0, 9));
+    assert!(lun.valid(CODE) && !prima(&lun));
+    let martedi_sera = t(1, 23);
+    let nuovo = plan(CODE, WEEK, std::slice::from_ref(&lun), &order, &past, martedi_sera).unwrap();
+    let vecchio = plan(CODE, WEEK, &[], &order, &past, martedi_sera).unwrap();
+    assert_eq!((nuovo.day.as_str(), vecchio.day.as_str()), ("2027-01-04", "2027-01-07"), "due study day");
+    // perciò: chi non dice la versione (o non ha mai mandato `sday`) è di prima
+    let n = Sday { v: VERSIONE, ..Default::default() };
+    let v: Sday = serde_json::from_str(r#"{"off":["2027-01-07"]}"#).unwrap();
+    assert!(tutti_nuovi([Some(&n), Some(&n)]));
+    assert!(!tutti_nuovi([Some(&n), Some(&v)]) && !tutti_nuovi([Some(&n), None]));
+    assert_eq!((scelta_fra(0, false), scelta_fra(1, false), scelta_fra(1, true)), ((3, 5), (3, 5), (1, 6)));
+    // e quello che si può scegliere vale per tutte e due
+    let (da, a) = scelta_fra(0, false);
+    for g in &giorni(d(WEEK))[da..=a] {
+        let c = ch("a", &sk, &g.to_string(), "Siena", t(0, 9));
+        assert!(c.valid(CODE) && prima(&c));
+    }
+    assert_eq!(serde_json::to_string(&n).unwrap(), r#"{"v":1}"#);
+}
+
+fn utc(t: i64) -> Option<NaiveDate> {
+    chrono::DateTime::from_timestamp(t, 0).map(|t| t.date_naive())
+}
+
+#[test]
+fn risposta_di_venerdi_notte_non_si_butta() {
+    // in Italia il venerdì comincia quando in UTC è ancora giovedì
+    let notte = risp(t(-3, -1), &["2027-01-07"]);
+    let mut s = Sday { risposte: vec![notte.clone()], ..Default::default() };
+    s.sanitize();
+    assert_eq!(s.risposte, [notte]);
+}
+
+#[test]
+fn scelta_saputa_a_giorno_passato() {
+    let p =
+        Plan { week: WEEK.into(), day: "2027-01-04".into(), place: "x".into(), tract: "0".repeat(16), by: "a".into() };
+    assert_eq!(scoperto(&[], Some(&p), d("2027-01-05")), Some(p.clone()));
+    assert_eq!(scoperto(&[], Some(&p), d("2027-01-04")), None, "il giorno stesso è il programma");
+    assert_eq!(scoperto(&[], None, d("2027-01-05")), None);
+    // la scelta della settimana prima, saputa di lunedì: vale finché si può recuperare
+    let c = Choice {
+        week: WEEK.into(),
+        day: "2027-01-09".into(),
+        place: "x".into(),
+        tract: "0".repeat(16),
+        uid: "a".into(),
+        ..Default::default()
+    };
+    assert_eq!(scoperto(&[&c], None, d("2027-01-11")).map(|p| p.day), Some(c.day.clone()));
+    assert_eq!(scoperto(&[&c], None, d("2027-01-16")), None);
 }
