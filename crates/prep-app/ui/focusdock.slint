@@ -37,7 +37,7 @@ component DockButton inherits Rectangle {
     }
     animate background { duration: 200ms; }
     property <bool> swap;
-    changed icon => { self.swap = true; }
+    changed icon => { self.swap = !Motion.reduce; }
     Timer {
         interval: 32ms;
         running: root.swap;
@@ -535,8 +535,8 @@ export component FocusDock inherits Rectangle {
         triggered => { root.entered = true; }
     }
     property <bool> swap;
-    changed rs => { self.swap = true; }
-    changed quiz => { self.swap = true; }
+    changed rs => { self.swap = !Motion.reduce; }
+    changed quiz => { self.swap = !Motion.reduce; }
     Timer {
         interval: 32ms;
         running: root.swap;
@@ -556,8 +556,11 @@ export component FocusDock inherits Rectangle {
     drop-shadow-color: #00000038;
     bta := TouchArea {
         clicked => {
-            AppState.focus-dock-open = true;
-            AppState.sheet-open = true;
+            // mentre esce si vede ancora, ma il suo foglio non lo chiuderebbe più nessuno
+            if (root.shown && !root.hidden) {
+                AppState.focus-dock-open = true;
+                AppState.sheet-open = true;
+            }
         }
     }
     HorizontalLayout {
@@ -631,7 +634,10 @@ export component FocusDock inherits Rectangle {
                     tone: M3.error-container;
                     on-tone: M3.error;
                     clicked => {
-                        AppState.study-stop();
+                        // non di nuovo mentre il suo posto si chiude
+                        if (root.rs != 0 || AppState.study-elsewhere) {
+                            AppState.study-stop();
+                        }
                     }
                 }
             }
