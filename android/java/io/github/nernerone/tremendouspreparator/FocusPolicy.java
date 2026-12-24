@@ -29,6 +29,15 @@ final class FocusPolicy {
     static final int STUDYING = 1;
     static final int PIT = 2;
 
+    /**
+     * Con l'app davanti si dimentica l'app vista per ultima? Solo se è arrivata prima dell'ultimo
+     * richiamo. L'importanza del processo può aggiornarsi in ritardo: un'app riaperta dopo il
+     * richiamo va ricordata, perché il suo evento non si rilegge più e resterebbe libera.
+     */
+    static boolean forgetSeen(long seenAt, long lastBounce) {
+        return seenAt <= lastBounce;
+    }
+
     /** Il blocco è attivo. {@code armed} = la concentrazione è stata avviata e la sessione non è finita. */
     static boolean enforcing(long now, long until, boolean armed, int session) {
         if (now < until) return true;

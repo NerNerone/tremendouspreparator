@@ -26,6 +26,10 @@ public final class FocusPolicyTest {
         check(FocusPolicy.shouldBlock(now, before, true, FocusPolicy.PIT, "com.android.settings", false, false, self, allowed, always, true), "pit stop libero ma non Impostazioni");
         check(FocusPolicy.shouldBlock(now, before, true, FocusPolicy.STUDYING, insta, false, false, self, allowed, always, true), "pista con pit stop libero");
         // «Non disturbare»: solo se chiesto, durante il blocco, spento ai box con le app libere
+        check(FocusPolicy.forgetSeen(1_000, 2_000), "app vista prima del richiamo: con la nostra davanti si dimentica");
+        check(!FocusPolicy.forgetSeen(3_000, 2_000), "app riaperta dopo il richiamo: si ricorda");
+        check(!FocusPolicy.forgetSeen(3_000, 0), "mai richiamato: si ricorda");
+
         check(FocusPolicy.wantsDnd(now, before, true, FocusPolicy.STUDYING, true, true), "dnd in pista");
         check(!FocusPolicy.wantsDnd(now, before, true, FocusPolicy.STUDYING, false, true), "dnd non chiesto");
         check(!FocusPolicy.wantsDnd(now, before, true, FocusPolicy.PIT, true, true), "dnd ai box liberi");

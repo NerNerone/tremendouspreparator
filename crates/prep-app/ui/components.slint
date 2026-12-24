@@ -1928,7 +1928,7 @@ export component OutlinedField inherits Rectangle {
                         root.edited(self.text);
                     }
                 }
-                if fi.text == "" && root.placeholder != "": Text {
+                if fi.text == "" && fi.preedit-text == "" && root.placeholder != "": Text {
                     width: parent.width;
                     height: parent.height;
                     text: root.placeholder;

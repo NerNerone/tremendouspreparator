@@ -439,57 +439,63 @@ export component StudyPage inherits Page {
         }
         ts := Rectangle {
             width: parent.width;
-            height: tl.preferred-height;
+            // non più alto della pagina (con una prova in pausa c'è meno posto): oltre, scorre
+            height: min(parent.height - 40px, tl.preferred-height);
+            clip: true;
             y: parent.height - self.height * root.sheet + sd.offset;
             border-top-left-radius: 28px;
             border-top-right-radius: 28px;
             background: M3.surface-container-low;
             TouchArea { }
-            tl := VerticalLayout {
-                padding: 16px;
-                padding-top: 10px;
-                padding-bottom: 24px;
-                spacing: 3px;
-                HorizontalLayout {
-                    alignment: center;
-                    padding-bottom: 10px;
-                    Rectangle {
-                        width: 32px;
-                        height: 4px;
-                        border-radius: 2px;
-                        background: M3.outline-variant;
+            Flickable {
+                content-height: tl.preferred-height;
+                tl := VerticalLayout {
+                    width: parent.width;
+                    padding: 16px;
+                    padding-top: 10px;
+                    padding-bottom: 24px;
+                    spacing: 3px;
+                    HorizontalLayout {
+                        alignment: center;
+                        padding-bottom: 10px;
+                        Rectangle {
+                            width: 32px;
+                            height: 4px;
+                            border-radius: 2px;
+                            background: M3.outline-variant;
+                        }
                     }
-                }
-                Text {
-                    text: "Strumenti";
-                    font-size: 22px;
-                    font-weight: 800;
-                    color: M3.on-surface;
-                }
-                Text {
-                    text: AppState.current-subject-n < AppState.subjects.length ? AppState.subjects[AppState.current-subject-n].name : AppState.exam-name;
-                    font-size: Type.label;
-                    color: M3.on-surface-variant;
-                }
-                Rectangle {
-                    height: 12px;
-                }
-                for t[i] in AppState.study-extra: GRow {
-                    first: i == 0;
-                    last: i == AppState.study-extra.length - 1;
-                    icon: t.kind == 4 ? (t.tk == 1 ? Icons.toc : t.tk == 2 ? Icons.calculate : Icons.apps) : t.kind == 5 ? Icons.book : Icons.smart-toy;
-                    title: t.label;
-                    sub: t.kind == 4 ? (t.sub != "" ? t.sub : t.tk == 1 ? "Elenco" : t.tk == 2 ? "Calcolatore" : "Tabella") : "";
-                    trail: 1;
-                    clicked => {
-                        AppState.st-tools-open = false;
-                        AppState.sheet-open = false;
-                        if (t.kind == 4) {
-                            AppState.open-tool(t.id);
-                        } else if (t.kind == 5) {
-                            AppState.open-subject-link(t.id.to-float());
-                        } else {
-                            AppState.open-creator(false);
+                    Text {
+                        text: "Strumenti";
+                        font-size: 22px;
+                        font-weight: 800;
+                        color: M3.on-surface;
+                    }
+                    Text {
+                        text: AppState.current-subject-n < AppState.subjects.length ? AppState.subjects[AppState.current-subject-n].name : AppState.exam-name;
+                        font-size: Type.label;
+                        color: M3.on-surface-variant;
+                    }
+                    Rectangle {
+                        height: 12px;
+                    }
+                    for t[i] in AppState.study-extra: GRow {
+                        first: i == 0;
+                        last: i == AppState.study-extra.length - 1;
+                        icon: t.kind == 4 ? (t.tk == 1 ? Icons.toc : t.tk == 2 ? Icons.calculate : Icons.apps) : t.kind == 5 ? Icons.book : Icons.smart-toy;
+                        title: t.label;
+                        sub: t.kind == 4 ? (t.sub != "" ? t.sub : t.tk == 1 ? "Elenco" : t.tk == 2 ? "Calcolatore" : "Tabella") : "";
+                        trail: 1;
+                        clicked => {
+                            AppState.st-tools-open = false;
+                            AppState.sheet-open = false;
+                            if (t.kind == 4) {
+                                AppState.open-tool(t.id);
+                            } else if (t.kind == 5) {
+                                AppState.open-subject-link(t.id.to-float());
+                            } else {
+                                AppState.open-creator(false);
+                            }
                         }
                     }
                 }

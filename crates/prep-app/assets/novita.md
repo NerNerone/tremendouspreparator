@@ -5,6 +5,8 @@ l'aggiornamento che lo porta.
 
 ## 24 dicembre 2026
 
+- Android, completamento: «Conferma» si accende già mentre scrivi e vale anche l'ultima parola.
+- «Strumenti» non esce più dallo schermo: se l'elenco è lungo, scorre.
 - Android, tema chiaro: fuori dalla home si leggono di nuovo l'ora e le icone in alto.
 - Study day: chi vince la settimana sceglie un giorno della settimana, da oggi in poi, e una strada vera fra due posti qualsiasi d'Italia. L'app la prepara in pochi secondi e quel giorno tutta la squadra corre lì, invece che sul circuito.
 - Sulla strada trovi quello che c'è davvero: autostrade, gallerie, ponti, salite, mare, semafori, autovelox, incroci e negozi coi loro nomi. I limiti sono veri, e col moltiplicatore si superano.

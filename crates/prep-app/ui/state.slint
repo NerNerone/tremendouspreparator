@@ -1055,6 +1055,8 @@ export global AppState {
     in property <bool> q-is-mcq;
     in property <[OptionVM]> q-options;
     in-out property <string> q-fill;
+    // Android: la tastiera sta componendo una parola, che non è ancora nel testo del campo
+    in-out property <bool> q-composing;
     in property <bool> q-unsure;
     in property <bool> q-answered;
     in property <bool> q-correct;

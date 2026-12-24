@@ -60,6 +60,7 @@ public class FocusService extends Service {
     private String foreground = "";
     private long lastQuery = 0;
     private long lastBounce = 0;
+    private long foregroundAt = 0;
     private View overlay;
     private Set<String> always = new HashSet<>();
     /** Già in primo piano (un nuovo avvio non deve rifare startForeground, che da sfondo fallisce). */
@@ -421,6 +422,7 @@ public class FocusService extends Service {
             if (e.getEventType() == UsageEvents.Event.ACTIVITY_RESUMED && e.getTimeStamp() >= last) {
                 last = e.getTimeStamp();
                 foreground = e.getPackageName();
+                foregroundAt = last;
             }
         }
         // nessun evento = nessun cambiamento: resta quella di prima
@@ -432,7 +434,7 @@ public class FocusService extends Service {
         // l'app è davanti (lo sa lei stessa, senza aspettare gli eventi d'uso, che su alcuni
         // telefoni arrivano in ritardo): niente avviso, e quello eventualmente aperto si chiude
         if (appInFront(this)) {
-            foreground = getPackageName();
+            if (FocusPolicy.forgetSeen(foregroundAt, lastBounce)) foreground = getPackageName();
             hideOverlay();
             return;
         }

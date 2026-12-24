@@ -165,6 +165,17 @@ export component QuizPage inherits Page {
     property <length> scroll-goal;
     property <bool> scrolling;
     property <int> settle;
+    // Android: la parola ancora in composizione entra nella risposta quando il campo perde il
+    // fuoco; va fatto prima di confermare o di cambiare domanda, se no resta fuori
+    sink := FocusScope {
+        width: 0px;
+        height: 0px;
+    }
+    function close-word() {
+        if (AppState.q-composing) {
+            sink.focus();
+        }
+    }
     // un'altra domanda si vede dall'inizio (se è già corretta, scorre alla spiegazione)
     property <int> shown-index: AppState.q-index;
     changed shown-index => {
@@ -305,6 +316,7 @@ export component QuizPage inherits Page {
                 icon: Icons.pause;
                 tint: M3.on-surface;
                 clicked => {
+                    root.close-word();
                     AppState.pause-quiz();
                 }
             }
@@ -455,6 +467,14 @@ export component QuizPage inherits Page {
                         edited => {
                             AppState.fill-edited(self.text);
                         }
+                        init => {
+                            AppState.q-composing = false;
+                        }
+                        // solo su Android la parola in composizione resta quando il campo perde il
+                        // fuoco: altrove si cancellerebbe, quindi lì non si tocca niente
+                        changed preedit-text => {
+                            AppState.q-composing = AppState.on-android && self.preedit-text != "";
+                        }
                         accepted => {
                             if (AppState.quiz-mode == 1) {
                                 AppState.next();
@@ -463,7 +483,7 @@ export component QuizPage inherits Page {
                             }
                         }
                     }
-                    if fill-in.text == "": Text {
+                    if fill-in.text == "" && fill-in.preedit-text == "": Text {
                         x: 18px;
                         width: parent.width - 36px;
                         height: parent.height - 6px;
@@ -640,6 +660,7 @@ export component QuizPage inherits Page {
                             unsure: c.unsure;
                             current: c.current;
                             clicked => {
+                                root.close-word();
                                 AppState.goto(c.n - 1);
                             }
                         }
@@ -709,6 +730,7 @@ export component QuizPage inherits Page {
                     small: true;
                     text: "Torna alla " + (AppState.q-far + 1);
                     clicked => {
+                        root.close-word();
                         AppState.goto(AppState.q-far);
                     }
                 }
@@ -728,8 +750,10 @@ export component QuizPage inherits Page {
                         ska := TouchArea {
                             clicked => {
                                 if (exam) {
+                                    root.close-word();
                                     AppState.finish();
                                 } else {
+                                    root.close-word();
                                     AppState.skip();
                                 }
                             }
@@ -742,6 +766,7 @@ export component QuizPage inherits Page {
                 BackRound {
                     enabled: AppState.q-index > 0;
                     clicked => {
+                        root.close-word();
                         AppState.prev();
                     }
                 }
@@ -752,6 +777,7 @@ export component QuizPage inherits Page {
                     compact: true;
                     horizontal-stretch: 1;
                     clicked => {
+                        root.close-word();
                         AppState.dont-know();
                     }
                 }
@@ -761,9 +787,12 @@ export component QuizPage inherits Page {
                     icon: Icons.check;
                     compact: true;
                     horizontal-stretch: 1;
-                    enabled: AppState.q-can-confirm;
+                    enabled: AppState.q-can-confirm || (!AppState.q-is-mcq && AppState.q-composing);
                     clicked => {
-                        AppState.confirm();
+                        root.close-word();
+                        if (AppState.q-can-confirm) {
+                            AppState.confirm();
+                        }
                     }
                 }
                 // dopo un errore c'è il conto alla rovescia: prima si legge la spiegazione, ma un
@@ -772,6 +801,7 @@ export component QuizPage inherits Page {
                     horizontal-stretch: 1;
                     text: final ? "Fine lo stesso" : "Avanti lo stesso";
                     clicked => {
+                        root.close-word();
                         AppState.next();
                     }
                 }
@@ -781,6 +811,7 @@ export component QuizPage inherits Page {
                     icon: Icons.chevron;
                     horizontal-stretch: 1;
                     clicked => {
+                        root.close-word();
                         AppState.next();
                     }
                 }
@@ -791,8 +822,10 @@ export component QuizPage inherits Page {
                     horizontal-stretch: 1;
                     clicked => {
                         if (final) {
+                            root.close-word();
                             AppState.finish();
                         } else {
+                            root.close-word();
                             AppState.next();
                         }
                     }

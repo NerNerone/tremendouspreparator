@@ -234,7 +234,7 @@ export component CardsPage inherits Page {
                                         font-size: 15px;
                                         color: M3.on-surface;
                                     }
-                                    if note-in.text == "": Text {
+                                    if note-in.text == "" && note-in.preedit-text == "": Text {
                                         y: 0;
                                         width: parent.width;
                                         text: AppState.sync-configured ? "Facoltativo · la rilegge l'AI" : "Facoltativo";
