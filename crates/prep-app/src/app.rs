@@ -767,6 +767,8 @@ pub struct Ctrl {
     group_live: bool,
     /// l'evento su `Sess::Sync` in elaborazione è live (dopo `EOSE` del relay, o da WebRTC/BT)
     sync_live: bool,
+    /// fino a quest'istante (s) i messaggi in arrivo non sono considerati live per `OwnSkew`
+    skew_hold_until: i64,
     /// ultimo stato di ciascun altro proprio dispositivo (già convertito al nostro orologio)
     /// e quando è arrivato: il suo studio si conta in diretta anche senza essere nello stesso gruppo
     own_devs: BTreeMap<String, (prep_core::group::Status, i64)>,
@@ -905,7 +907,7 @@ struct P2p {
     /// scarto `relay_utc - local_utc` (s) letto dall'header HTTP `Date` all'apertura del WebSocket
     relay_offset: Vec<i64>,
     started: bool,
-    queue: std::collections::VecDeque<String>,
+    queue: std::collections::VecDeque<(String, i64, bool)>,
     timer: Timer,
     ticks: u32,
     /// ultimo giro della pompa (secondi): un salto vuol dire app ferma in sottofondo
@@ -1324,6 +1326,7 @@ pub(crate) fn on_resumed() {
     let _ = slint::invoke_from_event_loop(|| {
         with_ctrl(|c| {
             c.ui().global::<AppState>().set_foreground(true);
+            c.skew_hold_until = c.skew_hold_until.max(Ctrl::now_secs() + 5);
             c.relays_wake();
             c.read_hidden = false;
             c.read_last = None;
@@ -1343,6 +1346,7 @@ pub(crate) fn on_paused() {
     let _ = slint::invoke_from_event_loop(|| {
         with_ctrl(|c| {
             c.ui().global::<AppState>().set_foreground(false);
+            c.skew_hold_until = c.skew_hold_until.max(Ctrl::now_secs() + 5);
             c.px_guard_clear()
         })
     });
@@ -2164,6 +2168,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         gdiag: Default::default(),
         group_live: false,
         sync_live: false,
+        skew_hold_until: 0,
         own_devs: BTreeMap::new(),
         own_skew: BTreeMap::new(),
         pending_overlap: BTreeMap::new(),

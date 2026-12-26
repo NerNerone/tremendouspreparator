@@ -403,15 +403,18 @@ fn next_skew_ms(old: Option<i64>, raw: i64) -> i64 {
 pub const MAX_OWN_SKEW: i64 = 1800;
 
 /// Stima dello scarto orologio (`nostro - suo`) di un altro proprio dispositivo su `Sess::Sync`.
-/// Aggancia subito al primo campione, dopo riconnessione (`> 20 s`), o se `raw < skew_ms`.
-/// Un salto verso l'alto `> 15 s` viene accettato dopo 2 messaggi live consecutivi concordi
-/// entro `5 s`, prendendo il minimo dei due.
+/// Aggancia subito al primo campione o se `now < live_at` o `raw < skew_ms`.
+/// Un salto verso l'alto `> 5 s` richiede 2 campioni live concordi entro `5 s`, distanziati
+/// almeno `5 s` in ricezione e `3 s` nell'orologio del mittente (max `60 s` di distanza),
+/// prendendo il minimo dei due.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OwnSkew {
     pub skew_ms: i64,
     pub live_at: i64,
     pub has_sample: bool,
-    pending_ms: Option<i64>,
+    confirmed: bool,
+    pending: Option<(i64, i64, i64)>,
+    base_at: Option<(i64, i64)>,
 }
 
 impl OwnSkew {
@@ -419,22 +422,54 @@ impl OwnSkew {
         let now = now_ms.div_euclid(1000);
         let lim = MAX_OWN_SKEW * 1000;
         let raw = (now_ms - sender_ms).clamp(-lim, lim);
-        if !self.has_sample || now < self.live_at || now - self.live_at > 20 || raw < self.skew_ms {
+        if !self.has_sample || now < self.live_at {
             self.skew_ms = raw;
-            self.pending_ms = None;
             self.has_sample = true;
-        } else if raw - self.skew_ms > 15_000 {
-            match self.pending_ms {
-                Some(prev) if (raw - prev).abs() <= 5_000 => {
+            self.confirmed = raw <= 15_000;
+            self.pending = None;
+            self.base_at = Some((now_ms, sender_ms));
+            self.live_at = now;
+        } else if raw < self.skew_ms {
+            let close = self.skew_ms - raw <= 5_000;
+            let spaced = self.base_at.is_some_and(|(t, s)| now_ms - t >= 5_000 && sender_ms - s >= 3_000);
+            if close && spaced {
+                self.confirmed = true;
+            } else if !close {
+                self.confirmed = raw <= 15_000;
+                self.base_at = Some((now_ms, sender_ms));
+            }
+            self.skew_ms = raw;
+            self.pending = None;
+            self.live_at = now;
+        } else if raw - self.skew_ms > 5_000 {
+            match self.pending {
+                Some((prev, prev_now, prev_sender))
+                    if now_ms - prev_now >= 5_000
+                        && now_ms - prev_now <= 60_000
+                        && sender_ms - prev_sender >= 3_000
+                        && (raw - prev).abs() <= 5_000 =>
+                {
                     self.skew_ms = prev.min(raw);
-                    self.pending_ms = None;
+                    self.confirmed = true;
+                    self.pending = None;
+                    self.base_at = Some((now_ms, sender_ms));
+                    self.live_at = now;
                 }
-                _ => self.pending_ms = Some(raw),
+                Some((prev, prev_now, _)) if now_ms - prev_now < 5_000 && raw < prev => {
+                    self.pending = Some((raw, now_ms, sender_ms));
+                }
+                Some((_, prev_now, _)) if now_ms - prev_now < 5_000 => {}
+                _ => {
+                    self.pending = Some((raw, now_ms, sender_ms));
+                }
             }
         } else {
-            self.pending_ms = None;
+            self.pending = None;
+            if !self.confirmed && self.base_at.is_some_and(|(t, s)| now_ms - t >= 5_000 && sender_ms - s >= 3_000) {
+                self.confirmed = true;
+            }
+            self.live_at = now;
         }
-        self.live_at = now;
         self.secs()
     }
 
@@ -459,6 +494,11 @@ impl OwnSkew {
     /// `true` se abbiamo una misura live più recente di `max_age` secondi.
     pub fn fresh(&self, now: i64, max_age: i64) -> bool {
         self.has_sample && now >= self.live_at && now - self.live_at < max_age
+    }
+
+    /// `true` se la misura è fresca, confermata e senza salto in sospeso.
+    pub fn settled(&self, now: i64, max_age: i64) -> bool {
+        self.fresh(now, max_age) && self.confirmed && self.pending.is_none()
     }
 }
 
@@ -6607,8 +6647,10 @@ mod fuzz {
         // richiede 2 campioni live consecutivi concordi entro 5 s
         assert_eq!(sk.update(1_005_000, 765_000), -180);
         assert_eq!(sk.update(1_010_000, 770_000), 240);
-        // riconnessione (> 20 s): aggancia subito
+        // riconnessione (> 20 s) con un solo frame stantio non aggancia: mette pending e settled() == false
         assert_eq!(sk.update(1_100_000, 1_280_000), -180);
+        assert!(sk.fresh(1_100, 60));
+        assert!(sk.settled(1_100, 60));
         // orologio locale andato indietro (`now < live_at`): non è più fresco e aggancia subito
         assert!(!sk.fresh(1_050, 60));
         assert_eq!(sk.update(1_050_000, 1_230_000), -180);
@@ -6617,6 +6659,7 @@ mod fuzz {
         assert_eq!(sk_jump.update(1_000_000, 1_000_000), 0);
         assert!(!sk_jump.fresh(800, 60));
         assert_eq!(sk_jump.update(800_000, 760_000), 40);
+        assert!(!sk_jump.settled(800, 60));
 
         let st = Status {
             at: 2000,
@@ -6676,6 +6719,47 @@ mod fuzz {
         assert_eq!(me2.days.values().sum::<u64>(), 0);
         // idempotente: ripeterla non toglie altro
         assert_eq!(me2.overlap_undo("dev", "me", a2, b2, &chrono::Utc), 0);
+    }
+
+    #[test]
+    fn own_skew_rejects_stale_and_burst_and_confirms_real_jumps() {
+        // 1) frame stantio dopo gap >20 s / 600 s (+36 s / +600 s) non cambia skew_ms e unsettles
+        let mut sk = OwnSkew::default();
+        assert_eq!(sk.update(1_000_000, 1_000_000), 0);
+        assert!(sk.settled(1_000, 60));
+        assert_eq!(sk.update(1_065_000, 1_029_000), 0);
+        assert!(!sk.settled(1_065, 60));
+        assert_eq!(sk.update(1_600_000, 1_000_000), 0);
+        assert!(!sk.settled(1_600, 60));
+        // frame normale successivo: torna settled con skew_ms == 0
+        assert_eq!(sk.update(1_605_000, 1_605_000), 0);
+        assert!(sk.settled(1_605, 60));
+
+        // 2) raffica di frame bufferizzati a 1 ms (+600 s, +590 s, +588 s) non conferma il salto
+        let mut sb = OwnSkew::default();
+        assert_eq!(sb.update(1_000_000, 1_000_000), 0);
+        assert_eq!(sb.update(1_065_000, 465_000), 0);
+        assert_eq!(sb.update(1_065_001, 475_001), 0);
+        assert_eq!(sb.update(1_065_002, 477_002), 0);
+        assert!(!sb.settled(1_065, 60));
+
+        // 3) primo campione positivo grande (+180 s): secs() == 180 subito, settled() == false
+        //    finché un secondo campione coerente >=5 s dopo porta settled() == true
+        let mut sp = OwnSkew::default();
+        assert_eq!(sp.update(1_000_000, 820_000), 180);
+        assert!(!sp.settled(1_000, 60));
+        assert_eq!(sp.update(1_004_000, 824_000), 180);
+        assert!(!sp.settled(1_004, 60));
+        assert_eq!(sp.update(1_005_000, 825_000), 180);
+        assert!(sp.settled(1_005, 60));
+
+        // 4) salto verso l'alto genuino dopo gap >20 s confermato al 2° campione distanziato
+        let mut sg = OwnSkew::default();
+        assert_eq!(sg.update(1_000_000, 1_000_000), 0);
+        assert_eq!(sg.update(1_040_000, 860_000), 0);
+        assert!(!sg.settled(1_040, 60));
+        assert_eq!(sg.update(1_045_000, 865_000), 180);
+        assert!(sg.settled(1_045, 60));
     }
 
     #[test]

@@ -7,10 +7,11 @@
 /// della sessione per scartare eventi stantii dopo riconnessione o cambio gruppo).
 /// `Open(idx, gen, relay_offset)` porta lo scarto `relay_utc - local_utc` in secondi
 /// (clampato a `±86_400`, `0` se assente/non parsabile o su `wasm32`).
+/// `Frame(idx, gen, rx_ms, text)` porta anche il timestamp UTC di ricezione in ms.
 #[derive(Debug, Clone)]
 pub enum NetEvent {
     Open(usize, u64, i64),
-    Frame(usize, u64, String),
+    Frame(usize, u64, i64, String),
     Closed(usize, u64, String),
 }
 
@@ -220,11 +221,13 @@ mod imp {
                     }
                     deliver(NetEvent::Open(idx, gen, offset));
                     let mut last_rx = Instant::now();
+                    let mut last_rx_wall = chrono::Utc::now().timestamp();
                     let mut last_ping = Instant::now();
                     // dopo una sveglia: entro quando deve arrivare qualcosa dal relay
                     let mut check: Option<Instant> = None;
                     let why = loop {
-                        if last_rx.elapsed() > t.silence {
+                        let wall_gap = chrono::Utc::now().timestamp() - last_rx_wall;
+                        if last_rx.elapsed() > t.silence || wall_gap > t.silence.as_secs() as i64 || wall_gap < -10 {
                             break "il relay non risponde: mi ricollego".to_string();
                         }
                         if check.is_some_and(|c| c.elapsed() > t.check) {
@@ -271,14 +274,17 @@ mod imp {
                         }
                         match ws.read() {
                             Ok(Message::Text(text)) => {
+                                let rx_ms = chrono::Utc::now().timestamp_millis();
                                 last_rx = Instant::now();
+                                last_rx_wall = rx_ms.div_euclid(1000);
                                 check = None;
-                                deliver(NetEvent::Frame(idx, gen, text.to_string()))
+                                deliver(NetEvent::Frame(idx, gen, rx_ms, text.to_string()))
                             }
                             Ok(Message::Close(_)) => break "chiuso dal relay".to_string(),
                             // pong, ping del relay, binari: il collegamento è vivo
                             Ok(_) => {
                                 last_rx = Instant::now();
+                                last_rx_wall = chrono::Utc::now().timestamp();
                                 check = None;
                             }
                             Err(tungstenite::Error::Io(e))
@@ -471,6 +477,33 @@ mod imp {
             assert_eq!(parse_http_date_offset("Fri, 25 Dec 2026 22:00:00 GMT", relay_ts + 200_000), -86_400);
             assert_eq!(parse_http_date_offset("non valida", relay_ts), 0);
         }
+
+        #[test]
+        fn frame_carries_valid_rx_ms() {
+            let srv = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = url_of(&srv);
+            std::thread::spawn(move || {
+                if let Ok((s, _)) = srv.accept() {
+                    if let Ok(mut ws) = tungstenite::accept(s) {
+                        let _ = ws.send(Message::text("ping-frame"));
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
+                }
+            });
+            let before = chrono::Utc::now().timestamp_millis();
+            let t = Timing { ping: PING_EVERY, silence: SILENCE_MAX, write: WRITE_MAX, check: CHECK_MAX };
+            let (tx, next) = start(url, t);
+            assert!(matches!(next(10), NetEvent::Open(0, 7, _)));
+            match next(10) {
+                NetEvent::Frame(0, 7, rx_ms, text) => {
+                    let after = chrono::Utc::now().timestamp_millis();
+                    assert_eq!(text, "ping-frame");
+                    assert!(rx_ms >= before && rx_ms <= after + 1_000, "rx_ms={rx_ms} out of [{before}, {after}]");
+                }
+                other => panic!("atteso NetEvent::Frame, arrivato {other:?}"),
+            }
+            let _ = tx.send(Cmd::Close);
+        }
     }
 }
 
@@ -508,7 +541,7 @@ mod imp {
             let cb = Closure::<dyn FnMut(u32, String)>::new(move |kind: u32, text: String| {
                 deliver(match kind {
                     0 => NetEvent::Open(idx, gen, 0),
-                    1 => NetEvent::Frame(idx, gen, text),
+                    1 => NetEvent::Frame(idx, gen, chrono::Utc::now().timestamp_millis(), text),
                     _ => NetEvent::Closed(idx, gen, text),
                 })
             });

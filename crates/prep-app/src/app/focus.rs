@@ -483,6 +483,24 @@ impl Ctrl {
             .max()
     }
 
+    /// Fine della concentrazione di un altro proprio dispositivo utilizzabile per allungare la
+    /// nostra: solo fuori dalla finestra di sospensione dopo pausa/riprese e con `OwnSkew`
+    /// confermato e fresco (`settled`).
+    pub(super) fn twin_focus_extend_until(&self, now: i64) -> Option<i64> {
+        if now < self.skew_hold_until {
+            return None;
+        }
+        self.own_devs
+            .iter()
+            .filter(|(dev, (s, at))| {
+                now - at < 35
+                    && s.focus_until > now + 60
+                    && self.own_skew.get(*dev).is_some_and(|sk| sk.settled(now, 60))
+            })
+            .map(|(_, (s, _))| s.focus_until)
+            .max()
+    }
+
     /// «Unisciti alla concentrazione» (mostrato se un altro proprio dispositivo ce l'ha attiva) e
     /// la fine allineata tra i propri dispositivi, nei due versi: «+15′» su quello che si è unito
     /// allunga anche la sessione madre, e viceversa (tra i propri dispositivi la concentrazione
@@ -531,7 +549,7 @@ impl Ctrl {
             self.focus_twin_session = -1;
         }
         self.focus_clear_orphan(now);
-        let Some(u) = twin else { return };
+        let Some(u) = self.twin_focus_extend_until(now) else { return };
         let mine = self.local_focus_until();
         if mine > 0 && u > mine + 30 && u - now <= Self::FOCUS_MAX_MIN as i64 * 60 {
             self.focus_resend(u * 1000);
