@@ -122,6 +122,8 @@ impl Ctrl {
             engine: Some(engine),
             open: vec![false; links.len()],
             subscribed: vec![false; links.len()],
+            eose: vec![false; links.len()],
+            relay_offset: vec![0; links.len()],
             links,
             relays,
             started: false,
@@ -306,17 +308,25 @@ impl Ctrl {
         let Some(p) = self.sess_mut(k) else { return };
         let Some(eng) = p.engine.as_mut() else { return };
         let now = Self::now_secs();
+        let any_open = p.open.iter().any(|o| *o);
+        let relay_off = p.open.iter().zip(&p.relay_offset).find_map(|(&o, &off)| o.then_some(off)).unwrap_or(0);
+        // `Envelope.ts` e `Status.at` restano su `now` locale (per `OwnSkew`), mentre il `created_at`
+        // Nostr esterno usa l'orologio del relay così i relay non scartano eventi di orologi indietro
+        let nostr_now = now.saturating_add(relay_off);
         for o in outs {
+            if !o.stored && !any_open && !bt_on && matches!(o.msg, p2p::Msg::Group(_) | p2p::Msg::Hello { .. }) {
+                continue;
+            }
             let wire = eng.wire_at(&o, now);
             if o.stored {
                 let content = p.room.seal(&wire);
                 if o.slot.is_empty() {
                     // avvisi del gruppo: conservati dai relay per chi non è collegato ora
-                    p.queue.push_back(p.signer.event_kind(p2p::KIND_STORED, &p.room.tag, &content, now));
+                    p.queue.push_back(p.signer.event_kind(p2p::KIND_STORED, &p.room.tag, &content, nostr_now));
                 } else {
                     // schede: ne resta solo l'ultima per dispositivo e posto (evento sostituibile,
                     // firma fissa: sostituisce anche quella lasciata prima di un riavvio)
-                    p.queue.push_back(p.card.event_slot(p2p::KIND_CARD, &p.room.tag, &o.slot, &content, now));
+                    p.queue.push_back(p.card.event_slot(p2p::KIND_CARD, &p.room.tag, &o.slot, &content, nostr_now));
                 }
                 continue;
             }
@@ -365,7 +375,7 @@ impl Ctrl {
             if p.queue.len() >= MAX_RELAY_QUEUE {
                 p.queue.pop_front();
             }
-            p.queue.push_back(p.signer.event(&p.room.tag, &content, now));
+            p.queue.push_back(p.signer.event(&p.room.tag, &content, nostr_now));
         }
     }
 
@@ -424,7 +434,9 @@ impl Ctrl {
                 p.rtc_seq += 1;
                 let id = format!("rtc:{}:{peer}:{}", p.gen, p.rtc_seq);
                 let now = Self::now_secs();
+                self.sync_live = true;
                 self.with_engine(k, |e, c| e.receive(c, &id, &bytes, now));
+                self.sync_live = false;
             }
             DirectEvent::Closed(why) => {
                 let direct_only = self.store.settings().direct_only;
@@ -442,7 +454,9 @@ impl Ctrl {
                         if p.queue.len() >= MAX_RELAY_QUEUE {
                             p.queue.pop_front();
                         }
-                        p.queue.push_back(p.signer.event(&p.room.tag, &content, now));
+                        let relay_off =
+                            p.open.iter().zip(&p.relay_offset).find_map(|(&o, &off)| o.then_some(off)).unwrap_or(0);
+                        p.queue.push_back(p.signer.event(&p.room.tag, &content, now.saturating_add(relay_off)));
                     }
                 }
                 self.with_engine(k, |e, _| {
@@ -530,17 +544,19 @@ impl Ctrl {
     pub(super) fn net_event(&mut self, ev: crate::net::NetEvent) {
         use crate::net::NetEvent;
         let idx = match &ev {
-            NetEvent::Open(i) | NetEvent::Frame(i, _) | NetEvent::Closed(i, _) => *i,
+            NetEvent::Open(i, _) | NetEvent::Frame(i, _) | NetEvent::Closed(i, _) => *i,
         };
         let k = Sess::from_index(idx / LINKS_PER_SESS);
         let i = idx % LINKS_PER_SESS;
         let Some(p) = self.sess_mut(k) else { return };
         match ev {
-            NetEvent::Open(_) => {
+            NetEvent::Open(_, offset) => {
                 if i < p.open.len() {
                     p.open[i] = true;
-                    // iscrizione agli eventi della stanza (anche quelli di pochi secondi fa)
-                    p.links[i].send(&p2p::subscribe("tp", &p.room.tag, Self::now_secs() - 30));
+                    p.eose[i] = false;
+                    p.relay_offset[i] = offset;
+                    // iscrizione agli eventi della stanza (orologio del relay, anche quelli di pochi secondi fa)
+                    p.links[i].send(&p2p::subscribe("tp", &p.room.tag, Self::now_secs().saturating_add(offset) - 30));
                     p.subscribed[i] = true;
                 }
                 let first = !p.started;
@@ -566,6 +582,8 @@ impl Ctrl {
             NetEvent::Closed(_, why) => {
                 if i < p.open.len() {
                     p.open[i] = false;
+                    p.eose[i] = false;
+                    p.relay_offset[i] = 0;
                 }
                 if !why.is_empty() {
                     p.notice = relay_closed_notice(&p.relays.get(i).cloned().unwrap_or_default(), &why);
@@ -573,11 +591,20 @@ impl Ctrl {
                 self.refresh_sessions();
             }
             NetEvent::Frame(_, text) => {
+                if p2p::is_eose(&text) {
+                    if i < p.eose.len() {
+                        p.eose[i] = true;
+                    }
+                    return;
+                }
                 if let Some((id, content)) = p2p::parse_relay(&text) {
                     p.rx_at = Self::now_secs();
+                    let live = p.eose.get(i).copied().unwrap_or(false);
                     if let Some(plain) = p.room.open(&content) {
                         let now = Self::now_secs();
+                        self.sync_live = live;
                         self.with_engine(k, |e, c| e.receive(c, &id, &plain, now));
+                        self.sync_live = false;
                         // scarti del motore (tempo, replay) nella diagnostica del gruppo
                         if k == Sess::Group {
                             let dropped = self
@@ -917,7 +944,9 @@ impl Ctrl {
                     }
                     if let Some(plain) = p.room.open(&content) {
                         let now = Self::now_secs();
+                        self.sync_live = true;
                         self.with_engine(k, |e, c| e.receive(c, &id, &plain, now));
+                        self.sync_live = false;
                     }
                 }
             }

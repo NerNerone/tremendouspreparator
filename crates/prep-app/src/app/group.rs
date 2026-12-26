@@ -648,8 +648,10 @@ impl Ctrl {
                 if self.pending_overlap.len() >= 32 && !self.pending_overlap.contains_key(&from) {
                     self.pending_overlap.clear();
                 }
-                // stima dello scarto orologio (nostro − suo) solo dai messaggi live di Sess::Sync
-                let skew = if !stored && status.at > 0 {
+                // stima dello scarto orologio (nostro − suo) solo dai messaggi davvero live
+                // (dopo `EOSE` del relay, o da WebRTC/BT) di `Sess::Sync`
+                let live = !stored && self.sync_live;
+                let skew = if live && status.at > 0 {
                     let sender_ms =
                         if status.at_ms.div_euclid(1000) == status.at { status.at_ms } else { status.at * 1000 };
                     self.own_skew.entry(from.clone()).or_default().update(now_ms, sender_ms)
@@ -675,21 +677,29 @@ impl Ctrl {
                 // stato convertito al nostro orologio (MAI shiftare `status.stop`)
                 let local_status = prep_core::group::shift_status(&status, skew);
                 self.own_devs.insert(from.clone(), (local_status.clone(), now));
-                // la sua sessione è aperta: il tempo in comune con una nostra iniziata dopo
-                // (anche già finita) conta una volta sola
-                let mut spans = local_status.spans.clone();
-                if let Some((pending, _)) = self.pending_overlap.remove(&from) {
-                    for (a, b) in pending {
-                        if a > 0 && b > a {
-                            spans.push((a.saturating_add(skew), b.saturating_add(skew)));
+                let has_fresh_skew = self.own_skew.get(&from).is_some_and(|s| s.fresh(now, 60));
+                if live || has_fresh_skew {
+                    // la sua sessione è aperta: il tempo in comune con una nostra iniziata dopo
+                    // (anche già finita) conta una volta sola
+                    let mut spans = local_status.spans.clone();
+                    if let Some((pending, _)) = self.pending_overlap.remove(&from) {
+                        for (a, b) in pending {
+                            if a > 0 && b > a {
+                                spans.push((a.saturating_add(skew), b.saturating_add(skew)));
+                            }
                         }
                     }
-                }
-                if local_status.state != prep_core::group::State::Idle && local_status.since > 0 {
-                    spans.push((local_status.since, now));
-                }
-                if !spans.is_empty() {
-                    self.own_overlap(&from, &spans, now);
+                    if local_status.state != prep_core::group::State::Idle && local_status.since > 0 {
+                        spans.push((local_status.since, now));
+                    }
+                    if !spans.is_empty() {
+                        self.own_overlap(&from, &spans, now);
+                    }
+                } else if !status.spans.is_empty() {
+                    // evento pre-EOSE o stored senza ancora uno skew live fresco: rimanda 5 s
+                    let entry = self.pending_overlap.entry(from.clone()).or_insert_with(|| (Vec::new(), now + 5));
+                    entry.0.extend(status.spans.iter().copied());
+                    entry.1 = entry.1.min(now + 5);
                 }
                 // la sessione a cui si era chiesto «Termina» (o ci si era uniti) non c'è più
                 let mut twin_changed = false;
@@ -1747,8 +1757,10 @@ impl Ctrl {
         self.unify_user_id(&p.uid, &p.prev, p.uid_since);
         let now = Self::now_secs();
         let now_ms = Utc::now().timestamp_millis();
-        // Hello live (`!stored`): stima lo scarto orologio se non c'è uno Status live negli ultimi 20 s
-        if !stored && ts > 0 {
+        let live = !stored && self.sync_live;
+        // Hello davvero live (dopo `EOSE` del relay, o da WebRTC/BT): stima lo scarto orologio
+        // se non c'è uno Status live negli ultimi 20 s
+        if live && ts > 0 {
             let entry = self.own_skew.entry(from.clone()).or_default();
             if !entry.fresh(now, 20) {
                 entry.update(now_ms, ts * 1000 + 500);
@@ -1758,7 +1770,7 @@ impl Ctrl {
         if let Some(l) = p.study.clone() {
             let raw_spans = l.sessions.clone();
             let has_fresh_skew = self.own_skew.get(&from).is_some_and(|s| s.fresh(now, 60));
-            if !stored || has_fresh_skew {
+            if live || has_fresh_skew {
                 let skew = self.own_skew.get(&from).map(|s| s.secs()).unwrap_or(0);
                 let mut shifted: Vec<(i64, i64)> = raw_spans
                     .into_iter()

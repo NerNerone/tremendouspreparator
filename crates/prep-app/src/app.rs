@@ -765,6 +765,8 @@ pub struct Ctrl {
     gdiag: prep_core::group_diag::Diag,
     /// il messaggio del gruppo che si sta trattando arriva dal vivo (non conservato dai relay)
     group_live: bool,
+    /// l'evento su `Sess::Sync` in elaborazione è live (dopo `EOSE` del relay, o da WebRTC/BT)
+    sync_live: bool,
     /// ultimo stato di ciascun altro proprio dispositivo (già convertito al nostro orologio)
     /// e quando è arrivato: il suo studio si conta in diretta anche senza essere nello stesso gruppo
     own_devs: BTreeMap<String, (prep_core::group::Status, i64)>,
@@ -898,6 +900,10 @@ struct P2p {
     relays: Vec<String>,
     open: Vec<bool>,
     subscribed: Vec<bool>,
+    /// `true` dopo `["EOSE", ...]` per quel relay: prima sono eventi in cache, non live
+    eose: Vec<bool>,
+    /// scarto `relay_utc - local_utc` (s) letto dall'header HTTP `Date` all'apertura del WebSocket
+    relay_offset: Vec<i64>,
     started: bool,
     queue: std::collections::VecDeque<String>,
     timer: Timer,
@@ -2157,6 +2163,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         joined_twin: None,
         gdiag: Default::default(),
         group_live: false,
+        sync_live: false,
         own_devs: BTreeMap::new(),
         own_skew: BTreeMap::new(),
         pending_overlap: BTreeMap::new(),

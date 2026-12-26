@@ -4,9 +4,11 @@
 //! con attese crescenti finché il collegamento non viene chiuso.
 
 /// Cosa arriva da un relay (l'indice è quello del relay nell'elenco).
+/// `Open(idx, relay_offset)` porta lo scarto `relay_utc - local_utc` in secondi
+/// (clampato a `±86_400`, `0` se assente/non parsabile o su `wasm32`).
 #[derive(Debug, Clone)]
 pub enum NetEvent {
-    Open(usize),
+    Open(usize, i64),
     Frame(usize, String),
     Closed(usize, String),
 }
@@ -89,7 +91,15 @@ mod imp {
         )
     }
 
-    fn connect(url: &str, write_max: Duration) -> Result<tungstenite::WebSocket<Conn>, String> {
+    /// Scarto in secondi tra l'header HTTP `Date` del relay e l'orologio locale (`relay_utc - local_utc`),
+    /// clampato a `±86_400` (`0` se non parsabile).
+    fn parse_http_date_offset(hdr: &str, local_now: i64) -> i64 {
+        chrono::DateTime::parse_from_rfc2822(hdr.trim())
+            .map(|dt| (dt.timestamp() - local_now).clamp(-86_400, 86_400))
+            .unwrap_or(0)
+    }
+
+    fn connect(url: &str, write_max: Duration) -> Result<(tungstenite::WebSocket<Conn>, i64), String> {
         let (tls, rest) = if let Some(r) = url.strip_prefix("wss://") {
             (true, r)
         } else if let Some(r) = url.strip_prefix("ws://") {
@@ -132,10 +142,17 @@ mod imp {
         let cfg = tungstenite::protocol::WebSocketConfig::default()
             .max_message_size(Some(256 * 1024))
             .max_frame_size(Some(256 * 1024));
-        let (ws, _) = tungstenite::client::client_with_config(url, conn, Some(cfg)).map_err(|e| e.to_string())?;
+        let (ws, resp) = tungstenite::client::client_with_config(url, conn, Some(cfg)).map_err(|e| e.to_string())?;
+        let local_now = chrono::Utc::now().timestamp();
+        let offset = resp
+            .headers()
+            .get("date")
+            .and_then(|v| v.to_str().ok())
+            .map(|h| parse_http_date_offset(h, local_now))
+            .unwrap_or(0);
         // da qui letture brevi: lo stesso thread spedisce e riceve
         ws.get_ref().tcp().set_read_timeout(Some(Duration::from_millis(120))).ok();
-        Ok(ws)
+        Ok((ws, offset))
     }
 
     enum Cmd {
@@ -186,9 +203,21 @@ mod imp {
         let mut wait = 2u64;
         loop {
             match connect(&url, t.write) {
-                Ok(mut ws) => {
+                Ok((mut ws, offset)) => {
                     let opened = Instant::now();
-                    deliver(NetEvent::Open(idx));
+                    // svuota comandi stantii rimasti in coda mentre il collegamento era chiuso
+                    loop {
+                        match rx.try_recv() {
+                            Ok(Cmd::Send(_) | Cmd::Check) => {}
+                            Ok(Cmd::Close) | Err(TryRecvError::Disconnected) => {
+                                let _ = ws.close(None);
+                                let _ = ws.flush();
+                                return;
+                            }
+                            Err(TryRecvError::Empty) => break,
+                        }
+                    }
+                    deliver(NetEvent::Open(idx, offset));
                     let mut last_rx = Instant::now();
                     let mut last_ping = Instant::now();
                     // dopo una sveglia: entro quando deve arrivare qualcosa dal relay
@@ -331,7 +360,7 @@ mod imp {
         fn reopens(next: &impl Fn(u64) -> NetEvent, secs: u64) {
             loop {
                 match next(secs) {
-                    NetEvent::Open(0) => return,
+                    NetEvent::Open(0, _) => return,
                     NetEvent::Closed(..) => {}
                     e => panic!("{e:?}"),
                 }
@@ -352,7 +381,7 @@ mod imp {
                 check: CHECK_MAX,
             };
             let (tx, next) = start(url, t);
-            assert!(matches!(next(10), NetEvent::Open(0)));
+            assert!(matches!(next(10), NetEvent::Open(0, _)));
             let big = "x".repeat(200 * 1024);
             for _ in 0..300 {
                 tx.send(Cmd::Send(big.clone())).unwrap();
@@ -376,7 +405,7 @@ mod imp {
                 check: Duration::from_secs(1),
             };
             let (tx, next) = start(url, t);
-            assert!(matches!(next(10), NetEvent::Open(0)));
+            assert!(matches!(next(10), NetEvent::Open(0, _)));
             tx.send(Cmd::Check).unwrap();
             assert!(matches!(next(5), NetEvent::Closed(0, _)));
             reopens(&next, 10);
@@ -404,7 +433,7 @@ mod imp {
                 check: Duration::from_secs(1),
             };
             let (tx, next) = start(url, t);
-            assert!(matches!(next(10), NetEvent::Open(0)));
+            assert!(matches!(next(10), NetEvent::Open(0, _)));
             tx.send(Cmd::Check).unwrap();
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| next(3)));
             assert!(r.is_err(), "nessun evento atteso, arrivato {:?}", r.ok());
@@ -428,8 +457,18 @@ mod imp {
             deaf_relay(srv);
             std::thread::sleep(Duration::from_millis(300));
             tx.send(Cmd::Check).unwrap();
-            assert!(matches!(next(3), NetEvent::Open(0)));
+            assert!(matches!(next(3), NetEvent::Open(0, _)));
             let _ = tx.send(Cmd::Close);
+        }
+
+        #[test]
+        fn parse_http_date_offset_clamps_and_parses() {
+            let relay_ts = chrono::DateTime::parse_from_rfc2822("Fri, 25 Dec 2026 22:00:00 GMT").unwrap().timestamp();
+            assert_eq!(parse_http_date_offset("Fri, 25 Dec 2026 22:00:00 GMT", relay_ts - 240), 240);
+            assert_eq!(parse_http_date_offset("Fri, 25 Dec 2026 22:00:00 GMT", relay_ts + 180), -180);
+            assert_eq!(parse_http_date_offset("Fri, 25 Dec 2026 22:00:00 GMT", relay_ts - 200_000), 86_400);
+            assert_eq!(parse_http_date_offset("Fri, 25 Dec 2026 22:00:00 GMT", relay_ts + 200_000), -86_400);
+            assert_eq!(parse_http_date_offset("non valida", relay_ts), 0);
         }
     }
 }
@@ -467,7 +506,7 @@ mod imp {
             // kind: 0 aperto, 1 frame, 2 chiuso (testo = motivo)
             let cb = Closure::<dyn FnMut(u32, String)>::new(move |kind: u32, text: String| {
                 deliver(match kind {
-                    0 => NetEvent::Open(idx),
+                    0 => NetEvent::Open(idx, 0),
                     1 => NetEvent::Frame(idx, text),
                     _ => NetEvent::Closed(idx, text),
                 })
