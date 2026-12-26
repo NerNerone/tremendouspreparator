@@ -276,12 +276,14 @@ impl Signer {
     }
 }
 
-/// Frame di iscrizione agli eventi della stanza a partire da `since` (e a quelli conservati
-/// delle ultime 48 ore, [`STORED_TTL`]).
+/// Frame di iscrizione agli eventi della stanza a partire da `since` (allargato di
+/// [`MAX_EPHEMERAL_AGE`] per gli eventi live, così un dispositivo con l'orologio indietro fino a
+/// 30 minuti viene comunque ricevuto dal relay), e a quelli conservati delle ultime 48 ore
+/// ([`STORED_TTL`]).
 pub fn subscribe(sub_id: &str, tag: &str, since: i64) -> String {
     serde_json::to_string(&serde_json::json!(["REQ", sub_id,
-        {"kinds": [KIND], "#t": [tag], "since": since},
-        {"kinds": [KIND_STORED, KIND_CARD], "#t": [tag], "since": since - STORED_TTL}]))
+        {"kinds": [KIND], "#t": [tag], "since": since.saturating_sub(MAX_EPHEMERAL_AGE).max(0)},
+        {"kinds": [KIND_STORED, KIND_CARD], "#t": [tag], "since": since.saturating_sub(STORED_TTL).max(0)}]))
     .expect("json")
 }
 
@@ -1739,6 +1741,9 @@ mod tests {
         assert!(parse_relay("[\"EOSE\",\"sub\"]").is_none());
         assert_eq!(relay_notice("[\"OK\",\"x\",false,\"rate-limited\"]").unwrap(), "rate-limited");
         assert!(subscribe("s", "abc", 5).contains("\"#t\":[\"abc\"]"));
+        let req: serde_json::Value = serde_json::from_str(&subscribe("s", "abc", 5_000)).unwrap();
+        assert_eq!(req[2]["since"], 5_000 - MAX_EPHEMERAL_AGE);
+        assert_eq!(req[3]["since"], 0);
         let (_, tag, content) = parse_client_event(&f).unwrap();
         assert_eq!((tag.as_str(), content.as_str()), ("abc", "contenuto"));
     }
