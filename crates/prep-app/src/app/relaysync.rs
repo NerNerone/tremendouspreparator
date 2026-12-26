@@ -54,8 +54,11 @@ impl Ctrl {
             let Some(p) = self.sess_mut(k) else { continue };
             for (i, l) in p.links.iter().enumerate() {
                 if p.open[i] {
-                    // stessa iscrizione: il relay la sostituisce e rimanda tutto ciò che conserva
-                    l.send(&p2p::subscribe("tp", &p.room.tag, now - 30));
+                    // stessa iscrizione: il relay la sostituisce e rimanda tutto ciò che conserva;
+                    // resetta `eose` così i replay in cache non ri-avvelenano `OwnSkew`
+                    p.eose[i] = false;
+                    let since = now.saturating_add(p.relay_offset[i]) - 30;
+                    l.send(&p2p::subscribe("tp", &p.room.tag, since));
                 }
             }
             if p.started {

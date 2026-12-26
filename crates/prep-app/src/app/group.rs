@@ -724,7 +724,9 @@ impl Ctrl {
                     self.study_set_by(prep_core::group::State::Idle, !local_status.focus_finished(now));
                     self.toast("Sessione terminata dall'altro tuo dispositivo");
                 }
-                self.twin_resolve(now);
+                if live || has_fresh_skew {
+                    self.twin_resolve(now);
+                }
                 self.focus_follow_twin(now);
                 if back && now - self.group_last_send >= 1 {
                     self.group_send();
