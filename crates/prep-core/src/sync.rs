@@ -187,17 +187,20 @@ fn run(store: &Store, rep: &mut SyncReport, progress: &(dyn Fn(usize, usize) + S
                     GhError::Network(_) => gh.blob(&e.sha),
                     other => Err(other),
                 });
+                // scrittura su disco fuori dal lock `done`; un errore I/O blocca la sync ed evita
+                // di cancellare i file locali obsoleti
+                let res = res.and_then(|bytes| {
+                    store.write_mirror(&e.path, &bytes).map_err(|err| GhError::Parse(format!("{}: {err}", e.path)))
+                });
                 let mut d = done.lock().unwrap();
                 match res {
-                    Ok(bytes) => {
-                        if store.write_mirror(&e.path, &bytes).is_ok() {
-                            d.0.files.insert(e.path.clone(), e.sha.clone());
-                            d.1 += 1;
-                            if d.1.is_multiple_of(SAVE_EVERY) {
-                                let _ = store.save_index(&d.0);
-                            }
-                            progress(d.1, total);
+                    Ok(()) => {
+                        d.0.files.insert(e.path.clone(), e.sha.clone());
+                        d.1 += 1;
+                        if d.1.is_multiple_of(SAVE_EVERY) {
+                            let _ = store.save_index(&d.0);
                         }
+                        progress(d.1, total);
                     }
                     Err(err) => {
                         if d.2.is_none() {

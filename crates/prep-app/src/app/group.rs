@@ -1748,6 +1748,12 @@ impl Ctrl {
             return;
         }
         if let Some(bytes) = strada.or_else(|| crate::photo::load(&self.store.base, &hash)) {
+            if self.photo_sent.len() >= 256 && !self.photo_sent.contains_key(&key) {
+                self.photo_sent.retain(|_, t| now - *t < 60);
+                if self.photo_sent.len() >= 256 {
+                    self.photo_sent.clear();
+                }
+            }
             self.photo_sent.insert(key, now);
             self.with_engine(k, move |e, _| vec![e.group_photo(Some(&from), &hash, bytes)]);
         }

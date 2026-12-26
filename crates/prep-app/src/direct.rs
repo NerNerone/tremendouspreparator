@@ -267,7 +267,15 @@ mod imp {
                         rtc.handle_input(Input::Receive(Instant::now(), r)).map_err(|e| e.to_string())?;
                     }
                 }
-                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        ErrorKind::WouldBlock
+                            | ErrorKind::TimedOut
+                            | ErrorKind::ConnectionReset
+                            | ErrorKind::Interrupted
+                    ) =>
+                {
                     rtc.handle_input(Input::Timeout(Instant::now())).map_err(|e| e.to_string())?;
                 }
                 Err(e) => return Err(e.to_string()),

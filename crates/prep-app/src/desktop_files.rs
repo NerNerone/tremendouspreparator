@@ -152,10 +152,12 @@ fn decode(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(v);
-                i += 3;
-                continue;
+            if let Some(hex) = s.get(i + 1..i + 3) {
+                if let Ok(v) = u8::from_str_radix(hex, 16) {
+                    out.push(v);
+                    i += 3;
+                    continue;
+                }
             }
         }
         out.push(b[i]);
@@ -285,6 +287,8 @@ mod tests {
         assert_eq!(super::decode("/home/a/Quiz%20nuovi.json"), "/home/a/Quiz nuovi.json");
         assert_eq!(super::decode("/x/caff%C3%A8.md"), "/x/caffè.md");
         assert_eq!(super::decode("/x/100%"), "/x/100%");
+        assert_eq!(super::decode("/x/100%€"), "/x/100%€");
+        assert_eq!(super::decode("/x/%à"), "/x/%à");
     }
 
     #[test]

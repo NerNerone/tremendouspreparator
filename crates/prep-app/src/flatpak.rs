@@ -91,7 +91,13 @@ pub(crate) fn verify_bundle_reader<R: Read + Seek>(
         if elen > MAX_SMALL_ENTRY {
             // Voce grande (es. delta payload): controlla comunque che la chiave non sia una di quelle sensibili
             let probe = read_exact_at(r, pos, 16)?;
-            if probe.starts_with(b"metadata\0") || probe.starts_with(b"ref\0") || probe.starts_with(b"flatpak\0") {
+            if probe.starts_with(b"metadata\0")
+                || probe.starts_with(b"ref\0")
+                || probe.starts_with(b"flatpak\0")
+                || probe.starts_with(b"runtime-repo\0")
+                || probe.starts_with(b"origin\0")
+                || probe.starts_with(b"repo-url\0")
+            {
                 return Err("voce di intestazione Flatpak troppo grande".into());
             }
             pos = align8(end);
@@ -232,8 +238,13 @@ pub(crate) fn verify_metadata_ini(meta: &str) -> Result<(), String> {
                         }
                     }
                 }
-                _ => {}
+                other => {
+                    return Err(format!("chiave Context non autorizzata nel bundle: {other}={v}"));
+                }
             },
+            "Environment" => {
+                return Err(format!("variabile d'ambiente non autorizzata nel bundle: {k}={v}"));
+            }
             "Session Bus Policy" => {
                 let ok =
                     matches!((k, v), ("org.freedesktop.Notifications", "talk") | ("org.freedesktop.Flatpak", "talk"));
@@ -434,5 +445,13 @@ org.freedesktop.Flatpak=talk
         let sys_bus = format!("{GOOD_META}\n[System Bus Policy]\norg.freedesktop.Accounts=talk\n");
         let esc2 = build_test_bundle("app/io.github.nernerone.TremendousPreparator/x86_64/master", &sys_bus);
         assert!(verify_bundle_reader(&mut Cursor::new(&esc2), esc2.len() as u64, "x86_64").is_err());
+
+        // chiavi Context non autorizzate (features=devel) ed Environment (LD_PRELOAD) rifiutate
+        let feat = GOOD_META.replace("shared=network;ipc;\n", "shared=network;ipc;\nfeatures=devel;\n");
+        let esc3 = build_test_bundle("app/io.github.nernerone.TremendousPreparator/x86_64/master", &feat);
+        assert!(verify_bundle_reader(&mut Cursor::new(&esc3), esc3.len() as u64, "x86_64").is_err());
+        let env_meta = format!("{GOOD_META}\n[Environment]\nLD_PRELOAD=/tmp/x.so\n");
+        let esc4 = build_test_bundle("app/io.github.nernerone.TremendousPreparator/x86_64/master", &env_meta);
+        assert!(verify_bundle_reader(&mut Cursor::new(&esc4), esc4.len() as u64, "x86_64").is_err());
     }
 }

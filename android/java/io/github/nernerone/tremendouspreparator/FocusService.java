@@ -345,6 +345,18 @@ public class FocusService extends Service {
         }
         if (!enforcing(svc())) {
             applyDnd(this, false);
+            if (!inForeground) {
+                // avviato con startForegroundService appena dopo la scadenza: Android 8+ esige startForeground prima di stopSelf
+                try {
+                    if (android.os.Build.VERSION.SDK_INT >= 34) {
+                        startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+                    } else {
+                        startForeground(NOTIFICATION_ID, notification());
+                    }
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                } catch (Exception ignored) {
+                }
+            }
             stopSelf();
             return START_NOT_STICKY;
         }

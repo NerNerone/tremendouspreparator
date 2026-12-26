@@ -356,6 +356,16 @@ fn import_with(store: &Store, bytes: &[u8], replace: bool) -> Result<PackInfo, S
     let pack = parse(bytes)?;
     let mut info = check(&pack)?;
     let mut idx = store.index();
+    // prima si scrivono tutti i file nuovi: se una scrittura fallisce a metà i vecchi restano
+    for (p, t) in &pack.files {
+        let bytes = t.as_bytes();
+        let sha = git_blob_sha(bytes);
+        let same = idx.files.get(p) == Some(&sha) && store.mirror_path(p).is_some_and(|f| vfs::exists(&f));
+        if !same {
+            store.write_mirror(p, bytes).map_err(|e| format!("{p}: {e}"))?;
+            idx.files.insert(p.clone(), sha);
+        }
+    }
     if replace {
         // via i contenuti che il pacchetto non ha più (come farebbe la sincronizzazione)
         let stale: Vec<String> =
@@ -370,15 +380,6 @@ fn import_with(store: &Store, bytes: &[u8], replace: bool) -> Result<PackInfo, S
         walk(&mirror.join("books"), &mirror, &mut on_disk);
         for p in on_disk.iter().filter(|p| !pack.files.contains_key(*p)) {
             store.remove_mirror(p);
-        }
-    }
-    for (p, t) in &pack.files {
-        let bytes = t.as_bytes();
-        let sha = git_blob_sha(bytes);
-        let same = idx.files.get(p) == Some(&sha) && store.mirror_path(p).is_some_and(|f| vfs::exists(&f));
-        if !same {
-            store.write_mirror(p, bytes).map_err(|e| format!("{p}: {e}"))?;
-            idx.files.insert(p.clone(), sha);
         }
     }
     idx.synced_once = true;

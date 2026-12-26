@@ -3,14 +3,15 @@
 //! rustls) e nel browser (WebSocket di JavaScript, `web/net.js`); ci si ricollega da soli
 //! con attese crescenti finché il collegamento non viene chiuso.
 
-/// Cosa arriva da un relay (l'indice è quello del relay nell'elenco).
-/// `Open(idx, relay_offset)` porta lo scarto `relay_utc - local_utc` in secondi
+/// Cosa arriva da un relay (l'indice è quello del relay nell'elenco, `gen` è la generazione
+/// della sessione per scartare eventi stantii dopo riconnessione o cambio gruppo).
+/// `Open(idx, gen, relay_offset)` porta lo scarto `relay_utc - local_utc` in secondi
 /// (clampato a `±86_400`, `0` se assente/non parsabile o su `wasm32`).
 #[derive(Debug, Clone)]
 pub enum NetEvent {
-    Open(usize, i64),
-    Frame(usize, String),
-    Closed(usize, String),
+    Open(usize, u64, i64),
+    Frame(usize, u64, String),
+    Closed(usize, u64, String),
 }
 
 /// Consegna l'evento al controller sul thread dell'interfaccia.
@@ -167,10 +168,10 @@ mod imp {
     }
 
     impl Link {
-        pub fn open(idx: usize, url: &str) -> Link {
+        pub fn open(idx: usize, gen: u64, url: &str) -> Link {
             let (tx, rx) = channel::<Cmd>();
             let url = url.to_string();
-            std::thread::spawn(move || run(idx, url, rx, &TIMING, &deliver));
+            std::thread::spawn(move || run(idx, gen, url, rx, &TIMING, &deliver));
             Link { tx }
         }
 
@@ -199,7 +200,7 @@ mod imp {
 
     const TIMING: Timing = Timing { ping: PING_EVERY, silence: SILENCE_MAX, write: WRITE_MAX, check: CHECK_MAX };
 
-    fn run(idx: usize, url: String, rx: Receiver<Cmd>, t: &Timing, deliver: &dyn Fn(NetEvent)) {
+    fn run(idx: usize, gen: u64, url: String, rx: Receiver<Cmd>, t: &Timing, deliver: &dyn Fn(NetEvent)) {
         let mut wait = 2u64;
         loop {
             match connect(&url, t.write) {
@@ -217,7 +218,7 @@ mod imp {
                             Err(TryRecvError::Empty) => break,
                         }
                     }
-                    deliver(NetEvent::Open(idx, offset));
+                    deliver(NetEvent::Open(idx, gen, offset));
                     let mut last_rx = Instant::now();
                     let mut last_ping = Instant::now();
                     // dopo una sveglia: entro quando deve arrivare qualcosa dal relay
@@ -242,7 +243,7 @@ mod imp {
                                 Ok(Cmd::Send(f)) => {
                                     if let Err(e) = ws.send(Message::text(f)) {
                                         closed = true;
-                                        deliver(NetEvent::Closed(idx, e.to_string()));
+                                        deliver(NetEvent::Closed(idx, gen, e.to_string()));
                                         break;
                                     }
                                 }
@@ -252,7 +253,7 @@ mod imp {
                                         last_ping = Instant::now();
                                         if let Err(e) = ws.send(Message::Ping(Vec::new().into())) {
                                             closed = true;
-                                            deliver(NetEvent::Closed(idx, e.to_string()));
+                                            deliver(NetEvent::Closed(idx, gen, e.to_string()));
                                             break;
                                         }
                                     }
@@ -272,7 +273,7 @@ mod imp {
                             Ok(Message::Text(text)) => {
                                 last_rx = Instant::now();
                                 check = None;
-                                deliver(NetEvent::Frame(idx, text.to_string()))
+                                deliver(NetEvent::Frame(idx, gen, text.to_string()))
                             }
                             Ok(Message::Close(_)) => break "chiuso dal relay".to_string(),
                             // pong, ping del relay, binari: il collegamento è vivo
@@ -289,7 +290,7 @@ mod imp {
                         }
                     };
                     if !why.is_empty() {
-                        deliver(NetEvent::Closed(idx, why));
+                        deliver(NetEvent::Closed(idx, gen, why));
                     }
                     // l'attesa ricomincia da capo solo dopo un collegamento durato: un relay che
                     // accetta e poi ci butta fuori (limiti) non viene richiamato ogni 2 secondi
@@ -297,7 +298,7 @@ mod imp {
                         wait = 2;
                     }
                 }
-                Err(e) => deliver(NetEvent::Closed(idx, e)),
+                Err(e) => deliver(NetEvent::Closed(idx, gen, e)),
             }
             // attesa prima di riprovare, interrotta se il collegamento viene chiuso; una sveglia
             // (app tornata in primo piano) fa riprovare subito e riparte dall'attesa breve
@@ -341,7 +342,7 @@ mod imp {
             let (tx, rx) = channel::<Cmd>();
             let ev_tx = std::sync::Mutex::new(ev_tx);
             std::thread::spawn(move || {
-                run(0, url, rx, &t, &move |e| {
+                run(0, 7, url, rx, &t, &move |e| {
                     let _ = ev_tx.lock().unwrap().send(e);
                 })
             });
@@ -360,7 +361,7 @@ mod imp {
         fn reopens(next: &impl Fn(u64) -> NetEvent, secs: u64) {
             loop {
                 match next(secs) {
-                    NetEvent::Open(0, _) => return,
+                    NetEvent::Open(0, 7, _) => return,
                     NetEvent::Closed(..) => {}
                     e => panic!("{e:?}"),
                 }
@@ -381,12 +382,12 @@ mod imp {
                 check: CHECK_MAX,
             };
             let (tx, next) = start(url, t);
-            assert!(matches!(next(10), NetEvent::Open(0, _)));
+            assert!(matches!(next(10), NetEvent::Open(0, 7, _)));
             let big = "x".repeat(200 * 1024);
             for _ in 0..300 {
                 tx.send(Cmd::Send(big.clone())).unwrap();
             }
-            assert!(matches!(next(30), NetEvent::Closed(0, _)));
+            assert!(matches!(next(30), NetEvent::Closed(0, 7, _)));
             reopens(&next, 30);
             let _ = tx.send(Cmd::Close);
         }
@@ -405,9 +406,9 @@ mod imp {
                 check: Duration::from_secs(1),
             };
             let (tx, next) = start(url, t);
-            assert!(matches!(next(10), NetEvent::Open(0, _)));
+            assert!(matches!(next(10), NetEvent::Open(0, 7, _)));
             tx.send(Cmd::Check).unwrap();
-            assert!(matches!(next(5), NetEvent::Closed(0, _)));
+            assert!(matches!(next(5), NetEvent::Closed(0, 7, _)));
             reopens(&next, 10);
             let _ = tx.send(Cmd::Close);
         }
@@ -433,7 +434,7 @@ mod imp {
                 check: Duration::from_secs(1),
             };
             let (tx, next) = start(url, t);
-            assert!(matches!(next(10), NetEvent::Open(0, _)));
+            assert!(matches!(next(10), NetEvent::Open(0, 7, _)));
             tx.send(Cmd::Check).unwrap();
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| next(3)));
             assert!(r.is_err(), "nessun evento atteso, arrivato {:?}", r.ok());
@@ -451,13 +452,13 @@ mod imp {
             let (tx, next) = start(format!("ws://{addr}/"), t);
             // rifiutato due volte: ora aspetta 8 s
             for _ in 0..2 {
-                assert!(matches!(next(10), NetEvent::Closed(0, _)));
+                assert!(matches!(next(10), NetEvent::Closed(0, 7, _)));
             }
             let srv = TcpListener::bind(addr).unwrap();
             deaf_relay(srv);
             std::thread::sleep(Duration::from_millis(300));
             tx.send(Cmd::Check).unwrap();
-            assert!(matches!(next(3), NetEvent::Open(0, _)));
+            assert!(matches!(next(3), NetEvent::Open(0, 7, _)));
             let _ = tx.send(Cmd::Close);
         }
 
@@ -497,7 +498,7 @@ mod imp {
     }
 
     impl Link {
-        pub fn open(idx: usize, url: &str) -> Link {
+        pub fn open(idx: usize, gen: u64, url: &str) -> Link {
             let id = NEXT.with(|n| {
                 let v = n.get();
                 n.set(v + 1);
@@ -506,9 +507,9 @@ mod imp {
             // kind: 0 aperto, 1 frame, 2 chiuso (testo = motivo)
             let cb = Closure::<dyn FnMut(u32, String)>::new(move |kind: u32, text: String| {
                 deliver(match kind {
-                    0 => NetEvent::Open(idx, 0),
-                    1 => NetEvent::Frame(idx, text),
-                    _ => NetEvent::Closed(idx, text),
+                    0 => NetEvent::Open(idx, gen, 0),
+                    1 => NetEvent::Frame(idx, gen, text),
+                    _ => NetEvent::Closed(idx, gen, text),
                 })
             });
             ws_open(id, url, &cb);

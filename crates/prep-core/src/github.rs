@@ -73,29 +73,6 @@ struct RepoInfo {
 pub const PUBLIC_REPO: &str = "il repository è pubblico: rendilo privato (Settings › General › Danger Zone › \
 Change visibility). Contiene progressi e codici dei gruppi, che non devono essere visibili a tutti";
 
-/// File allegato a una release.
-#[derive(Debug, Clone, Deserialize)]
-pub struct ReleaseAsset {
-    pub id: u64,
-    pub name: String,
-    #[serde(default)]
-    pub size: u64,
-}
-
-/// Release del repository (solo i campi usati dall'aggiornamento dell'app).
-#[derive(Debug, Clone, Deserialize)]
-pub struct Release {
-    pub tag_name: String,
-    #[serde(default)]
-    pub draft: bool,
-    #[serde(default)]
-    pub prerelease: bool,
-    #[serde(default)]
-    pub body: Option<String>,
-    #[serde(default)]
-    pub assets: Vec<ReleaseAsset>,
-}
-
 #[derive(Debug, PartialEq)]
 pub enum PutOutcome {
     Created,
@@ -144,20 +121,8 @@ impl GitHub {
     pub fn publish_branch(&self, _: &str, _: &[(String, Vec<u8>)], _: &str, _: Option<&str>) -> Result<(), GhError> {
         Self::off()
     }
-    pub fn create_branch(&self, _: &str, _: &str) -> Result<(), GhError> {
-        Err(GhError::Network("non disponibile nel browser".into()))
-    }
     pub fn ensure_private(&self) -> Result<(), GhError> {
         Err(GhError::Network("non disponibile nel browser".into()))
-    }
-    pub fn releases(&self, _: u32) -> Result<Vec<Release>, GhError> {
-        Self::off()
-    }
-    pub fn latest_release(&self) -> Result<Release, GhError> {
-        Self::off()
-    }
-    pub fn download_asset(&self, _: u64, _: &std::path::Path) -> Result<(), GhError> {
-        Self::off()
     }
 }
 
@@ -375,18 +340,6 @@ impl GitHub {
         Ok(v["object"]["sha"].as_str().map(str::to_string))
     }
 
-    /// Nuovo ramo `branch` che parte da `from` (es. il ramo modello con guida e strumenti).
-    pub fn create_branch(&self, branch: &str, from: &str) -> Result<(), GhError> {
-        if self.branch_head(branch)?.is_some() {
-            return Err(GhError::Http(422, format!("il ramo «{branch}» esiste già")));
-        }
-        let sha = self
-            .branch_head(from)?
-            .ok_or_else(|| GhError::Http(404, format!("il ramo modello «{from}» non c'è nel repository")))?;
-        self.post_json("/git/refs", &serde_json::json!({ "ref": format!("refs/heads/{branch}"), "sha": sha }))?;
-        Ok(())
-    }
-
     /// Crea il ramo `branch` con questi file in un solo commit: serve per salvare in un ramo
     /// nuovo un esame importato da un pacchetto. Con `base` (se quel ramo esiste) il commit
     /// parte dai suoi file, per esempio il modello con guida, strumenti e direttive per l'AI;
@@ -467,57 +420,11 @@ impl GitHub {
         let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| GhError::Parse(e.to_string()))?;
         v.get("number").and_then(|n| n.as_u64()).ok_or_else(|| GhError::Parse("numero della issue mancante".into()))
     }
-
-    /// Le release più recenti (al massimo `n`, dalla più nuova).
-    pub fn releases(&self, n: u32) -> Result<Vec<Release>, GhError> {
-        let (st, b) = self.get(&self.url(&format!("/releases?per_page={n}")), "application/vnd.github+json")?;
-        let body = Self::check(st, String::from_utf8_lossy(&b).into_owned())?;
-        serde_json::from_str(&body).map_err(|e| GhError::Parse(e.to_string()))
-    }
-
-    /// Ultima release pubblicata (non bozza, non pre-release).
-    pub fn latest_release(&self) -> Result<Release, GhError> {
-        let (st, b) = self.get(&self.url("/releases/latest"), "application/vnd.github+json")?;
-        let body = Self::check(st, String::from_utf8_lossy(&b).into_owned())?;
-        serde_json::from_str(&body).map_err(|e| GhError::Parse(e.to_string()))
-    }
-
-    /// Scarica un allegato di release in `dest` (passando da un file temporaneo). GitHub
-    /// risponde con un rinvio a un altro host: il token non viene inoltrato.
-    pub fn download_asset(&self, id: u64, dest: &std::path::Path) -> Result<(), GhError> {
-        let mut resp = self
-            .agent
-            .get(&self.url(&format!("/releases/assets/{id}")))
-            .header("Authorization", &format!("Bearer {}", self.cfg.token))
-            .header("Accept", "application/octet-stream")
-            .header("X-GitHub-Api-Version", "2022-11-28")
-            .call()
-            .map_err(|e| GhError::Network(e.to_string()))?;
-        let status = resp.status().as_u16();
-        if !(200..300).contains(&status) {
-            let text = resp.body_mut().read_to_string().unwrap_or_default();
-            return Self::check(status, text).map(|_| ());
-        }
-        let tmp = dest.with_extension("part");
-        if let Some(dir) = dest.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| GhError::Network(e.to_string()))?;
-        }
-        let mut file = std::fs::File::create(&tmp).map_err(|e| GhError::Network(e.to_string()))?;
-        let mut reader = resp.body_mut().with_config().limit(512 * 1024 * 1024).reader();
-        std::io::copy(&mut reader, &mut file).map_err(|e| GhError::Network(e.to_string()))?;
-        drop(file);
-        std::fs::rename(&tmp, dest).map_err(|e| GhError::Network(e.to_string()))
-    }
-}
-
-/// Versione da un tag di release (`v0.2.71` → `0.2.71`).
-pub fn tag_version(tag: &str) -> &str {
-    tag.trim().trim_start_matches('v')
 }
 
 /// versionCode Android di una versione `a.b.c` (lo stesso calcolo di cargo-apk).
 pub fn version_code(version: &str) -> Option<u32> {
-    let mut it = version.split(['.', '-', '+']).map(|p| p.parse::<u8>().ok());
+    let mut it = version.split(['.', '-', '+']).map(|p| p.trim().parse::<u8>().ok());
     let (a, b, c) = (it.next()??, it.next()??, it.next()??);
     Some(1 << 24 | (a as u32) << 16 | (b as u32) << 8 | c as u32)
 }
@@ -616,14 +523,9 @@ mod tests {
     #[test]
     fn release_versions() {
         use super::*;
-        assert_eq!(tag_version("v0.2.71"), "0.2.71");
         assert!(version_code("0.3.0").unwrap() > version_code("0.2.255").unwrap());
         assert!(version_code("0.2.72+72-abc").unwrap() > version_code("0.2.71").unwrap());
         assert_eq!(version_code("x"), None);
-        let r: Release =
-            serde_json::from_str(r#"{"tag_name":"v0.2.80","assets":[{"id":7,"name":"SemestreAperto.apk","size":10}]}"#)
-                .unwrap();
-        assert_eq!(r.assets[0].id, 7);
     }
 
     #[test]

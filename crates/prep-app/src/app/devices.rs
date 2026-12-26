@@ -104,11 +104,15 @@ impl Ctrl {
         self.close_session(k);
         let relays = self.relays();
         let base = k as usize * LINKS_PER_SESS;
-        let links: Vec<crate::net::Link> =
-            relays.iter().take(LINKS_PER_SESS).enumerate().map(|(i, u)| crate::net::Link::open(base + i, u)).collect();
+        let gen = NEXT_SESS_GEN.fetch_add(1, Ordering::Relaxed);
+        let links: Vec<crate::net::Link> = relays
+            .iter()
+            .take(LINKS_PER_SESS)
+            .enumerate()
+            .map(|(i, u)| crate::net::Link::open(base + i, gen, u))
+            .collect();
         let timer = Timer::default();
         timer.start(TimerMode::Repeated, Duration::from_millis(160), move || with_ctrl(|c| c.p2p_pump(k)));
-        let gen = NEXT_SESS_GEN.fetch_add(1, Ordering::Relaxed);
         let card = room.card_signer(self.card_secret().as_bytes());
         let n = links.len();
         let sess = P2p {
@@ -320,6 +324,9 @@ impl Ctrl {
             let wire = eng.wire_at(&o, now);
             if o.stored {
                 let content = p.room.seal(&wire);
+                if p.queue.len() >= MAX_RELAY_QUEUE {
+                    p.queue.pop_front();
+                }
                 if o.slot.is_empty() {
                     // avvisi del gruppo: conservati dai relay per chi non è collegato ora
                     p.queue.push_back(p.signer.event_kind(p2p::KIND_STORED, &p.room.tag, &content, nostr_now));
@@ -543,14 +550,17 @@ impl Ctrl {
 
     pub(super) fn net_event(&mut self, ev: crate::net::NetEvent) {
         use crate::net::NetEvent;
-        let idx = match &ev {
-            NetEvent::Open(i, _) | NetEvent::Frame(i, _) | NetEvent::Closed(i, _) => *i,
+        let (idx, gen) = match &ev {
+            NetEvent::Open(i, g, _) | NetEvent::Frame(i, g, _) | NetEvent::Closed(i, g, _) => (*i, *g),
         };
         let k = Sess::from_index(idx / LINKS_PER_SESS);
         let i = idx % LINKS_PER_SESS;
         let Some(p) = self.sess_mut(k) else { return };
+        if p.gen != gen {
+            return;
+        }
         match ev {
-            NetEvent::Open(_, offset) => {
+            NetEvent::Open(_, _, offset) => {
                 if i < p.open.len() {
                     p.open[i] = true;
                     p.eose[i] = false;
@@ -579,7 +589,7 @@ impl Ctrl {
                     }
                 }
             }
-            NetEvent::Closed(_, why) => {
+            NetEvent::Closed(_, _, why) => {
                 if i < p.open.len() {
                     p.open[i] = false;
                     p.eose[i] = false;
@@ -590,7 +600,7 @@ impl Ctrl {
                 }
                 self.refresh_sessions();
             }
-            NetEvent::Frame(_, text) => {
+            NetEvent::Frame(_, _, text) => {
                 if p2p::is_eose(&text) {
                     if i < p.eose.len() {
                         p.eose[i] = true;
@@ -736,6 +746,11 @@ impl Ctrl {
                     self.refresh_via_file();
                 }
                 p2p::Event::OwnCardSeen { from, name, at } if k == Sess::Sync => {
+                    let now = Self::now_secs();
+                    self.own_cards.retain(|_, (_, t)| now.saturating_sub(*t) < p2p::STORED_TTL);
+                    if self.own_cards.len() >= 32 && !self.own_cards.contains_key(&from) {
+                        self.own_cards.clear();
+                    }
                     let e = self.own_cards.entry(from).or_insert((name.clone(), at));
                     if at >= e.1 {
                         *e = (name, at);

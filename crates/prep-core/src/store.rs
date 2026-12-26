@@ -363,11 +363,9 @@ fn write_atomic_mode(p: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
         }
         return Ok(());
     }
-    let tmp = p.with_extension("tmp");
-    fs::write(&tmp, bytes)?;
     #[cfg(not(unix))]
     let _ = private;
-    fs::rename(&tmp, p)
+    crate::vfs::write(p, bytes)
 }
 
 fn write_atomic(p: &Path, bytes: &[u8]) -> io::Result<()> {

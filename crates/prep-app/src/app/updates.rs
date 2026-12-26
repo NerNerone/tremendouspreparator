@@ -76,12 +76,7 @@ pub(super) fn build_number(v: &str) -> Option<u64> {
     v.split_once('+')?.1.split('-').next()?.trim().parse().ok()
 }
 
-/// versionCode Android di «a.b.c» (stesso calcolo di cargo-apk).
-pub(super) fn version_code(v: &str) -> Option<u32> {
-    let mut it = v.split(['.', '-', '+']).map(|p| p.trim().parse::<u8>().ok());
-    let (a, b, c) = (it.next()??, it.next()??, it.next()??);
-    Some(1 << 24 | (a as u32) << 16 | (b as u32) << 8 | c as u32)
-}
+pub(super) use prep_core::github::version_code;
 
 const RELEASE_DL_PREFIX: &str = "https://github.com/NerNerone/tremendouspreparator/releases/download/";
 
@@ -425,49 +420,8 @@ impl Ctrl {
                         return Err("aggiornamento rifiutato: manifest firmato assente dalla release".into());
                     }
                 }
-                let mut resp = get(&url)?;
-                // a pezzi, con l'avanzamento per la barra ondulata
-                let total: u64 = resp
-                    .headers()
-                    .get("content-length")
-                    .and_then(|v| v.to_str().ok())
-                    .and_then(|v| v.parse().ok())
-                    .unwrap_or(0);
-                let prealloc = check_content_length(total)?;
-                let mut bytes: Vec<u8> = Vec::with_capacity(prealloc);
-                {
-                    use std::io::Read;
-                    let mut rd = resp.body_mut().with_config().limit(MAX_UPDATE_BYTES + 1).reader();
-                    let mut buf = vec![0u8; 64 * 1024];
-                    let mut last = std::time::Instant::now();
-                    loop {
-                        let n = rd.read(&mut buf).map_err(|e| e.to_string())?;
-                        if n == 0 {
-                            break;
-                        }
-                        if (bytes.len() as u64).saturating_add(n as u64) > MAX_UPDATE_BYTES {
-                            return Err("pacchetto di aggiornamento troppo grande".into());
-                        }
-                        bytes.extend_from_slice(&buf[..n]);
-                        if last.elapsed() > std::time::Duration::from_millis(120) {
-                            last = std::time::Instant::now();
-                            let (got, tot) = (bytes.len() as u64, total);
-                            let _ = slint::invoke_from_event_loop(move || {
-                                with_ctrl(|c| c.update_progress(got, tot));
-                            });
-                        }
-                    }
-                }
-                let _ = slint::invoke_from_event_loop(move || {
-                    with_ctrl(|c| {
-                        let ui = c.ui();
-                        let st = ui.global::<AppState>();
-                        st.set_update_frac(1.0);
-                        st.set_update_phase(ss("Verifico e installo…"));
-                    });
-                });
-                use sha2::{Digest, Sha256};
-                let actual: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+                // verifica prima manifest/firma/digest (pochi kB) così non si scaricano 200 MB
+                // se l'aggiornamento non è autentico o il canale non corrisponde
                 let exp = if require_signed {
                     let mut mresp = get(&manifest_url)?;
                     let mbytes =
@@ -490,10 +444,85 @@ impl Ctrl {
                     };
                     expected.ok_or_else(|| "verifica SHA-256 non riuscita: digest di rilascio assente".to_string())?
                 };
+                let mut resp = get(&url)?;
+                let total: u64 = resp
+                    .headers()
+                    .get("content-length")
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0);
+                let _ = check_content_length(total)?;
+                let parent = dest.parent().ok_or_else(|| "cartella aggiornamento non valida".to_string())?;
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                let tmp = dest.with_file_name(format!(
+                    ".{}.{}.tmp",
+                    dest.file_name().and_then(|n| n.to_str()).unwrap_or("update"),
+                    prep_core::p2p::random_id()
+                ));
+                let mut file = {
+                    let mut opts = std::fs::OpenOptions::new();
+                    opts.write(true).create_new(true);
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::OpenOptionsExt;
+                        opts.mode(0o600);
+                    }
+                    opts.open(&tmp).map_err(|e| e.to_string())?
+                };
+                use sha2::{Digest, Sha256};
+                let stream_res: Result<String, String> = (|| {
+                    use std::io::{Read, Write};
+                    let mut rd = resp.body_mut().with_config().limit(MAX_UPDATE_BYTES + 1).reader();
+                    let mut buf = vec![0u8; 64 * 1024];
+                    let mut hasher = Sha256::new();
+                    let mut got = 0u64;
+                    let mut last = std::time::Instant::now();
+                    loop {
+                        let n = rd.read(&mut buf).map_err(|e| e.to_string())?;
+                        if n == 0 {
+                            break;
+                        }
+                        got = got.saturating_add(n as u64);
+                        if got > MAX_UPDATE_BYTES {
+                            return Err("pacchetto di aggiornamento troppo grande".into());
+                        }
+                        hasher.update(&buf[..n]);
+                        file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+                        if last.elapsed() > std::time::Duration::from_millis(120) {
+                            last = std::time::Instant::now();
+                            let tot = total;
+                            let _ = slint::invoke_from_event_loop(move || {
+                                with_ctrl(|c| c.update_progress(got, tot));
+                            });
+                        }
+                    }
+                    file.sync_all().map_err(|e| e.to_string())?;
+                    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
+                })();
+                drop(file);
+                let actual = match stream_res {
+                    Ok(h) => h,
+                    Err(e) => {
+                        let _ = std::fs::remove_file(&tmp);
+                        return Err(e);
+                    }
+                };
+                let _ = slint::invoke_from_event_loop(move || {
+                    with_ctrl(|c| {
+                        let ui = c.ui();
+                        let st = ui.global::<AppState>();
+                        st.set_update_frac(1.0);
+                        st.set_update_phase(ss("Verifico e installo…"));
+                    });
+                });
                 if !exp.eq_ignore_ascii_case(&actual) {
+                    let _ = std::fs::remove_file(&tmp);
                     return Err("verifica SHA-256 non riuscita: pacchetto alterato".into());
                 }
-                prep_core::store::write_atomic_private(&dest, &bytes).map_err(|e| e.to_string())?;
+                if let Err(e) = std::fs::rename(&tmp, &dest) {
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(e.to_string());
+                }
                 Ok(dest)
             })();
             // Android: l'APK passa all'installatore di sistema dal thread dell'interfaccia

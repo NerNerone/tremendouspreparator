@@ -971,11 +971,11 @@ impl Ctrl {
     pub(super) fn finish_quiz(&mut self) {
         self.tick.stop();
         self.contest_flush();
-        self.clear_saved_quiz();
         // il tempo del quiz entra subito nel registro (serie e punti dei risultati)
         let auto = self.study_auto;
         self.auto_end(Self::now_secs());
         let Some(mut q) = self.quiz.take() else {
+            self.clear_saved_quiz();
             return;
         };
         q.leave();
@@ -1024,6 +1024,7 @@ impl Ctrl {
             });
         }
         if items.is_empty() {
+            self.clear_saved_quiz();
             self.evening_drop();
             let back = if q.unit.is_some() && self.session_return.is_none() { P_UNIT } else { self.session_end_page() };
             self.set_page(back);
@@ -1050,8 +1051,9 @@ impl Ctrl {
         session.rescore(&self.content, &rules, false);
         let sname = q.subject.as_deref().and_then(|s| self.content.subject(s)).map(|s| s.name.clone());
         let msg = session.commit_message(sname.as_deref());
-        if let Err(e) = self.store.record_session(&session, &msg) {
-            self.toast(format!("Errore salvataggio: {e}"));
+        match self.store.record_session(&session, &msg) {
+            Ok(()) => self.clear_saved_quiz(),
+            Err(e) => self.toast(format!("Errore salvataggio: {e}")),
         }
         let topics: std::collections::BTreeSet<String> = session.items.iter().map(|i| i.topic.clone()).collect();
         let stars = |c: &Ctrl| -> Vec<u8> {

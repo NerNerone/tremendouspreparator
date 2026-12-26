@@ -703,14 +703,13 @@ fn running_apps() -> Vec<(&'static App, Running)> {
             if pid == me {
                 continue;
             }
-            let names = [bare(comm), bare(it.next().unwrap_or_default()), bare(it.next().unwrap_or_default())];
+            let arg0 = it.next().unwrap_or_default();
             let hit = list.iter().find(|a| {
                 if a.flatpak.is_some() {
                     return false;
                 }
-                let exe = bare(&a.exe);
                 let tail = a.id.rsplit('.').next().unwrap_or(&a.id).to_lowercase();
-                names.iter().any(|n| !n.is_empty() && (*n == exe || (exe.len() > 3 && *n == tail)))
+                proc_matches(comm, arg0, &a.exe, &tail)
             });
             if let Some(a) = hit {
                 add(a, None, Some(pid));
@@ -732,6 +731,35 @@ fn running_apps() -> Vec<(&'static App, Running)> {
     out
 }
 
+/// Interpreti/wrapper generici: non devono mai combaciare per nome (ucciderebbero shell/script utente).
+fn generic_exe(name: &str) -> bool {
+    matches!(
+        name,
+        "sh" | "bash"
+            | "zsh"
+            | "dash"
+            | "fish"
+            | "python"
+            | "python3"
+            | "perl"
+            | "ruby"
+            | "node"
+            | "java"
+            | "wine"
+            | "env"
+            | "xdg-open"
+    )
+}
+
+fn proc_matches(comm: &str, arg0: &str, exe: &str, tail: &str) -> bool {
+    let exe = bare(exe);
+    if exe.is_empty() || generic_exe(&exe) {
+        return false;
+    }
+    let names = [bare(comm), bare(arg0)];
+    names.iter().any(|n| !n.is_empty() && (*n == exe || (exe.len() > 3 && *n == tail)))
+}
+
 fn whoami() -> String {
     std::env::var("USER").unwrap_or_else(|_| host(&["id", "-un"]).unwrap_or_default().trim().to_string())
 }
@@ -742,8 +770,10 @@ fn kill(a: &App, r: &Running, hard: bool) {
     for u in &r.units {
         let _ = host(&["systemctl", "--user", "kill", &format!("--signal={sig}"), u]);
     }
-    if let Some(app) = &a.flatpak {
-        let _ = host(&["flatpak", "kill", app]);
+    if hard {
+        if let Some(app) = &a.flatpak {
+            let _ = host(&["flatpak", "kill", app]);
+        }
     }
     if !r.pids.is_empty() {
         let flag = if hard { "-KILL" } else { "-TERM" };
@@ -905,5 +935,9 @@ mod tests {
                 .as_deref(),
             Some("org.wikipedia")
         );
+        // interpreti generici mai abbinati (evita di uccidere shell/script utente)
+        assert!(!proc_matches("sh", "/bin/sh", "/bin/sh", "myscript"));
+        assert!(!proc_matches("python3", "python3", "python3", "tool"));
+        assert!(proc_matches("firefox", "/usr/bin/firefox", "/usr/bin/firefox", "firefox"));
     }
 }

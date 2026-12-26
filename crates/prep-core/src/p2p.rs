@@ -752,7 +752,7 @@ pub struct Engine {
     /// pezzi di file in arrivo: (mittente, esame, percorso) → pezzi
     partial: Partial,
     /// pacchetti già preparati per l'invio: esame → (sha, byte)
-    packs: BTreeMap<String, (String, Vec<u8>)>,
+    packs: BTreeMap<String, (String, Vec<u8>, i64)>,
     dl: Option<Download>,
     /// id degli eventi già visti (gli stessi arrivano da più relay)
     seen: VecDeque<String>,
@@ -968,6 +968,7 @@ impl Engine {
     /// come prima volta, così ognuno risponde con l'elenco dei progressi anche di quell'esame
     /// (prima di averlo installato, l'elenco ricevuto veniva scartato).
     pub fn exams_changed(&mut self, host: &dyn Host) -> Vec<Out> {
+        self.packs.clear();
         if self.peers.is_empty() || !self.progress {
             return vec![];
         }
@@ -990,6 +991,7 @@ impl Engine {
             out.push(self.hello_with(host, None, true, false));
         }
         self.peers.retain(|_, p| now - p.last_seen < PEER_TTL);
+        self.packs.retain(|_, (_, _, last)| now.saturating_sub(*last) < 120);
         if now > 0 {
             self.partial.retain(|_, (at, _)| now - *at < 300);
         }
@@ -1339,10 +1341,17 @@ impl Engine {
                     return out;
                 }
                 if !self.packs.contains_key(&exam) {
+                    if self.packs.len() >= 2 {
+                        if let Some(oldest) =
+                            self.packs.iter().min_by_key(|(_, (_, _, last))| *last).map(|(k, _)| k.clone())
+                        {
+                            self.packs.remove(&oldest);
+                        }
+                    }
                     match host.pack(&exam) {
                         Ok(b) => {
                             let sha = sha256_hex(&b);
-                            self.packs.insert(exam.clone(), (sha, b));
+                            self.packs.insert(exam.clone(), (sha, b, now));
                         }
                         Err(e) => {
                             out.push(Out::new(Some(&from), Msg::PackErr { exam, error: e }));
@@ -1350,7 +1359,9 @@ impl Engine {
                         }
                     }
                 }
-                let (sha, bytes) = &self.packs[&exam];
+                let entry = self.packs.get_mut(&exam).expect("pack presente");
+                entry.2 = now;
+                let (sha, bytes, _) = entry;
                 if bytes.len() as u64 > MAX_PACK {
                     out.push(Out::new(Some(&from), Msg::PackErr { exam: exam.clone(), error: NEEDS_FILE.into() }));
                     self.packs.remove(&exam);

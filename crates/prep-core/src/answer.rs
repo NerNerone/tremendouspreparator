@@ -145,10 +145,14 @@ pub fn parse_number(s: &str) -> Option<f64> {
         return None;
     }
     let mut value: f64 = mant.parse().ok()?;
-    // esponente
+    // esponente (scientifico `e`/`×10^` oppure potenza diretta `10^-3`/`10⁻³`)
     let rest: String = bytes[i..].iter().collect();
     let rest_l = rest.to_lowercase();
+    let mut direct_pow = false;
     let exp_str = if let Some(r) = rest_l.strip_prefix('e') {
+        Some(r.to_string())
+    } else if let Some(r) = rest_l.strip_prefix('^') {
+        direct_pow = true;
         Some(r.to_string())
     } else {
         let mut r = rest_l.as_str();
@@ -176,7 +180,14 @@ pub fn parse_number(s: &str) -> Option<f64> {
             }
         }
         if let Ok(ex) = es.parse::<i32>() {
-            value *= 10f64.powi(ex);
+            if direct_pow {
+                value = value.powi(ex);
+                if !value.is_finite() {
+                    return None;
+                }
+            } else {
+                value *= 10f64.powi(ex);
+            }
         }
     }
     Some(value)
@@ -351,6 +362,10 @@ mod tests {
         assert_eq!(parse_number("9.8 m/s²"), Some(9.8));
         assert!((parse_number("3x10^-4").unwrap() - 3e-4).abs() < 1e-12);
         assert!((parse_number("3·10⁻⁴").unwrap() - 3e-4).abs() < 1e-12);
+        assert!((parse_number("10^-3").unwrap() - 1e-3).abs() < 1e-12);
+        assert!((parse_number("10⁻³").unwrap() - 1e-3).abs() < 1e-12);
+        assert_eq!(parse_number("2^3"), Some(8.0));
+        assert_eq!(parse_number("9.8 m/s²"), Some(9.8));
         assert!((parse_number("6,02e23").unwrap() - 6.02e23).abs() < 1e18);
         assert_eq!(parse_number("-2"), Some(-2.0));
         assert_eq!(parse_number("abc"), None);

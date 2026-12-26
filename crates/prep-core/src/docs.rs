@@ -595,30 +595,48 @@ fn epub(z: &BTreeMap<String, Vec<u8>>) -> Result<Doc, String> {
 
 /// HTML (anche non ben formato) in Markdown: titoli, paragrafi, elenchi, tabelle, grassetto.
 pub fn html_to_md(h: &str) -> String {
+    use regex_lite::Regex;
+    use std::sync::OnceLock;
+    struct HtmlRes {
+        rules: Vec<(Regex, &'static str)>,
+        headings: [Regex; 6],
+        tags: Regex,
+    }
+    static RES: OnceLock<HtmlRes> = OnceLock::new();
+    let res = RES.get_or_init(|| HtmlRes {
+        rules: [
+            (r"(?is)<script\b.*?</\s*script\s*>", ""),
+            (r"(?is)<style\b.*?</\s*style\s*>", ""),
+            (r"(?is)<head\b.*?</\s*head\s*>", ""),
+            (r"(?is)<!--.*?-->", ""),
+            (r"(?i)<br\s*/?>", "\n"),
+            (r"(?i)</?(strong|b)\b[^>]*>", "**"),
+            (r"(?i)</?(em|i)\b[^>]*>", "*"),
+            (r"(?i)<li\b[^>]*>", "\n- "),
+            (r"(?i)</(p|div|li|ul|ol|blockquote|section|article)\s*>", "\n\n"),
+            (r"(?i)<(p|div|ul|ol|blockquote|section|article)\b[^>]*>", "\n\n"),
+            (r"(?i)</t[dh]\s*>", " | "),
+            (r"(?i)<tr\b[^>]*>", "\n| "),
+            (r"(?i)</tr\s*>", ""),
+            (r"(?i)</?(table|thead|tbody|tfoot|t[dh])\b[^>]*>", "\n"),
+        ]
+        .into_iter()
+        .map(|(re, rep)| (Regex::new(re).expect("regex"), rep))
+        .collect(),
+        headings: std::array::from_fn(|i| {
+            Regex::new(&format!(r"(?is)<h{}\b[^>]*>(.*?)</h{}\s*>", i + 1, i + 1)).expect("regex")
+        }),
+        tags: Regex::new(r"(?s)<[^>]+>").expect("regex"),
+    });
     let mut s = h.to_string();
-    for (re, rep) in [
-        (r"(?is)<(script|style|head)\b.*?</\s*(script|style|head)\s*>", ""),
-        (r"(?is)<!--.*?-->", ""),
-        (r"(?i)<br\s*/?>", "\n"),
-        (r"(?i)</?(strong|b)\b[^>]*>", "**"),
-        (r"(?i)</?(em|i)\b[^>]*>", "*"),
-        (r"(?i)<li\b[^>]*>", "\n- "),
-        (r"(?i)</(p|div|li|ul|ol|blockquote|section|article)\s*>", "\n\n"),
-        (r"(?i)<(p|div|ul|ol|blockquote|section|article)\b[^>]*>", "\n\n"),
-        (r"(?i)</t[dh]\s*>", " | "),
-        (r"(?i)<tr\b[^>]*>", "\n| "),
-        (r"(?i)</tr\s*>", ""),
-        (r"(?i)</?(table|thead|tbody|tfoot|t[dh])\b[^>]*>", "\n"),
-    ] {
-        s = regex_lite::Regex::new(re).expect("regex").replace_all(&s, rep).into_owned();
+    for (re, rep) in &res.rules {
+        s = re.replace_all(&s, *rep).into_owned();
     }
-    for l in 1..=6 {
-        let re = regex_lite::Regex::new(&format!(r"(?is)<h{l}\b[^>]*>(.*?)</h{l}\s*>")).expect("regex");
-        s = re
-            .replace_all(&s, |c: &regex_lite::Captures| format!("\n\n{} {}\n\n", "#".repeat(l), c[1].trim()))
-            .into_owned();
+    for (i, re) in res.headings.iter().enumerate() {
+        let hashes = "#".repeat(i + 1);
+        s = re.replace_all(&s, |c: &regex_lite::Captures| format!("\n\n{hashes} {}\n\n", c[1].trim())).into_owned();
     }
-    s = regex_lite::Regex::new(r"(?s)<[^>]+>").expect("regex").replace_all(&s, "").into_owned();
+    s = res.tags.replace_all(&s, "").into_owned();
     for (a, b) in [
         ("&nbsp;", " "),
         ("&amp;", "&"),
@@ -804,5 +822,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(ep.md.matches("Ciao").count(), 1);
+        // `<head>` non si chiude prematuramente su `</style>`
+        let md = html_to_md("<head><style>body{}</style><title>Titolo</title></head><p>Testo</p>");
+        assert!(!md.contains("Titolo"));
+        assert!(md.contains("Testo"));
     }
 }

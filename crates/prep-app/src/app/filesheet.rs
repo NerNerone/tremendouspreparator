@@ -126,6 +126,9 @@ impl Ctrl {
             self.fs_go();
             return;
         }
+        if self.fsheet.as_ref().is_some_and(|f| f.busy) {
+            return;
+        }
         if let Some(FileSheet { sheet: Sheet::Restore { path, .. }, .. }) = &self.fsheet {
             let _ = vfs::remove_file(path);
         }
@@ -193,7 +196,7 @@ impl Ctrl {
         let job: Option<Box<dyn FnOnce() -> Option<usize> + Send>> = match &fs.sheet {
             Sheet::Export { f, .. } => {
                 let f = f.clone();
-                Some(Box::new(move || prep_core::pack::build_filtered(&mirror, "", &f, 6).ok().map(|(b, _)| b.len())))
+                Some(Box::new(move || prep_core::pack::build_filtered(&mirror, "", &f, 1).ok().map(|(b, _)| b.len())))
             }
             Sheet::Backup { parts } => {
                 let parts = *parts;
@@ -207,6 +210,22 @@ impl Ctrl {
         };
         if let Some(job) = job {
             spawn_background(move || {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    std::thread::sleep(Duration::from_millis(300));
+                    let still_current = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                    let flag = still_current.clone();
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        with_ctrl(|c| flag.store(c.fs_gen == gen, std::sync::atomic::Ordering::Relaxed));
+                        let _ = tx.send(());
+                    });
+                    if rx.recv_timeout(Duration::from_secs(2)).is_err()
+                        || !still_current.load(std::sync::atomic::Ordering::Relaxed)
+                    {
+                        return;
+                    }
+                }
                 let n = job();
                 let _ = slint::invoke_from_event_loop(move || {
                     with_ctrl(|c| {
@@ -496,10 +515,11 @@ impl Ctrl {
                 consent_on = false;
                 ok = String::new();
                 action = "Ripristina";
-                can = (parts.contents && sum.contents)
-                    || (parts.progress && sum.progress)
-                    || (parts.settings && sum.settings)
-                    || (parts.identity && sum.identity);
+                can = !fs.busy
+                    && ((parts.contents && sum.contents)
+                        || (parts.progress && sum.progress)
+                        || (parts.settings && sum.settings)
+                        || (parts.identity && sum.identity));
             }
         }
         // primo e ultimo di ogni sezione; il titolo resta solo sul primo

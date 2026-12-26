@@ -55,9 +55,7 @@ pub fn download(dir: &Path, progress: &dyn Fn(String)) -> Result<(), String> {
             }
         }
         let bytes = done.ok_or_else(|| format!("modelli OCR non scaricati: {last}"))?;
-        let tmp = dir.join(format!("{name}.tmp"));
-        vfs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
-        vfs::rename(&tmp, &dst).map_err(|e| e.to_string())?;
+        vfs::write(&dst, &bytes).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
