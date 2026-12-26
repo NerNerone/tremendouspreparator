@@ -633,7 +633,7 @@ impl Ctrl {
                         self.gdiag.envelope(&from, ts, stored);
                         self.gdiag.heard(&from, Self::now_secs());
                     }
-                    self.group_status_in(k, from, status);
+                    self.group_status_in(k, from, status, stored);
                 }
                 p2p::Event::Group { .. } => {}
                 // tra i propri dispositivi passano solo le richieste di foto; mai su Sess::Share

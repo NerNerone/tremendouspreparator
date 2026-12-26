@@ -211,9 +211,11 @@ impl Ctrl {
             st.set_sheet_open(false);
         }
         // blocco registrato nel registro di studio: rotto prima della fine = malus
+        // `focus_on` va aggiornato prima: se il blocco è appena scaduto all'avvio offline,
+        // `focus_end` deve vedere `focus_on == true` per aprire `Dialog::TwinStop` (B3)
+        self.focus_on = active;
         let warn = self.focus_watch(active, until, now_ms);
         st.set_focus_break_warn(ss(warn));
-        self.focus_on = active;
         // conto alla rovescia del blocco a tempo
         let left = if active && until > now_ms { (until - now_ms + 999) / 1000 } else { 0 };
         st.set_focus_left(ss(if left == 0 {
@@ -559,6 +561,9 @@ impl Ctrl {
         } else if now - self.focus_orphan_since >= 40 {
             self.focus_orphan_since = 0;
             self.focus_twin_session = 0;
+            if self.joined_twin.take().is_some() {
+                self.save_twin_state();
+            }
             crate::focus::session(0);
             self.toast("Concentrazione finita");
             self.refresh_focus();
@@ -582,6 +587,9 @@ impl Ctrl {
                 crate::focus::stop();
             }
             self.focus_on = false;
+            if self.joined_twin.take().is_some() {
+                self.save_twin_state();
+            }
             let ui = self.ui();
             ui.global::<AppState>().set_focus_dock_open(false);
             ui.global::<AppState>().set_sheet_open(false);
@@ -648,6 +656,9 @@ impl Ctrl {
                 let (before, total) = self.focus_points(now);
                 let lost = self.study_log.focus_break(now, total, &chrono::Local);
                 let _ = self.study_log.save(&self.store.base);
+                if self.joined_twin.take().is_some() {
+                    self.save_twin_state();
+                }
                 self.group_send();
                 self.open_dialog(
                     Dialog::Notice,
@@ -858,6 +869,9 @@ impl Ctrl {
         ui.global::<AppState>().set_focus_dock_open(false);
         ui.global::<AppState>().set_sheet_open(false);
         self.focus_on = false;
+        if self.joined_twin.take().is_some() {
+            self.save_twin_state();
+        }
         self.group_send();
         self.group_store_card(now);
         self.refresh_focus();
@@ -893,6 +907,9 @@ impl Ctrl {
             self.toast(format!("Concentrazione avviata: {minutes} minuti"));
             self.refresh_focus();
             return;
+        }
+        if self.joined_twin.take().is_some() {
+            self.save_twin_state();
         }
         self.study_set(prep_core::group::State::Studying);
         self.toast(format!("Concentrazione avviata: {minutes} minuti"));

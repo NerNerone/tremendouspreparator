@@ -624,7 +624,7 @@ impl Ctrl {
         self.refresh_group();
     }
 
-    pub(super) fn group_status_in(&mut self, sess: Sess, from: String, status: prep_core::group::Status) {
+    pub(super) fn group_status_in(&mut self, sess: Sess, from: String, status: prep_core::group::Status, stored: bool) {
         if !matches!(sess, Sess::Group | Sess::Sync) {
             return;
         }
@@ -642,8 +642,14 @@ impl Ctrl {
         if sess == Sess::Sync {
             if !status.uid.is_empty() && status.uid == self.user_id() && from != self.device_id() {
                 let now_ms = Utc::now().timestamp_millis();
-                // stima dello scarto orologio (nostro − suo) dai messaggi live di Sess::Sync
-                let skew = if status.at > 0 {
+                if self.own_skew.len() >= 32 && !self.own_skew.contains_key(&from) {
+                    self.own_skew.clear();
+                }
+                if self.pending_overlap.len() >= 32 && !self.pending_overlap.contains_key(&from) {
+                    self.pending_overlap.clear();
+                }
+                // stima dello scarto orologio (nostro − suo) solo dai messaggi live di Sess::Sync
+                let skew = if !stored && status.at > 0 {
                     let sender_ms =
                         if status.at_ms.div_euclid(1000) == status.at { status.at_ms } else { status.at * 1000 };
                     self.own_skew.entry(from.clone()).or_default().update(now_ms, sender_ms)
@@ -685,12 +691,17 @@ impl Ctrl {
                 if !spans.is_empty() {
                     self.own_overlap(&from, &spans, now);
                 }
-                // la sessione a cui si era chiesto «Termina» là non c'è più: richiesta esaudita
+                // la sessione a cui si era chiesto «Termina» (o ci si era uniti) non c'è più
+                let mut twin_changed = false;
                 if self.twin_stop.as_ref().is_some_and(|(d, s)| *d == from && status.since != *s) {
                     self.twin_stop = None;
-                    if self.joined_twin.as_ref().is_some_and(|(d, s)| *d == from && status.since != *s) {
-                        self.joined_twin = None;
-                    }
+                    twin_changed = true;
+                }
+                if self.joined_twin.as_ref().is_some_and(|(d, s)| *d == from && status.since != *s) {
+                    self.joined_twin = None;
+                    twin_changed = true;
+                }
+                if twin_changed {
                     self.save_twin_state();
                 }
                 // «Termina» premuto sull'altro proprio dispositivo, accodato a questa sessione
@@ -1547,7 +1558,9 @@ impl Ctrl {
                     self.gdiag.drop(&from, why, now);
                 }
             }
-            Reaction::Open(Inner::Status { status }) => self.group_status_in(Sess::Group, from, status),
+            Reaction::Open(Inner::Status { status }) => {
+                self.group_status_in(Sess::Group, from, status, !self.group_live)
+            }
             Reaction::Open(Inner::Msg { msg }) | Reaction::Plain(msg) => self.group_msg_open(from, msg),
             Reaction::Applied { gone } => {
                 let _ = self.groups.save(&self.store.base);
@@ -3838,6 +3851,9 @@ impl Ctrl {
         let now = Self::now_secs();
         let Some(j) = crate::focus::state().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else {
             let _ = vfs::remove_file(&self.session_path());
+            if self.joined_twin.take().is_some() {
+                self.save_twin_state();
+            }
             if self.study_log.sess_close_orphan(now) {
                 let _ = self.study_log.save(&self.store.base);
             }
@@ -3847,6 +3863,9 @@ impl Ctrl {
         if !j["armed"].as_bool().unwrap_or(false) || session == 0 {
             // nessuna sessione di concentrazione da riprendere: rimuovi eventuali avanzi (B4/B6b)
             let _ = vfs::remove_file(&self.session_path());
+            if self.joined_twin.take().is_some() {
+                self.save_twin_state();
+            }
             if self.study_log.sess_close_orphan(now) {
                 let _ = self.study_log.save(&self.store.base);
             }

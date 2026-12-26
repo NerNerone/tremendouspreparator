@@ -419,7 +419,7 @@ impl OwnSkew {
         let now = now_ms.div_euclid(1000);
         let lim = MAX_OWN_SKEW * 1000;
         let raw = (now_ms - sender_ms).clamp(-lim, lim);
-        if !self.has_sample || now - self.live_at > 20 || raw < self.skew_ms {
+        if !self.has_sample || now < self.live_at || now - self.live_at > 20 || raw < self.skew_ms {
             self.skew_ms = raw;
             self.pending_ms = None;
             self.has_sample = true;
@@ -458,7 +458,7 @@ impl OwnSkew {
 
     /// `true` se abbiamo una misura live più recente di `max_age` secondi.
     pub fn fresh(&self, now: i64, max_age: i64) -> bool {
-        self.has_sample && now - self.live_at < max_age
+        self.has_sample && now >= self.live_at && now - self.live_at < max_age
     }
 }
 
@@ -6607,6 +6607,14 @@ mod fuzz {
         assert_eq!(sk.update(1_010_000, 770_000), 240);
         // riconnessione (> 20 s): aggancia subito
         assert_eq!(sk.update(1_100_000, 1_280_000), -180);
+        // orologio locale andato indietro (`now < live_at`): non è più fresco e aggancia subito
+        assert!(!sk.fresh(1_050, 60));
+        assert_eq!(sk.update(1_050_000, 1_230_000), -180);
+        assert!(sk.fresh(1_050, 20));
+        let mut sk_jump = OwnSkew::default();
+        assert_eq!(sk_jump.update(1_000_000, 1_000_000), 0);
+        assert!(!sk_jump.fresh(800, 60));
+        assert_eq!(sk_jump.update(800_000, 760_000), 40);
 
         let st = Status {
             at: 2000,
@@ -6648,6 +6656,8 @@ mod fuzz {
         let cut = me.overlap_undo("dev", "me", a, b, &chrono::Utc);
         assert_eq!(cut, 180);
         assert_eq!(me.days.values().sum::<u64>(), 0);
+        // idempotente: ripeterla non toglie altro
+        assert_eq!(me.overlap_undo("dev", "me", a, b, &chrono::Utc), 0);
 
         // Caso -240 s: l'orologio di `dev` è indietro di 240 s (skew = +240 s)
         let mut me2 = StudyLog::default();
@@ -6662,6 +6672,8 @@ mod fuzz {
         let cut2 = me2.overlap_undo("dev", "me", a2, b2, &chrono::Utc);
         assert_eq!(cut2, 180);
         assert_eq!(me2.days.values().sum::<u64>(), 0);
+        // idempotente: ripeterla non toglie altro
+        assert_eq!(me2.overlap_undo("dev", "me", a2, b2, &chrono::Utc), 0);
     }
 }
 
