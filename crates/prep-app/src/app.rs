@@ -455,7 +455,7 @@ enum Dialog {
     /// interrompere a forza il blocco di concentrazione (con il malus)
     FocusBreak,
     /// concentrazione finita qui, sessione ancora aperta sull'altro proprio dispositivo: terminarla
-    TwinStop,
+    TwinStop(String, i64),
     /// «Hai studiato tutto il tempo?»: la sessione iniziata allora
     Worked(i64),
     /// solo un avviso (un tasto)
@@ -754,17 +754,25 @@ pub struct Ctrl {
     /// inizio della sessione di studio in corso (0 = nessuna)
     session_start: i64,
     /// ultimo stato ricevuto da un altro proprio dispositivo: (dispositivo, stato, inizio
-    /// della sua sessione, quando è arrivato)
+    /// della sua sessione grezzo nel suo orologio, quando è arrivato)
     twin: Option<(String, prep_core::group::State, i64, i64)>,
-    /// «Termina» chiesto all'altro proprio dispositivo: (dispositivo, inizio della sua sessione)
+    /// «Termina» chiesto all'altro proprio dispositivo: (dispositivo, inizio grezzo della sua sessione)
     twin_stop: Option<(String, i64)>,
+    /// sessione di un altro proprio dispositivo a cui questa concentrazione si è unita:
+    /// (dispositivo, inizio grezzo della sua sessione), persistito per poter «Termina» anche offline
+    joined_twin: Option<(String, i64)>,
     /// diagnostica del gruppo attivo: messaggi arrivati, accettati e scartati (ultima ora)
     gdiag: prep_core::group_diag::Diag,
     /// il messaggio del gruppo che si sta trattando arriva dal vivo (non conservato dai relay)
     group_live: bool,
-    /// ultimo stato di ciascun altro proprio dispositivo (e quando è arrivato): il suo studio
-    /// si conta in diretta anche senza essere nello stesso gruppo
+    /// ultimo stato di ciascun altro proprio dispositivo (già convertito al nostro orologio)
+    /// e quando è arrivato: il suo studio si conta in diretta anche senza essere nello stesso gruppo
     own_devs: BTreeMap<String, (prep_core::group::Status, i64)>,
+    /// stima dello scarto orologio (nostro − suo) per ciascun altro proprio dispositivo su `Sess::Sync`
+    own_skew: BTreeMap<String, prep_core::group::OwnSkew>,
+    /// tratti arrivati da una `OwnCard` conservata senza ancora uno skew live fresco:
+    /// (tratti grezzi, istante entro cui applicarli anche senza skew)
+    pending_overlap: BTreeMap<String, (Vec<(i64, i64)>, i64)>,
     /// gruppi già annunciati agli altri propri dispositivi (per riannunciarli se cambiano)
     groups_sig: String,
     /// risultati aperti dal registro delle simulazioni (si torna lì)
@@ -1834,7 +1842,7 @@ impl Ctrl {
             Some(Dialog::FocusStart2) => self.focus_begin(),
             Some(Dialog::FocusBreak) => self.focus_force_break(),
             Some(Dialog::Worked(start)) => self.worked_ok(start),
-            Some(Dialog::TwinStop) => self.study_set(prep_core::group::State::Idle),
+            Some(Dialog::TwinStop(dev, since)) => self.stop_twin(dev, since),
             Some(Dialog::Notice) => {}
             Some(Dialog::JoinInvite(inv)) => {
                 self.group_join(&inv);
@@ -2146,9 +2154,12 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         session_start: 0,
         twin: None,
         twin_stop: None,
+        joined_twin: None,
         gdiag: Default::default(),
         group_live: false,
         own_devs: BTreeMap::new(),
+        own_skew: BTreeMap::new(),
+        pending_overlap: BTreeMap::new(),
         heat_back: [0; 3],
         heat_member: String::new(),
         cal_sel: String::new(),
@@ -2203,6 +2214,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         // concentrazione ancora attiva (app chiusa dal sistema, telefono riavviato): la sessione
         // di studio riprende da dove era; altrimenti il servizio deve sapere che non ce n'è una
         // (resta solo il blocco a tempo, se non è scaduto), o aspetterebbe un «Termina» invisibile
+        c.load_twin_state();
         if !c.restore_study_session() {
             crate::focus::session(0);
         }

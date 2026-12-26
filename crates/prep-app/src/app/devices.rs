@@ -616,7 +616,9 @@ impl Ctrl {
         for ev in events {
             match ev {
                 p2p::Event::Peer(_) => {}
-                p2p::Event::Profile { from, profile } if k == Sess::Sync => self.profile_in(from, profile),
+                p2p::Event::Profile { from, profile, ts, stored } if k == Sess::Sync => {
+                    self.profile_in(from, profile, ts, stored)
+                }
                 p2p::Event::Profile { .. } => {}
                 // gruppo su approvazione: gli stati in chiaro non contano (arrivano sigillati)
                 p2p::Event::Group { from, ts, stored, .. } if k == Sess::Group && self.group_closed() => {

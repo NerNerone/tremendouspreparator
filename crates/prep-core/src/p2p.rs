@@ -666,6 +666,8 @@ pub enum Event {
     Profile {
         from: String,
         profile: Profile,
+        ts: i64,
+        stored: bool,
     },
     /// file di progressi ricevuti per un esame
     Files {
@@ -1215,7 +1217,12 @@ impl Engine {
                 }
                 if let Some(profile) = profile.filter(|_| self.profile) {
                     if self.fresh_profile(&from, env.ts) {
-                        self.events.push(Event::Profile { from: from.clone(), profile });
+                        self.events.push(Event::Profile {
+                            from: from.clone(),
+                            profile,
+                            ts: env.ts,
+                            stored: env.stored,
+                        });
                     }
                 }
                 self.peers.insert(from.clone(), Peer { name, platform, exams: exams.clone(), last_seen: now });
@@ -1411,7 +1418,7 @@ impl Engine {
                 };
                 self.events.push(Event::OwnCardSeen { from: from.clone(), name: profile.device.clone(), at: env.ts });
                 if self.fresh_profile(&from, env.ts) {
-                    self.events.push(Event::Profile { from, profile });
+                    self.events.push(Event::Profile { from, profile, ts: env.ts, stored: env.stored });
                 }
             }
             Msg::PackFile { exam } => {
@@ -1843,16 +1850,20 @@ mod tests {
         b.0.profile = true;
         let first = a.0.start(&a.1, 1000);
         run(&mut a, &mut b, &room, first, 0);
-        assert!(b.0.events.contains(&Event::Profile { from: "A".into(), profile: foto.clone() }));
+        assert!(b.0.events.iter().any(|e| matches!(
+            e,
+            Event::Profile { from, profile, .. } if from == "A" && profile == &foto
+        )));
         // cambio successivo: si ripresenta a chi c'è già
         a.1.profile = Some(Profile { photo: String::new(), at: 60, uid: "u1".into(), ..Default::default() });
         b.0.events.clear();
         let first = a.0.reannounce(&a.1);
         run(&mut a, &mut b, &room, first, 0);
-        assert!(b.0.events.contains(&Event::Profile {
-            from: "A".into(),
-            profile: Profile { photo: String::new(), at: 60, uid: "u1".into(), ..Default::default() }
-        }));
+        let expected = Profile { photo: String::new(), at: 60, uid: "u1".into(), ..Default::default() };
+        assert!(b.0.events.iter().any(|e| matches!(
+            e,
+            Event::Profile { from, profile, .. } if from == "A" && profile == &expected
+        )));
         // senza `profile` (condivisione, gruppi) non parte né si accetta
         let mut c = (Engine::new("C", "Altro", "web"), Mem { profile: Some(foto), ..Default::default() });
         let mut d = (Engine::new("D", "Altro", "web"), Mem::default());

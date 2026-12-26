@@ -521,6 +521,9 @@ impl Ctrl {
             // «Termina» sull'altro dispositivo (anche mentre qui l'app era chiusa): anche qui la
             // sessione è finita (blocco fino alla scadenza, poi libero), come là
             self.focus_twin_session = 0;
+            if self.joined_twin.take().is_some() {
+                self.save_twin_state();
+            }
             crate::focus::session(0);
         } else if self.shown_state() != prep_core::group::State::Idle {
             self.focus_twin_session = -1;
@@ -699,11 +702,11 @@ impl Ctrl {
                 ),
                 "Ho capito",
             );
-        } else if self.shown_state() == prep_core::group::State::Idle && self.twin_active(now) {
+        } else if let Some((dev, since)) = self.twin_stoppable(now) {
             // accodati: qui il blocco è finito, ma la sessione resta aperta sull'altro proprio
             // dispositivo e là, dopo la scadenza, il blocco dura finché non la si termina
             self.open_dialog(
-                Dialog::TwinStop,
+                Dialog::TwinStop(dev, since),
                 "Concentrazione finita",
                 "La sessione è ancora aperta sull'altro tuo dispositivo e là le app restano bloccate.\n\nLa termino anche là?",
                 "Termina",
@@ -877,7 +880,14 @@ impl Ctrl {
         let _ = self.study_log.save(&self.store.base);
         self.ui().global::<AppState>().set_focus_open(false);
         // sessione già aperta su un altro proprio dispositivo: la concentrazione si somma a quella
-        if self.twin_active(Self::now_secs()) && self.shown_state() == prep_core::group::State::Idle {
+        if self.twin_active(now) && self.shown_state() == prep_core::group::State::Idle {
+            // niente sessione locale da riprendere dopo una chiusura forzata (B4)
+            let _ = vfs::remove_file(&self.session_path());
+            if self.study_log.sess_close_orphan(now) {
+                let _ = self.study_log.save(&self.store.base);
+            }
+            self.joined_twin = self.twin.as_ref().filter(|t| t.2 > 0).map(|t| (t.0.clone(), t.2));
+            self.save_twin_state();
             self.focus_on = true;
             self.group_send();
             self.toast(format!("Concentrazione avviata: {minutes} minuti"));

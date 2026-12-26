@@ -641,6 +641,15 @@ impl Ctrl {
         // (mai fidarsi di un `uid` auto-dichiarato arrivato da altri membri su Sess::Group)
         if sess == Sess::Sync {
             if !status.uid.is_empty() && status.uid == self.user_id() && from != self.device_id() {
+                let now_ms = Utc::now().timestamp_millis();
+                // stima dello scarto orologio (nostro − suo) dai messaggi live di Sess::Sync
+                let skew = if status.at > 0 {
+                    let sender_ms =
+                        if status.at_ms.div_euclid(1000) == status.at { status.at_ms } else { status.at * 1000 };
+                    self.own_skew.entry(from.clone()).or_default().update(now_ms, sender_ms)
+                } else {
+                    self.own_skew.get(&from).map(|s| s.secs()).unwrap_or(0)
+                };
                 // il «gemello» è il dispositivo con la sessione: un terzo dispositivo fermo non lo
                 // sostituisce finché quello si fa sentire
                 let keep = self
@@ -648,6 +657,7 @@ impl Ctrl {
                     .as_ref()
                     .is_some_and(|(d, st, _, at)| *d != from && *st != prep_core::group::State::Idle && now - at < 35);
                 if status.state != prep_core::group::State::Idle || !keep {
+                    // `status.since` resta grezzo (nel suo orologio) per il token di `twin_stop`
                     self.twin = Some((from.clone(), status.state, status.since, now));
                 }
                 if self.own_devs.len() >= 32 && !self.own_devs.contains_key(&from) {
@@ -656,12 +666,21 @@ impl Ctrl {
                 // ricomparso (rete tornata, app riaperta): gli si manda subito il nostro stato,
                 // così sistema il tempo studiato insieme prima che gli altri vedano la somma
                 let back = self.own_devs.get(&from).is_none_or(|(_, t)| now - t > 20);
-                self.own_devs.insert(from.clone(), (status.clone(), now));
+                // stato convertito al nostro orologio (MAI shiftare `status.stop`)
+                let local_status = prep_core::group::shift_status(&status, skew);
+                self.own_devs.insert(from.clone(), (local_status.clone(), now));
                 // la sua sessione è aperta: il tempo in comune con una nostra iniziata dopo
                 // (anche già finita) conta una volta sola
-                let mut spans = status.spans.clone();
-                if status.state != prep_core::group::State::Idle && status.since > 0 {
-                    spans.push((status.since, now));
+                let mut spans = local_status.spans.clone();
+                if let Some((pending, _)) = self.pending_overlap.remove(&from) {
+                    for (a, b) in pending {
+                        if a > 0 && b > a {
+                            spans.push((a.saturating_add(skew), b.saturating_add(skew)));
+                        }
+                    }
+                }
+                if local_status.state != prep_core::group::State::Idle && local_status.since > 0 {
+                    spans.push((local_status.since, now));
                 }
                 if !spans.is_empty() {
                     self.own_overlap(&from, &spans, now);
@@ -669,6 +688,10 @@ impl Ctrl {
                 // la sessione a cui si era chiesto «Termina» là non c'è più: richiesta esaudita
                 if self.twin_stop.as_ref().is_some_and(|(d, s)| *d == from && status.since != *s) {
                     self.twin_stop = None;
+                    if self.joined_twin.as_ref().is_some_and(|(d, s)| *d == from && status.since != *s) {
+                        self.joined_twin = None;
+                    }
+                    self.save_twin_state();
                 }
                 // «Termina» premuto sull'altro proprio dispositivo, accodato a questa sessione
                 // (anche arrivato mentre qui l'app era chiusa: la richiesta resta finché la vede)
@@ -677,7 +700,7 @@ impl Ctrl {
                     && self.study_state != prep_core::group::State::Idle
                 {
                     // là la concentrazione era arrivata alla fine: non è un «Termina» in anticipo
-                    self.study_set_by(prep_core::group::State::Idle, !status.focus_finished(now));
+                    self.study_set_by(prep_core::group::State::Idle, !local_status.focus_finished(now));
                     self.toast("Sessione terminata dall'altro tuo dispositivo");
                 }
                 self.twin_resolve(now);
@@ -763,19 +786,67 @@ impl Ctrl {
         }
         if secs > 0 {
             let _ = self.study_log.save(&self.store.base);
-        }
-        // il passaggio da un dispositivo all'altro (pochi secondi) non merita un avviso
-        if secs >= 60 {
-            self.toast(format!("Due dispositivi insieme: {} contati una volta sola", prep_core::group::fmt_secs(secs)));
+            // il passaggio da un dispositivo all'altro (pochi secondi) non merita un avviso
+            if secs >= 60 {
+                self.toast(format!(
+                    "Due dispositivi insieme: {} contati una volta sola",
+                    prep_core::group::fmt_secs(secs)
+                ));
+            }
             // agli altri subito i numeri giusti
             self.group_send();
             self.refresh_group();
         }
     }
 
-    /// Un altro proprio dispositivo ha una sessione di studio aperta (notizia recente)?
+    /// Un altro proprio dispositivo ha una sessione di studio aperta (notizia recente e non già
+    /// terminata da qui)?
     pub(super) fn twin_active(&self, now: i64) -> bool {
-        self.twin.as_ref().is_some_and(|(_, st, _, at)| *st != prep_core::group::State::Idle && now - at < 35)
+        self.twin.as_ref().is_some_and(|(d, st, since, at)| {
+            *st != prep_core::group::State::Idle
+                && now - at < 35
+                && self.twin_stop.as_ref().is_none_or(|(sd, ss)| sd != d || *ss != *since)
+        })
+    }
+
+    /// Se siamo accodati alla sessione di un altro proprio dispositivo (online o già uniti in
+    /// concentrazione e ora offline), restituisce `(dev, raw_since)` da terminare.
+    pub(super) fn twin_stoppable(&self, now: i64) -> Option<(String, i64)> {
+        if self.shown_state() != prep_core::group::State::Idle {
+            return None;
+        }
+        if self.twin_active(now) {
+            return self.twin.as_ref().filter(|t| t.2 > 0).map(|t| (t.0.clone(), t.2));
+        }
+        if self.focus_on {
+            if let Some((dev, since)) = self.joined_twin.as_ref() {
+                if self.twin_stop.as_ref().is_none_or(|(sd, ss)| sd != dev || *ss != *since) {
+                    return Some((dev.clone(), *since));
+                }
+            }
+        }
+        None
+    }
+
+    /// Richiede «Termina» sulla sessione dell'altro proprio dispositivo (persiste su disco finché
+    /// non viene confermata al ritorno in rete) e libera il blocco nativo locale.
+    pub(super) fn stop_twin(&mut self, dev: String, raw_since: i64) {
+        let online = self.twin_active(Self::now_secs());
+        self.twin_stop = Some((dev, raw_since));
+        self.joined_twin = None;
+        self.save_twin_state();
+        if self.focus_on {
+            self.focus_twin_session = 0;
+            crate::focus::session(0);
+        }
+        self.group_send();
+        self.refresh_group();
+        self.refresh_focus();
+        self.toast(if online {
+            "Sessione terminata anche sull'altro tuo dispositivo"
+        } else {
+            "Sessione terminata qui: verrà chiusa sull'altro dispositivo appena torna in rete"
+        });
     }
 
     /// Due propri dispositivi in sessione insieme: resta la sessione iniziata prima (a parità,
@@ -790,7 +861,9 @@ impl Ctrl {
             self.auto_end(now);
             return;
         }
-        let Some((dev, _, since, _)) = self.twin.clone() else { return };
+        let Some((dev, _, raw_since, _)) = self.twin.clone() else { return };
+        // confronto nell'orologio locale (già convertito in `own_devs`)
+        let since = self.own_devs.get(&dev).map(|(s, _)| s.since).unwrap_or(raw_since);
         let mine = self.session_start;
         let i_yield = since > 0 && (mine > since || (mine == since && self.device_id() > dev));
         if i_yield {
@@ -937,19 +1010,17 @@ impl Ctrl {
         }
         // una sola sessione per account: se è aperta su un altro proprio dispositivo, si
         // continua lì
-        if self.study_state == State::Idle && state != State::Idle && self.twin_active(now) {
+        if self.study_state == State::Idle && state != State::Idle && self.twin_stoppable(now).is_some() {
             self.toast("Sessione già aperta su un altro dispositivo: continua lì o terminala");
             return;
         }
         // «Termina» qui, accodati alla sessione dell'altro proprio dispositivo: si chiude là (come
         // col suo «Termina»), e con lei il blocco dopo la scadenza su tutti e due
-        if self.study_state == State::Idle && state == State::Idle && self.twin_active(now) {
-            if let Some((dev, _, since, _)) = self.twin.clone().filter(|t| t.2 > 0) {
-                self.twin_stop = Some((dev, since));
-                self.group_send();
-                self.toast("Sessione terminata anche sull'altro tuo dispositivo");
+        if self.study_state == State::Idle && state == State::Idle {
+            if let Some((dev, since)) = self.twin_stoppable(now) {
+                self.stop_twin(dev, since);
+                return;
             }
-            return;
         }
         self.study_flush(now);
         let mut pit_len = None;
@@ -1155,8 +1226,24 @@ impl Ctrl {
             self.refresh_now();
         }
         self.study_settle(now);
-        if self.study_since.is_some_and(|t| now - t >= 60) {
+        if self.study_since.is_some_and(|t| now - t >= 15) {
             self.study_flush(now);
+        }
+        // tratti arrivati da una OwnCard senza skew live fresco: dopo 5 s si applicano lo stesso
+        let due_devs: Vec<String> =
+            self.pending_overlap.iter().filter(|(_, (_, due))| now >= *due).map(|(d, _)| d.clone()).collect();
+        for dev in due_devs {
+            if let Some((raw, _)) = self.pending_overlap.remove(&dev) {
+                let skew = self.own_skew.get(&dev).map(|s| s.secs()).unwrap_or(0);
+                let shifted: Vec<(i64, i64)> = raw
+                    .into_iter()
+                    .filter(|(a, b)| *a > 0 && *b > *a)
+                    .map(|(a, b)| (a.saturating_add(skew), b.saturating_add(skew)))
+                    .collect();
+                if !shifted.is_empty() {
+                    self.own_overlap(&dev, &shifted, now);
+                }
+            }
         }
         // cambi visibili in gara (moltiplicatore, effetti, ritmo, sosta, attività): subito agli
         // altri, al più ogni 2 s; il resto viaggia comunque ogni 10 s
@@ -1210,10 +1297,11 @@ impl Ctrl {
         self.refresh_focus();
     }
 
-    /// Ogni quanto si ripete lo stato: 10 s se qualcuno è in pista (o ai box), 20 s a riposo.
+    /// Ogni quanto si ripete lo stato: 10 s se qualcuno è in pista (o ai box), o se c'è un
+    /// «Termina» in coda per l'altro proprio dispositivo; 20 s a riposo.
     fn status_gap(&self, now: i64) -> i64 {
         use prep_core::group::{State, TRACK_GRACE_SECS};
-        if self.shown_state() != State::Idle {
+        if self.shown_state() != State::Idle || self.twin_stop.is_some() {
             return 10;
         }
         let racing = self.groups.active().is_some_and(|g| {
@@ -1642,12 +1730,44 @@ impl Ctrl {
 
     /// Profilo di un altro proprio dispositivo: se la sua foto è più recente diventa anche
     /// la nostra (o si toglie, se lì è stata tolta); se manca il file lo si chiede a lui.
-    pub(super) fn profile_in(&mut self, from: String, p: p2p::Profile) {
+    pub(super) fn profile_in(&mut self, from: String, p: p2p::Profile, ts: i64, stored: bool) {
         self.unify_user_id(&p.uid, &p.prev, p.uid_since);
+        let now = Self::now_secs();
+        let now_ms = Utc::now().timestamp_millis();
+        // Hello live (`!stored`): stima lo scarto orologio se non c'è uno Status live negli ultimi 20 s
+        if !stored && ts > 0 {
+            let entry = self.own_skew.entry(from.clone()).or_default();
+            if !entry.fresh(now, 20) {
+                entry.update(now_ms, ts * 1000 + 500);
+            }
+        }
         // tempo di studio: si sommano quelli di tutti i propri dispositivi
         if let Some(l) = p.study.clone() {
-            let spans = l.sessions.clone();
-            self.own_overlap(&from, &spans, Self::now_secs());
+            let raw_spans = l.sessions.clone();
+            let has_fresh_skew = self.own_skew.get(&from).is_some_and(|s| s.fresh(now, 60));
+            if !stored || has_fresh_skew {
+                let skew = self.own_skew.get(&from).map(|s| s.secs()).unwrap_or(0);
+                let mut shifted: Vec<(i64, i64)> = raw_spans
+                    .into_iter()
+                    .filter(|(a, b)| *a > 0 && *b > *a)
+                    .map(|(a, b)| (a.saturating_add(skew), b.saturating_add(skew)))
+                    .collect();
+                if let Some((pending, _)) = self.pending_overlap.remove(&from) {
+                    for (a, b) in pending {
+                        if a > 0 && b > a {
+                            shifted.push((a.saturating_add(skew), b.saturating_add(skew)));
+                        }
+                    }
+                }
+                if !shifted.is_empty() {
+                    self.own_overlap(&from, &shifted, now);
+                }
+            } else if !raw_spans.is_empty() {
+                // OwnCard conservata senza ancora uno skew live fresco: rimanda 5 s
+                let entry = self.pending_overlap.entry(from.clone()).or_insert_with(|| (Vec::new(), now + 5));
+                entry.0.extend(raw_spans);
+                entry.1 = entry.1.min(now + 5);
+            }
             if self.study_log.set_other(&from, l) {
                 let _ = self.study_log.save(&self.store.base);
                 self.refresh_group();
@@ -2263,7 +2383,7 @@ impl Ctrl {
             st.set_lap_flash(st.get_lap_flash() + 1);
         }
         self.my_laps = laps;
-        st.set_study_elsewhere(self.study_state == State::Idle && self.twin_active(now));
+        st.set_study_elsewhere(self.twin_stoppable(now).is_some());
         st.set_study_state(match self.shown_state() {
             State::Idle => 0,
             State::Studying => 1,
@@ -3633,9 +3753,60 @@ struct SavedSession {
     seg: Option<(f64, f64)>,
 }
 
+/// Stato persistito della sessione condivisa con un altro proprio dispositivo:
+/// consente di premere «Termina» anche offline e dopo una chiusura forzata (B3).
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct TwinPersist {
+    /// `(dispositivo, raw_since, istante_locale)` della sessione a cui la concentrazione si è unita
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    joined: Option<(String, i64, i64)>,
+    /// `(dispositivo, raw_since, istante_locale)` di una richiesta «Termina» ancora da consegnare
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stop: Option<(String, i64, i64)>,
+}
+
+const TWIN_STATE_TTL: i64 = 24 * 3600;
+
 impl Ctrl {
-    fn session_path(&self) -> PathBuf {
+    pub(super) fn session_path(&self) -> PathBuf {
         self.store.base.join("study_session.json")
+    }
+
+    fn twin_state_path(&self) -> PathBuf {
+        self.store.base.join("twin_state.json")
+    }
+
+    pub(super) fn load_twin_state(&mut self) {
+        let now = Self::now_secs();
+        let Some(p): Option<TwinPersist> =
+            vfs::read_to_string(&self.twin_state_path()).ok().and_then(|t| serde_json::from_str(&t).ok())
+        else {
+            return;
+        };
+        let keep = |o: Option<(String, i64, i64)>| {
+            o.filter(|(d, s, ts)| !d.is_empty() && *s > 0 && now - *ts < TWIN_STATE_TTL).map(|(d, s, _)| (d, s))
+        };
+        let had = p.joined.is_some() || p.stop.is_some();
+        self.joined_twin = keep(p.joined);
+        self.twin_stop = keep(p.stop);
+        if had && (self.joined_twin.is_none() && self.twin_stop.is_none()) {
+            let _ = vfs::remove_file(&self.twin_state_path());
+        }
+    }
+
+    pub(super) fn save_twin_state(&self) {
+        let now = Self::now_secs();
+        if self.joined_twin.is_none() && self.twin_stop.is_none() {
+            let _ = vfs::remove_file(&self.twin_state_path());
+            return;
+        }
+        let p = TwinPersist {
+            joined: self.joined_twin.as_ref().map(|(d, s)| (d.clone(), *s, now)),
+            stop: self.twin_stop.as_ref().map(|(d, s)| (d.clone(), *s, now)),
+        };
+        if let Ok(t) = serde_json::to_string(&p) {
+            let _ = vfs::write(&self.twin_state_path(), t.as_bytes());
+        }
     }
 
     fn save_study_session(&self, now: i64) {
@@ -3664,14 +3835,23 @@ impl Ctrl {
     /// riprendere.
     pub(super) fn restore_study_session(&mut self) -> bool {
         use prep_core::group::State;
+        let now = Self::now_secs();
         let Some(j) = crate::focus::state().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else {
+            let _ = vfs::remove_file(&self.session_path());
+            if self.study_log.sess_close_orphan(now) {
+                let _ = self.study_log.save(&self.store.base);
+            }
             return false;
         };
         let session = j["session"].as_i64().unwrap_or(0);
         if !j["armed"].as_bool().unwrap_or(false) || session == 0 {
+            // nessuna sessione di concentrazione da riprendere: rimuovi eventuali avanzi (B4/B6b)
+            let _ = vfs::remove_file(&self.session_path());
+            if self.study_log.sess_close_orphan(now) {
+                let _ = self.study_log.save(&self.store.base);
+            }
             return false;
         }
-        let now = Self::now_secs();
         let saved: SavedSession = vfs::read_to_string(&self.session_path())
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
@@ -3680,6 +3860,9 @@ impl Ctrl {
         // dispositivo (lo stato nativo copiava il suo). Niente sessione propria (che poi cederebbe
         // con una bandiera gialla finta): lo stato nativo resta com'è, lo riallinea l'altro
         if saved.since == 0 {
+            if self.study_log.sess_close_orphan(now) {
+                let _ = self.study_log.save(&self.store.base);
+            }
             return true;
         }
         let since = if saved.since > 0 && now - saved.since < 6 * 3600 { saved.since } else { now };
@@ -3695,6 +3878,19 @@ impl Ctrl {
         }
         self.run = saved.run.clone();
         self.session_start = if saved.session > 0 { saved.session } else { since };
+        // il registro di sessione deve corrispondere alla sessione ripristinata
+        match self.study_log.sess.as_ref().map(|l| l.start) {
+            Some(s) if s == self.session_start => {}
+            Some(_) => {
+                self.study_log.sess_close_orphan(now);
+                self.study_log.sess_begin(self.session_start);
+                let _ = self.study_log.save(&self.store.base);
+            }
+            None => {
+                self.study_log.sess_begin(self.session_start);
+                let _ = self.study_log.save(&self.store.base);
+            }
+        }
         if session != 2 && self.run.since.is_none() {
             self.run.since = Some(since);
         }

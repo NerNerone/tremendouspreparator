@@ -398,6 +398,97 @@ fn next_skew_ms(old: Option<i64>, raw: i64) -> i64 {
     }
 }
 
+/// Scarto massimo (secondi) stimato tra il nostro orologio e quello di un altro proprio
+/// dispositivo su `Sess::Sync` (allineato a `p2p::MAX_EPHEMERAL_AGE`).
+pub const MAX_OWN_SKEW: i64 = 1800;
+
+/// Stima dello scarto orologio (`nostro - suo`) di un altro proprio dispositivo su `Sess::Sync`.
+/// Aggancia subito al primo campione, dopo riconnessione (`> 20 s`), o se `raw < skew_ms`.
+/// Un salto verso l'alto `> 15 s` viene accettato dopo 2 messaggi live consecutivi concordi
+/// entro `5 s`, prendendo il minimo dei due.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OwnSkew {
+    pub skew_ms: i64,
+    pub live_at: i64,
+    pub has_sample: bool,
+    pending_ms: Option<i64>,
+}
+
+impl OwnSkew {
+    pub fn update(&mut self, now_ms: i64, sender_ms: i64) -> i64 {
+        let now = now_ms.div_euclid(1000);
+        let lim = MAX_OWN_SKEW * 1000;
+        let raw = (now_ms - sender_ms).clamp(-lim, lim);
+        if !self.has_sample || now - self.live_at > 20 || raw < self.skew_ms {
+            self.skew_ms = raw;
+            self.pending_ms = None;
+            self.has_sample = true;
+        } else if raw - self.skew_ms > 15_000 {
+            match self.pending_ms {
+                Some(prev) if (raw - prev).abs() <= 5_000 => {
+                    self.skew_ms = prev.min(raw);
+                    self.pending_ms = None;
+                }
+                _ => self.pending_ms = Some(raw),
+            }
+        } else {
+            self.pending_ms = None;
+        }
+        self.live_at = now;
+        self.secs()
+    }
+
+    /// Scarto in secondi (arrotondamento simmetrico per latenza tipica).
+    pub fn secs(&self) -> i64 {
+        if !self.has_sample {
+            0
+        } else {
+            (self.skew_ms + 500).div_euclid(1000)
+        }
+    }
+
+    /// Converte un istante dell'orologio dell'altro dispositivo nel nostro.
+    pub fn shift(&self, t: i64) -> i64 {
+        if t > 0 {
+            t.saturating_add(self.secs())
+        } else {
+            0
+        }
+    }
+
+    /// `true` se abbiamo una misura live più recente di `max_age` secondi.
+    pub fn fresh(&self, now: i64, max_age: i64) -> bool {
+        self.has_sample && now - self.live_at < max_age
+    }
+}
+
+/// Copia `status` convertendo i suoi istanti dall'orologio dell'altro proprio dispositivo al
+/// nostro (+`skew`). NON sposta mai `status.stop`, che è un token esatto di `session_start`
+/// nell'orologio del destinatario.
+pub fn shift_status(status: &Status, skew: i64) -> Status {
+    let mut s = status.clone();
+    if skew == 0 {
+        return s;
+    }
+    let sh = |t: i64| if t > 0 { t.saturating_add(skew) } else { t };
+    s.at = sh(s.at);
+    if s.at_ms > 0 {
+        s.at_ms = s.at_ms.saturating_add(skew.saturating_mul(1000));
+    }
+    s.pit_since = sh(s.pit_since);
+    s.since = sh(s.since);
+    s.focus_until = sh(s.focus_until);
+    s.chute_until = sh(s.chute_until);
+    s.short_until = sh(s.short_until);
+    for (a, b) in &mut s.spans {
+        if *a > 0 && *b > *a {
+            *a = a.saturating_add(skew);
+            *b = b.saturating_add(skew);
+        }
+    }
+    s
+}
+
 /// Un membro del gruppo (un utente, con uno o più dispositivi).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Member {
@@ -3523,7 +3614,24 @@ impl StudyLog {
     }
 
     pub fn sess_begin(&mut self, start: i64) {
+        self.sess_close_orphan(start);
         self.sess = Some(SessLedger { start, ..Default::default() });
+    }
+
+    /// Chiude una sessione rimasta aperta (es. app chiusa a forza senza concentrazione):
+    /// la fine è quella dell'ultimo tratto registrato (mai `now`, per non togliere tempo in
+    /// più all'altro proprio dispositivo). Ritorna `true` se c'era una sessione da chiudere.
+    pub fn sess_close_orphan(&mut self, now: i64) -> bool {
+        let Some(mut l) = self.sess.take() else { return false };
+        if !l.segs.is_empty() {
+            l.end = l.segs.iter().map(|g| g.end).max().unwrap_or(l.start).max(l.start);
+            self.past.push(l);
+        }
+        self.past.retain(|l| now - l.end < SESS_KEEP_SECS);
+        if self.past.len() > SESS_KEEP_MAX {
+            self.past.drain(..self.past.len() - SESS_KEEP_MAX);
+        }
+        true
     }
 
     /// Tratto di studio `start..end` della sessione aperta: tempo, attività, punti con `mult` e
@@ -6455,6 +6563,105 @@ mod fuzz {
             }
         }
         assert!(g.members.len() <= MAX_GROUP_MEMBERS);
+    }
+
+    #[test]
+    fn sess_close_orphan_uses_last_seg_end_and_sess_begin_closes_it() {
+        let mut log = StudyLog::default();
+        assert!(!log.sess_close_orphan(2000));
+        // caso reale B6b: sessione aperta a 1000 con tratti fino a 1121, chiusa molto dopo (1500)
+        log.sess_begin(1000);
+        log.add_seg(1000, 1121, "Quiz", 1.0, 0.0, &chrono::Utc);
+        assert!(log.own().sessions.is_empty());
+        assert!(log.sess_close_orphan(1500));
+        assert!(log.sess.is_none());
+        assert_eq!(log.own().sessions, vec![(1000, 1121)]);
+        // sess_begin chiude difensivamente una sessione orfana senza usare `now`
+        log.sess_begin(2000);
+        log.add_seg(2000, 2050, "Quiz", 1.0, 0.0, &chrono::Utc);
+        log.sess_begin(3000);
+        assert_eq!(log.own().sessions, vec![(1000, 1121), (2000, 2050)]);
+        // sessione orfana senza tratti: scartata
+        assert!(log.sess_close_orphan(3100));
+        assert_eq!(log.own().sessions, vec![(1000, 1121), (2000, 2050)]);
+    }
+
+    #[test]
+    fn own_skew_snaps_confirms_jump_and_shifts_without_stop() {
+        let mut sk = OwnSkew::default();
+        assert_eq!(sk.secs(), 0);
+        assert!(!sk.fresh(1000, 60));
+        // primo campione: aggancia subito (-180 s: mittente avanti di 3 min)
+        assert_eq!(sk.update(1_000_000, 1_180_000), -180);
+        assert!(sk.fresh(1000, 20));
+        // arrotondamento simmetrico: +400 ms -> 0 s, -400 ms -> 0 s, +600 ms -> +1 s
+        let mut sr = OwnSkew::default();
+        assert_eq!(sr.update(1_000_400, 1_000_000), 0);
+        let mut sr2 = OwnSkew::default();
+        assert_eq!(sr2.update(1_000_000, 1_000_400), 0);
+        let mut sr3 = OwnSkew::default();
+        assert_eq!(sr3.update(1_000_600, 1_000_000), 1);
+        // salto verso l'alto > 15 s (mittente spostato indietro a -240 s -> skew +240 s):
+        // richiede 2 campioni live consecutivi concordi entro 5 s
+        assert_eq!(sk.update(1_005_000, 765_000), -180);
+        assert_eq!(sk.update(1_010_000, 770_000), 240);
+        // riconnessione (> 20 s): aggancia subito
+        assert_eq!(sk.update(1_100_000, 1_280_000), -180);
+
+        let st = Status {
+            at: 2000,
+            at_ms: 2_000_250,
+            since: 1800,
+            pit_since: 1850,
+            focus_until: 2400,
+            chute_until: 2500,
+            short_until: 2400,
+            stop: 1234, // token esatto del destinatario: MAI shiftato
+            spans: vec![(1500, 1700), (0, 100)],
+            ..Default::default()
+        };
+        let sh = shift_status(&st, -180);
+        assert_eq!(sh.at, 1820);
+        assert_eq!(sh.at_ms, 1_820_250);
+        assert_eq!(sh.since, 1620);
+        assert_eq!(sh.pit_since, 1670);
+        assert_eq!(sh.focus_until, 2220);
+        assert_eq!(sh.chute_until, 2320);
+        assert_eq!(sh.short_until, 2220);
+        assert_eq!(sh.stop, 1234);
+        assert_eq!(sh.spans, vec![(1320, 1520), (0, 100)]);
+    }
+
+    #[test]
+    fn overlap_undo_with_clock_skew_plus_180_and_minus_240() {
+        // Caso +180 s: l'orologio di `dev` è avanti di 180 s (skew = -180 s)
+        let mut me = StudyLog::default();
+        me.sess_begin(1_020);
+        me.add_seg(1_020, 1_200, "Quiz", 1.0, 0.0, &chrono::Utc);
+        me.sess_end(1_200);
+        // nel suo orologio, `dev` ha studiato 1180..1380 (= 1000..1200 locale)
+        let mut sk = OwnSkew::default();
+        let skew = sk.update(2_000_000, 2_180_000);
+        assert_eq!(skew, -180);
+        let shifted = shift_status(&Status { spans: vec![(1_180, 1_380)], ..Default::default() }, skew);
+        let (a, b) = shifted.spans[0];
+        let cut = me.overlap_undo("dev", "me", a, b, &chrono::Utc);
+        assert_eq!(cut, 180);
+        assert_eq!(me.days.values().sum::<u64>(), 0);
+
+        // Caso -240 s: l'orologio di `dev` è indietro di 240 s (skew = +240 s)
+        let mut me2 = StudyLog::default();
+        me2.sess_begin(1_020);
+        me2.add_seg(1_020, 1_200, "Quiz", 1.0, 0.0, &chrono::Utc);
+        me2.sess_end(1_200);
+        let mut sk2 = OwnSkew::default();
+        let skew2 = sk2.update(2_000_000, 1_760_000);
+        assert_eq!(skew2, 240);
+        let shifted2 = shift_status(&Status { spans: vec![(760, 960)], ..Default::default() }, skew2);
+        let (a2, b2) = shifted2.spans[0];
+        let cut2 = me2.overlap_undo("dev", "me", a2, b2, &chrono::Utc);
+        assert_eq!(cut2, 180);
+        assert_eq!(me2.days.values().sum::<u64>(), 0);
     }
 }
 
