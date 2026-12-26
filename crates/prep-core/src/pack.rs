@@ -517,6 +517,9 @@ mod tests {
         let none =
             PackFilter { off_sources: vec!["EdiSES".into(), "Testbusters".into(), "Prove d'esame".into()], ..flt };
         assert!(build_filtered(&d, "x", &none, 1).unwrap_err().contains("senza domande"));
+        // import con replace=true: un pacchetto corrotto/invalido non elimina i vecchi file
+        assert!(import(&st, b"non-gzip").is_err());
+        assert!(st.mirror_path("content/syllabus.json").is_some_and(|p| vfs::exists(&p)));
         let _ = std::fs::remove_dir_all(&d);
         let _ = std::fs::remove_dir_all(&st.root);
     }

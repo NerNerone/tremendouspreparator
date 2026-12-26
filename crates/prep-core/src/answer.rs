@@ -181,12 +181,13 @@ pub fn parse_number(s: &str) -> Option<f64> {
         }
         if let Ok(ex) = es.parse::<i32>() {
             if direct_pow {
-                value = value.powi(ex);
-                if !value.is_finite() {
-                    return None;
-                }
+                let sign = if mant.starts_with('-') { -1.0 } else { 1.0 };
+                value = sign * value.abs().powi(ex);
             } else {
                 value *= 10f64.powi(ex);
+            }
+            if !value.is_finite() {
+                return None;
             }
         }
     }
@@ -364,6 +365,10 @@ mod tests {
         assert!((parse_number("3·10⁻⁴").unwrap() - 3e-4).abs() < 1e-12);
         assert!((parse_number("10^-3").unwrap() - 1e-3).abs() < 1e-12);
         assert!((parse_number("10⁻³").unwrap() - 1e-3).abs() < 1e-12);
+        assert!((parse_number("-10^-2").unwrap() + 1e-2).abs() < 1e-12);
+        assert!((parse_number("-10⁻²").unwrap() + 1e-2).abs() < 1e-12);
+        assert_eq!(parse_number("10^999"), None);
+        assert_eq!(parse_number("1e999"), None);
         assert_eq!(parse_number("2^3"), Some(8.0));
         assert_eq!(parse_number("9.8 m/s²"), Some(9.8));
         assert!((parse_number("6,02e23").unwrap() - 6.02e23).abs() < 1e18);

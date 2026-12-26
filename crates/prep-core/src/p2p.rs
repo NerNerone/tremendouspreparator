@@ -2238,6 +2238,30 @@ mod tests {
         println!("scheda: {} byte, senza agenda né esami {}", size(&p), size(&bare));
         assert!(size(&p) < MAX_OWN_CARD * 3 / 4, "{} byte", size(&p));
     }
+
+    #[test]
+    fn packs_cache_caps_expires_and_clears() {
+        let mut eng = Engine::new("A", "PC", "linux");
+        let mut sender = Engine::new("B", "Tel", "android");
+        let mut host =
+            Mem { exams: vec![offer("e1"), offer("e2"), offer("e3")], pack: vec![1, 2, 3], ..Default::default() };
+        eng.direct.insert("B".into());
+        for (id, t) in [("e1", 100), ("e2", 101), ("e3", 102)] {
+            let wire = sender.wire_at(&Out::new(Some("A"), Msg::PackGet { exam: id.into(), from: 0, count: 1 }), t);
+            let _ = eng.receive(&mut host, &format!("ev-{t}"), &wire, t);
+        }
+        // tetto massimo di 2 pacchetti: e1 è stato rimosso
+        assert_eq!(eng.packs.len(), 2);
+        assert!(!eng.packs.contains_key("e1"));
+        assert!(eng.packs.contains_key("e2") && eng.packs.contains_key("e3"));
+        // TTL 120 s in tick()
+        let _ = eng.tick(&mut host, 221);
+        assert!(!eng.packs.contains_key("e2"));
+        assert!(eng.packs.contains_key("e3"));
+        // invalidazione immediata su exams_changed()
+        let _ = eng.exams_changed(&host);
+        assert!(eng.packs.is_empty());
+    }
 }
 
 #[cfg(test)]

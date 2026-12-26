@@ -604,6 +604,9 @@ impl Ctrl {
     fn fs_deliver(&mut self, name: &str, res: Result<Vec<u8>, String>) {
         match res {
             Ok(bytes) => {
+                if let Some(fs) = self.fsheet.as_mut() {
+                    fs.busy = false;
+                }
                 self.fs_close(false);
                 self.deliver_file(name, &bytes);
             }
@@ -647,6 +650,9 @@ impl Ctrl {
                 r.token_cleared = p.token_cleared;
             }
             Err(e) => self.toast(format!("Preferenze non ripristinate: {e}")),
+        }
+        if let Some(fs) = self.fsheet.as_mut() {
+            fs.busy = false;
         }
         self.fs_close(false);
         // esami nuovi o aggiornati, progressi aggiunti: si ricarica tutto
