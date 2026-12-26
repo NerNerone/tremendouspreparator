@@ -60,8 +60,17 @@ pub fn download(dir: &Path, progress: &dyn Fn(String)) -> Result<(), String> {
     Ok(())
 }
 
+fn ocr_agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .https_only(true)
+        .timeout_global(Some(std::time::Duration::from_secs(120)))
+        .user_agent("TremendousPreparator")
+        .build()
+        .into()
+}
+
 fn fetch(url: &str, progress: &dyn Fn(f64)) -> Result<Vec<u8>, String> {
-    let mut resp = ureq::get(url).header("User-Agent", "TremendousPreparator").call().map_err(|e| e.to_string())?;
+    let mut resp = ocr_agent().get(url).call().map_err(|e| e.to_string())?;
     let mut reader = resp.body_mut().with_config().limit(50_000_000).reader();
     let mut out = Vec::new();
     let mut buf = [0u8; 64 * 1024];
@@ -197,4 +206,15 @@ fn word_box(r: &RotatedRect) -> [f32; 4] {
         b3 = b3.max(p.y);
     }
     [b0, b1, b2, b3]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fetch;
+
+    #[test]
+    fn fetch_rejects_http() {
+        let err = fetch("http://127.0.0.1:1/model.onnx", &|_| {}).unwrap_err();
+        assert!(!err.is_empty());
+    }
 }

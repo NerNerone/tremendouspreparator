@@ -179,6 +179,38 @@ fn notify(title: &str, body: &str) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
+#[derive(Debug, PartialEq, Eq)]
+enum NotifAction {
+    Open,
+    Close,
+    Ignore,
+}
+
+#[cfg(not(windows))]
+fn notification_rule() -> zbus::Result<zbus::MatchRule<'static>> {
+    Ok(zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender("org.freedesktop.Notifications")?
+        .interface("org.freedesktop.Notifications")?
+        .build())
+}
+
+#[cfg(not(windows))]
+fn handle_notification_signal(msg: &zbus::Message, id: u32) -> NotifAction {
+    match msg.header().member().map(|m| m.as_str()) {
+        Some("ActionInvoked") => match msg.body().deserialize::<(u32, String)>() {
+            Ok((nid, _)) if nid == id => NotifAction::Open,
+            _ => NotifAction::Ignore,
+        },
+        Some("NotificationClosed") => match msg.body().deserialize::<(u32, u32)>() {
+            Ok((nid, _)) if nid == id => NotifAction::Close,
+            _ => NotifAction::Ignore,
+        },
+        _ => NotifAction::Ignore,
+    }
+}
+
+#[cfg(not(windows))]
 fn notify(title: &str, body: &str) -> zbus::Result<()> {
     use zbus::zvariant::Value;
     let conn = zbus::blocking::Connection::session()?;
@@ -191,25 +223,21 @@ fn notify(title: &str, body: &str) -> zbus::Result<()> {
         &("Tremendous Preparator", 0u32, APP_ID, title, body, vec!["default", "Apri"], hints, -1i32),
     )?;
     let id: u32 = reply.body().deserialize()?;
-    // clic sulla notifica → apri l'app (in ascolto per qualche ora al massimo)
+    // clic sulla notifica → apri l'app (in ascolto finché non viene chiusa o per qualche ora al massimo)
     std::thread::spawn(move || {
-        let rule = zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .sender("org.freedesktop.Notifications")
-            .and_then(|b| b.interface("org.freedesktop.Notifications"))
-            .and_then(|b| b.member("ActionInvoked"))
-            .map(|b| b.build());
-        let Ok(rule) = rule else { return };
+        let Ok(rule) = notification_rule() else { return };
         let Ok(it) = zbus::blocking::MessageIterator::for_match_rule(rule, &conn, Some(8)) else {
             return;
         };
         let start = std::time::Instant::now();
         for msg in it.flatten() {
-            if let Ok((nid, _action)) = msg.body().deserialize::<(u32, String)>() {
-                if nid == id {
+            match handle_notification_signal(&msg, id) {
+                NotifAction::Open => {
                     open_app();
                     return;
                 }
+                NotifAction::Close => return,
+                NotifAction::Ignore => {}
             }
             if start.elapsed() > Duration::from_secs(4 * 3600) {
                 return;
@@ -217,4 +245,44 @@ fn notify(title: &str, body: &str) -> zbus::Result<()> {
         }
     });
     Ok(())
+}
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::{handle_notification_signal, notification_rule, NotifAction};
+
+    #[test]
+    fn match_rule_accepts_both_signals() {
+        let rule = notification_rule().unwrap();
+        assert_eq!(rule.msg_type(), Some(zbus::message::Type::Signal));
+        assert_eq!(rule.sender().map(|s| s.as_str()), Some("org.freedesktop.Notifications"));
+        assert_eq!(rule.interface().map(|i| i.as_str()), Some("org.freedesktop.Notifications"));
+        assert_eq!(rule.member(), None);
+    }
+
+    #[test]
+    fn dispatch_action_invoked_and_closed() {
+        let signal = |member: &str, body: &(u32, &str)| {
+            zbus::Message::signal("/org/freedesktop/Notifications", "org.freedesktop.Notifications", member)
+                .unwrap()
+                .build(body)
+                .unwrap()
+        };
+        let closed = |nid: u32, reason: u32| {
+            zbus::Message::signal(
+                "/org/freedesktop/Notifications",
+                "org.freedesktop.Notifications",
+                "NotificationClosed",
+            )
+            .unwrap()
+            .build(&(nid, reason))
+            .unwrap()
+        };
+
+        assert_eq!(handle_notification_signal(&signal("ActionInvoked", &(7, "default")), 7), NotifAction::Open);
+        assert_eq!(handle_notification_signal(&signal("ActionInvoked", &(8, "default")), 7), NotifAction::Ignore);
+        assert_eq!(handle_notification_signal(&closed(7, 2), 7), NotifAction::Close);
+        assert_eq!(handle_notification_signal(&closed(8, 2), 7), NotifAction::Ignore);
+        assert_eq!(handle_notification_signal(&signal("UnknownSignal", &(7, "x")), 7), NotifAction::Ignore);
+    }
 }
