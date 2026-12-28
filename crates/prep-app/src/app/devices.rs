@@ -152,6 +152,15 @@ impl Ctrl {
         self.refresh_sessions();
     }
 
+    pub(super) fn skew_held(&self, now: i64) -> bool {
+        self.skew_hold_until > now && self.skew_hold_until - now <= 10
+    }
+
+    pub(super) fn hold_skew(&mut self, now: i64) {
+        let t = now + 5;
+        self.skew_hold_until = if self.skew_hold_until > t + 5 { t } else { self.skew_hold_until.max(t) };
+    }
+
     /// App tornata in primo piano: ogni relay verifica il collegamento (o riprova subito se
     /// era in attesa) invece di aspettare il minuto di silenzio o la prossima prova.
     pub(super) fn relays_wake(&mut self) {
@@ -449,7 +458,7 @@ impl Ctrl {
                 p.rtc_seq += 1;
                 let id = format!("rtc:{}:{peer}:{}", p.gen, p.rtc_seq);
                 let now = Self::now_secs();
-                self.sync_live = now >= self.skew_hold_until;
+                self.sync_live = !self.skew_held(now);
                 self.with_engine(k, |e, c| e.receive(c, &id, &bytes, now));
                 self.sync_live = false;
             }
@@ -511,7 +520,7 @@ impl Ctrl {
         let now = Self::now_secs();
         let hold = self.sess(k).is_some_and(|p| p.pumped > 0 && now - p.pumped > 5);
         if hold {
-            self.skew_hold_until = self.skew_hold_until.max(now + 5);
+            self.hold_skew(now);
         }
         let Some(p) = self.sess_mut(k) else { return };
         p.ticks += 1;
@@ -530,7 +539,7 @@ impl Ctrl {
         let ready: Vec<bool> =
             (0..p.open.len()).map(|i| p.open[i] && p.pause.get(i).is_none_or(|t| now >= *t)).collect();
         if ready.iter().any(|r| *r) || bt_on {
-            while p.queue.front().is_some_and(|(_, ts, stored)| !*stored && now - *ts > 15) {
+            while p.queue.front().is_some_and(|(_, ts, stored)| !*stored && (now - *ts).abs() > 15) {
                 p.queue.pop_front();
             }
             if let Some((f, _, _)) = p.queue.pop_front() {
@@ -574,7 +583,7 @@ impl Ctrl {
         };
         let k = Sess::from_index(idx / LINKS_PER_SESS);
         let i = idx % LINKS_PER_SESS;
-        let skew_hold_until = self.skew_hold_until;
+        let skew_held = self.skew_held(Self::now_secs());
         let Some(p) = self.sess_mut(k) else { return };
         if p.gen != gen {
             return;
@@ -631,7 +640,7 @@ impl Ctrl {
                     let now = Self::now_secs();
                     let now_ms = chrono::Utc::now().timestamp_millis();
                     p.rx_at = now;
-                    let fresh_rx = now_ms >= rx_ms && now_ms - rx_ms <= 3_000 && now >= skew_hold_until;
+                    let fresh_rx = now_ms >= rx_ms && now_ms - rx_ms <= 3_000 && !skew_held;
                     let live = p.eose.get(i).copied().unwrap_or(false) && fresh_rx;
                     if let Some(plain) = p.room.open(&content) {
                         self.sync_live = live;
@@ -981,7 +990,7 @@ impl Ctrl {
                     }
                     if let Some(plain) = p.room.open(&content) {
                         let now = Self::now_secs();
-                        self.sync_live = now >= self.skew_hold_until;
+                        self.sync_live = !self.skew_held(now);
                         self.with_engine(k, |e, c| e.receive(c, &id, &plain, now));
                         self.sync_live = false;
                     }

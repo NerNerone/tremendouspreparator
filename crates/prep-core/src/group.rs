@@ -6647,7 +6647,7 @@ mod fuzz {
         // richiede 2 campioni live consecutivi concordi entro 5 s
         assert_eq!(sk.update(1_005_000, 765_000), -180);
         assert_eq!(sk.update(1_010_000, 770_000), 240);
-        // riconnessione (> 20 s) con un solo frame stantio non aggancia: mette pending e settled() == false
+        // dopo gap >20 s uno scatto verso il basso (-180 < 240) aggancia subito e resta settled
         assert_eq!(sk.update(1_100_000, 1_280_000), -180);
         assert!(sk.fresh(1_100, 60));
         assert!(sk.settled(1_100, 60));

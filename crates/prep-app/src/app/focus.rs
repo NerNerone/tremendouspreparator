@@ -487,7 +487,7 @@ impl Ctrl {
     /// nostra: solo fuori dalla finestra di sospensione dopo pausa/riprese e con `OwnSkew`
     /// confermato e fresco (`settled`).
     pub(super) fn twin_focus_extend_until(&self, now: i64) -> Option<i64> {
-        if now < self.skew_hold_until {
+        if self.skew_held(now) {
             return None;
         }
         self.own_devs

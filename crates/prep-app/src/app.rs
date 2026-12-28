@@ -1326,7 +1326,7 @@ pub(crate) fn on_resumed() {
     let _ = slint::invoke_from_event_loop(|| {
         with_ctrl(|c| {
             c.ui().global::<AppState>().set_foreground(true);
-            c.skew_hold_until = c.skew_hold_until.max(Ctrl::now_secs() + 5);
+            c.hold_skew(Ctrl::now_secs());
             c.relays_wake();
             c.read_hidden = false;
             c.read_last = None;
@@ -1346,7 +1346,7 @@ pub(crate) fn on_paused() {
     let _ = slint::invoke_from_event_loop(|| {
         with_ctrl(|c| {
             c.ui().global::<AppState>().set_foreground(false);
-            c.skew_hold_until = c.skew_hold_until.max(Ctrl::now_secs() + 5);
+            c.hold_skew(Ctrl::now_secs());
             c.px_guard_clear()
         })
     });
