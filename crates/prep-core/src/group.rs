@@ -3291,9 +3291,19 @@ pub struct StudyLog {
     /// versione della riparazione automatica dei flush fantasma già applicata
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub repair_ver: u32,
-    /// altri propri dispositivi rispetto ai quali è già stata eseguita la dedup storica
+    /// altri propri dispositivi rispetto ai quali è già stata eseguita la dedup storica (legacy)
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub deduped_devs: BTreeSet<String>,
+    /// giorno (`YYYY-MM-DD`) in cui è stata avviata per la prima volta questa versione: limita le
+    /// euristiche storiche ai giorni `<= repair_cutoff_day`
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub repair_cutoff_day: String,
+    /// giorni (`YYYY-MM-DD`) già riparati o scartati dall'utente nel controllo ore sospette
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub suspect_handled: BTreeSet<String>,
+    /// altri propri dispositivi → giorno del primo collegamento (`YYYY-MM-DD`) per dedup storica
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dedup_peers: BTreeMap<String, String>,
 }
 
 /// I tratti di studio di una sessione su questo dispositivo, come sono entrati nel registro
@@ -3895,11 +3905,134 @@ impl StudyLog {
         removed
     }
 
-    /// Deduplica storica una tantum tra due propri dispositivi per giorni più vecchi di 48 h:
-    /// interviene solo il dispositivo con ID maggiore (`other_dev < me`), su giorni quasi identici
-    /// (`>= 1800 s`, `abs_diff <= 20 s`, non multipli tondi di 5 min).
+    /// Fissa una sola volta il giorno di taglio (`YYYY-MM-DD`) per le euristiche storiche.
+    pub fn init_repair_cutoff(&mut self, today: NaiveDate) -> bool {
+        if self.repair_cutoff_day.is_empty() {
+            self.repair_cutoff_day = today.format("%Y-%m-%d").to_string();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Sottrae `MAX_RUN` (6 h) fantasma da `day` sull'attività `act`, mantenendo `pts` proporzionali
+    /// e `sum(by_exam[day]) <= new_secs`. Segna `day` come gestito in `suspect_handled`.
+    fn subtract_day_phantom(&mut self, day: &str, act: &str) -> u64 {
+        if self.suspect_handled.contains(day) {
+            return 0;
+        }
+        let secs = self.days.get(day).copied().unwrap_or(0);
+        let cut = MAX_RUN as u64;
+        if secs < cut {
+            return 0;
+        }
+        let new_secs = secs - cut;
+        if new_secs == 0 {
+            self.days.remove(day);
+            self.pts.remove(day);
+            self.what.remove(day);
+            self.by_exam.remove(day);
+        } else {
+            self.days.insert(day.to_string(), new_secs);
+            if let Some(p) = self.pts.get_mut(day) {
+                *p = (*p - *p * (cut as f64 / secs as f64)).max(0.0);
+            }
+            if let Some(m) = self.what.get_mut(day) {
+                if let Some(v) = m.get_mut(act) {
+                    *v = v.saturating_sub(cut);
+                }
+                m.retain(|_, v| *v > 0);
+                if m.is_empty() {
+                    self.what.remove(day);
+                }
+            }
+            if let Some(m) = self.by_exam.get_mut(day) {
+                let sum: u64 = m.values().sum();
+                if sum > new_secs {
+                    if m.get(act).copied().unwrap_or(0) >= cut {
+                        if let Some(v) = m.get_mut(act) {
+                            *v = v.saturating_sub(cut);
+                        }
+                    } else {
+                        let mut excess = sum - new_secs;
+                        while excess > 0 {
+                            let Some(max_key) = m
+                                .iter()
+                                .filter(|(_, &v)| v > 0)
+                                .max_by_key(|(k, &v)| (v, k.as_str()))
+                                .map(|(k, _)| k.clone())
+                            else {
+                                break;
+                            };
+                            if let Some(v) = m.get_mut(&max_key) {
+                                let take = (*v).min(excess);
+                                *v -= take;
+                                excess -= take;
+                            }
+                        }
+                    }
+                    m.retain(|_, v| *v > 0);
+                    if m.is_empty() {
+                        self.by_exam.remove(day);
+                    }
+                }
+            }
+        }
+        self.suspect_handled.insert(day.to_string());
+        cut
+    }
+
+    /// Ripara automaticamente un giorno `<= repair_cutoff_day` con un blocco fantasma da `MAX_RUN`
+    /// (6 h) quando il dispositivo gemello `other_dev` conferma il residuo reale (`≤ 3 min` e `≤ 5%`).
+    pub fn repair_phantom_with_twin(&mut self, other_dev: &str) -> u64 {
+        if other_dev.is_empty() || self.repair_cutoff_day.is_empty() {
+            return 0;
+        }
+        let Some(other) = self.others.get(other_dev) else {
+            return 0;
+        };
+        let cut = MAX_RUN as u64;
+        let targets: Vec<(String, String)> = self
+            .days
+            .iter()
+            .filter_map(|(day, &mine)| {
+                if day.as_str() > self.repair_cutoff_day.as_str() || self.suspect_handled.contains(day) || mine < cut {
+                    return None;
+                }
+                let &theirs = other.days.get(day)?;
+                if theirs < 1800 {
+                    return None;
+                }
+                let rem = mine - cut;
+                if rem < 1800 {
+                    return None;
+                }
+                let diff = rem.abs_diff(theirs);
+                if diff > 180 || diff * 20 > rem.max(theirs) {
+                    return None;
+                }
+                let w = self.what.get(day)?;
+                let matches: Vec<&String> = w.iter().filter(|(_, &s)| s >= cut).map(|(k, _)| k).collect();
+                if matches.len() == 1 {
+                    Some((day.clone(), matches[0].clone()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let mut removed = 0u64;
+        for (day, act) in targets {
+            removed += self.subtract_day_phantom(&day, &act);
+        }
+        removed
+    }
+
+    /// Deduplica storica tra due propri dispositivi per giorni più vecchi di 48 h e `<= sync_day`
+    /// (giorno del primo collegamento in `dedup_peers`): interviene solo il dispositivo con ID
+    /// maggiore (`other_dev < me`), su giorni quasi identici (`>= 1800 s`, `≤ 3 min` e `≤ 5%`,
+    /// non multipli tondi di 5 min).
     pub fn dedup_historical_twin(&mut self, other_dev: &str, me: &str, today: NaiveDate) -> u64 {
-        if other_dev.is_empty() || me.is_empty() || !(other_dev < me) || self.deduped_devs.contains(other_dev) {
+        if other_dev.is_empty() || me.is_empty() || !(other_dev < me) {
             return 0;
         }
         let Some(other) = self.others.get(other_dev) else {
@@ -3908,16 +4041,27 @@ impl StudyLog {
         if other.days.is_empty() {
             return 0;
         }
+        let sync_day = self
+            .dedup_peers
+            .entry(other_dev.to_string())
+            .or_insert_with(|| today.format("%Y-%m-%d").to_string())
+            .clone();
         let cutoff = (today - Duration::days(2)).format("%Y-%m-%d").to_string();
         let dup_days: Vec<(String, u64)> = self
             .days
             .iter()
             .filter_map(|(d, &mine)| {
-                if d.as_str() >= cutoff.as_str() {
+                if d.as_str() >= cutoff.as_str() || d.as_str() > sync_day.as_str() {
                     return None;
                 }
                 let theirs = *other.days.get(d)?;
-                if mine >= 1800 && theirs >= 1800 && mine.abs_diff(theirs) <= 20 && mine % 300 != 0 && theirs % 300 != 0
+                let diff = mine.abs_diff(theirs);
+                if mine >= 1800
+                    && theirs >= 1800
+                    && diff <= 180
+                    && diff * 20 <= mine.max(theirs)
+                    && mine % 300 != 0
+                    && theirs % 300 != 0
                 {
                     Some((d.clone(), mine))
                 } else {
@@ -3925,7 +4069,6 @@ impl StudyLog {
                 }
             })
             .collect();
-        self.deduped_devs.insert(other_dev.to_string());
         let mut removed = 0u64;
         for (d, mine) in dup_days {
             self.days.remove(&d);
@@ -3935,6 +4078,63 @@ impl StudyLog {
             removed += mine;
         }
         removed
+    }
+
+    /// Giorni sospetti (singolo dispositivo, fuori da `past`/`sess`) con una sola attività da
+    /// `6 h..=6 h 2 min` (esatta o non multiplo di 5 min), da mostrare all'utente per conferma.
+    pub fn suspect_phantom_days<Tz: TimeZone>(&self, tz: &Tz) -> Vec<(String, String, u64)> {
+        if self.repair_cutoff_day.is_empty() {
+            return Vec::new();
+        }
+        let mut covered_days: BTreeSet<String> = BTreeSet::new();
+        for l in self.past.iter().chain(self.sess.iter()) {
+            for seg in &l.segs {
+                covered_days.insert(Clock::new(seg.start, tz).today.format("%Y-%m-%d").to_string());
+                covered_days.insert(Clock::new(seg.end.saturating_sub(1), tz).today.format("%Y-%m-%d").to_string());
+            }
+        }
+        let cut = MAX_RUN as u64;
+        let mut out = Vec::new();
+        for (d, &day_secs) in self.days.iter().rev() {
+            if d.as_str() > self.repair_cutoff_day.as_str()
+                || self.suspect_handled.contains(d)
+                || covered_days.contains(d)
+                || day_secs < cut
+            {
+                continue;
+            }
+            let Some(w) = self.what.get(d) else { continue };
+            let matches: Vec<(&String, u64)> = w
+                .iter()
+                .filter_map(|(k, &s)| {
+                    if (cut..=cut + 120).contains(&s) && (s == cut || s % 300 != 0) {
+                        Some((k, s))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            if matches.len() == 1 {
+                out.push((d.clone(), matches[0].0.clone(), matches[0].1));
+            }
+        }
+        out
+    }
+
+    /// Applica la rimozione di `MAX_RUN` (6 h) ai giorni sospetti confermati dall'utente.
+    pub fn apply_suspect_phantom(&mut self, days: &[(String, String)]) -> u64 {
+        let mut removed = 0u64;
+        for (d, act) in days {
+            removed += self.subtract_day_phantom(d, act);
+        }
+        removed
+    }
+
+    /// Segna come scartati (da tenere invariati) i giorni sospetti rifiutati dall'utente.
+    pub fn dismiss_suspect_phantom(&mut self, days: &[String]) {
+        for d in days {
+            self.suspect_handled.insert(d.clone());
+        }
     }
 
     /// Toglie dal registro la parte del tratto `g` che cade in `from..to` (tempo, punti,
@@ -7133,6 +7333,143 @@ mod fuzz {
         assert!(!me.days.contains_key("2026-12-24"));
         // idempotente
         assert_eq!(me.dedup_historical_twin("dev-a", "dev-b", today), 0);
+    }
+
+    #[test]
+    fn repair_phantom_with_twin_post_48h_and_idempotent() {
+        let today = chrono::NaiveDate::from_ymd_opt(2027, 1, 5).unwrap();
+        let mut me = StudyLog::default();
+        assert!(me.init_repair_cutoff(today));
+        assert!(!me.init_repair_cutoff(today + Duration::days(1)));
+        me.days.insert("2026-12-28".into(), 25_600);
+        me.pts.insert("2026-12-28".into(), 94_086.0);
+        me.what.insert(
+            "2026-12-28".into(),
+            [
+                ("Quiz · Errori da rivedere".into(), 21_653),
+                ("Diritto pubblico".into(), 2_853),
+                ("Flashcard".into(), 463),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        me.by_exam.insert("2026-12-28".into(), [("Diritto pubblico".into(), 25_600)].into_iter().collect());
+        let other = DevLog { days: [("2026-12-28".into(), 3_863)].into_iter().collect(), ..Default::default() };
+        me.others.insert("8a22".into(), other);
+
+        let cut = me.repair_phantom_with_twin("8a22");
+        assert_eq!(cut, MAX_RUN as u64);
+        assert_eq!(me.days.get("2026-12-28").copied(), Some(4_000));
+        assert_eq!(me.what["2026-12-28"].get("Quiz · Errori da rivedere").copied(), Some(53));
+        assert!(me.by_exam["2026-12-28"].values().sum::<u64>() <= 4_000);
+        let expected_pts = 94_086.0 - 94_086.0 * (21_600.0 / 25_600.0);
+        assert!((me.pts["2026-12-28"] - expected_pts).abs() < 1e-6);
+        assert!(me.suspect_handled.contains("2026-12-28"));
+        // idempotente
+        assert_eq!(me.repair_phantom_with_twin("8a22"), 0);
+        assert_eq!(me.apply_suspect_phantom(&[("2026-12-28".into(), "Quiz · Errori da rivedere".into())]), 0);
+    }
+
+    #[test]
+    fn dedup_historical_twin_async_order_and_sync_day_bound() {
+        let mut d2 = StudyLog::default();
+        for (d, s) in [
+            ("2026-12-28", 3_863),
+            ("2026-12-26", 5_544),
+            ("2026-12-24", 6_691),
+            ("2026-12-23", 10_380),
+            ("2026-12-22", 12_916),
+            ("2026-12-14", 10_211),
+            ("2026-12-01", 10_151),
+            ("2026-11-30", 6_743),
+            ("2026-12-30", 4_000),
+        ] {
+            d2.days.insert(d.into(), s);
+        }
+        // il 29/12 d1 ha ancora 25600 su 2026-12-28
+        let d1_old = DevLog {
+            days: [
+                ("2026-12-28".into(), 25_600),
+                ("2026-12-26".into(), 9_646),
+                ("2026-12-24".into(), 6_697),
+                ("2026-12-23".into(), 10_369),
+                ("2026-12-22".into(), 12_906),
+                ("2026-12-14".into(), 8_875),
+                ("2026-12-01".into(), 3_540),
+                ("2026-11-30".into(), 6_756),
+                ("2026-12-30".into(), 4_001),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        d2.others.insert("0b73".into(), d1_old);
+        let day1 = chrono::NaiveDate::from_ymd_opt(2026, 12, 29).unwrap();
+        let cut1 = d2.dedup_historical_twin("0b73", "8a22", day1);
+        assert_eq!(cut1, 6_691 + 10_380 + 12_916 + 6_743);
+        assert_eq!(d2.days.get("2026-12-28").copied(), Some(3_863));
+        assert_eq!(d2.dedup_peers.get("0b73").map(String::as_str), Some("2026-12-29"));
+
+        // il 05/01 d1 ripara 2026-12-28 a 4000 e reinvia DevLog
+        let mut d1_new = d2.others["0b73"].clone();
+        d1_new.days.insert("2026-12-28".into(), 4_000);
+        d2.others.insert("0b73".into(), d1_new);
+        let day2 = chrono::NaiveDate::from_ymd_opt(2027, 1, 5).unwrap();
+        let cut2 = d2.dedup_historical_twin("0b73", "8a22", day2);
+        assert_eq!(cut2, 3_863);
+        assert!(!d2.days.contains_key("2026-12-28"));
+        // giorni non duplicati intatti e giorni > sync_day mai toccati
+        assert_eq!(d2.days.get("2026-12-26").copied(), Some(5_544));
+        assert_eq!(d2.days.get("2026-12-14").copied(), Some(10_211));
+        assert_eq!(d2.days.get("2026-12-01").copied(), Some(10_151));
+        assert_eq!(d2.days.get("2026-12-30").copied(), Some(4_000));
+    }
+
+    #[test]
+    fn suspect_phantom_days_apply_and_dismiss() {
+        let tz = chrono::FixedOffset::east_opt(0).unwrap();
+        let d_cov = tz.with_ymd_and_hms(2026, 11, 23, 10, 0, 0).unwrap().timestamp();
+        let mut log = StudyLog::default();
+        log.init_repair_cutoff(chrono::NaiveDate::from_ymd_opt(2026, 12, 28).unwrap());
+        // 22/11: 21620 s (sospetto)
+        log.days.insert("2026-11-22".into(), 21_620);
+        log.pts.insert("2026-11-22".into(), 21_620.0);
+        log.what.insert("2026-11-22".into(), [("EGI".into(), 21_620)].into_iter().collect());
+        // 21/11: 22500 s (multiplo di 300, oltre +120 s -> non sospetto)
+        log.days.insert("2026-11-21".into(), 22_500);
+        log.what.insert("2026-11-21".into(), [("EGI".into(), 22_500)].into_iter().collect());
+        // 23/11: coperto da `past` -> non sospetto
+        log.days.insert("2026-11-23".into(), 21_600);
+        log.what.insert("2026-11-23".into(), [("EGI".into(), 21_600)].into_iter().collect());
+        log.past.push(SessLedger {
+            start: d_cov,
+            end: d_cov + 21_600,
+            segs: vec![StudySeg {
+                start: d_cov,
+                end: d_cov + 21_600,
+                mult: 1.0,
+                what: "EGI".into(),
+                bonus: 0.0,
+                exam: String::new(),
+            }],
+        });
+
+        let suspects = log.suspect_phantom_days(&tz);
+        assert_eq!(suspects, vec![("2026-11-22".into(), "EGI".into(), 21_620)]);
+
+        // dismiss su una copia lascia il giorno intatto e non lo ripropone
+        let mut dismissed = log.clone();
+        dismissed.dismiss_suspect_phantom(&["2026-11-22".into()]);
+        assert_eq!(dismissed.days.get("2026-11-22").copied(), Some(21_620));
+        assert!(dismissed.suspect_phantom_days(&tz).is_empty());
+
+        // apply toglie esattamente 21600 s con punti proporzionali ed è idempotente
+        let pairs: Vec<(String, String)> = suspects.into_iter().map(|(d, a, _)| (d, a)).collect();
+        assert_eq!(log.apply_suspect_phantom(&pairs), MAX_RUN as u64);
+        assert_eq!(log.days.get("2026-11-22").copied(), Some(20));
+        assert!((log.pts["2026-11-22"] - 20.0).abs() < 1e-6);
+        assert_eq!(log.apply_suspect_phantom(&pairs), 0);
+        assert!(log.suspect_phantom_days(&tz).is_empty());
     }
 }
 

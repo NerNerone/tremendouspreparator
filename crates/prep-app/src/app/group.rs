@@ -735,12 +735,6 @@ impl Ctrl {
             }
             return;
         }
-        let warn_sync = self.p2p.is_none()
-            && self.dialog.is_none()
-            && !status.uid.is_empty()
-            && status.uid == self.user_id()
-            && from != self.device_id()
-            && (self.sync_warned_at == 0 || now - self.sync_warned_at > 3600);
         if let Some(g) = self.groups.active_mut() {
             let uid = if status.uid.is_empty() { from.clone() } else { status.uid.clone() };
             // dispositivo mai sentito (nuovo membro o riavvio): gli si ripetono subito le cose
@@ -752,15 +746,6 @@ impl Ctrl {
             new = new_member && g.members.contains_key(&uid);
             let took = g.members.get(&uid).and_then(|m| m.devices.get(&from)).is_some_and(|d| d.status.at == at);
             self.groups_dirty = true;
-            if warn_sync {
-                self.sync_warned_at = now;
-                self.open_dialog(
-                    Dialog::Notice,
-                    "Collega i tuoi dispositivi",
-                    "Un altro tuo dispositivo è nel gruppo ma la sincronizzazione diretta non è attiva qui. Reinserisci la password una volta in Impostazioni › Dispositivi così i dispositivi restano collegati automaticamente e non contano le ore due volte.",
-                    "Ho capito",
-                );
-            }
             if took {
                 self.gdiag.ok(&from, now);
             } else {
@@ -774,6 +759,7 @@ impl Ctrl {
                 self.gdiag.drop(&from, why, now);
             }
         }
+        self.maybe_warn_sync(now);
         if fresh {
             // l'amministratore manda le impostazioni del gruppo; tutti il proprio stato e le
             // schede di chi ora non c'è. A un membro mai sentito (appena entrato o riammesso)
@@ -1217,6 +1203,34 @@ impl Ctrl {
         self.write_reminder();
     }
 
+    /// Avvisa una volta l'ora se nel gruppo attivo c'è un altro proprio dispositivo ma la sync P2P
+    /// diretta non è attiva qui.
+    pub(super) fn maybe_warn_sync(&mut self, now: i64) {
+        if self.p2p.is_some()
+            || self.dialog.is_some()
+            || self.ui().global::<AppState>().get_legal_visible()
+            || (self.sync_warned_at != 0 && now - self.sync_warned_at <= 3600)
+        {
+            return;
+        }
+        let me = self.user_id();
+        let my_dev = self.device_id();
+        let has_twin = self
+            .groups
+            .active()
+            .and_then(|g| g.members.get(&me))
+            .is_some_and(|m| m.devices.keys().any(|d| d != &my_dev));
+        if has_twin {
+            self.sync_warned_at = now;
+            self.open_dialog(
+                Dialog::Notice,
+                "Collega i tuoi dispositivi",
+                "Un altro tuo dispositivo è nel gruppo ma la sincronizzazione diretta non è attiva qui. Reinserisci la password una volta in Impostazioni › Dispositivi così i dispositivi restano collegati automaticamente e non contano le ore due volte.",
+                "Ho capito",
+            );
+        }
+    }
+
     /// Ogni secondo: cronometro, stato al gruppo ogni 10 s, circuito e classifica.
     pub(super) fn group_tick(&mut self) {
         let now = Self::now_secs();
@@ -1228,6 +1242,49 @@ impl Ctrl {
             self.group_send();
             self.group_store_card(now);
             self.own_card_tick(now, true);
+        }
+        let (on_devices, legal_visible) = {
+            let ui = self.ui();
+            let st = ui.global::<AppState>();
+            (st.get_page() == P_SETTINGS && st.get_settings_sec() == 2, st.get_legal_visible())
+        };
+        if !self.sync_cache_checked
+            && now - self.started_at >= 2
+            && !on_devices
+            && self.dialog.is_none()
+            && !legal_visible
+        {
+            self.sync_cache_checked = true;
+            self.maybe_warn_sync(now);
+        }
+        if !self.suspect_prompted && now - self.started_at >= 5 && self.dialog.is_none() && !legal_visible {
+            self.suspect_prompted = true;
+            let suspects = self.study_log.suspect_phantom_days(&Local);
+            if !suspects.is_empty() {
+                let mut lines: Vec<String> = suspects
+                    .iter()
+                    .take(4)
+                    .map(|(d, act, _)| {
+                        let label = if d.len() == 10 { format!("{}/{}", &d[8..10], &d[5..7]) } else { d.clone() };
+                        format!("• {label} · {act} (6 h 00 min)")
+                    })
+                    .collect();
+                if suspects.len() > 4 {
+                    lines.push(format!("• … e altri {} giorni", suspects.len() - 4));
+                }
+                lines.push(String::new());
+                lines.push(
+                    "Questi giorni potrebbero contenere 6 ore contate per errore dal vecchio timer. Premi «Rimuovi 6 h» per correggerli, oppure «Annulla» per tenerli così."
+                        .to_string(),
+                );
+                let pairs: Vec<(String, String)> = suspects.into_iter().map(|(d, a, _)| (d, a)).collect();
+                self.open_dialog(
+                    Dialog::RepairSuspect(pairs),
+                    "Controllo ore di studio",
+                    &lines.join("\n"),
+                    "Rimuovi 6 h",
+                );
+            }
         }
         if !self.study_auto && self.study_state == prep_core::group::State::Studying {
             if let Some(t) = self.study_since {
@@ -1729,6 +1786,7 @@ impl Ctrl {
                     self.groups_dirty = true;
                     self.refresh_group();
                 }
+                self.maybe_warn_sync(now);
             }
             GroupMsg::PhotoGet { hash } => self.photo_send(Sess::Group, from, hash),
             GroupMsg::Photo { hash, data } => {
@@ -1859,8 +1917,13 @@ impl Ctrl {
             }
             let my_dev = self.device_id();
             let changed = self.study_log.set_other(&from, l);
-            let cut = self.study_log.dedup_historical_twin(&from, &my_dev, Local::now().date_naive());
-            if changed || cut > 0 {
+            let peers_before = self.study_log.dedup_peers.len();
+            let today = Local::now().date_naive();
+            let twin_cut = self.study_log.repair_phantom_with_twin(&from);
+            let dedup_cut = self.study_log.dedup_historical_twin(&from, &my_dev, today);
+            let cut = twin_cut + dedup_cut;
+            let peers_changed = self.study_log.dedup_peers.len() != peers_before;
+            if changed || cut > 0 || peers_changed {
                 let _ = self.study_log.save(&self.store.base);
                 if cut > 0 {
                     self.hist_sent = 0;
@@ -1870,7 +1933,9 @@ impl Ctrl {
                     self.own_card_tick(now, true);
                     self.refresh_today_time();
                 }
-                self.refresh_group();
+                if changed || cut > 0 {
+                    self.refresh_group();
+                }
             }
         }
         // gruppi: uguali su tutti i propri dispositivi, con nome e foto più recenti

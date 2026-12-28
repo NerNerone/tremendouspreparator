@@ -460,6 +460,8 @@ enum Dialog {
     Worked(i64),
     /// solo un avviso (un tasto)
     Notice,
+    /// giorni sospetti con possibili 6 h fantasma da rimuovere o tenere
+    RepairSuspect(Vec<(String, String)>),
     /// invito ricevuto da link/intent: chiede conferma esplicita prima di entrare nel gruppo
     JoinInvite(String),
     /// file/pacchetto consegnato da un'altra app (o fallback Download): chiede conferma prima di importare
@@ -773,6 +775,12 @@ pub struct Ctrl {
     force_card_push: bool,
     /// ultimo avviso per sync P2P scollegato con un altro proprio dispositivo nel gruppo
     sync_warned_at: i64,
+    /// istante di avvio dell'app (s)
+    started_at: i64,
+    /// controllati una volta all'avvio i giorni sospetti da possibili 6 h fantasma
+    suspect_prompted: bool,
+    /// controllata una volta all'avvio la cache del gruppo per l'avviso sync P2P scollegato
+    sync_cache_checked: bool,
     /// ultimo stato di ciascun altro proprio dispositivo (già convertito al nostro orologio)
     /// e quando è arrivato: il suo studio si conta in diretta anche senza essere nello stesso gruppo
     own_devs: BTreeMap<String, (prep_core::group::Status, i64)>,
@@ -1826,8 +1834,16 @@ impl Ctrl {
     }
 
     fn close_dialog(&mut self) {
-        if let Some(Dialog::ImportIntent(p)) = self.dialog.take() {
-            let _ = vfs::remove_file(&p);
+        match self.dialog.take() {
+            Some(Dialog::ImportIntent(p)) => {
+                let _ = vfs::remove_file(&p);
+            }
+            Some(Dialog::RepairSuspect(pairs)) => {
+                let days: Vec<String> = pairs.into_iter().map(|(d, _)| d).collect();
+                self.study_log.dismiss_suspect_phantom(&days);
+                let _ = self.study_log.save(&self.store.base);
+            }
+            _ => {}
         }
         self.ui().global::<AppState>().set_dialog_visible(false);
     }
@@ -1866,6 +1882,22 @@ impl Ctrl {
             Some(Dialog::Worked(start)) => self.worked_ok(start),
             Some(Dialog::TwinStop(dev, since)) => self.stop_twin(dev, since),
             Some(Dialog::Notice) => {}
+            Some(Dialog::RepairSuspect(pairs)) => {
+                let cut = self.study_log.apply_suspect_phantom(&pairs);
+                let _ = self.study_log.save(&self.store.base);
+                if cut > 0 {
+                    self.hist_sent = 0;
+                    self.card_stored.0 = 0;
+                    self.force_card_push = true;
+                    let now = Self::now_secs();
+                    self.group_send();
+                    self.group_store_card(now);
+                    self.own_card_tick(now, true);
+                    self.refresh_today_time();
+                    self.refresh_group();
+                    self.toast("Ore fantasma rimosse e aggiornate nel gruppo");
+                }
+            }
             Some(Dialog::JoinInvite(inv)) => {
                 self.group_join(&inv);
                 self.go_tab(2);
@@ -2183,6 +2215,9 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         skew_hold_until: 0,
         force_card_push: false,
         sync_warned_at: 0,
+        started_at: Ctrl::now_secs(),
+        suspect_prompted: false,
+        sync_cache_checked: false,
         own_devs: BTreeMap::new(),
         own_skew: BTreeMap::new(),
         pending_overlap: BTreeMap::new(),
@@ -2241,9 +2276,10 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         // di studio riprende da dove era; altrimenti il servizio deve sapere che non ce n'è una
         // (resta solo il blocco a tempo, se non è scaduto), o aspetterebbe un «Termina» invisibile
         c.load_twin_state();
+        let cutoff_init = c.study_log.init_repair_cutoff(Local::now().date_naive());
         let before_ver = c.study_log.repair_ver;
         let repaired = c.study_log.repair_phantom_flushes(&Local);
-        if c.study_log.repair_ver != before_ver || repaired > 0 {
+        if cutoff_init || c.study_log.repair_ver != before_ver || repaired > 0 {
             let _ = c.study_log.save(&c.store.base);
             if repaired > 0 {
                 c.force_card_push = true;
