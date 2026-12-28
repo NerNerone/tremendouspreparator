@@ -183,8 +183,19 @@ impl Tratto {
     pub fn da_json(testo: &str) -> Option<Tratto> {
         let j = leggi(testo)?;
         let (xs, ys) = (j.get("x").arr(), j.get("y").arr());
-        let linea: Vec<[f64; 2]> = xs.iter().zip(ys).filter_map(|(x, y)| Some([x.num()?, y.num()?])).collect();
+        let linea: Vec<[f64; 2]> = xs
+            .iter()
+            .zip(ys)
+            .filter_map(|(x, y)| {
+                let (a, b) = (x.num()?, y.num()?);
+                (a.is_finite() && b.is_finite()).then_some([a, b])
+            })
+            .collect();
         if linea.len() < 2 {
+            return None;
+        }
+        let len_geom: f64 = linea.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+        if !len_geom.is_finite() || !(4.0..=5_500_000.0).contains(&len_geom) {
             return None;
         }
         let n = |j: &J, k: &str| j.get(k).num().unwrap_or(0.0);
@@ -244,15 +255,20 @@ impl Tratto {
                 });
             }
         }
+        let mut acque_bytes: usize = 0;
+        const MAX_ACQUE_BYTES: usize = 64 * 1024 * 1024;
         for g in j.get("acque").arr() {
             let l = n(g, "n") as usize;
+            let Some(cell_bytes) = l.checked_mul(l) else { continue };
             let b: Vec<_> = g
                 .get("b")
                 .arr()
                 .iter()
                 .filter_map(|q| match q.arr() {
-                    [i, y, k] if l <= 256 => {
-                        Some((i.num()? as i64, y.num()? as i64, super::costa::corse(k.str(), l * l)?))
+                    [i, y, k] if l <= 256 && cell_bytes <= MAX_ACQUE_BYTES.saturating_sub(acque_bytes) => {
+                        let dec = super::costa::corse(k.str(), cell_bytes)?;
+                        acque_bytes += dec.len();
+                        Some((i.num()? as i64, y.num()? as i64, dec))
                     }
                     _ => None,
                 })
@@ -286,9 +302,13 @@ impl Tratto {
             };
             let genere = f.get("k").str();
             let k = terreno(genere);
+            let (da, a) = (n(f, "da"), n(f, "a"));
+            if !da.is_finite() || !a.is_finite() || a <= da {
+                continue;
+            }
             t.fondi.push(Fondo {
-                da: n(f, "da"),
-                a: n(f, "a"),
+                da,
+                a,
                 sinistra: st(f, "l") == "sx",
                 ter: k.unwrap_or(Terreno::Campi),
                 noto: k.is_some(),
@@ -517,6 +537,20 @@ pub(crate) mod tests {
         assert_eq!(t.fondi[0].colori, vec![0x6b7a3a, 0xa08a50, 0x41502a]);
         assert_eq!(t.pezzo(650.0).limite, 30);
         assert!(Tratto::da_json("{}").is_none());
+    }
+
+    #[test]
+    fn rifiuta_tratti_ostili_e_limita_acque() {
+        assert!(Tratto::da_json(r#"{"x":[0,1e12],"y":[0,0]}"#).is_none());
+        assert!(Tratto::da_json(r#"{"x":[0,1e308],"y":[0,0]}"#).is_none());
+        assert!(Tratto::da_json(r#"{"x":[0,1.0],"y":[0,0]}"#).is_none());
+        assert!(Tratto::da_json(r#"{"x":[0,1e400],"y":[0,0]}"#).is_none());
+        let t = Tratto::da_json(
+            r#"{"v":1,"m":100,"x":[0,100],"y":[0,0],"pezzi":[{"da":0,"a":100,"t":"statale","c":1,"lim":70}],"fondo":[{"da":80,"a":20,"l":"sx","k":"campo"}]}"#,
+        )
+        .unwrap();
+        assert!(t.fondi.is_empty());
+        assert!(super::super::costa::corse("azzzzzzzzzzzzzz", 10).is_none());
     }
 
     #[test]

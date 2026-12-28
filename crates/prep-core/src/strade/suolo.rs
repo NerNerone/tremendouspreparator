@@ -24,28 +24,31 @@ struct Indice {
 }
 
 fn u32_(b: &[u8], p: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(b.get(p..p + 4)?.try_into().ok()?))
+    let end = p.checked_add(4)?;
+    Some(u32::from_le_bytes(b.get(p..end)?.try_into().ok()?))
 }
 fn u16_(b: &[u8], p: usize) -> Option<usize> {
-    Some(u16::from_le_bytes(b.get(p..p + 2)?.try_into().ok()?).into())
+    let end = p.checked_add(2)?;
+    Some(u16::from_le_bytes(b.get(p..end)?.try_into().ok()?).into())
 }
 
 fn indice(b: &[u8]) -> Option<Indice> {
     let mut o = u32_(b, 4)? as usize;
     for _ in 0..LIV {
-        o = u32_(b, o + 2 + 12 * u16_(b, o)?)? as usize;
+        let off = u16_(b, o)?.checked_mul(12)?.checked_add(2)?.checked_add(o)?;
+        o = u32_(b, off)? as usize;
     }
     let mut campi = HashMap::new();
     for j in 0..u16_(b, o)? {
-        let e = o + 2 + 12 * j;
-        campi.insert(u16_(b, e)?, (u32_(b, e + 8)?, u32_(b, e + 4)?));
+        let e = j.checked_mul(12)?.checked_add(2)?.checked_add(o)?;
+        campi.insert(u16_(b, e)?, (u32_(b, e.checked_add(8)?)?, u32_(b, e.checked_add(4)?)?));
     }
     let lista = |k: usize| {
         let (v, n) = *campi.get(&k)?;
         if n < 2 {
             return Some(vec![v]);
         }
-        Some((0..n.min(4096) as usize).map_while(|i| u32_(b, v as usize + 4 * i)).collect())
+        Some((0..n.min(4096) as usize).map_while(|i| u32_(b, (v as usize).checked_add(i.checked_mul(4)?)?)).collect())
     };
     Some(Indice { dove: lista(324)?, quanti: lista(325)? })
 }
@@ -121,5 +124,21 @@ impl Suolo {
             90 => "palude",
             _ => "",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{indice, u16_, u32_};
+
+    #[test]
+    fn truncated_and_overflow_offsets_return_none() {
+        assert_eq!(u32_(&[1, 2, 3], 0), None);
+        assert_eq!(u32_(&[1, 2, 3, 4], usize::MAX - 1), None);
+        assert_eq!(u16_(&[1], 0), None);
+        assert_eq!(u16_(&[1, 2], usize::MAX), None);
+        let mut buf = vec![0u8; 8];
+        buf[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(indice(&buf).is_none());
     }
 }

@@ -95,8 +95,7 @@ pub fn first_sentence(text: &str) -> String {
     for (i, &c) in b.iter().enumerate() {
         if matches!(c, b'.' | b'!' | b'?') && b.get(i + 1).is_none_or(|n| n.is_ascii_whitespace()) {
             // «es.», «p.»: abbreviazioni corte non chiudono la frase
-            let word_start = t[..i].rfind(|ch: char| ch.is_whitespace()).map_or(0, |k| k + 1);
-            let word = &t[word_start..i];
+            let word = t[..i].split_whitespace().next_back().unwrap_or("");
             if c == b'.' && i + 1 < b.len() && word.chars().count() <= 2 && word.chars().all(|ch| ch.is_alphabetic()) {
                 continue;
             }
@@ -243,5 +242,8 @@ mod tests {
         assert_eq!(first_sentence("Vedi es. il caso 2. Altro."), "Vedi es. il caso 2.");
         assert_eq!(first_sentence("Niente punto"), "Niente punto");
         assert_eq!(first_sentence("Valore 3.5 circa. Poi."), "Valore 3.5 circa.");
+        assert_eq!(first_sentence("Vedi\u{00A0}fig. 1"), "Vedi\u{00A0}fig.");
+        assert_eq!(first_sentence("Vedi\u{00A0}p. 1"), "Vedi\u{00A0}p. 1");
+        assert_eq!(first_sentence("Valore 10\u{2009}m. Altro."), "Valore 10\u{2009}m. Altro.");
     }
 }

@@ -61,8 +61,20 @@ jobs:
           wasm-bindgen --target web --no-typescript --remove-name-section --remove-producers-section --out-dir site \
             target/wasm32-unknown-unknown/release/prepapp.wasm
           cp web/* site/
-          # nuova versione → nuova cache del service worker
+          # nuova versione → nuova cache del service worker (+ snippet wasm-bindgen)
           sed -i "s/tremendouspreparator-v1/tremendouspreparator-${GITHUB_SHA::7}/" site/sw.js
+          python3 - <<'PY'
+          import json, pathlib
+          site = pathlib.Path("site")
+          sw = site / "sw.js"
+          snippets = sorted(p.relative_to(site).as_posix() for p in site.glob("snippets/**/*.js"))
+          if snippets:
+              text = sw.read_text()
+              needle = '"icon-256.png"];'
+              extra = ", " + ", ".join(json.dumps(s) for s in snippets)
+              assert needle in text, "FILES line not found in sw.js"
+              sw.write_text(text.replace(needle, '"icon-256.png"' + extra + "];", 1))
+          PY
           ls -la site
 
       # come actions/upload-pages-artifact, ma con upload-artifact recente (Node 24)

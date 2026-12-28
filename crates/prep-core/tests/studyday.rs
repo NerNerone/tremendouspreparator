@@ -781,3 +781,65 @@ fn scelta_saputa_a_giorno_passato() {
     assert_eq!(scoperto(&[&c], None, d("2027-01-11")).map(|p| p.day), Some(c.day.clone()));
     assert_eq!(scoperto(&[&c], None, d("2027-01-16")), None);
 }
+
+#[test]
+fn choice_rejects_traversal_tract() {
+    let (sk, _) = keypair();
+    let c = Choice {
+        week: WEEK.into(),
+        day: "2027-01-07".into(),
+        place: "Siena".into(),
+        tract: "../settings.json".into(),
+        uid: "a".into(),
+        at: t(0, 9),
+        ..Default::default()
+    }
+    .sign(CODE, &sk)
+    .unwrap();
+    assert_eq!(c.tract.len(), 16);
+    assert!(!c.valid(CODE));
+}
+
+#[test]
+fn book_add_prunes_old_weeks_before_max_book() {
+    let mut book = Book::default();
+    let base = d(WEEK);
+    let mut last_at = 0;
+    for w in 0..4i64 {
+        let week_d = base + Duration::days(w * 7);
+        let at = week_d.and_hms_opt(9, 0, 0).unwrap().and_utc().timestamp();
+        last_at = at;
+        for i in 0..16 {
+            let (sk, _) = keypair();
+            let c = Choice {
+                week: week_d.format("%Y-%m-%d").to_string(),
+                day: (week_d + Duration::days(3)).format("%Y-%m-%d").to_string(),
+                place: format!("P{i}"),
+                tract: "0123456789abcdef".into(),
+                uid: format!("u{i}"),
+                at,
+                ..Default::default()
+            }
+            .sign(CODE, &sk)
+            .unwrap();
+            assert!(book.add(CODE, &c, at + 60));
+        }
+    }
+    assert_eq!(book.choices.len(), 64);
+    let week5 = base + Duration::days(28);
+    let at5 = week5.and_hms_opt(9, 0, 0).unwrap().and_utc().timestamp();
+    let (sk5, _) = keypair();
+    let c5 = Choice {
+        week: week5.format("%Y-%m-%d").to_string(),
+        day: (week5 + Duration::days(3)).format("%Y-%m-%d").to_string(),
+        place: "Nuova".into(),
+        tract: "abcdef0123456789".into(),
+        uid: "u5".into(),
+        at: at5.max(last_at + 1),
+        ..Default::default()
+    }
+    .sign(CODE, &sk5)
+    .unwrap();
+    assert!(book.add(CODE, &c5, at5 + 60), "la settimana 5 deve entrare dopo pruning");
+    assert!(book.choices.iter().any(|x| x.week == c5.week && x.uid == "u5"));
+}

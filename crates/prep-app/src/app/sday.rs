@@ -132,8 +132,8 @@ pub(super) fn verso(posto: &str) -> String {
     format!("{} {posto}", if ad { "ad" } else { "a" })
 }
 
-fn parte(base: &std::path::Path, hash: &str) -> std::path::PathBuf {
-    base.join("strade").join(hash)
+fn parte(base: &std::path::Path, hash: &str) -> Option<std::path::PathBuf> {
+    crate::photo::valid_hash(hash).then(|| base.join("strade").join(hash))
 }
 
 /// «36 km», «8,4 km».
@@ -245,15 +245,16 @@ impl Ctrl {
 
     /// Le strade che la squadra può chiedere: solo parti di tratti delle scelte conosciute.
     pub(super) fn sday_parte(&self, hash: &str) -> Option<Vec<u8>> {
+        let p = parte(&self.store.base, hash)?;
         let mia = |h: &str| {
             h == hash
-                || vfs::read(&parte(&self.store.base, h))
-                    .ok()
+                || parte(&self.store.base, h)
+                    .and_then(|q| vfs::read(&q).ok())
                     .and_then(|i| studyday::parts(&i))
-                    .is_some_and(|p| p.iter().any(|x| x == hash))
+                    .is_some_and(|ps| ps.iter().any(|x| x == hash))
         };
         let tratti = self.sday.s.gruppi.values().flat_map(|g| g.book.choices.iter().map(|c| c.tract.as_str()));
-        tratti.collect::<BTreeSet<_>>().into_iter().any(mia).then(|| vfs::read(&parte(&self.store.base, hash)).ok())?
+        tratti.collect::<BTreeSet<_>>().into_iter().any(mia).then(|| vfs::read(&p).ok())?
     }
 
     /// Una parte di strada arrivata dagli altri. `true` se era attesa (e allora non è una foto).
@@ -262,8 +263,8 @@ impl Ctrl {
             return false;
         }
         if bytes.len() <= studyday::PART + 64 && studyday::tract_hash(bytes) == hash {
+            let Some(p) = parte(&self.store.base, hash) else { return true };
             self.sday.chieste.remove(hash);
-            let p = parte(&self.store.base, hash);
             let _ = vfs::create_dir_all(&self.store.base.join("strade"));
             let _ = vfs::write(&p, bytes);
             self.sday.at = 0;
@@ -276,7 +277,8 @@ impl Ctrl {
     pub(super) fn sday_archivia(&mut self, parti: &[Vec<u8>]) -> Option<String> {
         let _ = vfs::create_dir_all(&self.store.base.join("strade"));
         for b in parti {
-            vfs::write(&parte(&self.store.base, &studyday::tract_hash(b)), b).ok()?;
+            let p = parte(&self.store.base, &studyday::tract_hash(b))?;
+            vfs::write(&p, b).ok()?;
         }
         parti.first().map(|i| studyday::tract_hash(i))
     }
@@ -286,8 +288,15 @@ impl Ctrl {
         if self.sday.via.as_ref().is_some_and(|v| v.hash == hash) || self.sday.rotto == hash {
             return;
         }
+        if !crate::photo::valid_hash(hash) {
+            self.sday.rotto = hash.into();
+            return;
+        }
         let base = self.store.base.clone();
-        let leggi = |h: &str| vfs::read(&parte(&base, h)).ok().filter(|b| studyday::tract_hash(b) == h);
+        let leggi = |h: &str| {
+            let p = parte(&base, h)?;
+            vfs::read(&p).ok().filter(|b| studyday::tract_hash(b) == h)
+        };
         let Some(indice) = leggi(hash) else {
             return self.sday_chiedi(&[hash.to_string()], da, now);
         };

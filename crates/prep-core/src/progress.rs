@@ -314,10 +314,10 @@ pub fn exam_pace(minutes: u32, questions: usize) -> f64 {
     minutes as f64 * 60.0 / questions.max(1) as f64
 }
 
-pub fn predicted_points(mastery: f64, n: usize, wrong_pts: f64) -> f64 {
+pub fn predicted_points(mastery: f64, n: usize, correct: f64, wrong_pts: f64) -> f64 {
     // si assume di rispondere a ciò che si sa e a metà di ciò che non si sa
     let n = n as f64;
-    (n * mastery + n * (1.0 - mastery) * 0.5 * wrong_pts).clamp(0.0, n)
+    (n * mastery * correct + n * (1.0 - mastery) * 0.5 * wrong_pts).clamp(0.0, n * correct)
 }
 
 /// Padronanza automatica (accuratezza × copertura, senza la revisione AI) degli argomenti, in una
@@ -511,7 +511,7 @@ pub fn compute(content: &Content, h: &History, assessment: Option<&Assessment>) 
             id: sub.id.clone(),
             name: sub.name.clone(),
             mastery,
-            predicted: predicted_points(mastery, syl.exam.questions, syl.exam.wrong),
+            predicted: predicted_points(mastery, syl.exam.questions, syl.exam.right(), syl.exam.wrong),
             flagged: sub_flagged,
             ai_note: assessment.and_then(|a| a.subjects.get(&sub.id)).map(|n| n.note.clone()).unwrap_or_default(),
             avg_secs: s_avg,
@@ -845,5 +845,14 @@ mod tests {
         assert!(check_assessment("{", &c, now)[0].contains("formato non valido"));
         // senza generated_at non si legge (l'app lo scarterebbe)
         assert!(!check_assessment(r#"{"schema":1}"#, &c, now).is_empty());
+    }
+
+    #[test]
+    fn predicted_points_uses_correct_weight() {
+        let p_hi = predicted_points(0.9, 60, 1.5, -0.4);
+        assert!((p_hi - 79.8).abs() < 1e-6, "got {p_hi}");
+        let p_lo = predicted_points(0.4, 60, 0.5, 0.0);
+        assert!((p_lo - 12.0).abs() < 1e-6, "got {p_lo}");
+        assert!(predicted_points(1.2, 60, 0.5, 0.0) <= 30.0);
     }
 }

@@ -47,7 +47,9 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Test
-        run: cargo test --locked -p prep-core -p prep-px
+        run: |
+          cargo test --locked -p prep-core -p prep-px
+          cargo test --locked -p tremendouspreparator --lib
 
       - name: Contenuti di esempio
         run: cargo run --locked -q -p prep-core --bin prep -- validate examples/esempio

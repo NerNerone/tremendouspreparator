@@ -1328,6 +1328,10 @@ pub(crate) fn on_resumed() {
             c.ui().global::<AppState>().set_foreground(true);
             c.hold_skew(Ctrl::now_secs());
             c.relays_wake();
+            let (w, h, foot) = c.px_size;
+            if w >= 1.0 && h >= 1.0 {
+                c.px_ping(w, h, foot);
+            }
             c.read_hidden = false;
             c.read_last = None;
             c.touched();
@@ -1347,6 +1351,7 @@ pub(crate) fn on_paused() {
         with_ctrl(|c| {
             c.ui().global::<AppState>().set_foreground(false);
             c.hold_skew(Ctrl::now_secs());
+            c.px_timer.stop();
             c.px_guard_clear()
         })
     });

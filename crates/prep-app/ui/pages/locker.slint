@@ -183,7 +183,7 @@ export component LockerPage inherits Page {
             Timer {
                 interval: max(30ms, AppState.lk-ms * 1ms);
                 // da fermo il pilota respira e quello che sventola si muove appena
-                running: root.playing || (root.tab == 1 && !Motion.reduce);
+                running: (root.playing || (root.tab == 1 && !Motion.reduce)) && AppState.foreground;
                 triggered => {
                     AppState.lk-tick();
                 }

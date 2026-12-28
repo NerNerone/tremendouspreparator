@@ -181,13 +181,27 @@ public class MainActivity extends NativeActivity {
      * Salva più file dell'app in una cartella scelta dall'utente (per esempio le parti di un
      * PDF diviso); argomento: una riga «percorso\tnome\ttipo» per file.
      */
+    private void dropPendingFiles(String list) {
+        if (list == null) return;
+        for (String line : list.split("\n")) {
+            String[] f = line.split("\t");
+            if (f.length >= 1 && !f[0].isEmpty()) {
+                new File(f[0]).delete();
+            }
+        }
+    }
+
     public void saveFilesToFolder(String arg) {
         runOnUiThread(() -> {
+            if (pendingFiles != null && !pendingFiles.equals(arg)) {
+                dropPendingFiles(pendingFiles);
+            }
             pendingFiles = arg;
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
             try {
                 startActivityForResult(i, SAVE_TREE);
             } catch (Exception e) {
+                dropPendingFiles(pendingFiles);
                 pendingFiles = null;
                 android.widget.Toast.makeText(this, "Nessuna app per salvare i file", android.widget.Toast.LENGTH_SHORT).show();
             }
@@ -223,6 +237,8 @@ public class MainActivity extends NativeActivity {
                 }
             } catch (Exception e) {
                 // cartella non utilizzabile
+            } finally {
+                dropPendingFiles(list);
             }
             final String msg = ok == all ? ok + (ok == 1 ? " file salvato" : " file salvati")
                 : "Salvati " + ok + " file su " + all;
@@ -287,6 +303,12 @@ public class MainActivity extends NativeActivity {
             // salvataggio annullato: il file temporaneo (un backup può contenere chiavi) si cancella
             new File(pendingSave).delete();
             pendingSave = null;
+            return;
+        }
+        if (requestCode == SAVE_TREE && pendingFiles != null
+                && (resultCode != RESULT_OK || data == null || data.getData() == null)) {
+            dropPendingFiles(pendingFiles);
+            pendingFiles = null;
             return;
         }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
@@ -366,12 +388,15 @@ public class MainActivity extends NativeActivity {
     private void saveInvite(String link) {
         File dir = new File(getFilesDir(), "import");
         dir.mkdirs();
-        File f = new File(dir, "gruppo-" + System.currentTimeMillis() + ".invite");
-        try (OutputStream out = new FileOutputStream(f)) {
+        String name = "gruppo-" + System.currentTimeMillis() + ".invite";
+        File tmp = new File(dir, name + ".tmp");
+        try (OutputStream out = new FileOutputStream(tmp)) {
             out.write(link.getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
-            f.delete();
+            tmp.delete();
+            return;
         }
+        if (!tmp.renameTo(new File(dir, name))) tmp.delete();
     }
 
     /** Condivisione di sistema di un testo (invito al gruppo), chiamata da Rust via JNI. */
@@ -613,7 +638,18 @@ public class MainActivity extends NativeActivity {
             // nome non disponibile
         }
         String clean = name.replaceAll("[^\\p{L}\\p{N}._ -]", "_").replace("..", "_").replaceAll("^\\.+", "");
-        return clean.isEmpty() ? "file" : clean;
+        if (clean.isEmpty()) return "file";
+        if (clean.getBytes(StandardCharsets.UTF_8).length <= 160) return clean;
+        int dot = clean.lastIndexOf('.');
+        String ext = (dot > 0 && dot < clean.length() - 1 && clean.length() - dot <= 16) ? clean.substring(dot) : "";
+        String stem = ext.isEmpty() ? clean : clean.substring(0, dot);
+        int maxStem = Math.max(1, 160 - ext.getBytes(StandardCharsets.UTF_8).length);
+        int end = stem.length();
+        while (end > 0 && stem.substring(0, end).getBytes(StandardCharsets.UTF_8).length > maxStem) {
+            end = stem.offsetByCodePoints(end, -1);
+        }
+        String out = stem.substring(0, end) + ext;
+        return out.isEmpty() ? "file" : out;
     }
 
     /** Copia un file dell'app nel documento scelto dall'utente. */
@@ -668,6 +704,7 @@ public class MainActivity extends NativeActivity {
                 }
             } catch (Exception e) {
                 tmp.delete();
+                runOnUiThread(() -> android.widget.Toast.makeText(this, "Impossibile importare il file", android.widget.Toast.LENGTH_SHORT).show());
                 return;
             }
             if (!tmp.renameTo(dst)) tmp.delete();

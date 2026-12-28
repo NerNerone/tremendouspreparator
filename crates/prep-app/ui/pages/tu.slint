@@ -129,8 +129,7 @@ export component TuPage inherits Page {
                     overflow: elide;
                 }
                 Text {
-                    text: (AppState.my-user-id != "" ? "id " + AppState.my-user-id : "")
-                        + (AppState.p2p-peers.length > 0 ? " · " + (AppState.p2p-peers.length + 1) + " dispositivi collegati" : "");
+                    text: AppState.p2p-peers.length > 0 ? (AppState.p2p-peers.length + 1) + " dispositivi collegati" : "";
                     font-size: 13px;
                     color: M3.on-surface-variant;
                     overflow: elide;

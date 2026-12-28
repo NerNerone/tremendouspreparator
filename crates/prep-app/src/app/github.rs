@@ -279,7 +279,7 @@ impl Ctrl {
 
     /// Nuovo esame scaricato da un ramo del repository (pacchetto e progressi).
     pub(super) fn gh_add_exam(&mut self, branch: &str) {
-        let id: String = branch
+        let mut id: String = branch
             .chars()
             .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
             .collect::<String>()
@@ -288,7 +288,12 @@ impl Ctrl {
         if id.is_empty() {
             return;
         }
-        let id = if self.exams.get(&id).is_some() { format!("{id}-gh") } else { id };
+        let base_id = id.clone();
+        let mut n = 2usize;
+        while self.exams.get(&id).is_some() {
+            id = format!("{base_id}-{n}");
+            n += 1;
+        }
         let base = self.store.base.clone();
         let st = match Store::open_in(&base, prep_core::exams::dir(&base, &id)) {
             Ok(st) => st,
@@ -333,9 +338,7 @@ impl Ctrl {
     /// Gruppi scritti nel repository da altri propri dispositivi: vale l'ultima versione.
     pub(super) fn groups_from_repo(&mut self) {
         let dir = self.store.root.join("mirror").join(GROUPS_DIR);
-        let Ok(rd) = std::fs::read_dir(&dir) else { return };
-        let Some(last) =
-            rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).max()
+        let Some(last) = vfs::list_dir(&dir).into_iter().filter(|p| p.extension().is_some_and(|x| x == "json")).max()
         else {
             return;
         };

@@ -27,8 +27,7 @@ impl<F: Fn(f64, &str)> Servizi for Mondo<F> {
     }
 
     fn immagine(&self, b: &[u8]) -> Option<Immagine> {
-        let i = image::load_from_memory(b).ok().filter(|i| i.width() == i.height() && i.width() <= 1024)?.to_rgb8();
-        Some(Immagine { lato: i.width() as usize, rgb: i.into_raw() })
+        decode_tile(b)
     }
 
     fn avanti(&self, q: f64, cosa: &str) -> bool {
@@ -42,6 +41,28 @@ impl<F: Fn(f64, &str)> Servizi for Mondo<F> {
     fn velox(&self) -> Vec<[f64; 2]> {
         luoghi::apri(VELOX).map(|s| luoghi::velox(&s)).unwrap_or_default()
     }
+}
+
+fn decode_tile(b: &[u8]) -> Option<Immagine> {
+    const MAX_DIM: u32 = 1024;
+    const MAX_ALLOC: u64 = 16 * 1024 * 1024;
+    let make_limits = || {
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(MAX_DIM);
+        limits.max_image_height = Some(MAX_DIM);
+        limits.max_alloc = Some(MAX_ALLOC);
+        limits
+    };
+    let mut r = image::ImageReader::new(std::io::Cursor::new(b)).with_guessed_format().ok()?;
+    r.limits(make_limits());
+    let (w, h) = r.into_dimensions().ok()?;
+    if w == 0 || w != h || w > MAX_DIM {
+        return None;
+    }
+    let mut r = image::ImageReader::new(std::io::Cursor::new(b)).with_guessed_format().ok()?;
+    r.limits(make_limits());
+    let i = r.decode().ok()?.to_rgb8();
+    Some(Immagine { lato: i.width() as usize, rgb: i.into_raw() })
 }
 
 /// Prepara la strada in sottofondo: `dillo` a ogni passo, `fatto` alla fine (sul thread di lavoro).
@@ -59,6 +80,7 @@ pub fn prepara(
     };
     #[cfg(target_arch = "wasm32")]
     wasm_bindgen_futures::spawn_local(tutto());
+
     #[cfg(not(target_arch = "wasm32"))]
     std::thread::spawn(move || {
         use std::future::Future;
@@ -195,8 +217,9 @@ mod imp {
     fn grezza(q: &Richiesta, limite: u64) -> (u16, Vec<u8>, Option<u64>) {
         const CHI: &str = concat!("TremendousPreparator/", env!("CARGO_PKG_VERSION"));
         static AGENTE: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
-        let agente =
-            AGENTE.get_or_init(|| ureq::Agent::config_builder().http_status_as_error(false).build().new_agent());
+        let agente = AGENTE.get_or_init(|| {
+            ureq::Agent::config_builder().https_only(true).http_status_as_error(false).build().new_agent()
+        });
         let attesa = Some(Duration::from_secs(limite));
         let r = match &q.corpo {
             Some(c) => {
@@ -311,6 +334,21 @@ mod imp {
             assert!(q.prenota(&r, t, 8).is_some());
             // quello che non c'è non conta come guasto
             assert!(!q.esito(404, None, t) && q.male == 0);
+        }
+
+        #[test]
+        fn rejects_http_and_oversized_tile() {
+            let (stato, body, _) =
+                grezza(&Richiesta { url: "http://127.0.0.1:1/tile.png".into(), corpo: None, pezzo: None }, 5);
+            assert_eq!(stato, 0);
+            assert!(body.is_empty());
+
+            // PNG 20000x20000 finto nell'header IHDR
+            let mut png = vec![137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
+            png.extend_from_slice(&20_000u32.to_be_bytes());
+            png.extend_from_slice(&20_000u32.to_be_bytes());
+            png.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+            assert!(super::decode_tile(&png).is_none());
         }
     }
 }

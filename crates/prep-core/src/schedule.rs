@@ -315,15 +315,20 @@ impl Schedule {
                     d += Duration::days(1);
                     continue;
                 }
-                let take = q.min(room).min(CHUNK);
+                let already: u32 = p.topics.iter().find(|i| i.topic == topic).map_or(0, |i| i.questions);
+                let take = q.min(room).min(CHUNK.saturating_sub(already));
+                if take == 0 {
+                    d += Duration::days(1);
+                    continue;
+                }
                 match p.topics.iter_mut().find(|i| i.topic == topic) {
                     Some(i) => i.questions += take,
                     None => p.topics.push(PlanItem { topic: topic.clone(), questions: take, why: why.clone() }),
                 }
                 q -= take;
                 rep.moved += take;
-                if take < room.min(CHUNK) {
-                    continue;
+                if q > 0 {
+                    d += Duration::days(1);
                 }
             }
             rep.cut += q;
@@ -924,5 +929,39 @@ mod tests {
         assert_eq!(s.rolled_until, "2026-12-02");
         // una seconda volta non sposta di nuovo
         assert!(!s.roll_missed(&c, &h, today, &on_week([60; 7]), 60.0));
+    }
+
+    #[test]
+    fn roll_missed_respects_chunk_per_day() {
+        let c = content();
+        let today = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
+        let mut s = Schedule {
+            schema: 1,
+            updated_at: Utc::now(),
+            by: "test".into(),
+            title: String::new(),
+            why: String::new(),
+            week_minutes: [0; 7],
+            plan_minutes: [0; 7],
+            sim_days: 3,
+            auto: true,
+            rolled_until: "2026-11-30".into(),
+            days: BTreeMap::new(),
+            milestones: vec![],
+        };
+        s.days.insert(
+            "2026-12-02".into(),
+            PlanDay {
+                topics: vec![PlanItem { topic: "chi-u1-t1".into(), questions: 40, why: String::new() }],
+                ..Default::default()
+            },
+        );
+        s.days.insert("2026-12-03".into(), PlanDay::default());
+        s.days.insert("2026-12-04".into(), PlanDay::default());
+        let rep = s.roll_missed_report(&c, &History::default(), today, &on_week([50; 7]), 60.0);
+        assert_eq!(rep.moved, 40);
+        assert_eq!(rep.cut, 0);
+        assert_eq!(s.days["2026-12-03"].topics[0].questions, CHUNK);
+        assert_eq!(s.days["2026-12-04"].topics[0].questions, 10);
     }
 }

@@ -84,6 +84,8 @@ config_changes = "orientation|screenSize|screenLayout|keyboardHidden|uiMode|dens
 [target.'cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))'.dependencies]
 slint = { version = "=1.18.1", features = ["raw-window-handle-06"] }
 png = "0.17"
+
+[target.'cfg(all(not(target_os = "android"), not(target_arch = "wasm32"), not(windows)))'.dependencies]
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 
 # appunti su Wayland con il protocollo standard (vedi src/wl_clipboard.rs): il backend di Slint

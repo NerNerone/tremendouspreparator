@@ -420,7 +420,9 @@ impl Carta {
             };
             let scelto = posti.into_iter().find(|p| libero(p.0, p.1));
             let Some((a, b)) =
-                scelto.or(grande.then(|| ((x - tw / 2).clamp(2, w - tw - 2), (y + 8).clamp(2, h - th - 2))))
+                scelto
+                    .or(grande
+                        .then(|| ((x - tw / 2).clamp(2, (w - tw - 2).max(2)), (y + 8).clamp(2, (h - th - 2).max(2)))))
             else {
                 continue;
             };
@@ -480,7 +482,7 @@ impl Carta {
                 q = [p[0] - di.sin() * d, p[1] + di.cos() * d];
             }
             // nessuno esce dal foglio
-            let q = [q[0].clamp(12.0, fr.w as f64 - 12.0), q[1].clamp(14.0, fr.h as f64 - 8.0)];
+            let q = [q[0].clamp(12.0, (fr.w as f64 - 12.0).max(12.0)), q[1].clamp(14.0, (fr.h as f64 - 8.0).max(14.0))];
             messi.push(q);
             if q != [p[0], p[1]] {
                 fr.line(p[0], p[1], q[0], q[1], 0xff1e_1a1a, 0.8, false);
@@ -586,7 +588,7 @@ impl Carta {
         let (mut items, mut dove) = (vec![], vec![]);
         for (i, m) in mezzi {
             let p = self.corsia(m.m, st.t.m);
-            let q = [p[0].clamp(11.0, fr.w as f64 - 11.0), p[1].clamp(12.0, fr.h as f64 - 8.0)];
+            let q = [p[0].clamp(11.0, (fr.w as f64 - 11.0).max(11.0)), p[1].clamp(12.0, (fr.h as f64 - 8.0).max(12.0))];
             dove.push((*i, q));
             if m.me {
                 let r = 11.0 + (t * 3.0).sin();
@@ -760,5 +762,17 @@ mod tests {
         assert_eq!(avanti_e_indietro(100.0, 100.0), (100.0, false));
         assert_eq!(avanti_e_indietro(130.0, 100.0), (70.0, true));
         assert_eq!(avanti_e_indietro(210.0, 100.0), (10.0, false));
+    }
+
+    #[test]
+    fn nomi_lunghi_su_tela_stretta_non_vanno_in_panic() {
+        let j = r#"{"v":1,"da":"Località Molto Lunga Uno","a":"Località Molto Lunga Due","m":1000,
+            "x":[0,500,1000],"y":[0,100,0],"pezzi":[{"da":0,"a":1000,"t":"statale","c":1,"lim":70}]}"#;
+        let t = super::super::Tratto::da_json(j).unwrap();
+        let st = super::super::Strada::new(t, crate::sol::Sky::Day, super::super::Stagione::Estate);
+        let c = super::Carta::new(&st, 120, 120);
+        let mut fr = crate::canvas::Frame::new(120, 120);
+        let mut cache = crate::draw::Cache::default();
+        let _ = c.disegna(&st, &mut fr, &mut cache, &[], 0.0);
     }
 }

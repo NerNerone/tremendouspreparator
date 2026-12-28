@@ -435,7 +435,9 @@ impl Ctrl {
         }
         let name = self.content.topic(&g.topics[i]).map(|t| t.name.clone()).unwrap_or_else(|| g.topics[i].clone());
         g.topics.remove(i);
-        g.targets.remove(i);
+        if i < g.targets.len() {
+            g.targets.remove(i);
+        }
         match g.record(&self.store) {
             Ok(()) if g.topics.is_empty() => self.toast("Obiettivi tolti: nuova proposta"),
             Ok(()) => self.toast(format!("«{name}» tolto")),
@@ -466,7 +468,7 @@ impl Ctrl {
         let done = prep_core::plan::done_on(&self.content, &self.history, today).get(&topic).copied().unwrap_or(0);
         let target = self
             .today_goals()
-            .and_then(|g| g.topics.iter().position(|t| *t == topic).map(|i| g.targets[i]))
+            .and_then(|g| g.topics.iter().position(|t| *t == topic).and_then(|i| g.targets.get(i).copied()))
             .unwrap_or(0);
         let (sub, quiz_sub) = if review {
             (format!("{subject} · da ripassare"), "".to_string())

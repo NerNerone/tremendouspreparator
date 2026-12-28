@@ -252,7 +252,10 @@ impl Strada {
             let mut v = vec![nessuno; n];
             for (k, f) in t.fondi.iter().enumerate().filter(|(_, f)| f.sinistra == sin) {
                 let (a, b) = ((f.da * um / geo::PS) as usize, (f.a * um / geo::PS) as usize + 1);
-                v[a.min(n)..b.min(n)].fill(k as u16);
+                let (lo, hi) = (a.min(n), b.min(n));
+                if lo < hi {
+                    v[lo..hi].fill(k as u16);
+                }
             }
             v
         };

@@ -36,7 +36,7 @@ pub fn goal<'a>(members: impl Iterator<Item = (&'a Status, bool, i64)>, today: N
         }
         n += 1;
         let reps = if p.week == week { p.reps_week } else { 0 };
-        g.done += reps;
+        g.done = g.done.saturating_add(reps);
         if me {
             g.mine = reps;
         }
@@ -50,7 +50,7 @@ pub fn goal<'a>(members: impl Iterator<Item = (&'a Status, bool, i64)>, today: N
 pub fn sprint_pts(s: &Status, today_pts: f64, today: NaiveDate, exam: NaiveDate) -> f64 {
     let from = (today - (exam - Duration::days(SPRINT))).num_days().clamp(0, SPRINT);
     let past = s.hist.as_ref().map(|h| h.pts_on(today)).unwrap_or_default();
-    let before: u32 = past.iter().skip(1).take(from as usize).sum();
+    let before: u64 = past.iter().skip(1).take(from as usize).map(|&v| u64::from(v)).sum();
     before as f64 + if today < exam { today_pts } else { 0.0 }
 }
 
@@ -93,5 +93,20 @@ mod tests {
         assert_eq!(sprint_pts(&s, 7.0, t, d("2026-12-30")), 7.0, "primo giorno: solo oggi");
         assert_eq!(sprint_pts(&s, 7.0, t, d("2026-12-26")), 7.0 + 10.0 + 20.0 + 40.0 + 80.0);
         assert_eq!(sprint_pts(&s, 7.0, t, t), 1270.0, "il giorno dell'esame non conta");
+    }
+
+    #[test]
+    fn goal_and_sprint_do_not_overflow_u32() {
+        let t = d("2026-12-23");
+        let wk = week_key(t);
+        let a = who(&wk, u32::MAX);
+        let b = who(&wk, u32::MAX);
+        let g = goal([(&a, true, 100), (&b, false, 100)].into_iter(), t, 100).unwrap();
+        assert_eq!(g.done, u32::MAX);
+        let s = Status {
+            hist: Some(Hist { day: "2026-12-23".into(), pts: vec![0, u32::MAX, u32::MAX], ..Default::default() }),
+            ..Default::default()
+        };
+        assert!(sprint_pts(&s, 0.0, t, d("2026-12-26")) >= u32::MAX as f64 * 2.0 - 1.0);
     }
 }

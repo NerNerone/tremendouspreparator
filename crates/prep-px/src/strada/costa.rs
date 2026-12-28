@@ -260,7 +260,7 @@ pub fn corse(k: &str, n: usize) -> Option<Vec<u8>> {
             i += 1;
         }
         let q = if i == da { 1 } else { usize::from_str_radix(k.get(da..i)?, 36).ok()? };
-        if v.len() + q > n {
+        if q > n.saturating_sub(v.len()) {
             return None;
         }
         v.resize(v.len() + q, c);

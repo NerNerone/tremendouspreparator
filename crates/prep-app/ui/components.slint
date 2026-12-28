@@ -395,7 +395,7 @@ export component WavyProgress inherits Rectangle {
     property <length> active: max(root.thickness, root.width * root.v);
     property <length> gap: root.v < 0.995 ? 6px : 0px;
     // fase continua: animation-tick() ridisegna a ogni fotogramma finché la barra è visibile
-    property <float> phase: root.moving ? mod(animation-tick() / 1ms, root.period) / root.period : 0;
+    property <float> phase: root.moving && !Motion.reduce && AppState.foreground ? mod(animation-tick() / 1ms, root.period) / root.period : 0;
 
     // binario piatto
     Rectangle {

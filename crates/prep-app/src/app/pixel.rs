@@ -352,7 +352,8 @@ impl Ctrl {
     fn px_should_run(&self) -> bool {
         let ui = self.ui();
         let st = ui.global::<AppState>();
-        (!st.get_race_overview() || self.sday_strada())
+        st.get_foreground()
+            && (!st.get_race_overview() || self.sday_strada())
             && self.px_seen.is_some_and(|t| t.elapsed() < Duration::from_millis(1500))
             && self.px_size.0 >= 1.0
             && self.px_size.1 >= 1.0

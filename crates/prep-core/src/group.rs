@@ -1144,6 +1144,9 @@ fn sanitize_status(s: &mut Status) {
     if let Some(d) = &mut s.sday {
         d.sanitize();
     }
+    if let Some(p) = &mut s.prof {
+        p.reps_week = p.reps_week.min(1_000_000);
+    }
     if let Some(h) = &mut s.hist {
         if h.secs.len() > HIST_DAYS {
             h.secs.truncate(HIST_DAYS);
@@ -1153,6 +1156,9 @@ fn sanitize_status(s: &mut Status) {
         }
         // punti e punti sotto zero: al più un valore per giorno, come i secondi
         h.pts.truncate(HIST_DAYS);
+        for v in &mut h.pts {
+            *v = (*v).min(100_000_000);
+        }
         h.neg.truncate(HIST_DAYS);
         for day in &mut h.what {
             if day.len() > WHAT_TOP {

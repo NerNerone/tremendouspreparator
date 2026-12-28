@@ -137,7 +137,7 @@ export component Car inherits Rectangle {
     }
     Timer {
         interval: 260ms;
-        running: root.car.pit && !Motion.reduce;
+        running: root.car.pit && !Motion.reduce && AppState.foreground;
         triggered => {
             root.w = root.w > 0.5 ? 0 : 1;
         }
@@ -168,7 +168,7 @@ export component Car inherits Rectangle {
     // orologio (ms) per i movimenti continui: solo se c'è qualcosa da muovere. `mo` è l'orologio
     // dei movimenti che si ripetono: fermo su una posa con le animazioni ridotte
     property <bool> live: root.car.racing || root.fx-flag || root.fx-chute || root.chute-out || root.fx-smoke || root.arrived || root.leaving;
-    property <float> ms: root.live && !Motion.reduce ? animation-tick() / 1ms : 0;
+    property <float> ms: root.live && !Motion.reduce && AppState.foreground ? animation-tick() / 1ms : 0;
     property <float> mo: Motion.reduce ? 1000 : root.ms;
     // cortocircuito: la livrea sfarfalla
     property <float> zap-o: !root.fx-flag ? 1 : mod(root.mo, 1300) < 100 || (mod(root.mo, 1300) > 550 && mod(root.mo, 1300) < 580) || (mod(root.mo, 1300) > 920 && mod(root.mo, 1300) < 950) ? 0.35 : 1;
@@ -819,7 +819,7 @@ export component PixelRace inherits Rectangle {
     changed foot-h => { root.ping(); }
     Timer {
         interval: 500ms;
-        running: true;
+        running: AppState.foreground;
         triggered => { root.ping(); }
     }
     Image {
@@ -1296,7 +1296,7 @@ component CircuitView inherits Rectangle {
     }
     Timer {
         interval: 5s;
-        running: true;
+        running: AppState.foreground;
         triggered => {
             root.m-dirty = true;
         }
@@ -1311,7 +1311,7 @@ component CircuitView inherits Rectangle {
     }
     Timer {
         interval: 120ms;
-        running: true;
+        running: AppState.foreground && !Motion.reduce;
         triggered => {
             root.phase = root.phase > 0.5 ? 0 : 1;
         }
@@ -1407,7 +1407,7 @@ component CircuitView inherits Rectangle {
             changed s-run => { self.latch(); }
             // durata: frenare (o accelerare) in modo uniforme su `run` alla velocità di gara
             property <duration> T: max(0.5s, 2 * self.l-run / max(0.001, root.lap-v) * 1s);
-            property <float> lin: clamp((animation-tick() - self.tp) / self.T, 0, 1);
+            property <float> lin: !AppState.foreground || Motion.reduce ? 1 : clamp((animation-tick() - self.tp) / self.T, 0, 1);
             // q: quota della manovra aggiunta alla posizione in gara (in uscita la macchina è
             // ferma, al rientro la posizione in gara riparte e la quota si esaurisce);
             // sp: punto della curva a S raggiunto (0 = corsia, 1 = piazzola), cioè la strada
@@ -2275,7 +2275,7 @@ component EditBadge inherits Rectangle {
 // che saltano a turno e qualche scintilla; `flick` fa sfarfallare il cerchio sotto
 component ZapRing inherits Rectangle {
     in property <bool> on;
-    property <float> ms: root.on ? animation-tick() / 1ms : 0;
+    property <float> ms: root.on && !Motion.reduce && AppState.foreground ? animation-tick() / 1ms : 0;
     out property <float> flick: mod(root.ms, 1300) < 100 || (mod(root.ms, 1300) > 550 && mod(root.ms, 1300) < 580) ? 0.4 : 1;
     for k in (root.on ? 4 : 0): Path {
         width: root.width;
@@ -3236,7 +3236,7 @@ export component GroupPage inherits Page {
                                         height: 14px;
                                         source: Icons.sync;
                                         tint: M3.on-secondary-container;
-                                        transform-rotation: AppState.relay-sync-spin ? -360deg * mod(animation-tick() / 1s, 1) : 0deg;
+                                        transform-rotation: AppState.relay-sync-spin && !Motion.reduce && AppState.foreground ? -360deg * mod(animation-tick() / 1s, 1) : 0deg;
                                     }
                                 }
                                 if root.width >= 400px: Text {

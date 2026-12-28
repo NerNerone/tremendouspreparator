@@ -130,6 +130,8 @@ impl Ctrl {
             return;
         }
         self.flush_flags();
+        self.plan_commit();
+        self.reading_flush();
         if self.quiz.is_some() {
             self.pause_quiz();
         }
@@ -150,6 +152,19 @@ impl Ctrl {
         self.plan = None;
         self.plan_sel.clear();
         self.plan_extra.clear();
+        self.sched = None;
+        self.sched_prop = None;
+        self.sched_day = None;
+        self.sched_dirty = false;
+        self.plan_synced = None;
+        self.plan_minutes = None;
+        self.plan_sim = None;
+        self.plan_auto = None;
+        self.sim_w = None;
+        self.sim_shape = None;
+        self.sim_src_draft = None;
+        self.tool = None;
+        self.evening_drop();
         self.unit_id.clear();
         self.fb_item = None;
         self.result_perm.clear();

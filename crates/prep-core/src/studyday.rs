@@ -150,6 +150,7 @@ impl Choice {
             && (1..=40).contains(&self.place.chars().count())
             && !self.place.chars().any(char::is_control)
             && self.tract.len() == 16
+            && self.tract.bytes().all(|b| b.is_ascii_hexdigit())
             && !self.uid.is_empty()
             && self.uid.len() <= 64
             && crate::gate::verify(&self.pk, &self.digest(code), &self.sig)
@@ -506,10 +507,28 @@ impl Book {
                 return false;
             }
             *o = c.clone();
-        } else if self.choices.len() < MAX_BOOK {
-            self.choices.push(c.clone());
         } else {
-            return false;
+            // pota prima le settimane vecchie, così a MAX_BOOK pieno la settimana nuova entra
+            let mut weeks: BTreeSet<String> = self.choices.iter().map(|x| x.week.clone()).collect();
+            weeks.insert(c.week.clone());
+            while weeks.len() > MAX_CHOICES {
+                weeks.pop_first();
+            }
+            self.choices.retain(|x| weeks.contains(&x.week));
+            if !weeks.contains(&c.week) {
+                return false;
+            }
+            if self.choices.len() >= MAX_BOOK {
+                let oldest_week = self.choices.iter().map(|x| x.week.as_str()).min().map(str::to_string);
+                if let Some(ow) = oldest_week.filter(|ow| ow.as_str() < c.week.as_str()) {
+                    self.choices.retain(|x| x.week != ow);
+                }
+            }
+            if self.choices.len() < MAX_BOOK {
+                self.choices.push(c.clone());
+            } else {
+                return false;
+            }
         }
         // tante settimane quante ne servono per «una delle ultime due volte», più quella nuova
         let mut weeks: BTreeSet<String> = self.choices.iter().map(|c| c.week.clone()).collect();

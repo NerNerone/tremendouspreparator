@@ -218,11 +218,7 @@ pub fn safe_svg(bytes: &[u8]) -> bool {
     true
 }
 
-/// Salva la figura SVG `bytes` al percorso `path` citato da un capitolo.
-pub fn add_figure(store: &Store, path: &str, bytes: &[u8]) -> Result<(), String> {
-    if !(crate::pack::in_pack(path) && path.ends_with(".svg")) {
-        return Err(format!("percorso non ammesso: {path}"));
-    }
+fn check_svg_bytes(bytes: &[u8]) -> Result<(), String> {
     let text = std::str::from_utf8(bytes).map_err(|_| "la figura non è testo SVG".to_string())?;
     if !text.contains("<svg") {
         return Err("non è un'immagine SVG (manca <svg …>)".into());
@@ -230,6 +226,15 @@ pub fn add_figure(store: &Store, path: &str, bytes: &[u8]) -> Result<(), String>
     if !safe_svg(bytes) {
         return Err("SVG non ammesso (riferimenti esterni o XML non valido)".into());
     }
+    Ok(())
+}
+
+/// Salva la figura SVG `bytes` al percorso `path` citato da un capitolo.
+pub fn add_figure(store: &Store, path: &str, bytes: &[u8]) -> Result<(), String> {
+    if !(crate::pack::in_pack(path) && path.ends_with(".svg")) {
+        return Err(format!("percorso non ammesso: {path}"));
+    }
+    check_svg_bytes(bytes)?;
     write(store, path, bytes)
 }
 
@@ -366,7 +371,10 @@ pub fn add_file(store: &Store, name: &str, bytes: &[u8], subject: &str) -> Resul
                 format!("capitolo «{}»", chapter_title(text, name))
             }
         }
-        Kind::Figure => "figura".to_string(),
+        Kind::Figure => {
+            check_svg_bytes(bytes)?;
+            "figura".to_string()
+        }
         Kind::Formula => {
             let unit = crate::formulario::unit_of_path(&path).unwrap_or_default();
             format!("formulario di «{}»", unit_name(store, unit).unwrap_or_default())
@@ -760,5 +768,21 @@ $$a^m a^n = a^{m+n}$$
             b"<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink'><image xlink:href='/etc/passwd'/></svg>"
         ));
         assert!(!safe_svg(b"<svg xmlns='http://www.w3.org/2000/svg'><feImage href='file:///etc/hostname'/></svg>"));
+    }
+
+    #[test]
+    fn add_file_rejects_unsafe_or_non_svg() {
+        let dir = std::env::temp_dir().join(format!("tp-svg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::open(&dir).unwrap();
+        assert!(add_file(&store, "bad.svg", b"not an svg", "").is_err());
+        assert!(add_file(
+            &store,
+            "evil.svg",
+            b"<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink'><image xlink:href='/etc/passwd'/></svg>",
+            "",
+        )
+        .is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

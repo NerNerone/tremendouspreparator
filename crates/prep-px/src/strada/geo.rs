@@ -41,16 +41,25 @@ fn liscia(p: &[[f64; 2]], r: usize) -> Vec<[f64; 2]> {
         .collect()
 }
 
+const MAX_CAMPIONI: usize = 3_000_000;
+
 fn campiona(p: &[[f64; 2]], passo: f64) -> Vec<[f64; 2]> {
     let mut o = vec![p[0]];
     let mut resto = passo;
     for w in p.windows(2) {
         let (a, b) = (w[0], w[1]);
         let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+        if !l.is_finite() || l <= 0.0 {
+            continue;
+        }
         let mut u = resto;
-        while u <= l {
+        while u <= l && o.len() < MAX_CAMPIONI {
             o.push([a[0] + (b[0] - a[0]) * u / l, a[1] + (b[1] - a[1]) * u / l]);
-            u += passo;
+            let next = u + passo;
+            if !next.is_finite() || next <= u {
+                break;
+            }
+            u = next;
         }
         resto = u - l;
     }
@@ -62,11 +71,15 @@ impl Geo {
     pub fn new(linea: &[[f64; 2]], morbida: impl Fn(f64) -> f64) -> Geo {
         let mut p: Vec<[f64; 2]> = vec![];
         for q in linea {
+            if !q[0].is_finite() || !q[1].is_finite() {
+                continue;
+            }
             if p.last().is_none_or(|a| (a[0] - q[0]).hypot(a[1] - q[1]) > 0.01) {
                 p.push([q[0], q[1]]);
             }
         }
-        if p.len() < 2 {
+        let len: f64 = p.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+        if p.len() < 2 || !len.is_finite() || !(4.0..=5_500_000.0).contains(&len) {
             p = vec![[0.0, 0.0], [100.0, 0.0]];
         }
         let m = campiona(&p, 2.0);
@@ -107,7 +120,7 @@ impl Geo {
     pub fn at(&self, s: f64) -> Punto {
         let n = self.n();
         let k = s / PS;
-        let i = (k.floor().max(0.0) as usize).min(n - 2);
+        let i = (k.floor().max(0.0) as usize).min(n.saturating_sub(2));
         // fuori dalle punte si va dritti
         let u = k - i as f64;
         let (x0, x1, y0, y1) = (self.x[i] as f64, self.x[i + 1] as f64, self.y[i] as f64, self.y[i + 1] as f64);

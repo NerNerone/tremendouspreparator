@@ -22,11 +22,7 @@ self.addEventListener("fetch", (e) => {
   e.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const cached = await cache.match(e.request);
-      const fresh = fetch(e.request).then((r) => {
-        if (r.ok && r.type === "basic") cache.put(e.request, r.clone());
-        return r;
-      }).catch(() => cached);
-      return cached || fresh;
+      return cached || fetch(e.request);
     }),
   );
 });

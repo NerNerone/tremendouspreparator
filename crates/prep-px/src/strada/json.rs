@@ -126,7 +126,8 @@ impl L<'_> {
                 while self.b.get(self.i).is_some_and(|c| matches!(c, b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E')) {
                     self.i += 1;
                 }
-                std::str::from_utf8(&self.b[i0..self.i]).ok()?.parse().ok().map(J::Num)
+                let v: f64 = std::str::from_utf8(&self.b[i0..self.i]).ok()?.parse().ok()?;
+                v.is_finite().then_some(J::Num(v))
             }
         }
     }
