@@ -736,6 +736,7 @@ impl Ctrl {
             return;
         }
         let warn_sync = self.p2p.is_none()
+            && self.dialog.is_none()
             && !status.uid.is_empty()
             && status.uid == self.user_id()
             && from != self.device_id()
@@ -1241,11 +1242,14 @@ impl Ctrl {
                         if cap_end > t {
                             self.study_flush(cap_end);
                         }
+                        if self.study_log.sess.is_some() {
+                            self.study_log.sess_end(cap_end);
+                            let _ = self.study_log.save(&self.store.base);
+                        }
                         self.study_since = None;
-                        self.touch.1 = false;
+                        self.touch = (now, false);
                         self.study_set_by(prep_core::group::State::Idle, false);
                         self.card_stored.0 = 0;
-                        self.group_store_card(now);
                         self.toast("Sessione rimasta aperta troppo a lungo: chiusa senza contare l'assenza");
                     }
                     prep_core::group::GapAction::AskStop(end) => {

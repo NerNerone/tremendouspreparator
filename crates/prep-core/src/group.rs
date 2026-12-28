@@ -3803,8 +3803,7 @@ impl StudyLog {
                         let a = &segs[k];
                         let b = &segs[k + 1];
                         let same_kind = b.start == a.end && b.what == segs[i].what && b.exam == segs[i].exam;
-                        let same_mult =
-                            (b.mult - segs[i].mult).abs() < 1e-12 || Clock::new(b.start, tz).day0 == b.start;
+                        let same_mult = (b.mult - a.mult).abs() < 1e-12 || Clock::new(b.start, tz).day0 == b.start;
                         if same_kind && same_mult {
                             k += 1;
                         } else {
@@ -3815,6 +3814,10 @@ impl StudyLog {
                     if orig_end_of_k - segs[i].start >= MAX_RUN {
                         let cut_until = segs[i].start + MAX_RUN;
                         for g in &segs[i..=k] {
+                            if g.start >= cut_until {
+                                new_segs.push(g.clone());
+                                continue;
+                            }
                             let hi = g.end.min(cut_until);
                             log.sub_seg(g, g.start, hi, tz);
                             cut_secs += (hi - g.start).max(0) as u64;
@@ -3839,10 +3842,12 @@ impl StudyLog {
                 }
             }
             l.segs = new_segs;
-            if let (Some(first), Some(last)) = (l.segs.first(), l.segs.last()) {
-                l.start = first.start;
-                if l.end > 0 {
-                    l.end = last.end;
+            if cut_secs > 0 {
+                if let (Some(first), Some(last)) = (l.segs.first(), l.segs.last()) {
+                    l.start = first.start;
+                    if l.end > 0 {
+                        l.end = last.end;
+                    }
                 }
             }
             (l, cut_secs)
@@ -7021,6 +7026,67 @@ mod fuzz {
         assert_eq!(log.repair_ver, 1);
         // idempotente
         assert_eq!(log.repair_phantom_flushes(&tz), 0);
+    }
+
+    #[test]
+    fn repair_phantom_flushes_midnight_chain_and_tail() {
+        let tz = chrono::FixedOffset::east_opt(0).unwrap();
+        let d0 = tz.with_ymd_and_hms(2026, 12, 27, 0, 0, 0).unwrap().timestamp();
+        let d1 = d0 + 86_400;
+        // sessione reale di 60 s, poi buco di 2 h, poi flush fantasma da 21600 s a cavallo della mezzanotte
+        // (10000 s il 27 dic + 11600 s il 28 dic), poi coda reale di 300 s con g.start == cut_until
+        let s1 = d1 - 10_000;
+        let mut log = StudyLog::default();
+        log.sess_begin(s1 - 7260);
+        log.add_seg(s1 - 7260, s1 - 7200, "Studio", 1.0, 0.0, &tz);
+        log.add_seg(s1, d1, "Studio", 1.0, 0.0, &tz);
+        // segmenti separati come dopo un cambio di moltiplicatore alla mezzanotte / dopo cut_until
+        log.add_span(d1, s1 + MAX_RUN, "Studio", &tz);
+        log.add_points(d1, s1 + MAX_RUN, 1.0, &tz);
+        log.sess.as_mut().unwrap().segs.push(StudySeg {
+            start: d1,
+            end: s1 + MAX_RUN,
+            mult: 1.0,
+            what: "Studio".into(),
+            bonus: 0.0,
+            exam: String::new(),
+        });
+        log.add_span(s1 + MAX_RUN, s1 + MAX_RUN + 300, "Studio", &tz);
+        log.add_points(s1 + MAX_RUN, s1 + MAX_RUN + 300, 1.0, &tz);
+        log.sess.as_mut().unwrap().segs.push(StudySeg {
+            start: s1 + MAX_RUN,
+            end: s1 + MAX_RUN + 300,
+            mult: 1.0,
+            what: "Studio".into(),
+            bonus: 30.0,
+            exam: String::new(),
+        });
+        let cut = log.repair_phantom_flushes(&tz);
+        assert_eq!(cut, MAX_RUN as u64);
+        assert_eq!(log.days.get("2026-12-27").copied(), Some(60));
+        assert_eq!(log.days.get("2026-12-28").copied(), Some(300));
+        let segs = &log.sess.as_ref().unwrap().segs;
+        assert_eq!(segs.len(), 2);
+        assert_eq!(segs[1].start, s1 + MAX_RUN);
+        assert_eq!(segs[1].end, s1 + MAX_RUN + 300);
+        assert!((segs[1].bonus - 30.0).abs() < 1e-9);
+        assert!(segs[0].end <= segs[1].start);
+    }
+
+    #[test]
+    fn repair_phantom_flushes_normal_multi_seg_untouched() {
+        let tz = chrono::FixedOffset::east_opt(0).unwrap();
+        let d0 = tz.with_ymd_and_hms(2026, 12, 27, 0, 0, 0).unwrap().timestamp();
+        let mut log = StudyLog::default();
+        log.sess_begin(d0 + 3600);
+        log.add_seg(d0 + 3600, d0 + 4800, "Studio", 1.0, 0.0, &tz);
+        log.add_seg(d0 + 5000, d0 + 6200, "Quiz", 1.2, 10.0, &tz);
+        log.sess_end(d0 + 6500);
+        let cut = log.repair_phantom_flushes(&tz);
+        assert_eq!(cut, 0);
+        assert_eq!(log.days.get("2026-12-27").copied(), Some(2400));
+        assert_eq!(log.past[0].start, d0 + 3600);
+        assert_eq!(log.past[0].end, d0 + 6500);
     }
 
     #[test]

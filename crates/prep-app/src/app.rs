@@ -1460,8 +1460,8 @@ impl Ctrl {
         let ui = self.ui();
         let st = ui.global::<AppState>();
         st.set_toast_kind(classify_toast_kind(&msg));
-        st.set_toast_seq(st.get_toast_seq().wrapping_add(1));
         st.set_toast(ss(&msg));
+        st.set_toast_seq(st.get_toast_seq().wrapping_add(1));
         let weak = self.ui.clone();
         self.toast_timer.start(TimerMode::SingleShot, Duration::from_millis(4000), move || {
             if let Some(ui) = weak.upgrade() {
@@ -3033,15 +3033,25 @@ fn classify_toast_kind(msg: &str) -> i32 {
     const ERR: &[&str] = &[
         "errore",
         "non riuscit",
+        "non riesco",
         "non leggibile",
         "non valid",
         "non creat",
+        "non salvat",
+        "non importat",
+        "non aggiunt",
+        "non ripristinat",
+        "non ripristinabil",
+        "non copiat",
+        "non ricevut",
+        "non apribil",
+        "non tolt",
         "non disponibile",
         "non trov",
         "fallit",
         "impossibile",
         "nessun relay",
-        "manca",
+        "manca spazio",
     ];
     if ERR.iter().any(|k| m.contains(k)) {
         return 3;
@@ -3100,6 +3110,15 @@ mod toast_tests {
     fn classifies_real_app_toasts() {
         assert_eq!(classify_toast_kind("Errore: disco pieno"), 3);
         assert_eq!(classify_toast_kind("Salvataggio non riuscito"), 3);
+        assert_eq!(classify_toast_kind("Pacchetto non importato: file corrotto"), 3);
+        assert_eq!(classify_toast_kind("File non aggiunto: permesso negato"), 3);
+        assert_eq!(classify_toast_kind("Quiz non salvato"), 3);
+        assert_eq!(classify_toast_kind("Preferenze non ripristinate: formato ignoto"), 3);
+        assert_eq!(classify_toast_kind("Strumento non copiato: disco pieno"), 3);
+        assert_eq!(classify_toast_kind("Esame non ricevuto"), 3);
+        assert_eq!(classify_toast_kind("Backup non ripristinabile"), 3);
+        assert_eq!(classify_toast_kind("Non riesco ad aprire il browser"), 3);
+        assert_eq!(classify_toast_kind("Gruppo riparato: chi manca comparirà tra le richieste"), 0);
         assert_eq!(classify_toast_kind("Sessione rimasta aperta troppo a lungo"), 2);
         assert_eq!(classify_toast_kind("Password di almeno 8 caratteri"), 2);
         assert_eq!(classify_toast_kind("Concentrazione allungata"), 1);
