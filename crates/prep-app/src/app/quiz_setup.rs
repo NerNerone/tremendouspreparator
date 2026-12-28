@@ -187,6 +187,7 @@ impl Ctrl {
         st.set_theme_mode(s.theme_mode as i32);
         st.set_pause_after_wrong(s.pause_after_wrong);
         st.set_sim_instant(s.sim_instant);
+        st.set_gp_src_n(self.practice_n() as i32);
         self.refresh_nudge();
         self.apply_reduce_motion();
         self.news_fill();

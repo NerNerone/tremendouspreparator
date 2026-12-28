@@ -3,7 +3,7 @@
 // pagine (anche sopra la plancia della concentrazione).
 import { M3, Icons, Type, Motion } from "theme.slint";
 import { AppState, GpBookVM } from "state.slint";
-import { Icon, SubjectIcon, M3Button, SheetDrag } from "components.slint";
+import { Icon, SubjectIcon, M3Button, SheetDrag, NumRow, Seg } from "components.slint";
 import { SrcRow } from "pages/simlog.slint";
 
 component GpLabel inherits Text {
@@ -366,118 +366,166 @@ export component StudyChoiceSheet inherits Rectangle {
         }
     }
 
-    // «Fonti delle domande»: sopra il foglio dell'argomento; vale subito ed è salvata
-    if AppState.gp-src-open && (AppState.gp-open || AppState.gp-src-map): Rectangle {
-        background: M3.scrim.with-alpha(0.4);
-        TouchArea {
-            clicked => {
-                AppState.gp-src-close();
+    // «Fonti e domande»: host dedicato così lo stato non si scontra con `gp-open`
+    src-host := Rectangle {
+        width: 100%;
+        height: 100%;
+        property <bool> shown: AppState.gp-src-open && (AppState.gp-open || AppState.gp-src-map);
+        property <bool> last-map: false;
+        property <float> k: 0;
+        changed shown => {
+            if (self.shown) {
+                self.last-map = AppState.gp-src-map;
             }
         }
-        Rectangle {
-            width: min(parent.width, 640px);
-            x: (parent.width - self.width) / 2;
-            height: min(parent.height - 40px, fsl.preferred-height);
-            y: parent.height - self.height + sd2.offset;
-            border-top-left-radius: 28px;
-            border-top-right-radius: 28px;
-            background: M3.surface-container;
-            TouchArea { }
-            Flickable {
-                content-height: fsl.preferred-height;
-                fsl := VerticalLayout {
-                    width: parent.width;
-                    padding: 16px;
-                    padding-top: 10px;
-                    spacing: 8px;
-                    HorizontalLayout {
-                        alignment: center;
-                        Rectangle {
-                            width: 32px;
-                            height: 4px;
-                            border-radius: 2px;
-                            background: M3.outline;
-                        }
+        states [
+            src-open when src-host.shown: {
+                k: 1;
+                in {
+                    animate k {
+                        duration: Motion.reduce ? 150ms : 380ms;
+                        easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
                     }
-                    Text {
-                        text: "Fonti delle domande";
-                        font-size: 20px;
-                        font-weight: 800;
-                        color: M3.on-surface;
+                }
+                out {
+                    animate k {
+                        duration: Motion.reduce ? 100ms : 220ms;
+                        easing: cubic-bezier(0.3, 0.0, 0.8, 0.15);
                     }
-                    Text {
-                        text: "Non valgono per le simulazioni.";
-                        font-size: 13px;
-                        color: M3.on-surface-variant;
-                        wrap: word-wrap;
-                    }
-                    HorizontalLayout {
-                        spacing: 6px;
-                        alignment: start;
-                        for lab[i] in ["Tutte", "Eserciziari", "Solo prove ufficiali"]: Rectangle {
-                            property <bool> on: AppState.gp-src-preset == i;
-                            height: 32px;
-                            width: ppl.preferred-width + 20px;
-                            border-radius: 8px;
-                            border-width: self.on ? 0px : 1px;
-                            border-color: M3.outline;
-                            background: self.on ? M3.secondary-container : transparent;
-                            ppl := Text {
-                                text: (on ? "✓ " : "") + lab;
-                                font-size: 13px;
-                                font-weight: 600;
-                                color: on ? M3.on-secondary-container : M3.on-surface;
+                }
+            }
+        ]
+        if src-host.k > 0.01: Rectangle {
+            background: M3.scrim.with-alpha(0.45 * src-host.k);
+            TouchArea {
+                clicked => {
+                    AppState.gp-src-close();
+                }
+            }
+            Rectangle {
+                width: min(parent.width, 640px);
+                x: (parent.width - self.width) / 2;
+                height: min(parent.height - 40px, fsl.preferred-height);
+                y: parent.height - self.height * src-host.k + sd2.offset;
+                opacity: min(1.0, src-host.k * 2.5);
+                border-top-left-radius: 28px;
+                border-top-right-radius: 28px;
+                background: M3.surface-container-low;
+                TouchArea { }
+                Flickable {
+                    content-height: fsl.preferred-height;
+                    fsl := VerticalLayout {
+                        width: parent.width;
+                        padding: 16px;
+                        padding-top: 10px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 32px;
+                                height: 4px;
+                                border-radius: 2px;
+                                background: M3.outline;
                             }
-                            TouchArea {
-                                clicked => {
-                                    AppState.gp-src-set-preset(i);
+                        }
+                        Text {
+                            text: AppState.gp-src-rows.length > 1 ? "Fonti e domande" : "Domande del quiz";
+                            font-size: 20px;
+                            font-weight: 800;
+                            color: M3.on-surface;
+                        }
+                        if AppState.gp-src-rows.length > 1: Text {
+                            text: "Non valgono per le simulazioni.";
+                            font-size: 13px;
+                            color: M3.on-surface-variant;
+                            wrap: word-wrap;
+                        }
+                        if AppState.gp-src-rows.length > 1: HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            for lab[i] in ["Tutte", "Eserciziari", "Solo prove ufficiali"]: Rectangle {
+                                property <bool> on: AppState.gp-src-preset == i;
+                                height: 32px;
+                                width: ppl.preferred-width + 20px;
+                                border-radius: 8px;
+                                border-width: self.on ? 0px : 1px;
+                                border-color: M3.outline;
+                                background: self.on ? M3.secondary-container : transparent;
+                                ppl := Text {
+                                    text: (on ? "✓ " : "") + lab;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: on ? M3.on-secondary-container : M3.on-surface;
+                                }
+                                TouchArea {
+                                    clicked => {
+                                        AppState.gp-src-set-preset(i);
+                                    }
                                 }
                             }
                         }
-                    }
-                    VerticalLayout {
-                        spacing: 3px;
-                        for r[i] in AppState.gp-src-rows: SrcRow {
-                            r: r;
-                            quiz: true;
-                            first: i == 0;
-                            last: i == AppState.gp-src-rows.length - 1;
+                        if AppState.gp-src-rows.length > 1: VerticalLayout {
+                            spacing: 3px;
+                            for r[i] in AppState.gp-src-rows: SrcRow {
+                                r: r;
+                                quiz: true;
+                                first: i == 0;
+                                last: i == AppState.gp-src-rows.length - 1;
+                            }
                         }
-                    }
-                    HorizontalLayout {
-                        spacing: 12px;
-                        padding-top: 4px;
-                        Text {
-                            text: AppState.gp-src-foot;
-                            font-size: 13px;
-                            color: AppState.gp-src-empty ? M3.warn : M3.on-surface-variant;
-                            wrap: word-wrap;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
+                        NumRow {
+                            first: true;
+                            last: true;
+                            label: "Numero di domande";
+                            sub: "Nuovo predefinito per i quiz";
+                            value: AppState.gp-src-n;
+                            step: AppState.gp-src-n >= 20 ? 5 : 1;
+                            set(v) => {
+                                AppState.gp-src-set-n(v);
+                            }
                         }
-                        M3Button {
-                            text: AppState.gp-src-map ? "Corri" : "Fatto";
-                            has-icon: AppState.gp-src-map;
-                            icon: Icons.play;
-                            clicked => {
-                                if (AppState.gp-src-map) {
-                                    AppState.gp-src-close();
-                                    AppState.start-practice("topic", AppState.gp-topic);
-                                } else {
-                                    AppState.gp-src-close();
+                        Seg {
+                            labels: ["10", "20", "30", "50"];
+                            selected: AppState.gp-src-n == 10 ? 0 : AppState.gp-src-n == 20 ? 1 : AppState.gp-src-n == 30 ? 2 : AppState.gp-src-n == 50 ? 3 : -1;
+                            picked(i) => {
+                                AppState.gp-src-set-n(i == 0 ? 10 : i == 1 ? 20 : i == 2 ? 30 : 50);
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            padding-top: 4px;
+                            Text {
+                                text: AppState.gp-src-foot;
+                                font-size: 13px;
+                                color: AppState.gp-src-empty ? M3.warn : M3.on-surface-variant;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            M3Button {
+                                text: src-host.last-map ? "Corri" : "Fatto";
+                                has-icon: src-host.last-map;
+                                icon: Icons.play;
+                                clicked => {
+                                    if (src-host.last-map) {
+                                        AppState.gp-src-close();
+                                        AppState.start-practice("topic", AppState.gp-topic);
+                                    } else {
+                                        AppState.gp-src-close();
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-            // trascinato giù dall'alto si chiude
-            sd2 := SheetDrag {
-                // gli angoli restano liberi per i pulsanti (chiudi, menu)
-                x: 56px;
-                width: parent.width - 112px;
-                dismiss => {
-                    AppState.gp-src-close();
+                // trascinato giù dall'alto si chiude
+                sd2 := SheetDrag {
+                    // gli angoli restano liberi per i pulsanti (chiudi, menu)
+                    x: 56px;
+                    width: parent.width - 112px;
+                    dismiss => {
+                        AppState.gp-src-close();
+                    }
                 }
             }
         }

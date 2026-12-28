@@ -174,7 +174,7 @@ component RunButton inherits HorizontalLayout {
     in property <bool> narrow;
     property <bool> fin: root.sel >= AppState.topics.length;
     property <bool> on: root.fin || AppState.topics[root.sel].questions > 0;
-    property <bool> arrow: !root.fin && root.on && AppState.unit-sources.length > 1;
+    property <bool> arrow: !root.fin && root.on;
     property <color> fg: root.on ? M3.on-primary : M3.on-surface.with-alpha(0.38);
     spacing: 2px;
     FabPart {
@@ -213,7 +213,7 @@ component RunButton inherits HorizontalLayout {
     if root.arrow: FabPart {
         width: root.narrow ? 40px : 48px;
         last: true;
-        label: "Scegli le fonti e corri";
+        label: "Scegli fonti e domande";
         clicked => {
             AppState.map-sources(AppState.topics[root.sel].id);
         }
@@ -224,7 +224,11 @@ component RunButton inherits HorizontalLayout {
             height: 24px;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            transform-rotation: -90deg;
+            transform-rotation: AppState.gp-src-open && AppState.gp-src-map ? 90deg : -90deg;
+            animate transform-rotation {
+                duration: Motion.reduce ? 120ms : 260ms;
+                easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+            }
         }
     }
 }

@@ -172,6 +172,9 @@ pub struct Settings {
     /// (vuoto = tutte accese)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub quiz_off_sources: Vec<String>,
+    /// numero di domande di base nei quiz di allenamento (0 = default 20)
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub quiz_practice_n: u32,
     /// simulazioni: prima le domande mai viste
     #[serde(default = "d_true")]
     pub sim_unseen_first: bool,
@@ -202,6 +205,10 @@ fn d_times() -> Vec<String> {
 
 fn d_true() -> bool {
     true
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
 }
 fn d_rem_time() -> String {
     "18:30".into()
@@ -279,6 +286,7 @@ impl Default for Settings {
             podium_seen: Default::default(),
             sim_off_sources: None,
             quiz_off_sources: vec![],
+            quiz_practice_n: 0,
             pause_after_wrong: true,
             sim_instant: false,
             sim_untimed: false,
@@ -629,5 +637,19 @@ mod tests {
             .collect();
         assert!(leftovers.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn quiz_practice_n_default_roundtrip_and_backup_key() {
+        let def = Settings::default();
+        assert_eq!(def.quiz_practice_n, 0);
+        let j0 = serde_json::to_value(&def).unwrap();
+        assert!(j0.get("quiz_practice_n").is_none());
+        let mut s = def;
+        s.quiz_practice_n = 30;
+        let j30 = serde_json::to_string(&s).unwrap();
+        assert!(j30.contains("\"quiz_practice_n\":30"));
+        let back: Settings = serde_json::from_str(&j30).unwrap();
+        assert_eq!(back.quiz_practice_n, 30);
     }
 }

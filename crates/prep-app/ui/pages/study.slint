@@ -4,7 +4,7 @@ import { AppState, CarVM, CrewVM, FocusAppVM, RankVM, GroupVM, GoalVM, SubjectVM
 import { ChipStrip } from "hub.slint";
 import { AgSubjects } from "agenda.slint";
 import { StageMap } from "stagemap.slint";
-import { GRow, SubjectIcon, Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, RingProgress, WavyProgress, MorphLoader, Card, Section, Hint, SectionTitle, TopBar, ListRow, OptionTile, Pill, RefBox, StarRating, Scroller, SheetDrag } from "../components.slint";
+import { GRow, SubjectIcon, Page, Swap, Icon, VIcon, IconButton, M3Button, Chip, LinearProgress, RingProgress, WavyProgress, MorphLoader, Card, Section, Hint, SectionTitle, TopBar, ListRow, OptionTile, Pill, RefBox, StarRating, Scroller, SheetDrag, NumRow } from "../components.slint";
 
 // riquadro di uno strumento della materia (Traguardo: simbolo sopra, nome sotto)
 component ToolTile inherits Rectangle {
@@ -715,6 +715,16 @@ export component UnitPage inherits Page {
                 ChipStrip {
                     opts: AppState.unit-sources;
                     kind: "source";
+                }
+            }
+            if AppState.unit.questions > 0: NumRow {
+                first: true;
+                last: true;
+                label: "Domande per quiz";
+                value: AppState.gp-src-n;
+                step: AppState.gp-src-n >= 20 ? 5 : 1;
+                set(v) => {
+                    AppState.gp-src-set-n(v);
                 }
             }
             HorizontalLayout {

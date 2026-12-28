@@ -57,6 +57,7 @@ pub const SETTINGS_KEYS: &[&str] = &[
     "focus_dnd",
     "sim_off_sources",
     "quiz_off_sources",
+    "quiz_practice_n",
     "pause_after_wrong",
     "sim_instant",
     "sim_untimed",
@@ -609,6 +610,7 @@ mod tests {
         assert_eq!(crate::agenda::Agenda::load(&b).exams["x1"].name, "Diritto");
         assert!(log.focus.is_none());
         assert_eq!(Groups::load(&b).groups.len(), 1);
+        assert!(SETTINGS_KEYS.contains(&"quiz_practice_n"));
 
         // un secondo ripristino non cambia nulla
         let r2 = restore(&b, &bytes, Parts { contents: false, ..ALL }, NO).unwrap();

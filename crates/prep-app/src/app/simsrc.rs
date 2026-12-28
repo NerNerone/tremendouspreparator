@@ -341,6 +341,19 @@ impl Ctrl {
         self.qz_sources_changed();
     }
 
+    pub(super) fn gp_src_set_n(&mut self, n: i32) {
+        if n <= 0 {
+            return;
+        }
+        let n = n.clamp(1, 200) as u32;
+        let mut s = self.store.settings();
+        s.quiz_practice_n = n;
+        let _ = self.store.save_settings(&s);
+        self.qz.n = n as usize;
+        self.refresh_quiz_setup();
+        self.refresh_gp_src();
+    }
+
     /// Link «Eserciziari · 38» del foglio dell'argomento e, se aperto, il foglio delle fonti.
     pub(super) fn refresh_gp_src(&mut self) {
         let ui = self.ui();
@@ -405,6 +418,7 @@ impl Ctrl {
         st.set_gp_src_label(ss(format!("{name} · {avail}")));
         st.set_gp_src_rows(model(rows));
         st.set_gp_src_preset(preset);
+        st.set_gp_src_n(self.practice_n() as i32);
         st.set_gp_src_foot(ss(foot));
         st.set_gp_src_empty(avail == 0);
     }

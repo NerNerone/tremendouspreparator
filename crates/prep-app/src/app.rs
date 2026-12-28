@@ -112,7 +112,15 @@ Toccando «Ho letto e accetto» dichiari di aver letto queste condizioni e di ac
 
 pub const APP_VERSION: &str = env!("APP_VERSION");
 
-const PRACTICE_N: usize = 10;
+const PRACTICE_N: usize = 20;
+
+fn resolve_practice_n(saved: u32) -> usize {
+    if saved == 0 {
+        PRACTICE_N
+    } else {
+        (saved as usize).clamp(1, 200)
+    }
+}
 const REVIEW_N: usize = 20;
 const CARDS_MAX: usize = 30;
 const CARDS_NEW: usize = 15;
@@ -980,7 +988,11 @@ impl Default for QuizSetup {
 impl QuizSetup {
     /// filtri di partenza, con le fonti spente salvate
     fn with_sources(set: &prep_core::store::Settings) -> Self {
-        QuizSetup { off_sources: set.quiz_off_sources.iter().cloned().collect(), ..Default::default() }
+        QuizSetup {
+            off_sources: set.quiz_off_sources.iter().cloned().collect(),
+            n: resolve_practice_n(set.quiz_practice_n),
+            ..Default::default()
+        }
     }
 
     /// la domanda passa i filtri di materia, unità e tipo (la fonte si controlla a parte)
@@ -1553,6 +1565,10 @@ impl Ctrl {
         ui.global::<AppState>().set_tab(1);
         self.studia_sub = Some(page);
         self.set_page(page);
+    }
+
+    pub(super) fn practice_n(&self) -> usize {
+        resolve_practice_n(self.store.settings().quiz_practice_n)
     }
 
     /// Apre una sezione delle Opzioni dalla scheda «Tu» o da «Home».
@@ -2394,6 +2410,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_start_practice(|kind, id| {
         with_ctrl(|c| {
             let scope = Ctrl::scope_of(&kind, &id);
+            let n = c.practice_n();
             // quiz di unità e di argomento: solo le fonti scelte (se tutte spente, tutte)
             let ids = match &scope {
                 Scope::Unit(_) | Scope::Topic(_) => {
@@ -2403,16 +2420,16 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
                         content,
                         &c.history,
                         |q| scope.matches(content, &q.topic) && !off.contains(&q.source_group()),
-                        PRACTICE_N,
+                        n,
                     );
                     if ids.is_empty() && !off.is_empty() {
                         c.toast("Nessuna domanda dalle fonti scelte: uso tutte le fonti");
-                        select::practice(&c.content, &c.history, &scope, PRACTICE_N)
+                        select::practice(&c.content, &c.history, &scope, n)
                     } else {
                         ids
                     }
                 }
-                _ => select::practice(&c.content, &c.history, &scope, PRACTICE_N),
+                _ => select::practice(&c.content, &c.history, &scope, n),
             };
             let (title, subject, unit) = match &scope {
                 Scope::Unit(u) => {
@@ -2518,6 +2535,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_set_sim_instant(|v| with_ctrl(|c| c.set_sim_instant(v)));
     st.on_gp_src_close(|| with_ctrl(|c| c.gp_src_close()));
     st.on_gp_src_set_preset(|p| with_ctrl(|c| c.gp_src_preset(p)));
+    st.on_gp_src_set_n(|n| with_ctrl(|c| c.gp_src_set_n(n)));
     st.on_gh_toggle(|on| with_ctrl(|c| c.gh_toggle(on)));
     st.on_adopt_legacy_id(|| with_ctrl(|c| c.adopt_legacy_id()));
     st.on_gh_load_branches(|| with_ctrl(|c| c.gh_load_branches()));
@@ -3147,7 +3165,14 @@ fn classify_toast_kind(msg: &str) -> i32 {
 
 #[cfg(test)]
 mod toast_tests {
-    use super::classify_toast_kind;
+    use super::{classify_toast_kind, resolve_practice_n};
+
+    #[test]
+    fn resolve_practice_n_clamps_and_defaults() {
+        assert_eq!(resolve_practice_n(0), 20);
+        assert_eq!(resolve_practice_n(15), 15);
+        assert_eq!(resolve_practice_n(500), 200);
+    }
 
     #[test]
     fn classifies_real_app_toasts() {

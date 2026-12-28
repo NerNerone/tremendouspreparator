@@ -353,7 +353,8 @@ impl Ctrl {
     /// «Quiz» dalla scheda della casella: le domande che la nominano.
     pub(super) fn tl_quiz(&mut self) {
         let Some(terms) = self.tl_terms() else { return };
-        let ids = select::practice_where(&self.content, &self.history, |q| question_mentions(q, &terms), PRACTICE_N);
+        let ids =
+            select::practice_where(&self.content, &self.history, |q| question_mentions(q, &terms), self.practice_n());
         if ids.is_empty() {
             self.toast("Nessuna domanda su questa voce");
             return;
