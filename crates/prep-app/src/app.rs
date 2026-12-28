@@ -1329,7 +1329,7 @@ pub(crate) fn on_resumed() {
             c.hold_skew(Ctrl::now_secs());
             c.relays_wake();
             let (w, h, foot) = c.px_size;
-            if w >= 1.0 && h >= 1.0 {
+            if c.ui().global::<AppState>().get_page() == P_GROUP && w >= 1.0 && h >= 1.0 {
                 c.px_ping(w, h, foot);
             }
             c.read_hidden = false;

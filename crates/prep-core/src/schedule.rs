@@ -300,8 +300,8 @@ impl Schedule {
             return rep;
         }
         let last = self.days.keys().filter_map(|k| parse_day(k)).max().unwrap_or(today).max(today);
-        let mut d = today;
         for (topic, mut q, why) in left {
+            let mut d = today;
             while q > 0 && d <= last {
                 let cap = minutes_to_questions(caps(d), secs);
                 let p = self.days.entry(day_key(d)).or_default();
@@ -952,16 +952,20 @@ mod tests {
         s.days.insert(
             "2026-12-02".into(),
             PlanDay {
-                topics: vec![PlanItem { topic: "chi-u1-t1".into(), questions: 40, why: String::new() }],
+                topics: vec![
+                    PlanItem { topic: "chi-u1-t1".into(), questions: 40, why: String::new() },
+                    PlanItem { topic: "bio-u1-t1".into(), questions: 15, why: String::new() },
+                ],
                 ..Default::default()
             },
         );
         s.days.insert("2026-12-03".into(), PlanDay::default());
         s.days.insert("2026-12-04".into(), PlanDay::default());
         let rep = s.roll_missed_report(&c, &History::default(), today, &on_week([50; 7]), 60.0);
-        assert_eq!(rep.moved, 40);
+        assert_eq!(rep.moved, 55);
         assert_eq!(rep.cut, 0);
-        assert_eq!(s.days["2026-12-03"].topics[0].questions, CHUNK);
-        assert_eq!(s.days["2026-12-04"].topics[0].questions, 10);
+        assert!(s.days["2026-12-03"].topics.iter().any(|i| i.topic == "chi-u1-t1" && i.questions == CHUNK));
+        assert!(s.days["2026-12-03"].topics.iter().any(|i| i.topic == "bio-u1-t1" && i.questions == 15));
+        assert!(s.days["2026-12-04"].topics.iter().any(|i| i.topic == "chi-u1-t1" && i.questions == 10));
     }
 }

@@ -202,6 +202,10 @@ impl Ctrl {
         prep_core::exams::remove_files(&base, id);
         self.save_exams();
         if was_active || self.exams.get(&self.exams.active).is_none() {
+            if was_active {
+                self.sched_dirty = false;
+                self.reading_pending = Default::default();
+            }
             let next = self.exams.active.clone();
             self.open_exam(&next);
         } else {

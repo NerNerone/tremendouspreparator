@@ -212,7 +212,10 @@ impl Tratto {
             ..Default::default()
         };
         if t.m <= 0.0 {
-            t.m = t.linea.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+            t.m = len_geom;
+        }
+        if !t.m.is_finite() || t.m > 5_500_000.0 {
+            return None;
         }
         let alti = j.get("alti").arr();
         for (i, p) in j.get("palazzi").arr().iter().enumerate() {
