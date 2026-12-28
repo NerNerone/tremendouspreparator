@@ -1033,6 +1033,8 @@ export global AppState {
     // gli strumenti della materia (tavola, testi, crea con l'AI), nel foglio «Strumenti»
     in property <[ToolVM]> study-extra;
     in-out property <string> toast;
+    in-out property <int> toast-kind;
+    in-out property <int> toast-seq;
 
     // studio
     in-out property <string> current-subject;

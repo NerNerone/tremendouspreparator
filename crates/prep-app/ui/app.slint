@@ -580,28 +580,73 @@ export component AppWindow inherits Window {
         }
     }
 
-    // snackbar: entra in 300 ms ed esce in 150 ms scendendo un poco (resta sempre, nascosto)
+    // snackbar: Proposta A · Tonal Expressive (entra in 350 ms, esce in 150 ms, barra conto alla rovescia)
     property <string> toast-now: AppState.toast;
     property <string> toast-last;
+    property <int> toast-kind-last;
+    property <int> toast-seq-now: AppState.toast-seq;
+    property <float> toast-bar-frac: 1.0;
+    property <bool> toast-bar-arm: false;
+    property <bool> toast-bar-run: false;
+    animate toast-bar-frac {
+        duration: root.toast-bar-run && !Motion.reduce ? 3950ms : 0ms;
+        easing: linear;
+    }
     changed toast-now => {
         if (root.toast-now != "") {
             root.toast-last = root.toast-now;
+            root.toast-kind-last = AppState.toast-kind;
+        } else {
+            root.toast-bar-arm = false;
+            root.toast-bar-run = false;
         }
     }
-    Rectangle {
+    changed toast-seq-now => {
+        root.toast-bar-run = false;
+        root.toast-bar-frac = 1.0;
+        root.toast-bar-arm = AppState.toast != "" && !Motion.reduce;
+    }
+    Timer {
+        interval: 16ms;
+        running: root.toast-bar-arm;
+        triggered => {
+            root.toast-bar-arm = false;
+            root.toast-bar-run = true;
+            root.toast-bar-frac = 0.0;
+        }
+    }
+    snackbar := Rectangle {
         property <float> k: 0;
+        property <int> kind: AppState.toast != "" ? AppState.toast-kind : root.toast-kind-last;
+        property <color> t-bg: kind == 1 ? M3.success-container
+            : kind == 2 ? M3.warn-container
+            : kind == 3 ? M3.error-container
+            : M3.primary-container;
+        property <color> t-fg: kind == 1 ? M3.on-success-container
+            : kind == 2 ? M3.on-warn-container
+            : kind == 3 ? M3.on-error-container
+            : M3.on-primary-container;
+        property <color> t-accent: kind == 1 ? M3.success
+            : kind == 2 ? M3.warn
+            : kind == 3 ? M3.error
+            : M3.primary;
+        property <image> t-icon: kind == 1 ? Icons.check
+            : kind == 2 ? Icons.timer
+            : kind == 3 ? Icons.report
+            : kind == 4 ? Icons.sync
+            : Icons.info;
         states [
             shown when AppState.toast != "": {
                 k: 1;
                 in {
                     animate k {
-                        duration: Motion.reduce ? 150ms : 300ms;
+                        duration: Motion.reduce ? 150ms : Motion.fast-spatial;
                         easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
                     }
                 }
                 out {
                     animate k {
-                        duration: 150ms;
+                        duration: Motion.fast-effects;
                         easing: cubic-bezier(0.3, 0.0, 0.8, 0.15);
                     }
                 }
@@ -609,27 +654,98 @@ export component AppWindow inherits Window {
         ]
         visible: self.k > 0.01;
         opacity: self.k;
-        x: root.main-x + 16px;
-        width: root.main-w - 32px;
-        y: root.height - max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height) - (root.show-nav && !root.wide ? 80px : 72px) - root.bottom-inset - (root.show-action ? 72px : 0px) - self.height - 8px + (Motion.reduce ? 0px : (1 - self.k) * 24px);
-        height: max(48px, tt.preferred-height + 24px);
-        border-radius: 8px;
-        background: M3.inverse-surface;
-        drop-shadow-blur: 6px;
-        drop-shadow-color: #0005;
-        tt := Text {
-            x: 16px;
-            width: parent.width - 32px;
-            text: AppState.toast != "" ? AppState.toast : root.toast-last;
-            color: M3.inverse-on-surface;
-            wrap: word-wrap;
-            vertical-alignment: center;
-        }
+        width: min(root.main-w - 32px, 440px);
+        x: root.main-x + (root.main-w - self.width) / 2;
+        y: root.height - max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height) - (root.show-nav && !root.wide ? 80px : 72px) - root.bottom-inset - (root.show-action ? 72px : 0px) - self.height - 12px + (Motion.reduce ? 0px : (1 - self.k) * 24px);
+        height: max(56px, row.preferred-height);
+        border-radius: 22px;
+        border-width: 1px;
+        border-color: self.t-accent.with-alpha(0.28);
+        background: self.t-bg;
+        clip: true;
+        drop-shadow-blur: 14px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: M3.dark ? #00000070 : #00000028;
 
         TouchArea {
             enabled: AppState.toast != "";
             clicked => {
                 AppState.toast = "";
+            }
+        }
+
+        row := HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 12px;
+            padding-bottom: 15px;
+            spacing: 12px;
+            alignment: center;
+
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: 16px;
+                background: snackbar.t-accent;
+                Icon {
+                    x: 7px;
+                    y: 7px;
+                    width: 18px;
+                    height: 18px;
+                    source: snackbar.t-icon;
+                    tint: M3.dark ? snackbar.t-bg : #FFFFFF;
+                }
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: AppState.toast != "" ? AppState.toast : root.toast-last;
+                font-size: Type.body;
+                font-weight: 600;
+                color: snackbar.t-fg;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: 16px;
+                background: dismiss-ta.pressed ? snackbar.t-fg.with-alpha(0.12) : transparent;
+                accessible-role: button;
+                accessible-label: "Chiudi";
+                Icon {
+                    x: 7px;
+                    y: 7px;
+                    width: 18px;
+                    height: 18px;
+                    source: Icons.close;
+                    tint: snackbar.t-fg.with-alpha(0.75);
+                }
+                dismiss-ta := TouchArea {
+                    enabled: AppState.toast != "";
+                    clicked => {
+                        AppState.toast = "";
+                    }
+                }
+            }
+        }
+
+        // barra conto alla rovescia (3 px, senza polling)
+        Rectangle {
+            x: 18px;
+            y: snackbar.height - 6px;
+            width: snackbar.width - 36px;
+            height: 3px;
+            border-radius: 1.5px;
+            background: snackbar.t-accent.with-alpha(0.20);
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width * root.toast-bar-frac;
+                height: 3px;
+                border-radius: 1.5px;
+                background: snackbar.t-accent;
             }
         }
     }

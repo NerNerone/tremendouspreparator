@@ -1458,7 +1458,10 @@ impl Ctrl {
             eprintln!("TOAST {msg}");
         }
         let ui = self.ui();
-        ui.global::<AppState>().set_toast(ss(&msg));
+        let st = ui.global::<AppState>();
+        st.set_toast_kind(classify_toast_kind(&msg));
+        st.set_toast_seq(st.get_toast_seq().wrapping_add(1));
+        st.set_toast(ss(&msg));
         let weak = self.ui.clone();
         self.toast_timer.start(TimerMode::SingleShot, Duration::from_millis(4000), move || {
             if let Some(ui) = weak.upgrade() {
@@ -3022,4 +3025,87 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         crate::desktop_reminder::stop_daemon(&c.store.base);
     });
     r
+}
+
+/// Classifica il tono della snackbar: `0` info, `1` successo, `2` avviso, `3` errore, `4` sync.
+fn classify_toast_kind(msg: &str) -> i32 {
+    let m = msg.to_lowercase();
+    const ERR: &[&str] = &[
+        "errore",
+        "non riuscit",
+        "non leggibile",
+        "non valid",
+        "non creat",
+        "non disponibile",
+        "non trov",
+        "fallit",
+        "impossibile",
+        "nessun relay",
+        "manca",
+    ];
+    if ERR.iter().any(|k| m.contains(k)) {
+        return 3;
+    }
+    const WARN: &[&str] = &[
+        "interrotta",
+        "rimasta aperta",
+        "già aperta",
+        "già finita",
+        "non è più",
+        "scadut",
+        "almeno ",
+        "prima ",
+        "scrivi ",
+        "nessun ",
+        "nessuna ",
+        "senza ",
+    ];
+    if WARN.iter().any(|k| m.contains(k)) {
+        return 2;
+    }
+    const OK: &[&str] = &[
+        "sincronizzato",
+        "aggiunt",
+        "salvat",
+        "creat",
+        "copiat",
+        "eliminat",
+        "ripristinat",
+        "esportat",
+        "importat",
+        "collegat",
+        "accettat",
+        "avviat",
+        "allungat",
+        "terminat",
+        "contati una volta",
+        "aggiornat",
+        "pront",
+    ];
+    if OK.iter().any(|k| m.contains(k)) {
+        return 1;
+    }
+    const SYNC: &[&str] = &["sincronizz", "riprovo", "scarico"];
+    if SYNC.iter().any(|k| m.starts_with(k)) {
+        return 4;
+    }
+    0
+}
+
+#[cfg(test)]
+mod toast_tests {
+    use super::classify_toast_kind;
+
+    #[test]
+    fn classifies_real_app_toasts() {
+        assert_eq!(classify_toast_kind("Errore: disco pieno"), 3);
+        assert_eq!(classify_toast_kind("Salvataggio non riuscito"), 3);
+        assert_eq!(classify_toast_kind("Sessione rimasta aperta troppo a lungo"), 2);
+        assert_eq!(classify_toast_kind("Password di almeno 8 caratteri"), 2);
+        assert_eq!(classify_toast_kind("Concentrazione allungata"), 1);
+        assert_eq!(classify_toast_kind("Due dispositivi insieme: 2 min 56 s contati una volta sola"), 1);
+        assert_eq!(classify_toast_kind("Sincronizzazione in corso…"), 4);
+        assert_eq!(classify_toast_kind("Scarico l'esame dal ramo «main»…"), 4);
+        assert_eq!(classify_toast_kind("Prossima apertura"), 0);
+    }
 }
