@@ -181,7 +181,6 @@ impl Ctrl {
         st.set_s_token(ss(&s.token));
         st.set_s_github_on(s.github_on);
         st.set_s_username(ss(&s.username));
-        st.set_p2p_auto(s.p2p_auto);
         st.set_p2p_direct_only(s.direct_only);
         st.set_p2p_password(ss(""));
         st.set_p2p_relays(ss(if s.relays.is_empty() { p2p::DEFAULT_RELAYS.join(", ") } else { s.relays.join(", ") }));

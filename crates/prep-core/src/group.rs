@@ -3288,6 +3288,12 @@ pub struct StudyLog {
     /// le sessioni finite qui di recente (ultime [`SESS_KEEP_SECS`])
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub past: Vec<SessLedger>,
+    /// versione della riparazione automatica dei flush fantasma già applicata
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub repair_ver: u32,
+    /// altri propri dispositivi rispetto ai quali è già stata eseguita la dedup storica
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub deduped_devs: BTreeSet<String>,
 }
 
 /// I tratti di studio di una sessione su questo dispositivo, come sono entrati nel registro
@@ -3323,7 +3329,7 @@ pub struct StudySeg {
 }
 
 /// Sessioni finite che si ricordano (per confrontarle con quelle degli altri propri dispositivi).
-pub const SESS_KEEP_SECS: i64 = 48 * 3600;
+pub const SESS_KEEP_SECS: i64 = 7 * 86_400;
 
 /// Chi segue la telecamera della gara tra chi è in pista (`(id, sono io)`): chi si è scelto a mano;
 /// se no la propria macchina; se non si è in pista uno a caso (`seed`), lo stesso (`last`) finché
@@ -3334,7 +3340,42 @@ pub fn camera_car(chosen: Option<&str>, last: Option<&str>, racing: &[(&str, boo
     let pick = on(chosen).or_else(|| racing.iter().find(|(_, me)| *me)).or_else(|| on(last)).or_else(any);
     pick.map(|(id, _)| id.to_string())
 }
-const SESS_KEEP_MAX: usize = 40;
+const SESS_KEEP_MAX: usize = 80;
+
+/// Decisione per una sessione di studio trovata ancora aperta dopo un intervallo `since..now`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GapAction {
+    Keep(i64),
+    AskStop(i64),
+    Abandon(i64),
+}
+
+/// Classifica un intervallo `since..now` su una sessione aperta:
+/// - con concentrazione (`focus_until > 0`): abbandona alla scadenza se sono passati >30′ dopo la
+///   fine (con gap ≥2 h), oppure a `since` se il gap è ≥6 h; altrimenti continua.
+/// - senza concentrazione: mantiene fino a 2 h (studio su carta), chiude chiedendo conferma tra
+///   2 h e 6 h nello stesso giorno locale, abbandona a `since` se attraversa mezzanotte o se ≥6 h.
+pub fn classify_study_gap<Tz: TimeZone>(since: i64, now: i64, focus_until: i64, tz: &Tz) -> GapAction {
+    if now <= since {
+        return GapAction::Keep(since);
+    }
+    let gap = now - since;
+    if focus_until > 0 {
+        if now > focus_until + 30 * 60 && gap >= 2 * 3600 {
+            GapAction::Abandon(focus_until.max(since).min(now))
+        } else if gap >= MAX_RUN {
+            GapAction::Abandon(since)
+        } else {
+            GapAction::Keep(now)
+        }
+    } else if gap < 2 * 3600 {
+        GapAction::Keep(now)
+    } else if gap >= MAX_RUN || Clock::new(since, tz).today != Clock::new(now, tz).today {
+        GapAction::Abandon(since)
+    } else {
+        GapAction::AskStop(now)
+    }
+}
 
 fn is_zero_f64(v: &f64) -> bool {
     *v == 0.0
@@ -3734,6 +3775,161 @@ impl StudyLog {
         if self.past.len() > SESS_KEEP_MAX {
             self.past.drain(..self.past.len() - SESS_KEEP_MAX);
         }
+    }
+
+    /// Ripara una tantum (`repair_ver = 1`) i flush fantasma da `MAX_RUN` (6 h) causati da
+    /// sessioni rimaste aperte in sonno/chiusura forzata:
+    /// - Passo 1: sui ledger in `past`/`sess`, cerca catene contigue ≥ `MAX_RUN` dopo un buco >60 s
+    ///   e rimuove esattamente i primi `MAX_RUN` secondi preservando eventuale coda reale.
+    /// - Passo 2: sui giorni già usciti da `past`, rimuove giorni con esattamente `MAX_RUN` (21600 s)
+    ///   in una sola attività.
+    pub fn repair_phantom_flushes<Tz: TimeZone>(&mut self, tz: &Tz) -> u64 {
+        if self.repair_ver >= 1 {
+            return 0;
+        }
+        self.repair_ver = 1;
+        let mut removed: u64 = 0;
+
+        let repair_ledger = |log: &mut StudyLog, mut l: SessLedger, tz: &Tz| -> (SessLedger, u64) {
+            let mut cut_secs: u64 = 0;
+            let segs = std::mem::take(&mut l.segs);
+            let mut new_segs: Vec<StudySeg> = Vec::with_capacity(segs.len());
+            let mut prev_end = l.start;
+            let mut i = 0;
+            while i < segs.len() {
+                if segs[i].start > prev_end + 60 {
+                    let mut k = i;
+                    while k + 1 < segs.len() {
+                        let a = &segs[k];
+                        let b = &segs[k + 1];
+                        let same_kind = b.start == a.end && b.what == segs[i].what && b.exam == segs[i].exam;
+                        let same_mult =
+                            (b.mult - segs[i].mult).abs() < 1e-12 || Clock::new(b.start, tz).day0 == b.start;
+                        if same_kind && same_mult {
+                            k += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    let orig_end_of_k = segs[k].end;
+                    if orig_end_of_k - segs[i].start >= MAX_RUN {
+                        let cut_until = segs[i].start + MAX_RUN;
+                        for g in &segs[i..=k] {
+                            let hi = g.end.min(cut_until);
+                            log.sub_seg(g, g.start, hi, tz);
+                            cut_secs += (hi - g.start).max(0) as u64;
+                            if g.end > cut_until {
+                                let mut tail = g.clone();
+                                let orig_len = (g.end - g.start).max(1) as f64;
+                                let kept_len = (g.end - cut_until) as f64;
+                                tail.start = cut_until;
+                                tail.bonus = if g.bonus > 0.0 { g.bonus * kept_len / orig_len } else { 0.0 };
+                                new_segs.push(tail);
+                            }
+                        }
+                    } else {
+                        new_segs.extend(segs[i..=k].iter().cloned());
+                    }
+                    prev_end = orig_end_of_k;
+                    i = k + 1;
+                } else {
+                    prev_end = segs[i].end;
+                    new_segs.push(segs[i].clone());
+                    i += 1;
+                }
+            }
+            l.segs = new_segs;
+            if let (Some(first), Some(last)) = (l.segs.first(), l.segs.last()) {
+                l.start = first.start;
+                if l.end > 0 {
+                    l.end = last.end;
+                }
+            }
+            (l, cut_secs)
+        };
+
+        let past = std::mem::take(&mut self.past);
+        let sess = self.sess.take();
+        let mut kept_past = Vec::with_capacity(past.len());
+        for l in past {
+            let (l, c) = repair_ledger(self, l, tz);
+            removed += c;
+            if !l.segs.is_empty() {
+                kept_past.push(l);
+            }
+        }
+        self.past = kept_past;
+        if let Some(l) = sess {
+            let (l, c) = repair_ledger(self, l, tz);
+            removed += c;
+            if !l.segs.is_empty() {
+                self.sess = Some(l);
+            }
+        }
+
+        // Passo 2: fallback per giorni già usciti da `past`
+        let bad_days: Vec<String> = self
+            .days
+            .iter()
+            .filter(|(d, &secs)| {
+                secs == MAX_RUN as u64
+                    && self
+                        .what
+                        .get(*d)
+                        .is_none_or(|m| m.len() == 1 && m.values().next().copied() == Some(MAX_RUN as u64))
+            })
+            .map(|(d, _)| d.clone())
+            .collect();
+        for d in bad_days {
+            self.days.remove(&d);
+            self.pts.remove(&d);
+            self.what.remove(&d);
+            self.by_exam.remove(&d);
+            removed += MAX_RUN as u64;
+        }
+        removed
+    }
+
+    /// Deduplica storica una tantum tra due propri dispositivi per giorni più vecchi di 48 h:
+    /// interviene solo il dispositivo con ID maggiore (`other_dev < me`), su giorni quasi identici
+    /// (`>= 1800 s`, `abs_diff <= 20 s`, non multipli tondi di 5 min).
+    pub fn dedup_historical_twin(&mut self, other_dev: &str, me: &str, today: NaiveDate) -> u64 {
+        if other_dev.is_empty() || me.is_empty() || !(other_dev < me) || self.deduped_devs.contains(other_dev) {
+            return 0;
+        }
+        let Some(other) = self.others.get(other_dev) else {
+            return 0;
+        };
+        if other.days.is_empty() {
+            return 0;
+        }
+        let cutoff = (today - Duration::days(2)).format("%Y-%m-%d").to_string();
+        let dup_days: Vec<(String, u64)> = self
+            .days
+            .iter()
+            .filter_map(|(d, &mine)| {
+                if d.as_str() >= cutoff.as_str() {
+                    return None;
+                }
+                let theirs = *other.days.get(d)?;
+                if mine >= 1800 && theirs >= 1800 && mine.abs_diff(theirs) <= 20 && mine % 300 != 0 && theirs % 300 != 0
+                {
+                    Some((d.clone(), mine))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        self.deduped_devs.insert(other_dev.to_string());
+        let mut removed = 0u64;
+        for (d, mine) in dup_days {
+            self.days.remove(&d);
+            self.pts.remove(&d);
+            self.what.remove(&d);
+            self.by_exam.remove(&d);
+            removed += mine;
+        }
+        removed
     }
 
     /// Toglie dal registro la parte del tratto `g` che cade in `from..to` (tempo, punti,
@@ -6773,6 +6969,104 @@ mod fuzz {
         assert_eq!(dec("100%€"), "100%€");
         assert_eq!(dec("%à"), "%à");
         assert_eq!(dec("a+b%20c"), "a b c");
+    }
+
+    #[test]
+    fn classify_study_gap_cases() {
+        let tz = chrono::Utc;
+        let t0 =
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 28).unwrap().and_hms_opt(10, 0, 0).unwrap().and_utc().timestamp();
+        // senza concentrazione
+        assert_eq!(classify_study_gap(t0, t0 + 3600, 0, &tz), GapAction::Keep(t0 + 3600));
+        assert_eq!(classify_study_gap(t0, t0 + 2 * 3600, 0, &tz), GapAction::AskStop(t0 + 2 * 3600));
+        assert_eq!(classify_study_gap(t0, t0 + 6 * 3600, 0, &tz), GapAction::Abandon(t0));
+        let late = t0 + 13 * 3600; // 23:00
+        assert_eq!(classify_study_gap(late, late + 2 * 3600, 0, &tz), GapAction::Abandon(late));
+        // con concentrazione
+        assert_eq!(classify_study_gap(t0, t0 + 3 * 3600, t0 + 4 * 3600, &tz), GapAction::Keep(t0 + 3 * 3600));
+        assert_eq!(classify_study_gap(t0, t0 + 3 * 3600, t0 + 3600, &tz), GapAction::Abandon(t0 + 3600));
+        assert_eq!(classify_study_gap(t0, t0 + 6 * 3600, t0 + 8 * 3600, &tz), GapAction::Abandon(t0));
+    }
+
+    #[test]
+    fn repair_phantom_flushes_surgical_and_idempotent() {
+        let tz = chrono::Utc;
+        let mut log = StudyLog::default();
+        // 27 dic: sessione con buco >60 s seguita da flush fantasma esatto da 21600 s
+        let d27 =
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 27).unwrap().and_hms_opt(8, 0, 0).unwrap().and_utc().timestamp();
+        log.sess_begin(d27);
+        log.add_seg(d27, d27 + 60, "Studio", 1.0, 0.0, &tz);
+        log.add_seg(d27 + 7200, d27 + 7200 + MAX_RUN, "Studio", 1.0, 0.0, &tz);
+        log.sess_end(d27 + 7200 + MAX_RUN);
+        // 28 dic: buco + flush fantasma + coda reale 53 s + altro segmento
+        let d28 =
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 28).unwrap().and_hms_opt(8, 0, 0).unwrap().and_utc().timestamp();
+        log.sess_begin(d28);
+        log.add_seg(d28, d28 + 30, "Diritto pubblico", 1.0, 0.0, &tz);
+        log.add_seg(d28 + 7200, d28 + 7200 + MAX_RUN + 53, "Diritto pubblico", 1.0, 0.0, &tz);
+        log.sess_end(d28 + 7200 + MAX_RUN + 53);
+        // 22 nov (già uscito da past): 21620 s non deve essere toccato
+        log.days.insert("2026-11-22".into(), 21_620);
+        // 20 nov (già uscito da past): esattamente 21600 s in una sola attività -> Pass 2 rimuove
+        log.days.insert("2026-11-20".into(), MAX_RUN as u64);
+        log.what.insert("2026-11-20".into(), [("Studio".into(), MAX_RUN as u64)].into_iter().collect());
+
+        let cut = log.repair_phantom_flushes(&tz);
+        assert_eq!(cut, 3 * MAX_RUN as u64);
+        assert_eq!(log.days.get("2026-12-27").copied(), Some(60));
+        assert_eq!(log.days.get("2026-12-28").copied(), Some(83));
+        assert_eq!(log.days.get("2026-11-22").copied(), Some(21_620));
+        assert!(!log.days.contains_key("2026-11-20"));
+        assert_eq!(log.repair_ver, 1);
+        // idempotente
+        assert_eq!(log.repair_phantom_flushes(&tz), 0);
+    }
+
+    #[test]
+    fn dedup_historical_twin_deterministic_and_safe() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
+        let mut me = StudyLog::default();
+        for (d, s) in [
+            ("2026-12-28", 5000),
+            ("2026-12-27", 4000),
+            ("2026-12-24", 6691),
+            ("2026-12-23", 10380),
+            ("2026-12-22", 12916),
+            ("2026-11-30", 6743),
+            ("2026-11-29", 9646),
+            ("2026-11-28", 3600),
+        ] {
+            me.days.insert(d.into(), s);
+        }
+        let other = DevLog {
+            days: [
+                ("2026-12-28".into(), 5000),
+                ("2026-12-27".into(), 4000),
+                ("2026-12-24".into(), 6697),
+                ("2026-12-23".into(), 10369),
+                ("2026-12-22".into(), 12906),
+                ("2026-11-30".into(), 6756),
+                ("2026-11-29".into(), 5544),
+                ("2026-11-28".into(), 3600),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        me.others.insert("dev-a".into(), other);
+        // device minore non toglie nulla
+        assert_eq!(me.dedup_historical_twin("dev-z", "dev-a", today), 0);
+        // device maggiore toglie solo i 4 giorni quasi identici >48h e non multipli di 300
+        let cut = me.dedup_historical_twin("dev-a", "dev-b", today);
+        assert_eq!(cut, 6691 + 10380 + 12916 + 6743);
+        assert!(me.days.contains_key("2026-12-28"));
+        assert!(me.days.contains_key("2026-12-27"));
+        assert!(me.days.contains_key("2026-11-29"));
+        assert!(me.days.contains_key("2026-11-28"));
+        assert!(!me.days.contains_key("2026-12-24"));
+        // idempotente
+        assert_eq!(me.dedup_historical_twin("dev-a", "dev-b", today), 0);
     }
 }
 

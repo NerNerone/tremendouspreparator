@@ -347,7 +347,8 @@ impl Ctrl {
             // diviso alle mezzanotti: un tratto dalle 23 all'una conta un'ora per giorno
             // (partito da solo: mai il tempo in cui il dispositivo dormiva)
             let end = if self.study_auto { self.auto.safe(now).max(t.min(now)) } else { now };
-            let start = t.clamp(end - 6 * 3600, end);
+            let end = end.min(t.saturating_add(6 * 3600));
+            let start = t.min(end);
             if end > start {
                 let what = self.doing();
                 // il moltiplicatore con cui il tratto è stato mostrato (e mandato agli altri)
@@ -734,6 +735,11 @@ impl Ctrl {
             }
             return;
         }
+        let warn_sync = self.p2p.is_none()
+            && !status.uid.is_empty()
+            && status.uid == self.user_id()
+            && from != self.device_id()
+            && (self.sync_warned_at == 0 || now - self.sync_warned_at > 3600);
         if let Some(g) = self.groups.active_mut() {
             let uid = if status.uid.is_empty() { from.clone() } else { status.uid.clone() };
             // dispositivo mai sentito (nuovo membro o riavvio): gli si ripetono subito le cose
@@ -745,6 +751,15 @@ impl Ctrl {
             new = new_member && g.members.contains_key(&uid);
             let took = g.members.get(&uid).and_then(|m| m.devices.get(&from)).is_some_and(|d| d.status.at == at);
             self.groups_dirty = true;
+            if warn_sync {
+                self.sync_warned_at = now;
+                self.open_dialog(
+                    Dialog::Notice,
+                    "Collega i tuoi dispositivi",
+                    "Un altro tuo dispositivo è nel gruppo ma la sincronizzazione diretta non è attiva qui. Reinserisci la password una volta in Impostazioni › Dispositivi così i dispositivi restano collegati automaticamente e non contano le ore due volte.",
+                    "Ho capito",
+                );
+            }
             if took {
                 self.gdiag.ok(&from, now);
             } else {
@@ -1205,6 +1220,43 @@ impl Ctrl {
     pub(super) fn group_tick(&mut self) {
         let now = Self::now_secs();
         self.auto_tick(now);
+        if self.force_card_push && self.group.as_ref().is_some_and(|p| p.started) {
+            self.force_card_push = false;
+            self.hist_sent = 0;
+            self.card_stored.0 = 0;
+            self.group_send();
+            self.group_store_card(now);
+            self.own_card_tick(now, true);
+        }
+        if !self.study_auto && self.study_state == prep_core::group::State::Studying {
+            if let Some(t) = self.study_since {
+                let focus_until = if self.focus_on {
+                    self.local_focus_until().max(self.study_log.focus.as_ref().map(|b| b.until).unwrap_or(0))
+                } else {
+                    self.study_log.focus.as_ref().filter(|b| b.until > t).map(|b| b.until).unwrap_or(0)
+                };
+                match prep_core::group::classify_study_gap(t, now, focus_until, &Local) {
+                    prep_core::group::GapAction::Keep(_) => {}
+                    prep_core::group::GapAction::Abandon(cap_end) => {
+                        if cap_end > t {
+                            self.study_flush(cap_end);
+                        }
+                        self.study_since = None;
+                        self.touch.1 = false;
+                        self.study_set_by(prep_core::group::State::Idle, false);
+                        self.card_stored.0 = 0;
+                        self.group_store_card(now);
+                        self.toast("Sessione rimasta aperta troppo a lungo: chiusa senza contare l'assenza");
+                    }
+                    prep_core::group::GapAction::AskStop(end) => {
+                        self.study_flush(end);
+                        self.study_since = None;
+                        self.touch.1 = true;
+                        self.study_set_by(prep_core::group::State::Idle, false);
+                    }
+                }
+            }
+        }
         self.reading_tick();
         self.podium_retry();
         // gruppi cambiati qui (creati, lasciati, rinominati, nuova foto): lo si dice subito agli
@@ -1801,8 +1853,19 @@ impl Ctrl {
                 entry.0.extend(raw_spans);
                 entry.1 = entry.1.min(now + 5);
             }
-            if self.study_log.set_other(&from, l) {
+            let my_dev = self.device_id();
+            let changed = self.study_log.set_other(&from, l);
+            let cut = self.study_log.dedup_historical_twin(&from, &my_dev, Local::now().date_naive());
+            if changed || cut > 0 {
                 let _ = self.study_log.save(&self.store.base);
+                if cut > 0 {
+                    self.hist_sent = 0;
+                    self.card_stored.0 = 0;
+                    self.group_send();
+                    self.group_store_card(now);
+                    self.own_card_tick(now, true);
+                    self.refresh_today_time();
+                }
                 self.refresh_group();
             }
         }
@@ -3903,6 +3966,27 @@ impl Ctrl {
                 let _ = self.study_log.save(&self.store.base);
             }
             return true;
+        }
+        let until = j["until"]
+            .as_i64()
+            .map(|ms| ms / 1000)
+            .filter(|&u| u > 0)
+            .or_else(|| self.study_log.focus.as_ref().map(|b| b.until))
+            .unwrap_or(0);
+        if saved.since > 0 && (now - saved.since >= 6 * 3600 || (until > 0 && now > until + 30 * 60)) {
+            if session == 1 && until > saved.since && until - saved.since < 6 * 3600 && now > until + 30 * 60 {
+                let ok = |x: f64| x.is_finite() && x > 0.0 && x <= prep_core::score::CAP;
+                let mult = saved.seg.map(|(m, _)| m).filter(|m| ok(*m)).unwrap_or(1.0);
+                let what = self.doing();
+                self.study_log.add_seg(saved.since, until, &what, mult, 0.0, &Local);
+                self.study_log.sess_close_orphan(until);
+            } else {
+                self.study_log.sess_close_orphan(saved.since);
+            }
+            let _ = vfs::remove_file(&self.session_path());
+            let _ = self.study_log.save(&self.store.base);
+            crate::focus::session(0);
+            return false;
         }
         let since = if saved.since > 0 && now - saved.since < 6 * 3600 { saved.since } else { now };
         if session == 2 {

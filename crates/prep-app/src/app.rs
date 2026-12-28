@@ -769,6 +769,10 @@ pub struct Ctrl {
     sync_live: bool,
     /// fino a quest'istante (s) i messaggi in arrivo non sono considerati live per `OwnSkew`
     skew_hold_until: i64,
+    /// forza il reinvio immediato della scheda dopo una riparazione automatica all'avvio
+    force_card_push: bool,
+    /// ultimo avviso per sync P2P scollegato con un altro proprio dispositivo nel gruppo
+    sync_warned_at: i64,
     /// ultimo stato di ciascun altro proprio dispositivo (già convertito al nostro orologio)
     /// e quando è arrivato: il suo studio si conta in diretta anche senza essere nello stesso gruppo
     own_devs: BTreeMap<String, (prep_core::group::Status, i64)>,
@@ -2174,6 +2178,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         group_live: false,
         sync_live: false,
         skew_hold_until: 0,
+        force_card_push: false,
+        sync_warned_at: 0,
         own_devs: BTreeMap::new(),
         own_skew: BTreeMap::new(),
         pending_overlap: BTreeMap::new(),
@@ -2232,6 +2238,14 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         // di studio riprende da dove era; altrimenti il servizio deve sapere che non ce n'è una
         // (resta solo il blocco a tempo, se non è scaduto), o aspetterebbe un «Termina» invisibile
         c.load_twin_state();
+        let before_ver = c.study_log.repair_ver;
+        let repaired = c.study_log.repair_phantom_flushes(&Local);
+        if c.study_log.repair_ver != before_ver || repaired > 0 {
+            let _ = c.study_log.save(&c.store.base);
+            if repaired > 0 {
+                c.force_card_push = true;
+            }
+        }
         if !c.restore_study_session() {
             crate::focus::session(0);
         }
@@ -2251,10 +2265,8 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         if let Some(inv) = crate::web::take_invite() {
             c.prompt_invite(&inv);
         }
-        // collegamento automatico tra dispositivi, se scelto
-        if c.store.settings().p2p_auto
-            && (!c.store.settings().p2p_room_key.is_empty() || !c.store.settings().p2p_password.is_empty())
-        {
+        // collegamento automatico tra dispositivi (sempre attivo se c'è chiave/password salvata)
+        if !c.store.settings().p2p_room_key.is_empty() || !c.store.settings().p2p_password.is_empty() {
             c.p2p_connect();
         }
         c.import_timer.start(TimerMode::Repeated, Duration::from_millis(1500), || with_ctrl(|c| c.poll_import()));
@@ -2954,7 +2966,6 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     st.on_group_repair_ask(|| with_ctrl(|c| c.group_repair_ask()));
     st.on_group_repair(|go| with_ctrl(|c| c.group_repair(go)));
     st.on_group_diag_copied(|| with_ctrl(|c| c.toast("Diagnostica copiata")));
-    st.on_p2p_auto_toggle(|on| with_ctrl(|c| c.p2p_auto_toggle(on)));
     st.on_p2p_download(|peer, exam| with_ctrl(|c| c.p2p_download(Sess::Sync, &peer, &exam)));
     st.on_share_start(|| with_ctrl(|c| c.share_start()));
     st.on_share_join(|| with_ctrl(|c| c.share_join()));

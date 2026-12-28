@@ -218,13 +218,13 @@ impl Ctrl {
             self.toast("Password di almeno 8 caratteri");
             return;
         };
-        s.p2p_auto = st.get_p2p_auto();
+        s.p2p_auto = true;
         s.direct_only = st.get_p2p_direct_only();
         // non persistere mai digest SHA-256 veloci della password di sync (evita oracoli remoti nei gruppi)
         s.legacy_uid.clear();
         s.p2p_password.clear();
         st.set_p2p_password(ss(""));
-        s.p2p_room_key = if s.p2p_auto { p2p::Room::encode_seed(&seed) } else { String::new() };
+        s.p2p_room_key = p2p::Room::encode_seed(&seed);
         let _ = self.store.save_settings(&s);
         let device = self.device_id();
         // anche se la chiave non resta salvata: stessi nome e password = stesso utente nei gruppi
@@ -250,20 +250,7 @@ impl Ctrl {
         let _ = self.store.save_settings(&s);
         let ui = self.ui();
         let st = ui.global::<AppState>();
-        st.set_p2p_auto(false);
         st.set_p2p_password(ss(""));
-    }
-
-    pub(super) fn p2p_auto_toggle(&mut self, on: bool) {
-        let mut s = self.store.settings();
-        s.p2p_auto = on;
-        if !on {
-            s.p2p_room_key.clear();
-            s.p2p_password.clear();
-            s.legacy_uid.clear();
-        }
-        let _ = self.store.save_settings(&s);
-        self.ui().global::<AppState>().set_p2p_auto(on);
     }
 
     pub(super) fn display_name(&self) -> String {

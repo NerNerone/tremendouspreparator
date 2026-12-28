@@ -64,7 +64,7 @@ pub struct Settings {
     #[serde(default)]
     pub device_id: String,
     /// collegarsi da soli all'avvio; la chiave di stanza derivata resta salvata solo in questo caso
-    #[serde(default)]
+    #[serde(default = "d_true")]
     pub p2p_auto: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub p2p_password: String,
@@ -248,7 +248,7 @@ impl Default for Settings {
             reminder_off: vec![],
             username: String::new(),
             device_id: String::new(),
-            p2p_auto: false,
+            p2p_auto: true,
             p2p_password: String::new(),
             p2p_room_key: String::new(),
             relays: vec![],

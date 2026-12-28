@@ -1687,13 +1687,11 @@ export global AppState {
     in property <bool> p2p-on;
     in property <string> p2p-status: "Non collegato";
     in-out property <string> p2p-password;
-    in-out property <bool> p2p-auto;
     in-out property <bool> p2p-direct-only;
     in-out property <string> p2p-relays;
     in property <[PeerVM]> p2p-peers;
     callback p2p-connect();
     callback p2p-disconnect();
-    callback p2p-auto-toggle(bool);
     callback p2p-download(string, string);
     // «Sincronizza ora» (Squadra, Dispositivi): riga «Sincronizzato 8 s fa», icona che gira
     in property <string> relay-sync-ago;
