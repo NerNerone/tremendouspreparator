@@ -84,12 +84,12 @@ component Swatch inherits Rectangle {
 }
 
 export component SettingsPage inherits Page {
-    // pagina mostrata: 0 Tu e l'aspetto, 2 Dispositivi, 6 Studio, 4 App, 8 Novità e note legali,
-    // 9 quanto vuoi essere spinto
+    // pagina mostrata: 0 Tu e l'aspetto, 2 Dispositivi, 6 Studio, 4 App, 7 Rami del repository,
+    // 8 Novità e note legali, 9 quanto vuoi essere spinto
     property <int> sec: AppState.settings-sec;
-    property <int> grp: sec == 1 ? 0 : sec == 3 ? 2 : sec == 5 ? 6 : sec == 7 ? 4 : sec < 0 ? 4 : sec;
-    // repository GitHub: aperto toccando la matita (subito aperto se si arriva da «Da un ramo»)
-    property <bool> gh-open: AppState.settings-sec == 7;
+    property <int> grp: sec == 1 ? 0 : sec == 3 ? 2 : sec == 5 ? 6 : sec < 0 ? 4 : sec;
+    // repository GitHub: aperto toccando la matita
+    property <bool> gh-open: false;
     // cambiando pagina (es. App › Novità) si riparte dall'inizio
     changed grp => {
         sc.content-y = 0;
@@ -98,7 +98,7 @@ export component SettingsPage inherits Page {
 
     VerticalLayout {
         BigHeader {
-            title: grp == 0 ? "Profilo e aspetto" : grp == 2 ? "Dispositivi" : grp == 6 ? "Esame e quiz" : grp == 8 ? "Novità e note legali" : grp == 9 ? "Quanto vuoi essere spinto" : "Contenuti e backup";
+            title: grp == 0 ? "Profilo e aspetto" : grp == 2 ? "Dispositivi" : grp == 6 ? "Esame e quiz" : grp == 7 ? "Rami del repository" : grp == 8 ? "Novità e note legali" : grp == 9 ? "Quanto vuoi essere spinto" : "Contenuti e backup";
             back => {
                 AppState.back();
             }
@@ -1046,11 +1046,12 @@ export component SettingsPage inherits Page {
                 if AppState.sync-configured: GRow {
                     first: false;
                     last: false;
-                    icon: Icons.sync;
+                    icon: Icons.branch;
                     title: "Da un ramo del repository";
+                    sub: AppState.gh-exam-branch != "" ? "Ramo in uso: " + AppState.gh-exam-branch : AppState.s-owner + "/" + AppState.s-repo;
                     trail: 1;
                     clicked => {
-                        root.gh-open = true;
+                        AppState.settings-sec = 7;
                         AppState.gh-load-branches();
                     }
                 }
@@ -1168,63 +1169,8 @@ export component SettingsPage inherits Page {
                             text: "Rami";
                             kind: 1;
                             clicked => {
+                                AppState.settings-sec = 7;
                                 AppState.gh-load-branches();
-                            }
-                        }
-                    }
-                    if AppState.s-github-on: ItemText {
-                        text: AppState.gh-exam-branch != "" ? "Ramo in uso: «" + AppState.gh-exam-branch + "». Toccane un altro per cambiarlo." : "Scegli il ramo di questo esame.";
-                    }
-                    if AppState.s-github-on && AppState.gh-branch-status != "": ItemText {
-                        text: AppState.gh-branch-status;
-                    }
-                    for b in AppState.s-github-on ? AppState.gh-branches : []: HorizontalLayout {
-                        spacing: 8px;
-                        Rectangle {
-                            horizontal-stretch: 1;
-                            border-radius: 14px;
-                            background: b.sel ? M3.secondary-container : M3.surface-container-high;
-                            min-height: br.preferred-height;
-                            br := HorizontalLayout {
-                                padding: 10px;
-                                spacing: 8px;
-                                if b.sel: VIcon {
-                                    source: Icons.check;
-                                    tint: M3.on-secondary-container;
-                                    size: 18px;
-                                }
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    Text {
-                                        text: b.name;
-                                        font-weight: 700;
-                                        color: M3.on-surface;
-                                        overflow: elide;
-                                    }
-                                    if b.group != "": Text {
-                                        text: "esame: " + b.group;
-                                        font-size: 12px;
-                                        color: M3.on-surface-variant;
-                                        overflow: elide;
-                                    }
-                                }
-                            }
-                            TouchArea {
-                                clicked => {
-                                    AppState.gh-pick-branch(b.id);
-                                }
-                            }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            M3Button {
-                                text: "Nuovo esame";
-                                kind: 2;
-                                small: true;
-                                min-height: 40px;
-                                clicked => {
-                                    AppState.gh-add-exam(b.id);
-                                }
                             }
                         }
                     }
@@ -1285,6 +1231,81 @@ export component SettingsPage inherits Page {
                     trail: 1;
                     clicked => {
                         AppState.settings-sec = 8;
+                    }
+                }
+            }
+
+            // ── Rami del repository ─────────────────────────────────────────────────────
+            if grp == 7: GroupLabel {
+                text: AppState.s-owner != "" && AppState.s-repo != "" ? AppState.s-owner + "/" + AppState.s-repo : "Rami";
+            }
+            if grp == 7: GItem {
+                ItemText {
+                    text: AppState.gh-exam-branch != "" ? "Ramo in uso: «" + AppState.gh-exam-branch + "». Tocca un ramo per collegare questo esame, oppure «Nuovo esame» per scaricarlo a parte." : "Tocca un ramo per collegare questo esame, oppure «Nuovo esame» per scaricarlo a parte.";
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    M3Button {
+                        text: "Aggiorna elenco";
+                        kind: 1;
+                        has-icon: true;
+                        icon: Icons.sync;
+                        clicked => {
+                            AppState.gh-load-branches();
+                        }
+                    }
+                }
+                if AppState.gh-branch-status != "": ItemText {
+                    text: AppState.gh-branch-status;
+                }
+                for b in AppState.gh-branches: HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: 14px;
+                        background: b.sel ? M3.secondary-container : M3.surface-container-high;
+                        min-height: br.preferred-height;
+                        br := HorizontalLayout {
+                            padding: 10px;
+                            spacing: 8px;
+                            if b.sel: VIcon {
+                                source: Icons.check;
+                                tint: M3.on-secondary-container;
+                                size: 18px;
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: b.name;
+                                    font-weight: 700;
+                                    color: M3.on-surface;
+                                    overflow: elide;
+                                }
+                                if b.group != "": Text {
+                                    text: "esame: " + b.group;
+                                    font-size: 12px;
+                                    color: M3.on-surface-variant;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                        TouchArea {
+                            clicked => {
+                                AppState.gh-pick-branch(b.id);
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        M3Button {
+                            text: "Nuovo esame";
+                            kind: 2;
+                            small: true;
+                            min-height: 40px;
+                            clicked => {
+                                AppState.gh-add-exam(b.id);
+                            }
+                        }
                     }
                 }
             }

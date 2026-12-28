@@ -743,8 +743,8 @@ pub struct Ctrl {
     pdf_return: i32,
     /// pagina di Studia aperta (quiz, flashcard) a cui tornare dopo una sessione
     studia_sub: Option<i32>,
-    /// sezione delle Opzioni aperta da «Tu»: «indietro» torna a «Tu»
-    setting_from_tu: bool,
+    /// sezione delle Opzioni aperta da «Tu» o «Home»: `(tab_di_ritorno, sec_di_ingresso)`
+    setting_back: Option<(i32, i32)>,
     /// OCR in corso: alzato da «Ferma»
     ocr_stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// mappe di calore: mesi indietro (la propria, del membro toccato, del profilo aperto)
@@ -1519,6 +1519,7 @@ impl Ctrl {
         let ui = self.ui();
         ui.global::<AppState>().set_tab(tab);
         self.studia_sub = None;
+        self.setting_back = None;
         self.set_page(tab_page(tab));
     }
 
@@ -1554,11 +1555,13 @@ impl Ctrl {
         self.set_page(page);
     }
 
-    /// Apre una sezione delle Opzioni dalla scheda «Tu».
+    /// Apre una sezione delle Opzioni dalla scheda «Tu» o da «Home».
     fn open_setting(&mut self, sec: i32) {
         let ui = self.ui();
-        ui.global::<AppState>().set_settings_sec(sec);
-        self.setting_from_tu = true;
+        let st = ui.global::<AppState>();
+        let return_tab = st.get_tab();
+        st.set_settings_sec(sec);
+        self.setting_back = Some((return_tab, sec));
         self.refresh_settings_info();
         self.set_page(P_SETTINGS);
     }
@@ -1711,16 +1714,19 @@ impl Ctrl {
                 self.set_page(self.pdf_return);
                 true
             }
-            // «Novità e note legali» si apre da «App»: si torna lì
-            P_SETTINGS if st.get_settings_sec() == 8 => {
+            // «Novità e note legali» e «Rami del repository» aperti da «Contenuti e backup»: si torna lì
+            P_SETTINGS
+                if matches!(st.get_settings_sec(), 7 | 8)
+                    && self.setting_back.is_none_or(|(_, entry)| entry != st.get_settings_sec()) =>
+            {
                 st.set_settings_sec(4);
                 true
             }
-            // sezione aperta da «Tu»: si torna a «Tu»
-            P_SETTINGS if self.setting_from_tu => {
-                self.setting_from_tu = false;
+            // sezione aperta da «Tu» o da «Home»: si torna alla scheda di partenza
+            P_SETTINGS if self.setting_back.is_some() => {
+                let tab = self.setting_back.take().map(|(t, _)| t).unwrap_or(3);
                 st.set_settings_sec(-1);
-                self.go_tab(3);
+                self.go_tab(tab);
                 true
             }
             // pagine di Studia: si torna a Studia
@@ -2193,7 +2199,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         pdf_pick: None,
         pdf_return: P_HOME,
         studia_sub: None,
-        setting_from_tu: false,
+        setting_back: None,
         ocr_stop: Default::default(),
         results_from_log: false,
         rush_line: None,
@@ -2693,6 +2699,7 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
     });
     st.on_open_settings(|| {
         with_ctrl(|c| {
+            c.setting_back = None;
             c.refresh_settings_info();
             c.set_page(P_SETTINGS);
         })
