@@ -1234,6 +1234,7 @@ impl Ctrl {
     /// Ogni secondo: cronometro, stato al gruppo ogni 10 s, circuito e classifica.
     pub(super) fn group_tick(&mut self) {
         let now = Self::now_secs();
+        self.updates_check();
         self.auto_tick(now);
         if self.force_card_push && self.group.as_ref().is_some_and(|p| p.started) {
             self.force_card_push = false;
@@ -4042,12 +4043,12 @@ impl Ctrl {
             .filter(|&u| u > 0)
             .or_else(|| self.study_log.focus.as_ref().map(|b| b.until))
             .unwrap_or(0);
-        if let Some(end) = prep_core::group::restore_end(saved.since, now, until) {
+        if let Some(end) = prep_core::group::restore_end(saved.since, now, until, session == 1) {
             if session == 1 && end > saved.since {
                 let ok = |x: f64| x.is_finite() && x > 0.0 && x <= prep_core::score::CAP;
                 let mult = saved.seg.map(|(m, _)| m).filter(|m| ok(*m)).unwrap_or(1.0);
                 let what = self.doing();
-                self.study_log.add_seg(saved.since, end, &what, mult, 0.0, &Local);
+                self.study_log.add_exam_seg(saved.since, end, &what, &self.last_exam, mult, 0.0, &Local);
                 self.study_log.sess_close_orphan(end);
                 self.toast("Blocco scaduto: studio contato fino alla scadenza");
             } else {

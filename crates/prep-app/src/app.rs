@@ -1359,6 +1359,7 @@ pub(crate) fn on_resumed() {
             c.read_hidden = false;
             c.read_last = None;
             c.touched();
+            c.updates_check();
             // «Rimuovi animazioni» può essere cambiata mentre l'app era in sottofondo
             c.apply_reduce_motion();
             // permessi del pedaggio appena dati
@@ -2298,13 +2299,17 @@ pub fn run(data_dir: PathBuf) -> Result<(), slint::PlatformError> {
         // di studio riprende da dove era; altrimenti il servizio deve sapere che non ce n'è una
         // (resta solo il blocco a tempo, se non è scaduto), o aspetterebbe un «Termina» invisibile
         c.load_twin_state();
-        let cutoff_init = c.study_log.init_repair_cutoff(Local::now().date_naive());
+        let today = Local::now().date_naive();
+        let cutoff_init = c.study_log.init_repair_cutoff(today);
         let before_ver = c.study_log.repair_ver;
         let repaired = c.study_log.repair_phantom_flushes(&Local);
-        if cutoff_init || c.study_log.repair_ver != before_ver || repaired > 0 {
+        let my_dev = c.device_id();
+        let (cached_cut, peers_changed) = c.study_log.reconcile_cached_others(&my_dev, today);
+        if cutoff_init || c.study_log.repair_ver != before_ver || repaired > 0 || cached_cut > 0 || peers_changed {
             let _ = c.study_log.save(&c.store.base);
-            if repaired > 0 {
+            if repaired > 0 || cached_cut > 0 {
                 c.force_card_push = true;
+                c.refresh_today_time();
             }
         }
         if !c.restore_study_session() {

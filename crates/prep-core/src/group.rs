@@ -3388,10 +3388,12 @@ pub fn classify_study_gap<Tz: TimeZone>(since: i64, now: i64, focus_until: i64, 
 }
 
 /// Sessione ritrovata all'avvio: `Some(fine)` se va chiusa lì, `None` se si riprende. Si chiude un
-/// tratto fermo da 6 ore, o col blocco già scaduto mentre l'app non girava (`since` è l'ultimo
-/// salvataggio, ogni pochi secondi): il tempo da chiusa conta al massimo fino alla scadenza.
-pub fn restore_end(since: i64, now: i64, focus_until: i64) -> Option<i64> {
-    let scaduto = focus_until > 0 && now > focus_until && now - since > 120;
+/// tratto fermo da 6 ore, o col blocco scaduto mentre l'app non girava: il tempo da chiusa conta al
+/// massimo fino alla scadenza. In pista `since` è l'ultimo salvataggio (ogni pochi secondi); al pit
+/// stop è l'inizio della sosta, quindi vale la tolleranza di 30′ dopo la scadenza.
+pub fn restore_end(since: i64, now: i64, focus_until: i64, in_pista: bool) -> Option<i64> {
+    let scaduto =
+        focus_until > 0 && if in_pista { now > focus_until && now - since > 120 } else { now > focus_until + 30 * 60 };
     if since <= 0 || !(scaduto || now - since >= MAX_RUN) {
         return None;
     }
@@ -4090,6 +4092,25 @@ impl StudyLog {
             removed += mine;
         }
         removed
+    }
+
+    /// Esegue `repair_phantom_with_twin` e `dedup_historical_twin` su tutti i propri altri
+    /// dispositivi già autenticati e salvati in `self.others` (da `Sess::Sync`), così la pulizia
+    /// avviene subito all'avvio anche se il gemello è spento.
+    /// Restituisce `(secondi_rimossi, dedup_peers_aggiornato)`.
+    pub fn reconcile_cached_others(&mut self, me: &str, today: NaiveDate) -> (u64, bool) {
+        let peers: Vec<String> = self.others.keys().cloned().collect();
+        let peers_before = self.dedup_peers.len();
+        let mut removed = 0u64;
+        for other_dev in peers {
+            removed += self.repair_phantom_with_twin(&other_dev);
+            // solo gemelli già confermati da un collegamento vero: in cache restano anche dispositivi
+            // abbandonati, e un giorno tolto non torna
+            if self.dedup_peers.contains_key(&other_dev) {
+                removed += self.dedup_historical_twin(&other_dev, me, today);
+            }
+        }
+        (removed, self.dedup_peers.len() != peers_before)
     }
 
     /// Giorni sospetti (singolo dispositivo, fuori da `past`/`sess`) con una sola attività da
@@ -7192,16 +7213,16 @@ mod fuzz {
     fn restore_end_cases() {
         let t = 1_000_000;
         // app chiusa a 55 s su un blocco di 5 min, riaperta 10 min dopo (A2/A3): solo fino alla scadenza
-        assert_eq!(restore_end(t + 55, t + 600, t + 300), Some(t + 300));
+        assert_eq!(restore_end(t + 55, t + 600, t + 300, true), Some(t + 300));
         // riaperta prima della scadenza, o subito dopo un riavvio breve: si riprende
-        assert_eq!(restore_end(t + 55, t + 200, t + 300), None);
-        assert_eq!(restore_end(t + 290, t + 320, t + 300), None);
+        assert_eq!(restore_end(t + 55, t + 200, t + 300, true), None);
+        assert_eq!(restore_end(t + 290, t + 320, t + 300, true), None);
         // chiusa quando il blocco era già scaduto: niente di più dell'ultimo salvataggio
-        assert_eq!(restore_end(t + 900, t + 1800, t + 300), Some(t + 900));
+        assert_eq!(restore_end(t + 900, t + 1800, t + 300, true), Some(t + 900));
         // senza blocco: come prima, solo dopo 6 ore
-        assert_eq!(restore_end(t, t + 3600, 0), None);
-        assert_eq!(restore_end(t, t + MAX_RUN, 0), Some(t));
-        assert_eq!(restore_end(0, t, t), None);
+        assert_eq!(restore_end(t, t + 3600, 0, true), None);
+        assert_eq!(restore_end(t, t + MAX_RUN, 0, true), Some(t));
+        assert_eq!(restore_end(0, t, t, true), None);
     }
 
     #[test]
@@ -7498,6 +7519,71 @@ mod fuzz {
         assert!((log.pts["2026-11-22"] - 20.0).abs() < 1e-6);
         assert_eq!(log.apply_suspect_phantom(&pairs), 0);
         assert!(log.suspect_phantom_days(&tz).is_empty());
+    }
+
+    #[test]
+    fn reconcile_cached_others_cleans_on_startup_offline() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 29).unwrap();
+
+        // B con A in cache: rimuove 24/12, 23/12, 22/12, 30/11 e lascia 26/12, 14/12
+        let mut d2 = StudyLog::default();
+        d2.init_repair_cutoff(today);
+        for (d, s) in [
+            ("2026-12-26", 5_544),
+            ("2026-12-24", 6_691),
+            ("2026-12-23", 10_380),
+            ("2026-12-22", 12_916),
+            ("2026-12-14", 10_211),
+            ("2026-11-30", 6_743),
+        ] {
+            d2.days.insert(d.into(), s);
+        }
+        let d1_cached = DevLog {
+            days: [
+                ("2026-12-26".into(), 9_646),
+                ("2026-12-24".into(), 6_697),
+                ("2026-12-23".into(), 10_369),
+                ("2026-12-22".into(), 12_906),
+                ("2026-12-14".into(), 8_875),
+                ("2026-11-30".into(), 6_756),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        d2.others.insert("disp-a".into(), d1_cached);
+        // mai confermato da un collegamento: la cache da sola non toglie giorni
+        assert_eq!(d2.reconcile_cached_others("disp-b", today), (0, false));
+        d2.dedup_peers.insert("disp-a".into(), today.format("%Y-%m-%d").to_string());
+        let (cut2, peers_changed2) = d2.reconcile_cached_others("disp-b", today);
+        assert_eq!(cut2, 6_691 + 10_380 + 12_916 + 6_743);
+        assert!(!peers_changed2);
+        assert_eq!(d2.days.get("2026-12-26").copied(), Some(5_544));
+        assert_eq!(d2.days.get("2026-12-14").copied(), Some(10_211));
+        assert!(!d2.days.contains_key("2026-12-24"));
+        assert!(!d2.days.contains_key("2026-12-23"));
+        assert!(!d2.days.contains_key("2026-12-22"));
+        assert!(!d2.days.contains_key("2026-11-30"));
+        assert_eq!(d2.reconcile_cached_others("disp-b", today), (0, false));
+
+        // A con B in cache: ripara giorno fantasma 25600 -> 4000 s (theirs 3863)
+        let mut d1 = StudyLog::default();
+        d1.init_repair_cutoff(today);
+        d1.days.insert("2026-12-28".into(), 25_600);
+        d1.what.insert(
+            "2026-12-28".into(),
+            [("Quiz · Errori da rivedere".into(), 21_653), ("Diritto pubblico".into(), 2_853)].into_iter().collect(),
+        );
+        d1.others.insert(
+            "disp-b".into(),
+            DevLog { days: [("2026-12-28".into(), 3_863)].into_iter().collect(), ..Default::default() },
+        );
+        let (cut1, peers_changed1) = d1.reconcile_cached_others("disp-a", today);
+        assert_eq!(cut1, MAX_RUN as u64);
+        assert!(!peers_changed1);
+        assert_eq!(d1.days.get("2026-12-28").copied(), Some(4_000));
+        assert_eq!(d1.what["2026-12-28"].get("Quiz · Errori da rivedere").copied(), Some(53));
+        assert_eq!(d1.reconcile_cached_others("disp-a", today), (0, false));
     }
 }
 
