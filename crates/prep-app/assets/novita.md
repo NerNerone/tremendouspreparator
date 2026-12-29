@@ -6,7 +6,7 @@ l'aggiornamento che lo porta.
 ## 29 dicembre 2026
 
 - Ore di studio: se l’app resta chiusa oltre la fine del blocco, il tempo conta solo fino alla scadenza.
-- Ore doppie tra due tuoi dispositivi: la correzione parte anche all’avvio.
+- Le «6 ore fantasma»: la correzione parte anche all’avvio, se l’altro dispositivo è spento.
 - Aggiornamenti: l’app li cerca anche mentre resta aperta, mai durante lo studio.
 
 ## 24 dicembre 2026
