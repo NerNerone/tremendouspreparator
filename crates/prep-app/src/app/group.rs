@@ -4042,13 +4042,14 @@ impl Ctrl {
             .filter(|&u| u > 0)
             .or_else(|| self.study_log.focus.as_ref().map(|b| b.until))
             .unwrap_or(0);
-        if saved.since > 0 && (now - saved.since >= 6 * 3600 || (until > 0 && now > until + 30 * 60)) {
-            if session == 1 && until > saved.since && until - saved.since < 6 * 3600 && now > until + 30 * 60 {
+        if let Some(end) = prep_core::group::restore_end(saved.since, now, until) {
+            if session == 1 && end > saved.since {
                 let ok = |x: f64| x.is_finite() && x > 0.0 && x <= prep_core::score::CAP;
                 let mult = saved.seg.map(|(m, _)| m).filter(|m| ok(*m)).unwrap_or(1.0);
                 let what = self.doing();
-                self.study_log.add_seg(saved.since, until, &what, mult, 0.0, &Local);
-                self.study_log.sess_close_orphan(until);
+                self.study_log.add_seg(saved.since, end, &what, mult, 0.0, &Local);
+                self.study_log.sess_close_orphan(end);
+                self.toast("Blocco scaduto: studio contato fino alla scadenza");
             } else {
                 self.study_log.sess_close_orphan(saved.since);
             }

@@ -3387,6 +3387,18 @@ pub fn classify_study_gap<Tz: TimeZone>(since: i64, now: i64, focus_until: i64, 
     }
 }
 
+/// Sessione ritrovata all'avvio: `Some(fine)` se va chiusa lì, `None` se si riprende. Si chiude un
+/// tratto fermo da 6 ore, o col blocco già scaduto mentre l'app non girava (`since` è l'ultimo
+/// salvataggio, ogni pochi secondi): il tempo da chiusa conta al massimo fino alla scadenza.
+pub fn restore_end(since: i64, now: i64, focus_until: i64) -> Option<i64> {
+    let scaduto = focus_until > 0 && now > focus_until && now - since > 120;
+    if since <= 0 || !(scaduto || now - since >= MAX_RUN) {
+        return None;
+    }
+    let coperto = focus_until > since && now > focus_until && focus_until - since < MAX_RUN;
+    Some(if coperto { focus_until } else { since })
+}
+
 fn is_zero_f64(v: &f64) -> bool {
     *v == 0.0
 }
@@ -7174,6 +7186,22 @@ mod fuzz {
         assert_eq!(dec("100%€"), "100%€");
         assert_eq!(dec("%à"), "%à");
         assert_eq!(dec("a+b%20c"), "a b c");
+    }
+
+    #[test]
+    fn restore_end_cases() {
+        let t = 1_000_000;
+        // app chiusa a 55 s su un blocco di 5 min, riaperta 10 min dopo (A2/A3): solo fino alla scadenza
+        assert_eq!(restore_end(t + 55, t + 600, t + 300), Some(t + 300));
+        // riaperta prima della scadenza, o subito dopo un riavvio breve: si riprende
+        assert_eq!(restore_end(t + 55, t + 200, t + 300), None);
+        assert_eq!(restore_end(t + 290, t + 320, t + 300), None);
+        // chiusa quando il blocco era già scaduto: niente di più dell'ultimo salvataggio
+        assert_eq!(restore_end(t + 900, t + 1800, t + 300), Some(t + 900));
+        // senza blocco: come prima, solo dopo 6 ore
+        assert_eq!(restore_end(t, t + 3600, 0), None);
+        assert_eq!(restore_end(t, t + MAX_RUN, 0), Some(t));
+        assert_eq!(restore_end(0, t, t), None);
     }
 
     #[test]

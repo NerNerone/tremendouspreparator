@@ -3,6 +3,10 @@
 Le novità più recenti in alto. Ogni punto compare una volta sola, alla prima apertura dopo
 l'aggiornamento che lo porta.
 
+## 29 dicembre 2026
+
+- Ore di studio: se l’app resta chiusa oltre la fine del blocco, il tempo conta solo fino alla scadenza.
+
 ## 24 dicembre 2026
 
 - Windows: se la beta di prima non si apre, reinstalla con l'installatore.
