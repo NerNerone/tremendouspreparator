@@ -1234,6 +1234,7 @@ impl Ctrl {
     /// Ogni secondo: cronometro, stato al gruppo ogni 10 s, circuito e classifica.
     pub(super) fn group_tick(&mut self) {
         let now = Self::now_secs();
+        self.updates_check();
         self.auto_tick(now);
         if self.force_card_push && self.group.as_ref().is_some_and(|p| p.started) {
             self.force_card_push = false;

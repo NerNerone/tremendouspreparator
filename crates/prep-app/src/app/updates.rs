@@ -17,7 +17,16 @@ const MAX_UPDATE_BYTES: u64 = 200_000_000;
 const MAX_PREALLOC: usize = 4 * 1024 * 1024;
 const MAX_RELEASE_JSON: u64 = 2 * 1024 * 1024;
 
-static CHECKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Intervallo minimo tra due controlli automatici degli aggiornamenti (6 ore).
+const UPDATE_RECHECK_SECS: i64 = 6 * 3600;
+/// Attesa minima prima di riprovare se il controllo automatico fallisce (es. dispositivo offline).
+const UPDATE_RETRY_SECS: i64 = 300;
+/// Timestamp Unix dell'ultimo controllo automatico avviato (0 = mai).
+static LAST_CHECK: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+pub(super) fn should_recheck_update(last: i64, now: i64) -> bool {
+    last <= 0 || now < last || now - last >= UPDATE_RECHECK_SECS
+}
 
 /// Tipo di pacchetto che aggiorna questa installazione (ogni piattaforma ne usa uno: gli altri
 /// restano per i test).
@@ -279,14 +288,33 @@ fn latest() -> Result<Option<UpdateInfo>, String> {
 }
 
 impl Ctrl {
-    /// All'avvio, una volta: c'è una versione più nuova? (la si propone, non si installa da sola)
+    /// All'avvio, alla ripresa e periodicamente (ogni 6 ore; retry dopo 5 min se fallisce):
+    /// c'è una versione più nuova? (la si propone, non si installa da sola)
     pub(super) fn updates_check(&mut self) {
-        if !enabled() || CHECKED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        use std::sync::atomic::Ordering;
+        if !enabled() {
+            return;
+        }
+        let now = Self::now_secs();
+        if !should_recheck_update(LAST_CHECK.load(Ordering::Relaxed), now) {
+            return;
+        }
+        {
+            let ui = self.ui();
+            let st = ui.global::<AppState>();
+            if st.get_update_required() || st.get_update_busy() {
+                return;
+            }
+        }
+        if LAST_CHECK
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |prev| should_recheck_update(prev, now).then_some(now))
+            .is_err()
+        {
             return;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        spawn_background(move || {
-            if let Ok(Some(info)) = latest() {
+        spawn_background(move || match latest() {
+            Ok(Some(info)) => {
                 let _ = slint::invoke_from_event_loop(move || {
                     with_ctrl(|c| {
                         c.update_version = info.version.clone();
@@ -303,6 +331,15 @@ impl Ctrl {
                         c.update_mark_failed();
                     })
                 });
+            }
+            Ok(None) => {}
+            Err(_) => {
+                let _ = LAST_CHECK.compare_exchange(
+                    now,
+                    now.saturating_sub(UPDATE_RECHECK_SECS - UPDATE_RETRY_SECS),
+                    Ordering::SeqCst,
+                    Ordering::Relaxed,
+                );
             }
         });
         #[cfg(target_arch = "wasm32")]
@@ -758,5 +795,17 @@ mod tests {
         assert_eq!(safe_update_filename("..\\evil-setup.exe", Pkg::WinSetup), "TremendousPreparator-setup.exe");
         assert_eq!(safe_update_filename("evil.exe", Pkg::WinSetup), "TremendousPreparator-setup.exe");
         assert_eq!(safe_update_filename("a.flatpak", Pkg::WinSetup), "TremendousPreparator-setup.exe");
+    }
+
+    #[test]
+    fn recheck_update_interval_rollback_and_retry() {
+        let now = 1_800_000_000i64;
+        assert!(should_recheck_update(0, now));
+        assert!(!should_recheck_update(now, now + UPDATE_RECHECK_SECS - 1));
+        assert!(should_recheck_update(now, now + UPDATE_RECHECK_SECS));
+        assert!(should_recheck_update(now + 100, now));
+        let retry_mark = now.saturating_sub(UPDATE_RECHECK_SECS - UPDATE_RETRY_SECS);
+        assert!(!should_recheck_update(retry_mark, now + 240));
+        assert!(should_recheck_update(retry_mark, now + 300));
     }
 }

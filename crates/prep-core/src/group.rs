@@ -4080,6 +4080,21 @@ impl StudyLog {
         removed
     }
 
+    /// Esegue `repair_phantom_with_twin` e `dedup_historical_twin` su tutti i propri altri
+    /// dispositivi già autenticati e salvati in `self.others` (da `Sess::Sync`), così la pulizia
+    /// avviene subito all'avvio anche se il gemello è spento.
+    /// Restituisce `(secondi_rimossi, dedup_peers_aggiornato)`.
+    pub fn reconcile_cached_others(&mut self, me: &str, today: NaiveDate) -> (u64, bool) {
+        let peers: Vec<String> = self.others.keys().cloned().collect();
+        let peers_before = self.dedup_peers.len();
+        let mut removed = 0u64;
+        for other_dev in peers {
+            removed += self.repair_phantom_with_twin(&other_dev);
+            removed += self.dedup_historical_twin(&other_dev, me, today);
+        }
+        (removed, self.dedup_peers.len() != peers_before)
+    }
+
     /// Giorni sospetti (singolo dispositivo, fuori da `past`/`sess`) con una sola attività da
     /// `6 h..=6 h 2 min` (esatta o non multiplo di 5 min), da mostrare all'utente per conferma.
     pub fn suspect_phantom_days<Tz: TimeZone>(&self, tz: &Tz) -> Vec<(String, String, u64)> {
@@ -7470,6 +7485,68 @@ mod fuzz {
         assert!((log.pts["2026-11-22"] - 20.0).abs() < 1e-6);
         assert_eq!(log.apply_suspect_phantom(&pairs), 0);
         assert!(log.suspect_phantom_days(&tz).is_empty());
+    }
+
+    #[test]
+    fn reconcile_cached_others_cleans_on_startup_offline() {
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 29).unwrap();
+
+        // 5643 (8a22) con 1cc0 (0b73) in cache: rimuove 24/12, 23/12, 22/12, 30/11 e lascia 26/12, 14/12
+        let mut d2 = StudyLog::default();
+        d2.init_repair_cutoff(today);
+        for (d, s) in [
+            ("2026-12-26", 5_544),
+            ("2026-12-24", 6_691),
+            ("2026-12-23", 10_380),
+            ("2026-12-22", 12_916),
+            ("2026-12-14", 10_211),
+            ("2026-11-30", 6_743),
+        ] {
+            d2.days.insert(d.into(), s);
+        }
+        let d1_cached = DevLog {
+            days: [
+                ("2026-12-26".into(), 9_646),
+                ("2026-12-24".into(), 6_697),
+                ("2026-12-23".into(), 10_369),
+                ("2026-12-22".into(), 12_906),
+                ("2026-12-14".into(), 8_875),
+                ("2026-11-30".into(), 6_756),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        d2.others.insert("1cc09fd3b90df5f7".into(), d1_cached);
+        let (cut2, peers_changed2) = d2.reconcile_cached_others("56432d1a39bb83a4", today);
+        assert_eq!(cut2, 6_691 + 10_380 + 12_916 + 6_743);
+        assert!(peers_changed2);
+        assert_eq!(d2.days.get("2026-12-26").copied(), Some(5_544));
+        assert_eq!(d2.days.get("2026-12-14").copied(), Some(10_211));
+        assert!(!d2.days.contains_key("2026-12-24"));
+        assert!(!d2.days.contains_key("2026-12-23"));
+        assert!(!d2.days.contains_key("2026-12-22"));
+        assert!(!d2.days.contains_key("2026-11-30"));
+        assert_eq!(d2.reconcile_cached_others("56432d1a39bb83a4", today), (0, false));
+
+        // 1cc0 (0b73) con 5643 (8a22) in cache: ripara giorno fantasma 25600 -> 4000 s (theirs 3863)
+        let mut d1 = StudyLog::default();
+        d1.init_repair_cutoff(today);
+        d1.days.insert("2026-12-28".into(), 25_600);
+        d1.what.insert(
+            "2026-12-28".into(),
+            [("Quiz · Errori da rivedere".into(), 21_653), ("Diritto pubblico".into(), 2_853)].into_iter().collect(),
+        );
+        d1.others.insert(
+            "56432d1a39bb83a4".into(),
+            DevLog { days: [("2026-12-28".into(), 3_863)].into_iter().collect(), ..Default::default() },
+        );
+        let (cut1, peers_changed1) = d1.reconcile_cached_others("1cc09fd3b90df5f7", today);
+        assert_eq!(cut1, MAX_RUN as u64);
+        assert!(!peers_changed1);
+        assert_eq!(d1.days.get("2026-12-28").copied(), Some(4_000));
+        assert_eq!(d1.what["2026-12-28"].get("Quiz · Errori da rivedere").copied(), Some(53));
+        assert_eq!(d1.reconcile_cached_others("1cc09fd3b90df5f7", today), (0, false));
     }
 }
 
