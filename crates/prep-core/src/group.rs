@@ -7223,6 +7223,9 @@ mod fuzz {
         assert_eq!(restore_end(t, t + 3600, 0, true), None);
         assert_eq!(restore_end(t, t + MAX_RUN, 0, true), Some(t));
         assert_eq!(restore_end(0, t, t, true), None);
+        // al pit stop `since` è l’inizio della sosta: un riavvio breve dopo la scadenza non chiude
+        assert_eq!(restore_end(t + 400, t + 1000, t + 300, false), None);
+        assert_eq!(restore_end(t + 400, t + 2101, t + 300, false), Some(t + 400));
     }
 
     #[test]
